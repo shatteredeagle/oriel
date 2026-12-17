@@ -4,13 +4,15 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "Fmt.js" as Fmt
 
-// Speed, sleep timer, chapter menu.
+// Speed, sleep timer, volume, chapter menu.
 RowLayout {
     id: root
     property QtObject player
     property int sleepDefault: 30         // minutes, 0 = end of chapter
     property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     spacing: 2
+    readonly property alias volumeButton: volumeBtn
+    readonly property alias volumePopup: volumePopup
 
     function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
 
@@ -79,6 +81,33 @@ RowLayout {
                 enabled: root.player.sleepRemainingSec > 0
                 onTriggered: root.player.cancelSleep()
             }
+        }
+    }
+    GlyphButton {
+        id: volumeBtn
+        glyph: root.player.muted || root.player.volume <= 0 ? "vol-muted"
+             : root.player.volume < 0.34 ? "vol-low"
+             : root.player.volume < 0.67 ? "vol-med" : "vol-high"
+        glyphSize: 18
+        checked: volumePopup.opened
+        tip: qsTr("Volume")
+        Accessible.description: root.player.muted ? qsTr("Muted") : qsTr("%1 percent").arg(Math.round(root.player.volume * 100))
+        ToolTip.text: qsTr("Volume (M mutes)")
+        onClicked: volumePopup.opened ? volumePopup.close() : volumePopup.open()
+        // 5% per wheel notch, also with the popup closed
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+                const dir = event.angleDelta.y > 0 ? 1 : event.angleDelta.y < 0 ? -1 : 0
+                if (dir !== 0) root.player.setVolume(Math.round((root.player.volume + dir * 0.05) * 20) / 20)
+            }
+        }
+        VolumePopup {
+            id: volumePopup
+            player: root.player
+            x: Math.round((volumeBtn.width - width) / 2)
+            y: -height - 6
+            onClosed: volumeBtn.forceActiveFocus()
         }
     }
     GlyphButton {

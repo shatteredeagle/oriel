@@ -117,6 +117,8 @@ ApplicationWindow {
     // header click in the list view: same column flips direction, a new one starts ascending
     function sortByColumn(key) { setSort(key, key === sortKey ? !sortDescending : false) }
     function stepRate(dir) { player.setRate(prefs.steppedRate(player.rate, dir)) }
+    // Volume moves in 5% steps and lands on multiples of 5.
+    function stepVolume(dir) { player.setVolume(Math.round((player.volume + dir * 0.05) * 20) / 20) }
     function skipBy(dir) { player.skip(dir * (dir < 0 ? prefs.skipBack : prefs.skipForward)) }
     function toggleSleep() {
         if (player.sleepRemainingSec > 0) player.cancelSleep()
@@ -137,11 +139,12 @@ ApplicationWindow {
         }
         return ""
     }
-    // Opens a menu by name, for the render harness and tests ("sort", "libraries", "book").
-    function closeMenus() { sortMenu.close(); sidebarBox.closeLibraryMenu(); libView.closeMenu() }
+    // Opens a menu by name, for the render harness and tests ("sort", "libraries", "book", "volume").
+    function closeMenus() { sortMenu.close(); sidebarBox.closeLibraryMenu(); libView.closeMenu(); transport.closeVolume() }
     function openMenu(which) {
         if (which === "sort") sortMenu.popup(sortBtn, 0, sortBtn.height + 2)
         else if (which === "libraries") sidebarBox.openLibraryMenu()
+        else if (which === "volume") transport.openVolume()
         else if (which === "book") libView.openMenuForRow(2, 330, 260)
     }
     onLibraryChanged: applySort()
@@ -164,6 +167,9 @@ ApplicationWindow {
     Shortcut { sequences: ["K"]; enabled: win.live; onActivated: win.skipBy(1) }
     Shortcut { sequences: ["["]; enabled: win.live; onActivated: win.stepRate(-1) }
     Shortcut { sequences: ["]"]; enabled: win.live; onActivated: win.stepRate(1) }
+    Shortcut { sequences: ["M"]; enabled: win.loggedIn; onActivated: win.player.toggleMute() }
+    Shortcut { sequences: ["Ctrl+Up"]; enabled: win.loggedIn; onActivated: win.stepVolume(1) }
+    Shortcut { sequences: ["Ctrl+Down"]; enabled: win.loggedIn; onActivated: win.stepVolume(-1) }
     Shortcut { sequences: ["N", "Ctrl+]"]; enabled: win.live; onActivated: win.player.nextChapter() }
     Shortcut { sequences: ["P", "Ctrl+["]; enabled: win.live; onActivated: win.player.prevChapter() }
     Shortcut { sequences: ["Ctrl+B"]; enabled: win.live && win.hasBookmarks; onActivated: win.player.addBookmark() }
@@ -396,6 +402,7 @@ ApplicationWindow {
         }
 
         TransportBar {
+            id: transport
             Layout.fillWidth: true
             visible: win.player.hasBook
             player: win.player

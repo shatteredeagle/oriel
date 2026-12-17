@@ -37,7 +37,7 @@ Things not in the contract yet (libraries, downloads, bookmark edit, `bookId`, `
 ## Reproducing the mockups
 
 ```
-mockups/render.sh              # regenerates mock data, builds the harness, writes every PNG (33 scenes, light and dark) into mockups/
+mockups/render.sh              # regenerates mock data, builds the harness, writes every PNG (37 scenes, light and dark) into mockups/
 mockups/render.sh now-playing-light   # one scene
 mockups/tests/run.sh           # accessibility source check + 29 behaviour tests against the mock layer (qmltestrunner)
 ```

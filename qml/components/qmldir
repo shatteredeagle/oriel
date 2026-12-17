@@ -10,6 +10,7 @@ TransportControls 1.0 TransportControls.qml
 TransportExtras 1.0 TransportExtras.qml
 TransportBar 1.0 TransportBar.qml
 ChapterPopup 1.0 ChapterPopup.qml
+VolumePopup 1.0 VolumePopup.qml
 Sidebar 1.0 Sidebar.qml
 SearchField 1.0 SearchField.qml
 EmptyState 1.0 EmptyState.qml

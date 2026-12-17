@@ -284,7 +284,7 @@ TestCase {
             var o = all[i]
             if (o.sequences !== undefined) for (var j = 0; j < o.sequences.length; ++j) seqs.push(String(o.sequences[j]))
         }
-        var want = ["Space", "Left", "Right", "J", "K", "[", "]", "N", "P", "Ctrl+B", "Ctrl+T", "Ctrl+N", "Ctrl+F", "Ctrl+,", "Ctrl+G", "Ctrl+Shift+L"]
+        var want = ["Space", "Left", "Right", "J", "K", "[", "]", "N", "P", "M", "Ctrl+Up", "Ctrl+Down", "Ctrl+B", "Ctrl+T", "Ctrl+N", "Ctrl+F", "Ctrl+,", "Ctrl+G", "Ctrl+Shift+L"]
         for (var k = 0; k < want.length; ++k)
             verify(seqs.indexOf(want[k]) >= 0, "shortcut " + want[k])
         // no sequence is bound twice
@@ -411,6 +411,137 @@ TestCase {
         compare(p.sleepRemainingSec, 0)
     }
 
+
+    // ---- volume ----------------------------------------------------------
+
+    function transportExtras(a) {
+        var found = null
+        // the demo book loads and the layout settles after creation; look the button up afterwards
+        wait(500)
+        a.requestActivate()
+        tryVerify(function () { return a.active })    // key events go to the active window
+        tryVerify(function () {
+            found = null
+            walk(a.contentItem, function (it) {
+                if (it.volumePopup !== undefined && it.volumeButton !== undefined && it.volumeButton.visible && !found) found = it
+            })
+            return found !== null && found.volumeButton.mapToItem(null, 0, 0).y < a.height
+        })
+        return found
+    }
+
+    function test_volume_button_and_glyph_states() {
+        var a = app(), p = a.player, ex = transportExtras(a), b = ex.volumeButton
+        compare(b.tip, "Volume")
+        compare(b.Accessible.name, "Volume")
+        compare(b.glyph, "vol-high"); compare(p.volume, 1.0)
+        p.setVolume(0.5);  compare(b.glyph, "vol-med")
+        p.setVolume(0.2);  compare(b.glyph, "vol-low")
+        p.setVolume(0);    compare(b.glyph, "vol-muted")
+        p.setVolume(0.9);  compare(b.glyph, "vol-high")
+        p.setMuted(true);  compare(b.glyph, "vol-muted")
+        verify(b.Accessible.description.length > 0)
+    }
+
+    function test_volume_popup_slider_and_mute() {
+        var a = app(), p = a.player, ex = transportExtras(a), pop = ex.volumePopup
+        a.requestActivate()
+        verify(!pop.opened)
+        mouseClick(ex.volumeButton)
+        tryVerify(function () { return pop.opened })
+        var slider = null, mute = null
+        walk(pop.contentItem, function (it) {
+            if (it.orientation !== undefined && it.stepSize !== undefined) slider = it
+            if (it.glyph !== undefined && it.tip === "Mute") mute = it
+        })
+        verify(slider && mute, "slider and mute button in the popup")
+        compare(slider.orientation, Qt.Vertical)
+        compare(slider.Accessible.name, "Volume")
+        // drag to the middle
+        mouseClick(slider, slider.width / 2, slider.height / 2)
+        verify(Math.abs(p.volume - 0.5) < 0.12, "volume " + p.volume)
+        compare(pop.percent, Math.round(p.volume * 100))
+        // keyboard: Up / Down move by 5%
+        p.setVolume(0.5); slider.forceActiveFocus()
+        wait(50)
+        keyClick(Qt.Key_Up);   verify(Math.abs(p.volume - 0.55) < 0.001, "up " + p.volume)
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); verify(Math.abs(p.volume - 0.45) < 0.001, "down " + p.volume)
+        // wheel over the slider: one notch is 5%
+        p.setVolume(0.5)
+        mouseWheel(slider, slider.width / 2, slider.height / 2, 0, 120)
+        verify(Math.abs(p.volume - 0.55) < 0.001, "wheel up " + p.volume)
+        mouseWheel(slider, slider.width / 2, slider.height / 2, 0, -120)
+        mouseWheel(slider, slider.width / 2, slider.height / 2, 0, -120)
+        verify(Math.abs(p.volume - 0.45) < 0.001, "wheel down " + p.volume)
+        // mute toggle keeps the level
+        mouseClick(mute)
+        verify(p.muted); verify(Math.abs(p.volume - 0.45) < 0.001)
+        mouseClick(mute)
+        verify(!p.muted)
+        // moving the slider while muted unmutes
+        p.setMuted(true)
+        slider.forceActiveFocus(); wait(50)
+        keyClick(Qt.Key_Up)
+        verify(!p.muted)
+        // Escape closes and focus goes back to the speaker button
+        keyClick(Qt.Key_Escape)
+        tryVerify(function () { return !pop.opened })
+        tryVerify(function () { return ex.volumeButton.activeFocus })
+    }
+
+    function test_volume_popup_closes_on_outside_click() {
+        var a = app(), ex = transportExtras(a), pop = ex.volumePopup
+        a.requestActivate()
+        ex.volumePopup.open()
+        tryVerify(function () { return pop.opened })
+        wait(100)
+        mouseClick(a.contentItem, 300, 100)         // on a cover tile
+        tryVerify(function () { return !pop.opened })
+        verify(a.player.hasBook)
+        // the speaker button toggles it: open, then a second click closes (and does not reopen)
+        mouseClick(ex.volumeButton)
+        tryVerify(function () { return pop.opened })
+        mouseClick(ex.volumeButton)
+        tryVerify(function () { return !pop.opened })
+        wait(100)
+        verify(!pop.opened)
+    }
+
+    function test_volume_wheel_on_speaker_button() {
+        var a = app(), p = a.player, ex = transportExtras(a), b = ex.volumeButton
+        p.setVolume(0.5)
+        mouseWheel(b, b.width / 2, b.height / 2, 0, 120)
+        verify(Math.abs(p.volume - 0.55) < 0.001, "up " + p.volume)
+        mouseWheel(b, b.width / 2, b.height / 2, 0, -120)
+        mouseWheel(b, b.width / 2, b.height / 2, 0, -120)
+        verify(Math.abs(p.volume - 0.45) < 0.001, "down " + p.volume)
+        for (var i = 0; i < 30; ++i) mouseWheel(b, b.width / 2, b.height / 2, 0, -120)
+        compare(p.volume, 0)
+        for (i = 0; i < 30; ++i) mouseWheel(b, b.width / 2, b.height / 2, 0, 120)
+        compare(p.volume, 1)
+    }
+
+    function test_volume_shortcuts() {
+        var a = app(), p = a.player
+        p.setVolume(0.5)
+        a.stepVolume(1);  verify(Math.abs(p.volume - 0.55) < 0.001)
+        a.stepVolume(-1); a.stepVolume(-1); verify(Math.abs(p.volume - 0.45) < 0.001)
+        for (var i = 0; i < 30; ++i) a.stepVolume(1)
+        compare(p.volume, 1)
+        for (i = 0; i < 30; ++i) a.stepVolume(-1)
+        compare(p.volume, 0)
+        // the real key sequences
+        p.setVolume(0.5); a.requestActivate(); a.contentItem.forceActiveFocus()
+        wait(100)
+        keyClick(Qt.Key_Up, Qt.ControlModifier)
+        tryVerify(function () { return Math.abs(p.volume - 0.55) < 0.001 })
+        keyClick(Qt.Key_Down, Qt.ControlModifier)
+        tryVerify(function () { return Math.abs(p.volume - 0.5) < 0.001 })
+        keyClick(Qt.Key_M)
+        tryVerify(function () { return p.muted })
+        keyClick(Qt.Key_M)
+        tryVerify(function () { return !p.muted })
+    }
 
     function test_now_playing_toggle() {
         var a = app()

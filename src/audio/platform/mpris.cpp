@@ -2,6 +2,7 @@
 #include "mpris.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <algorithm>
 #include <cmath>
 
 namespace abp {
@@ -22,6 +23,12 @@ QString MprisPlayerAdaptor::playbackStatus() const
     }
 }
 double MprisPlayerAdaptor::rate() const { return s_->rate_; }
+double MprisPlayerAdaptor::volume() const { return s_->volume_; }
+void MprisPlayerAdaptor::setVolume(double v)
+{
+    if (std::isnan(v)) return;
+    emit s_->volumeRequested(std::clamp(v, 0.0, 1.0));   // the player echoes the new value via updateVolume()
+}
 qlonglong MprisPlayerAdaptor::position() const { return toUs(s_->positionSec_); }
 QVariantMap MprisPlayerAdaptor::metadata() const { return s_->buildMetadata(); }
 bool MprisPlayerAdaptor::canGoNext() const { return s_->canNext_; }
@@ -130,6 +137,13 @@ void MprisMediaSession::updatePlayback(PlaybackStatus s, double rate)
 }
 
 void MprisMediaSession::notifySeeked(double absSec) { emit player_->Seeked(toUs(absSec)); }
+
+void MprisMediaSession::updateVolume(double v)
+{
+    if (qFuzzyCompare(v + 1.0, volume_ + 1.0)) return;
+    volume_ = v;
+    propertiesChanged({{QStringLiteral("Volume"), volume_}});
+}
 
 void MprisMediaSession::setCapabilities(bool n, bool p)
 {

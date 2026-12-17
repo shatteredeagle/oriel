@@ -113,6 +113,8 @@ int main(int argc, char **argv)
         { "downloads-%1", "any", 1120, 740, { {"page","downloads"} }, {}, {}, {} },
         { "downloads-empty-light", "light", 1120, 740, { {"page","downloads"} }, {}, {}, {}, "", true },
         { "now-playing-%1", "any", 1120, 740, { {"page","nowplaying"} }, {}, {}, {} },
+        { "volume-popup-%1", "any", 1120, 740, { {"page","library"}, {"viewMode","grid"} }, {}, { {"volume", 0.6} }, {}, "volume" },
+        { "small-window-volume-%1", "any", 520, 760, { {"page","library"}, {"viewMode","grid"} }, {}, { {"volume", 0.6} }, {}, "volume" },
         { "settings-%1", "any", 1120, 1280, { {"page","settings"} }, {}, {}, {} },
         { "login", "light", 900, 640, { {"page","library"} },
           { {"loggedIn", false}, {"serverUrl", "https://abs.example.com"}, {"username", "reader"},

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "fakes.h"
 #include "playercontroller.h"
+#include <QAudio>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace abp;
@@ -359,6 +361,129 @@ private slots:
         pc->pause();
         QCOMPARE(be->of(BackendCall::Sync).last().id, QStringLiteral("sess-book2"));
         QCOMPARE(be->of(BackendCall::Sync).last().listened, 2.0);   // no carry-over
+    }
+
+    // ---- volume -----------------------------------------------------------
+
+    static double curve(double v)
+    {
+        return double(QAudio::convertVolume(float(v), QAudio::LogarithmicVolumeScale, QAudio::LinearVolumeScale));
+    }
+
+    void volumeDefaultsToFullAndIsClamped()
+    {
+        QCOMPARE(pc->volume(), 1.0);
+        QVERIFY(!pc->muted());
+        QSignalSpy spy(pc, &PlayerController::volumeChanged);
+        pc->setVolume(-0.5);
+        QCOMPARE(pc->volume(), 0.0);
+        QCOMPARE(out->volume, 0.0);
+        pc->setVolume(7);
+        QCOMPARE(pc->volume(), 1.0);
+        QCOMPARE(out->volume, 1.0);
+        QCOMPARE(spy.count(), 2);
+        pc->setVolume(1.0);                        // no change, no signal
+        QCOMPARE(spy.count(), 2);
+        pc->setVolume(qQNaN());
+        QCOMPARE(pc->volume(), 1.0);
+    }
+
+    void volumeUsesAPerceptualCurve()
+    {
+        pc->setVolume(0.5);
+        QCOMPARE(pc->volume(), 0.5);               // the slider stays linear
+        QVERIFY(qAbs(out->volume - curve(0.5)) < 1e-6);
+        QVERIFY(out->volume < 0.35 && out->volume > 0.15);   // mid-slider is well below half the gain
+        pc->setVolume(0.8);
+        QVERIFY(out->volume > curve(0.5));
+    }
+
+    void muteSilencesWithoutLosingTheVolume()
+    {
+        QSignalSpy spy(pc, &PlayerController::mutedChanged);
+        pc->setVolume(0.6);
+        pc->toggleMute();
+        QVERIFY(pc->muted());
+        QVERIFY(out->muted);
+        QCOMPARE(pc->volume(), 0.6);
+        QCOMPARE(spy.count(), 1);
+        pc->toggleMute();
+        QVERIFY(!pc->muted());
+        QVERIFY(!out->muted);
+        QCOMPARE(pc->volume(), 0.6);
+        QCOMPARE(spy.count(), 2);
+        // moving the volume up while muted unmutes (like every system mixer)
+        pc->setMuted(true);
+        pc->setVolume(0.7);
+        QVERIFY(!pc->muted());
+        QVERIFY(!out->muted);
+    }
+
+    void volumeAndMuteSurviveLoadingABook()
+    {
+        pc->setVolume(0.4);
+        pc->setMuted(true);
+        load(0);
+        QVERIFY(qAbs(out->volume - curve(0.4)) < 1e-6);
+        QVERIFY(out->muted);
+    }
+
+    void volumeAndMutePersist()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("s.ini"));
+        {
+            QSettings st(path, QSettings::IniFormat);
+            pc->setSettings(&st);
+            QCOMPARE(pc->volume(), 1.0);           // first run: full volume
+            pc->setVolume(0.35);
+            pc->setMuted(true);
+            st.sync();
+        }
+        cleanup();
+        build();
+        QSettings st(path, QSettings::IniFormat);
+        QSignalSpy vs(pc, &PlayerController::volumeChanged);
+        QSignalSpy ms(pc, &PlayerController::mutedChanged);
+        pc->setSettings(&st);
+        QCOMPARE(pc->volume(), 0.35);
+        QVERIFY(pc->muted());
+        QCOMPARE(vs.count(), 1);
+        QCOMPARE(ms.count(), 1);
+        QVERIFY(qAbs(out->volume - curve(0.35)) < 1e-6);   // pushed to the output right away
+        QVERIFY(out->muted);
+    }
+
+    void sleepFadeIsRelativeToTheUserVolume()
+    {
+        pc->setVolume(0.5);
+        const double base = curve(0.5);
+        load(0);
+        pc->startSleep(1);
+        run(30);
+        QVERIFY(qAbs(out->volume - base) < 1e-6);  // not fading yet
+        run(27);                                   // 3 s left of the 5 s fade: 0.6 of the user's gain
+        QVERIFY(qAbs(out->volume - base * 0.6) < 0.02);
+        QVERIFY(out->volume < base);
+        pc->setVolume(1.0);                        // user moves the slider mid-fade: still scaled
+        QVERIFY(out->volume > base * 0.5 && out->volume < 1.0);
+        pc->setVolume(0.5);
+        run(3);                                    // timer ran out and paused
+        QVERIFY(!pc->playing());
+        QCOMPARE(out->volume, base);               // exactly the user's volume again
+        QCOMPARE(pc->volume(), 0.5);
+    }
+
+    void sleepCancelRestoresTheUserVolume()
+    {
+        pc->setVolume(0.25);
+        const double base = curve(0.25);
+        load(0);
+        pc->startSleep(1);
+        run(58);
+        QVERIFY(out->volume < base);
+        pc->cancelSleep();
+        QCOMPARE(out->volume, base);
     }
 
     // ---- sleep timer ------------------------------------------------------

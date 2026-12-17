@@ -14,8 +14,8 @@ Audiobookshelf (ABS) is the server; we are a client over its HTTP API. Do not us
 Library list model `abp::LibraryModel` (QAbstractListModel), roles:
   bookId(string) title author narrator series(string, may be "") durationSec(double) coverUrl(url) progress(0..1) isFinished(bool) addedAt(int)
 Player controller `abp::PlayerController` (QObject, QML singleton-ish), properties (NOTIFY):
-  hasBook(bool) title author narrator coverUrl chapterTitle chapterIndex(int) chapterCount(int) positionSec(double) durationSec(double) chapterStartSec chapterEndSec rate(double) playing(bool) buffering(bool) sleepRemainingSec(int, 0=off)
-  invokables: loadBook(bookId) togglePlay() play() pause() seek(sec) skip(sec) setRate(r) nextChapter() prevChapter() seekToChapter(i) startSleep(minutes) startSleepEndOfChapter() cancelSleep()
+  hasBook(bool) title author narrator coverUrl chapterTitle chapterIndex(int) chapterCount(int) positionSec(double) durationSec(double) chapterStartSec chapterEndSec rate(double) volume(double 0..1, read/write, linear slider position) muted(bool, read/write) playing(bool) buffering(bool) sleepRemainingSec(int, 0=off)
+  invokables: loadBook(bookId) togglePlay() play() pause() seek(sec) skip(sec) setRate(r) setVolume(v) setMuted(m) toggleMute() nextChapter() prevChapter() seekToChapter(i) startSleep(minutes) startSleepEndOfChapter() cancelSleep()
   chapters: `abp::ChapterModel` roles title startSec endSec index
 Session/auth `abp::Session` (QObject): serverUrl, username, loggedIn, error, busy; invokables login(url,user,pass) logout(); restore() from OS keychain (QtKeychain) falling back to nothing (never plain text).
 API layer `abp::AbsClient` (no UI deps): async, signal-based. Endpoints used: POST /login, GET /ping, GET /api/libraries, GET /api/libraries/{id}/items, GET /api/items/{id}?expanded=1, GET /api/items/{id}/cover, POST /api/items/{id}/play (playback session), POST /api/session/{id}/sync, POST /api/session/{id}/close, GET /api/me (progress). Auth: `Authorization: Bearer <token>`. Stream URLs from the play response are relative to the server; add the token as the ABS docs describe.

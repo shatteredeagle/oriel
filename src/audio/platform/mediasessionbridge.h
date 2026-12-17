@@ -24,6 +24,7 @@ public:
 private:
     void pushMetadata();
     void pushPlayback();
+    void pushVolume();
     PlayerController *p_;
     IPlatformMediaSession *s_;
     std::function<QUrl(const QUrl &)> resolver_;

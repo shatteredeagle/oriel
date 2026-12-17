@@ -14,6 +14,7 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 - Sign in with server address, username and password; access token kept in the OS keychain through QtKeychain.
 - Library browsing as grid or list with covers, sort and filter, Authors and Series pages, Continue Listening, search, and a library switcher.
 - Playback with chapters, speed, skip, sleep timer, bookmarks (add, rename, delete) and keyboard shortcuts.
+- Volume control in the transport bar: a speaker button (muted, low, medium and high glyphs) opens a slider popup with a percentage and a mute toggle. Mouse wheel changes it by 5%; `M` mutes, `Ctrl+Up` / `Ctrl+Down` (Cmd on macOS) change it by 5%. The slider follows a perceptual curve, the level and mute state are remembered, the sleep-timer fade scales with it, and the MPRIS `Volume` property is writable.
 - Listening progress synced to the server every 15 seconds and on pause, seek and quit; resume from the server position.
 - OS media integration: MPRIS on Linux, Now Playing and remote commands on macOS, SMTC on Windows (Windows code never built or run).
 - Offline downloads with a cache-size setting (tested against a mock server only).

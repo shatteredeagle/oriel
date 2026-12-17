@@ -13,6 +13,7 @@ AppWindow {
     // Back to the demo state: used at start-up and by the render harness between scenes.
     function resetDemo() {
         closeMenus()
+        player.setMuted(false); player.setVolume(1)
         session.multiLibrary = false
         session.currentLibraryId = "books"
         clearFilter()

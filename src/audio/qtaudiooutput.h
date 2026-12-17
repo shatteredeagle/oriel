@@ -3,6 +3,7 @@
 // multi-file book is already decoded when the current one ends.
 #pragma once
 #include "audiooutput.h"
+#include <QList>
 #include <memory>
 
 class QMediaPlayer;
@@ -23,8 +24,11 @@ public:
     void seek(qint64 ms) override;
     void setRate(double rate) override;
     void setVolume(double linear) override;
+    void setMuted(bool muted) override;
     void stop() override;
     qint64 positionMs() const override;
+    // The two QAudioOutput sinks (current and standby player), for diagnostics and tests.
+    QList<QAudioOutput *> sinks() const;
 
 private:
     struct Slot;
@@ -39,6 +43,7 @@ private:
     int active_ = 0;
     double rate_ = 1.0;
     double volume_ = 1.0;
+    bool muted_ = false;
 };
 
 } // namespace abp

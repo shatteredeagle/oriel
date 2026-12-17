@@ -22,7 +22,10 @@ public:
     virtual void pause() = 0;
     virtual void seek(qint64 ms) = 0;            // within the current source
     virtual void setRate(double rate) = 0;       // pitch is preserved
-    virtual void setVolume(double linear) = 0;   // 0..1
+    // Final output gain, 0..1, already shaped by the caller (user volume curve times sleep-timer
+    // fade). The output applies it as is.
+    virtual void setVolume(double linear) = 0;
+    virtual void setMuted(bool muted) = 0;       // silences without touching the gain
     virtual void stop() = 0;                     // release the source
     virtual qint64 positionMs() const = 0;
 

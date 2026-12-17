@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "playercontroller.h"
 #include "api/abs_client.h"
+#include <QAudio>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QTimer>
@@ -67,6 +68,14 @@ void PlayerController::setSettings(QSettings *settings)
         out_->setRate(r);
         emit rateChanged();
     }
+    const double v = std::clamp(settings_->value(QStringLiteral("player/volume"), volume_).toDouble(), 0.0, 1.0);
+    const bool m = settings_->value(QStringLiteral("player/muted"), muted_).toBool();
+    const bool vc = !qFuzzyCompare(v + 1.0, volume_ + 1.0), mc = m != muted_;
+    volume_ = v;
+    muted_ = m;
+    applyOutputGain();
+    if (vc) emit volumeChanged();
+    if (mc) emit mutedChanged();
 }
 
 void PlayerController::setDefaultSleepMinutes(int m)
@@ -159,6 +168,7 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     wantPlay_ = opts_.autoPlayOnLoad;
     buffering_ = false;
     setFade(1.0);
+    applyOutputGain();
     out_->setRate(rate_);
 
     if (bookmarks_) bookmarks_->setBookId(session_.bookId);
@@ -239,6 +249,37 @@ void PlayerController::setRate(double r)
     if (settings_) settings_->setValue(QStringLiteral("player/rate"), r);
     emit rateChanged();
 }
+
+void PlayerController::setVolume(double v)
+{
+    if (std::isnan(v)) return;
+    v = std::clamp(v, 0.0, 1.0);
+    const bool unmute = muted_ && v > 0.0;
+    if (!qFuzzyCompare(v + 1.0, volume_ + 1.0)) {
+        volume_ = v;
+        if (settings_) settings_->setValue(QStringLiteral("player/volume"), v);
+        if (unmute) {
+            muted_ = false;
+            if (settings_) settings_->setValue(QStringLiteral("player/muted"), false);
+        }
+        applyOutputGain();
+        emit volumeChanged();
+        if (unmute) emit mutedChanged();
+    } else if (unmute) {
+        setMuted(false);
+    }
+}
+
+void PlayerController::setMuted(bool m)
+{
+    if (m == muted_) return;
+    muted_ = m;
+    if (settings_) settings_->setValue(QStringLiteral("player/muted"), m);
+    applyOutputGain();
+    emit mutedChanged();
+}
+
+void PlayerController::toggleMute() { setMuted(!muted_); }
 
 void PlayerController::nextChapter()
 {
@@ -488,7 +529,18 @@ void PlayerController::setFade(double f)
 {
     if (qFuzzyCompare(f, fade_)) return;
     fade_ = f;
-    if (out_) out_->setVolume(f);
+    applyOutputGain();
+}
+
+// The slider is a linear UI position; the output gets a perceptual (logarithmic) gain, scaled by
+// the sleep-timer fade so the fade is relative to the user's volume and ends exactly on it.
+void PlayerController::applyOutputGain()
+{
+    if (!out_) return;
+    const double curved = volume_ >= 1.0 ? 1.0
+        : double(QAudio::convertVolume(float(volume_), QAudio::LogarithmicVolumeScale, QAudio::LinearVolumeScale));
+    out_->setVolume(std::clamp(curved, 0.0, 1.0) * fade_);
+    out_->setMuted(muted_);
 }
 
 void PlayerController::setSleepRemaining(int v)

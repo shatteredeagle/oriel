@@ -45,6 +45,10 @@ class PlayerController : public QObject {
     Q_PROPERTY(double chapterStartSec READ chapterStartSec NOTIFY chapterChanged)
     Q_PROPERTY(double chapterEndSec READ chapterEndSec NOTIFY chapterChanged)
     Q_PROPERTY(double rate READ rate NOTIFY rateChanged)
+    // User volume, 0..1, a linear slider position. The output gets it through a perceptual
+    // (logarithmic) curve, so half the slider sounds about half as loud. Remembered in the settings.
+    Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
     Q_PROPERTY(bool buffering READ buffering NOTIFY bufferingChanged)
     Q_PROPERTY(int sleepRemainingSec READ sleepRemainingSec NOTIFY sleepChanged)
@@ -89,6 +93,8 @@ public:
     double chapterStartSec() const;
     double chapterEndSec() const;
     double rate() const { return rate_; }
+    double volume() const { return volume_; }
+    bool muted() const { return muted_; }
     bool playing() const { return wantPlay_; }
     bool buffering() const { return buffering_; }
     int sleepRemainingSec() const { return sleepRemaining_; }
@@ -103,7 +109,7 @@ public:
 
     // Bookmarks are served by the ABS client (GET/POST/PATCH/DELETE /api/me/item/{id}/bookmark).
     void setBookmarkClient(AbsClient *client);
-    // Remembers the playback rate and the sleep-timer default under "player/" (group of the given
+    // Remembers the playback rate, volume, mute flag and the sleep-timer default under "player/" (group of the given
     // QSettings, which must outlive the controller). Restores the saved rate right away.
     void setSettings(QSettings *settings);
 
@@ -117,6 +123,10 @@ public slots:
     Q_INVOKABLE void seek(double sec);
     Q_INVOKABLE void skip(double sec);
     Q_INVOKABLE void setRate(double r);
+    // Clamped to 0..1. Raising the volume above 0 while muted unmutes.
+    void setVolume(double v);
+    void setMuted(bool m);
+    Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void nextChapter();
     Q_INVOKABLE void prevChapter();
     Q_INVOKABLE void seekToChapter(int i);
@@ -138,6 +148,8 @@ signals:
     void positionChanged();
     void durationChanged();
     void rateChanged();
+    void volumeChanged();
+    void mutedChanged();
     void playingChanged();
     void bufferingChanged();
     void sleepChanged();
@@ -168,6 +180,7 @@ private:
     void updateChapter();
     void loadTrack(int idx, double offsetInTrackSec);
     void setFade(double f);
+    void applyOutputGain();                 // fade * curve(volume) and the mute flag, to the output
     void sleepTick();
     void finishSleep();
     void setSleepRemaining(int v);
@@ -192,6 +205,8 @@ private:
     int chapterIdx_ = 0;
     double positionSec_ = 0;
     double rate_ = 1.0;
+    double volume_ = 1.0;
+    bool muted_ = false;
     bool wantPlay_ = false;
     bool buffering_ = false;
     QString error_;

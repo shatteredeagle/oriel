@@ -13,6 +13,10 @@ Rectangle {
     property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     readonly property bool compact: width < 760
     signal openNowPlaying()
+    // The layout in use shows one of the two TransportExtras; the volume popup belongs to it.
+    readonly property var extras: compact ? narrowExtras : wideExtras
+    function openVolume() { extras.volumePopup.open() }
+    function closeVolume() { wideExtras.volumePopup.close(); narrowExtras.volumePopup.close() }
     color: Theme.window
     implicitHeight: compact ? narrow.implicitHeight + 16 : wide.implicitHeight + 20
     Accessible.role: Accessible.ToolBar
@@ -39,7 +43,7 @@ Rectangle {
             TransportControls { Layout.alignment: Qt.AlignHCenter; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
             Scrubber { Layout.fillWidth: true; Layout.maximumWidth: 720; Layout.alignment: Qt.AlignHCenter; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
         }
-        TransportExtras { Layout.preferredWidth: implicitWidth; player: root.player; sleepDefault: root.sleepDefault; rates: root.rates }
+        TransportExtras { id: wideExtras; Layout.preferredWidth: implicitWidth; player: root.player; sleepDefault: root.sleepDefault; rates: root.rates }
     }
 
     ColumnLayout {
@@ -60,7 +64,7 @@ Rectangle {
             Layout.fillWidth: true
             TransportControls { player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
             Item { Layout.fillWidth: true }
-            TransportExtras { player: root.player; sleepDefault: root.sleepDefault; rates: root.rates }
+            TransportExtras { id: narrowExtras; player: root.player; sleepDefault: root.sleepDefault; rates: root.rates }
         }
     }
 }

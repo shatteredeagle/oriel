@@ -8,7 +8,7 @@ Honest list as of the first integration. Verified items are in the README.
 - Real OS keychain restore, password sign-in against a real server (only an API key was used), self-signed TLS.
 - Downloads and offline playback against the real server (mock file server only).
 - macOS: media keys / Control Center, signing, notarization, a bundle running against a live server.
-- Multi-library switching on a real server (it has one library).
+- Volume control: the actual output level and mute on macOS and Windows, and MPRIS `Volume` from a real shell applet (tested over D-Bus only). The macOS and Windows media sessions do not show or set the volume.
 
 ## Missing or limited
 - Offline listening position is kept locally and never uploaded.

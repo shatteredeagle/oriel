@@ -32,6 +32,11 @@ Item {
         "download": { d: "M12 4 V15 M7 10.5 L12 15.5 L17 10.5 M5 20 H19" },
         "trash":    { d: "M5 7 H19 M9.5 7 V4.5 H14.5 V7 M7 7 L8 20 H16 L17 7 M10.5 11 V16 M13.5 11 V16" },
         "check":    { d: "M5 12.5 L10 17.5 L19 7" },
+        // speaker: body plus 0..3 sound waves (volume glyphs) or a cross (muted)
+        "vol-muted": { d: "M3.5 9.5 H7 L11.5 5.5 V18.5 L7 14.5 H3.5 Z M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5" },
+        "vol-low":   { d: "M3.5 9.5 H7 L11.5 5.5 V18.5 L7 14.5 H3.5 Z M14.8 9.5 A3.6 3.6 0 0 1 14.8 14.5" },
+        "vol-med":   { d: "M3.5 9.5 H7 L11.5 5.5 V18.5 L7 14.5 H3.5 Z M14.8 9.5 A3.6 3.6 0 0 1 14.8 14.5 M17.3 7.2 A7 7 0 0 1 17.3 16.8" },
+        "vol-high":  { d: "M3.5 9.5 H7 L11.5 5.5 V18.5 L7 14.5 H3.5 Z M14.8 9.5 A3.6 3.6 0 0 1 14.8 14.5 M17.3 7.2 A7 7 0 0 1 17.3 16.8 M19.8 5 A10 10 0 0 1 19.8 19" },
         "up":       { d: "M6 14.5 L12 8.5 L18 14.5" }
     })
     readonly property var def: defs[name] || { d: "" }

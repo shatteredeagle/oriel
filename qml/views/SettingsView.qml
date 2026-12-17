@@ -227,6 +227,8 @@ Rectangle {
                         { keys: qsTr("J  /  K"), what: qsTr("Skip back / forward") },
                         { keys: qsTr("Left  /  Right"), what: qsTr("Skip back / forward on the Now Playing page") },
                         { keys: qsTr("[  /  ]"), what: qsTr("Slower / faster") },
+                        { keys: qsTr("M"), what: qsTr("Mute or unmute") },
+                        { keys: "Ctrl+Up  /  Ctrl+Down", what: qsTr("Volume up / down") },
                         { keys: qsTr("P  /  N"), what: qsTr("Previous / next chapter") },
                         { keys: "Ctrl+B", what: qsTr("Add a bookmark at this spot") },
                         { keys: "Ctrl+T", what: qsTr("Start or cancel the sleep timer") },

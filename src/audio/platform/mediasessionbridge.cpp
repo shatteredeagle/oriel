@@ -17,6 +17,7 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
     connect(s_, &IPlatformMediaSession::previousRequested, p_, &PlayerController::prevChapter);
     connect(s_, &IPlatformMediaSession::seekRequested, p_, &PlayerController::seek);
     connect(s_, &IPlatformMediaSession::seekByRequested, p_, &PlayerController::skip);
+    connect(s_, &IPlatformMediaSession::volumeRequested, p_, &PlayerController::setVolume);
 
     // player -> OS
     connect(p_, &PlayerController::metadataChanged, this, &MediaSessionBridge::pushMetadata);
@@ -25,6 +26,8 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
     connect(p_, &PlayerController::hasBookChanged, this, &MediaSessionBridge::pushPlayback);
     connect(p_, &PlayerController::playingChanged, this, &MediaSessionBridge::pushPlayback);
     connect(p_, &PlayerController::rateChanged, this, &MediaSessionBridge::pushPlayback);
+    connect(p_, &PlayerController::volumeChanged, this, &MediaSessionBridge::pushVolume);
+    connect(p_, &PlayerController::mutedChanged, this, &MediaSessionBridge::pushVolume);
     connect(p_, &PlayerController::positionChanged, this, [this] { s_->updatePosition(p_->positionSec()); });
     connect(p_, &PlayerController::seeked, this, [this](double sec) {
         s_->updatePosition(sec);
@@ -32,7 +35,10 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
     });
     pushMetadata();
     pushPlayback();
+    pushVolume();
 }
+
+void MediaSessionBridge::pushVolume() { s_->updateVolume(p_->muted() ? 0.0 : p_->volume()); }
 
 void MediaSessionBridge::setArtUrlResolver(std::function<QUrl(const QUrl &)> r)
 {

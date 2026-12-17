@@ -144,6 +144,25 @@ private slots:
         QCOMPARE(prop(QStringLiteral("Rate")).toDouble(), 1.5);
     }
 
+    void volumeIsPublishedAndWritable()
+    {
+        pc->setVolume(0.4);
+        QCOMPARE(prop(QStringLiteral("Volume")).toDouble(), 0.4);
+        pc->setMuted(true);
+        QCOMPARE(prop(QStringLiteral("Volume")).toDouble(), 0.0);   // muted reads as 0
+        pc->setMuted(false);
+        // a shell applet sets Volume through org.freedesktop.DBus.Properties.Set
+        call(QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"),
+             {QStringLiteral("org.mpris.MediaPlayer2.Player"), QStringLiteral("Volume"),
+              QVariant::fromValue(QDBusVariant(0.75))});
+        QCOMPARE(pc->volume(), 0.75);
+        QCOMPARE(prop(QStringLiteral("Volume")).toDouble(), 0.75);
+        call(QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"),
+             {QStringLiteral("org.mpris.MediaPlayer2.Player"), QStringLiteral("Volume"),
+              QVariant::fromValue(QDBusVariant(3.0))});
+        QCOMPARE(pc->volume(), 1.0);               // clamped
+    }
+
     void stoppedWhenBookClosed()
     {
         pc->stop();

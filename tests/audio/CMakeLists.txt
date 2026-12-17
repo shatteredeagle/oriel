@@ -24,6 +24,7 @@ endfunction()
 
 abp_audio_test(tst_player)
 abp_audio_test(tst_qtoutput)
+abp_audio_test(tst_qtvolume)
 if(TARGET Qt6::DBus AND TARGET abp_audio)
     get_target_property(_libs abp_audio INTERFACE_LINK_LIBRARIES)
     if(_libs MATCHES "DBus")

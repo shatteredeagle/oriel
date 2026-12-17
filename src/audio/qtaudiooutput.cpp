@@ -115,6 +115,7 @@ void QtAudioOutput::setSource(const QUrl &url, qint64 startMs)
         s.pendingStart = startMs > 0 ? startMs : -1;
         s.player.setPlaybackRate(rate_);
         s.sink.setVolume(float(volume_));
+        s.sink.setMuted(muted_);
         s.wantPlay = false;
         if (startMs > 0) s.player.setPosition(startMs);
         s.pendingStart = -1;
@@ -129,6 +130,7 @@ void QtAudioOutput::setSource(const QUrl &url, qint64 startMs)
     s.pendingStart = startMs > 0 ? startMs : -1;
     s.player.setPlaybackRate(rate_);
     s.sink.setVolume(float(volume_));
+    s.sink.setMuted(muted_);
     s.player.setSource(url);
 }
 
@@ -177,6 +179,12 @@ void QtAudioOutput::setVolume(double linear)
     for (auto &s : slots_) s->sink.setVolume(float(linear));
 }
 
+void QtAudioOutput::setMuted(bool muted)
+{
+    muted_ = muted;
+    for (auto &s : slots_) s->sink.setMuted(muted);
+}
+
 void QtAudioOutput::stop()
 {
     for (auto &s : slots_) {
@@ -188,6 +196,8 @@ void QtAudioOutput::stop()
         s->pendingStart = -1;
     }
 }
+
+QList<QAudioOutput *> QtAudioOutput::sinks() const { return {&slots_[0]->sink, &slots_[1]->sink}; }
 
 qint64 QtAudioOutput::positionMs() const { return active().player.position(); }
 

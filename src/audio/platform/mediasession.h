@@ -46,6 +46,8 @@ public:
     // The player jumped (not normal playback): tell the OS (MPRIS Seeked).
     virtual void notifySeeked(double absSec) = 0;
     virtual void setCapabilities(bool canGoNext, bool canGoPrevious) = 0;
+    // Effective volume 0..1 (0 while muted), for OSes that show it (MPRIS Volume). Optional.
+    virtual void updateVolume(double) {}
 
 signals:
     void playRequested();
@@ -56,6 +58,7 @@ signals:
     void previousRequested();   // previous chapter
     void seekRequested(double absSec);
     void seekByRequested(double deltaSec);
+    void volumeRequested(double volume);   // 0..1, e.g. MPRIS Volume set by a shell applet
 };
 
 // nullptr when this platform has no implementation (see header comment).

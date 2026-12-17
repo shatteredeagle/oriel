@@ -22,6 +22,8 @@ QtObject {
     property double chapterStartSec: 0
     property double chapterEndSec: 0
     property double rate: 1.0
+    property double volume: 1.0            // 0..1 slider position
+    property bool muted: false
     property bool playing: false
     property bool buffering: false
     property int sleepRemainingSec: 0
@@ -71,6 +73,14 @@ QtObject {
     function seek(sec) { positionSec = Math.max(0, Math.min(durationSec, sec)); updateChapter() }
     function skip(sec) { seek(positionSec + sec) }
     function setRate(r) { rate = r }
+    function setVolume(v) {
+        if (isNaN(v)) return
+        v = Math.max(0, Math.min(1, v))
+        volume = v
+        if (v > 0) muted = false      // raising the volume unmutes, like the real player
+    }
+    function setMuted(m) { muted = m }
+    function toggleMute() { muted = !muted }
     function nextChapter() { seekToChapter(Math.min(chapterCount - 1, chapterIndex + 1)) }
     function prevChapter() {
         // like most players: first press restarts the chapter, second goes back

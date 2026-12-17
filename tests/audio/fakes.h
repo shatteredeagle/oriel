@@ -49,6 +49,7 @@ public:
     void seek(qint64 ms) override { posMs = ms; seeks.append(ms); }
     void setRate(double r) override { rate = r; }
     void setVolume(double v) override { volume = v; }
+    void setMuted(bool m) override { muted = m; }
     void stop() override
     {
         playing = false; url.clear(); stopped = true;
@@ -74,7 +75,7 @@ public:
 
     QUrl url;
     qint64 posMs = 0;
-    bool playing = false, stopped = false;
+    bool playing = false, stopped = false, muted = false;
     bool zeroOnReset = false;   // report position 0 on stop() / setSource(), like the real output
     double rate = 1.0, volume = 1.0;
     QHash<QUrl, qint64> durations;

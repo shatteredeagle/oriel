@@ -46,7 +46,7 @@ class MprisPlayerAdaptor : public QDBusAbstractAdaptor {
     Q_PROPERTY(double Rate READ rate)
     Q_PROPERTY(double MinimumRate READ minRate)
     Q_PROPERTY(double MaximumRate READ maxRate)
-    Q_PROPERTY(double Volume READ volume)
+    Q_PROPERTY(double Volume READ volume WRITE setVolume)
     Q_PROPERTY(qlonglong Position READ position)
     Q_PROPERTY(QVariantMap Metadata READ metadata)
     Q_PROPERTY(bool CanGoNext READ canGoNext)
@@ -63,7 +63,8 @@ public:
     double rate() const;
     double minRate() const { return 0.5; }
     double maxRate() const { return 3.0; }
-    double volume() const { return 1.0; }
+    double volume() const;
+    void setVolume(double v);
     qlonglong position() const;
     QVariantMap metadata() const;
     bool canGoNext() const;
@@ -102,6 +103,7 @@ public:
     void updatePosition(double absSec) override { positionSec_ = absSec; }
     void notifySeeked(double absSec) override;
     void setCapabilities(bool canGoNext, bool canGoPrevious) override;
+    void updateVolume(double v) override;
 
     QString serviceName() const { return service_; }
     static QDBusObjectPath trackPath() { return QDBusObjectPath(QStringLiteral("/org/oriel/track/current")); }
@@ -116,6 +118,7 @@ private:
     MediaMetadata meta_;
     PlaybackStatus status_ = PlaybackStatus::Stopped;
     double rate_ = 1.0;
+    double volume_ = 1.0;
     double positionSec_ = 0;
     bool canNext_ = false, canPrev_ = false;
     MprisPlayerAdaptor *player_ = nullptr;
