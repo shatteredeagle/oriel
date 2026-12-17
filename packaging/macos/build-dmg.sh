@@ -45,7 +45,9 @@ done
 for f in LICENSE THIRD-PARTY-NOTICES.md LICENSES; do
   [[ -e "$contents/Resources/licenses/$f" ]] || { echo "ERROR: $f missing from Resources/licenses" >&2; exit 1; }
 done
-REQUIRE_FFMPEG="${REQUIRE_FFMPEG:-1}" "$root/packaging/check-ffmpeg-license.sh" "$app"
+# macOS plays audio through AVFoundation (Qt's darwin media plugin), so no FFmpeg is bundled: its absence is fine,
+# a bundled GPL/nonfree FFmpeg is not. (Set REQUIRE_FFMPEG=1 to demand one, e.g. for a Qt build using the ffmpeg backend.)
+REQUIRE_FFMPEG="${REQUIRE_FFMPEG:-0}" "$root/packaging/check-ffmpeg-license.sh" "$app"
 # macdeployqt may write the build machine's qml dir into Resources/qt.conf (QmlImports); the app must not
 # reference it. The QML module is compiled into the executable (qrc:/qt/qml/OrielUi), Qt's own qml dir is
 # found relative to the bundle.
