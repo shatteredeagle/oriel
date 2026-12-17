@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "id": "kid1",
+      "addedAt": 100,
+      "mediaType": "book",
+      "media": {
+        "duration": 1800,
+        "metadata": {
+          "title": "Pip and Posy",
+          "authorName": "Axel Scheffler",
+          "narratorName": "N",
+          "seriesName": "",
+          "description": ""
+        }
+      }
+    },
+    {
+      "id": "kid2",
+      "addedAt": 200,
+      "mediaType": "book",
+      "media": {
+        "duration": 1200,
+        "metadata": {
+          "title": "Gruffalo",
+          "authorName": "Julia Donaldson, Axel Scheffler",
+          "narratorName": "N",
+          "seriesName": "Gruffalo #1",
+          "description": ""
+        }
+      }
+    }
+  ],
+  "total": 2
+}

@@ -1,0 +1,545 @@
+// SPDX-License-Identifier: MIT
+#include "playercontroller.h"
+#include "api/abs_client.h"
+#include <QRegularExpression>
+#include <QScopedValueRollback>
+#include <QTimer>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace abp {
+
+static qint64 steadyMs()
+{
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+PlayerController::PlayerController(IPlaybackBackend *backend, IAudioOutput *output,
+                                   QObject *parent)
+    : PlayerController(backend, output, Options{}, parent)
+{
+}
+
+PlayerController::PlayerController(IPlaybackBackend *backend, IAudioOutput *output,
+                                   const Options &opts, QObject *parent)
+    : QObject(parent), backend_(backend), out_(output), opts_(opts),
+      chapterModel_(new ChapterModel(this))
+{
+    if (!opts_.clock) opts_.clock = steadyMs;
+    lastTickMs_ = lastSyncMs_ = opts_.clock();
+
+    connect(backend_, &IPlaybackBackend::sessionStarted, this, &PlayerController::onSessionStarted);
+    connect(backend_, &IPlaybackBackend::sessionFailed, this, &PlayerController::onSessionFailed);
+    connect(out_, &IAudioOutput::positionChanged, this, &PlayerController::onOutputPosition);
+    connect(out_, &IAudioOutput::finished, this, &PlayerController::onOutputFinished);
+    connect(out_, &IAudioOutput::errorOccurred, this, &PlayerController::onOutputError);
+    connect(out_, &IAudioOutput::bufferingChanged, this, &PlayerController::onOutputBuffering);
+
+    if (opts_.tickIntervalMs > 0) {
+        timer_ = new QTimer(this);
+        timer_->setInterval(opts_.tickIntervalMs);
+        connect(timer_, &QTimer::timeout, this, &PlayerController::tick);
+        timer_->start();
+    }
+}
+
+PlayerController::~PlayerController() { shutdown(); }
+
+QAbstractItemModel *PlayerController::chapters() const { return chapterModel_; }
+
+void PlayerController::setBookmarkClient(AbsClient *client)
+{
+    if (bookmarks_) return;
+    bookmarks_ = new BookmarkModel(client, this);
+    if (hasSession_) bookmarks_->setBookId(session_.bookId);
+}
+
+void PlayerController::setSettings(QSettings *settings)
+{
+    settings_ = settings;
+    if (!settings_) return;
+    defaultSleepMinutes_ = std::clamp(settings_->value(QStringLiteral("player/sleepMinutes"), defaultSleepMinutes_).toInt(), 1, 600);
+    const double r = std::clamp(settings_->value(QStringLiteral("player/rate"), rate_).toDouble(), 0.5, 3.0);
+    if (!qFuzzyCompare(r, rate_)) {
+        rate_ = r;
+        out_->setRate(r);
+        emit rateChanged();
+    }
+}
+
+void PlayerController::setDefaultSleepMinutes(int m)
+{
+    m = std::clamp(m, 1, 600);
+    if (m == defaultSleepMinutes_) return;
+    defaultSleepMinutes_ = m;
+    if (settings_) settings_->setValue(QStringLiteral("player/sleepMinutes"), m);
+    emit defaultSleepMinutesChanged();
+}
+
+void PlayerController::addBookmark()
+{
+    if (!hasSession_ || !bookmarks_) return;
+    const qint64 s = qint64(positionSec_);
+    const QString t = QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+    const QString ch = chapterTitle();
+    bookmarks_->add(ch.isEmpty() ? QString() : QStringLiteral("%1, %2").arg(ch, t), positionSec_);
+}
+
+void PlayerController::removeBookmark(int row) { if (bookmarks_) bookmarks_->remove(row); }
+void PlayerController::renameBookmark(int row, const QString &title) { if (bookmarks_) bookmarks_->rename(row, title); }
+
+QString PlayerController::chapterTitle() const
+{
+    return hasSession_ && chapterIdx_ < chapters_.size() ? chapters_[chapterIdx_].title : QString();
+}
+double PlayerController::chapterStartSec() const
+{
+    return hasSession_ && chapterIdx_ < chapters_.size() ? chapters_[chapterIdx_].startSec : 0;
+}
+double PlayerController::chapterEndSec() const
+{
+    return hasSession_ && chapterIdx_ < chapters_.size() ? chapters_[chapterIdx_].endSec : 0;
+}
+
+// ---- loading -------------------------------------------------------------
+
+void PlayerController::loadBook(const QString &bookId)
+{
+    if (!backend_) return;
+    if (hasSession_) shutdown();   // closes the previous session with its final position
+    setError({});
+    pendingBookId_ = bookId;
+    emit loadingChanged();
+    backend_->startSession(bookId);
+}
+
+void PlayerController::onSessionStarted(const PlaybackSession &s)
+{
+    if (pendingBookId_.isEmpty() || s.bookId != pendingBookId_) {
+        // Superseded or cancelled request: do not leave a dangling server session.
+        if (backend_ && !s.sessionId.isEmpty()) backend_->closeSession(s.sessionId, s.startSec, 0);
+        return;
+    }
+    pendingBookId_.clear();
+    emit loadingChanged();
+
+    PlaybackSession ns = s;
+    std::sort(ns.tracks.begin(), ns.tracks.end(),
+              [](const AudioTrack &a, const AudioTrack &b) { return a.startOffsetSec < b.startOffsetSec; });
+    if (ns.tracks.isEmpty()) {
+        setError(tr("This book has no audio files."));
+        if (backend_) backend_->closeSession(ns.sessionId, 0, 0);
+        return;
+    }
+    if (ns.durationSec <= 0)
+        ns.durationSec = ns.tracks.last().startOffsetSec + ns.tracks.last().durationSec;
+
+    QVector<Chapter> ch = ns.chapters;
+    std::sort(ch.begin(), ch.end(), [](const Chapter &a, const Chapter &b) { return a.startSec < b.startSec; });
+    if (ch.isEmpty()) ch.append(Chapter{0, ns.title, 0, ns.durationSec});
+    for (int i = 0; i < ch.size(); ++i) {
+        ch[i].index = i;
+        const double next = i + 1 < ch.size() ? ch[i + 1].startSec : ns.durationSec;
+        if (ch[i].endSec <= ch[i].startSec || ch[i].endSec > next) ch[i].endSec = next;
+    }
+
+    session_ = ns;
+    chapters_ = ch;
+    chapterModel_->setChapters(chapters_);
+    hasSession_ = true;
+    listenedSec_ = 0;
+    lastTickMs_ = lastSyncMs_ = opts_.clock();
+    positionSec_ = std::clamp(ns.startSec, 0.0, ns.durationSec);
+    lastEmitPos_ = -1;
+    preloadedTrack_ = -1;
+    trackIdx_ = trackIndexFor(positionSec_);
+    chapterIdx_ = chapterIndexFor(positionSec_);
+    wantPlay_ = opts_.autoPlayOnLoad;
+    buffering_ = false;
+    setFade(1.0);
+    out_->setRate(rate_);
+
+    if (bookmarks_) bookmarks_->setBookId(session_.bookId);
+    emit bookIdChanged();
+    emit hasBookChanged();
+    emit metadataChanged();
+    emit durationChanged();
+    emit chaptersChanged();
+    emit chapterChanged();
+    emit positionChanged();
+    emit playingChanged();
+
+    loadTrack(trackIdx_, positionSec_ - session_.tracks[trackIdx_].startOffsetSec);
+    if (wantPlay_) out_->play();
+}
+
+void PlayerController::onSessionFailed(const QString &bookId, const QString &err)
+{
+    if (bookId != pendingBookId_) return;
+    pendingBookId_.clear();
+    emit loadingChanged();
+    setError(sanitize(err));
+}
+
+void PlayerController::loadTrack(int idx, double offsetInTrackSec)
+{
+    trackIdx_ = idx;
+    preloadedTrack_ = -1;
+    // Replacing the source makes a real output report "position 0" on the spot; that is not the book position.
+    QScopedValueRollback<bool> quiet(ignoreOutputPos_, true);
+    out_->setSource(session_.tracks[idx].url, qint64(std::llround(offsetInTrackSec * 1000.0)));
+}
+
+// ---- transport -----------------------------------------------------------
+
+void PlayerController::play()
+{
+    if (!hasSession_ || wantPlay_) return;
+    accrue();
+    setError({});
+    lastSyncMs_ = opts_.clock();
+    // Restarting a finished book starts from the top.
+    if (positionSec_ >= session_.durationSec - 0.5) jumpTo(0, true);
+    setPlaying(true);
+    out_->play();
+}
+
+void PlayerController::pause()
+{
+    if (!hasSession_ || !wantPlay_) return;
+    accrue();
+    setPlaying(false);
+    out_->pause();
+    sync(false);
+}
+
+void PlayerController::togglePlay() { wantPlay_ ? pause() : play(); }
+
+void PlayerController::seek(double sec)
+{
+    if (!hasSession_) return;
+    jumpTo(sec, true);
+    sync(false);
+}
+
+void PlayerController::skip(double sec)
+{
+    if (hasSession_) seek(positionSec_ + sec);
+}
+
+void PlayerController::setRate(double r)
+{
+    r = std::clamp(r, 0.5, 3.0);
+    if (qFuzzyCompare(r, rate_)) return;
+    accrue();
+    rate_ = r;
+    out_->setRate(r);
+    if (settings_) settings_->setValue(QStringLiteral("player/rate"), r);
+    emit rateChanged();
+}
+
+void PlayerController::nextChapter()
+{
+    if (hasSession_ && chapterIdx_ + 1 < chapters_.size()) seekToChapter(chapterIdx_ + 1);
+}
+
+void PlayerController::prevChapter()
+{
+    if (!hasSession_) return;
+    if (positionSec_ - chapters_[chapterIdx_].startSec > opts_.prevChapterRestartSec || chapterIdx_ == 0)
+        seekToChapter(chapterIdx_);
+    else
+        seekToChapter(chapterIdx_ - 1);
+}
+
+void PlayerController::seekToChapter(int i)
+{
+    if (hasSession_ && i >= 0 && i < chapters_.size()) seek(chapters_[i].startSec);
+}
+
+void PlayerController::stop() { shutdown(); }
+
+void PlayerController::shutdown()
+{
+    pendingBookId_.clear();
+    if (!hasSession_) return;
+    accrue();
+    wantPlay_ = false;
+    if (out_) out_->pause();
+    sync(true);   // before the output is torn down: stopping it reports position 0
+    if (out_) {
+        QScopedValueRollback<bool> quiet(ignoreOutputPos_, true);
+        out_->stop();
+    }
+    resetState();
+}
+
+void PlayerController::resetState()
+{
+    hasSession_ = false;
+    session_ = {};
+    chapters_.clear();
+    chapterModel_->setChapters({});
+    positionSec_ = 0;
+    chapterIdx_ = 0;
+    trackIdx_ = 0;
+    buffering_ = false;
+    sleepMode_ = SleepOff;
+    sleepLeftSec_ = 0;
+    sleepRemaining_ = 0;
+    fade_ = 1.0;
+    if (bookmarks_) bookmarks_->setBookId({});
+    emit bookIdChanged();
+    emit hasBookChanged();
+    emit metadataChanged();
+    emit durationChanged();
+    emit chaptersChanged();
+    emit chapterChanged();
+    emit positionChanged();
+    emit playingChanged();
+    emit bufferingChanged();
+    emit sleepChanged();
+}
+
+void PlayerController::setPlaying(bool on)
+{
+    if (wantPlay_ == on) return;
+    wantPlay_ = on;
+    emit playingChanged();
+}
+
+void PlayerController::setError(const QString &e)
+{
+    if (error_ == e) return;
+    error_ = e;
+    emit errorChanged();
+}
+
+int PlayerController::trackIndexFor(double sec) const
+{
+    int idx = 0;
+    for (int i = 0; i < session_.tracks.size(); ++i)
+        if (session_.tracks[i].startOffsetSec <= sec + 1e-6) idx = i;
+    return idx;
+}
+
+int PlayerController::chapterIndexFor(double sec) const
+{
+    int idx = 0;
+    for (int i = 0; i < chapters_.size(); ++i)
+        if (chapters_[i].startSec <= sec + 1e-6) idx = i;
+    return idx;
+}
+
+void PlayerController::updateChapter()
+{
+    const int ci = chapterIndexFor(positionSec_);
+    if (ci != chapterIdx_) {
+        chapterIdx_ = ci;
+        emit chapterChanged();
+    }
+}
+
+void PlayerController::jumpTo(double sec, bool emitSeeked)
+{
+    if (std::isnan(sec)) return;   // a NaN from QML would poison the position and llround() it
+    accrue();
+    sec = std::clamp(sec, 0.0, session_.durationSec);
+    positionSec_ = sec;
+    const int ti = trackIndexFor(sec);
+    const double off = sec - session_.tracks[ti].startOffsetSec;
+    if (ti != trackIdx_) {
+        loadTrack(ti, off);
+        if (wantPlay_) out_->play();
+    } else {
+        out_->seek(qint64(std::llround(off * 1000.0)));
+    }
+    updateChapter();
+    lastEmitPos_ = sec;
+    emit positionChanged();
+    if (emitSeeked) emit seeked(sec);
+    sleepTick();
+}
+
+// ---- output events -------------------------------------------------------
+
+void PlayerController::onOutputPosition(qint64 ms)
+{
+    if (!hasSession_ || ignoreOutputPos_) return;
+    positionSec_ = session_.tracks[trackIdx_].startOffsetSec + ms / 1000.0;
+    updateChapter();
+    if (lastEmitPos_ < 0 || std::abs(positionSec_ - lastEmitPos_) >= 0.2) {
+        lastEmitPos_ = positionSec_;
+        emit positionChanged();
+    }
+    const int next = trackIdx_ + 1;
+    if (next < session_.tracks.size() && preloadedTrack_ != next) {
+        const double trackEnd = session_.tracks[trackIdx_].startOffsetSec + session_.tracks[trackIdx_].durationSec;
+        if (trackEnd - positionSec_ <= opts_.preloadLeadSec) {
+            preloadedTrack_ = next;
+            out_->preload(session_.tracks[next].url);
+        }
+    }
+    sleepTick();
+}
+
+void PlayerController::onOutputFinished()
+{
+    if (!hasSession_) return;
+    if (trackIdx_ + 1 < session_.tracks.size()) {
+        const int next = trackIdx_ + 1;
+        positionSec_ = session_.tracks[next].startOffsetSec;
+        loadTrack(next, 0);
+        if (wantPlay_) out_->play();
+        updateChapter();
+        emit positionChanged();
+        return;
+    }
+    accrue();
+    positionSec_ = session_.durationSec;
+    updateChapter();
+    emit positionChanged();
+    setPlaying(false);
+    sync(false);
+    emit bookFinished();
+}
+
+void PlayerController::onOutputError(const QString &msg)
+{
+    if (!hasSession_) return;
+    accrue();
+    setError(sanitize(msg));
+    setPlaying(false);
+    sync(false);
+}
+
+void PlayerController::onOutputBuffering(bool b)
+{
+    if (buffering_ == b) return;
+    accrue();
+    buffering_ = b;
+    emit bufferingChanged();
+}
+
+// ---- accounting and sync -------------------------------------------------
+
+// Fold the wall time since the last call into listened_ (only while really
+// playing) and the minutes sleep countdown (always, like a kitchen timer).
+void PlayerController::accrue()
+{
+    const qint64 now = opts_.clock();
+    // A suspend/resume or stalled loop must not credit hours of listening.
+    const double dt = std::clamp<qint64>(now - lastTickMs_, 0, 5000) / 1000.0;
+    lastTickMs_ = now;
+    if (hasSession_ && wantPlay_ && !buffering_) listenedSec_ += dt;
+    if (sleepMode_ == SleepMinutes) sleepLeftSec_ -= dt;
+}
+
+void PlayerController::sync(bool close)
+{
+    if (!hasSession_ || !backend_) return;
+    accrue();
+    const double listened = listenedSec_;
+    listenedSec_ = 0;
+    lastSyncMs_ = opts_.clock();
+    if (close) backend_->closeSession(session_.sessionId, positionSec_, listened);
+    else backend_->syncSession(session_.sessionId, positionSec_, listened);
+}
+
+void PlayerController::tick()
+{
+    accrue();
+    sleepTick();
+    if (hasSession_ && wantPlay_ && opts_.clock() - lastSyncMs_ >= opts_.syncIntervalMs) sync(false);
+}
+
+// ---- sleep timer ---------------------------------------------------------
+
+void PlayerController::startSleep(int minutes)
+{
+    if (!hasSession_ || minutes <= 0) return;
+    setDefaultSleepMinutes(minutes);
+    accrue();
+    sleepMode_ = SleepMinutes;
+    sleepLeftSec_ = minutes * 60.0;
+    sleepTick();
+}
+
+void PlayerController::startSleepEndOfChapter()
+{
+    if (!hasSession_) return;
+    accrue();
+    sleepMode_ = SleepChapter;
+    sleepChapter_ = chapterIdx_;
+    sleepTick();
+}
+
+void PlayerController::cancelSleep()
+{
+    if (sleepMode_ == SleepOff) return;
+    sleepMode_ = SleepOff;
+    setFade(1.0);
+    setSleepRemaining(0);
+}
+
+void PlayerController::setFade(double f)
+{
+    if (qFuzzyCompare(f, fade_)) return;
+    fade_ = f;
+    if (out_) out_->setVolume(f);
+}
+
+void PlayerController::setSleepRemaining(int v)
+{
+    if (v == sleepRemaining_) return;
+    sleepRemaining_ = v;
+    emit sleepChanged();
+}
+
+// Recompute remaining time, apply the fade, and pause when it runs out.
+void PlayerController::sleepTick()
+{
+    if (sleepMode_ == SleepOff || !hasSession_) return;
+    double left;
+    if (sleepMode_ == SleepMinutes) {
+        left = sleepLeftSec_;
+    } else if (chapterIdx_ > sleepChapter_) {
+        left = 0;   // overshot the boundary between two position updates
+    } else {
+        left = (chapters_[sleepChapter_].endSec - positionSec_) / rate_;
+    }
+    if (left <= 0.0) {
+        finishSleep();
+        return;
+    }
+    setSleepRemaining(int(std::ceil(left)));
+    setFade(opts_.fadeSec > 0 && left < opts_.fadeSec ? std::max(0.0, left / opts_.fadeSec) : 1.0);
+}
+
+void PlayerController::finishSleep()
+{
+    sleepMode_ = SleepOff;
+    sleepLeftSec_ = 0;
+    if (wantPlay_) {
+        accrue();
+        setPlaying(false);
+        out_->pause();
+        sync(false);
+    }
+    setFade(1.0);   // audible again when the user presses play
+    setSleepRemaining(0);
+}
+
+QString PlayerController::sanitize(const QString &msg)
+{
+    // Stream urls carry the auth token in the query string: never surface it.
+    QString m = msg;
+    m.replace(QRegularExpression(QStringLiteral("(\\w+://[^\\s?\"')]*)\\?[^\\s\"')]*")), QStringLiteral("\\1"));
+    m.replace(QRegularExpression(QStringLiteral("Bearer\\s+\\S+"), QRegularExpression::CaseInsensitiveOption),
+              QStringLiteral("Bearer <redacted>"));
+    return m;
+}
+
+} // namespace abp

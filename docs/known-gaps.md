@@ -1,0 +1,30 @@
+# Known gaps
+
+Honest list as of the first integration. Verified items are in the README.
+
+## Unverified
+- Windows: nothing built or run (SMTC media session, NSIS installer, build-windows.ps1). The test machine was gated off.
+- Real keyboard and media-key use, real screen reader, and clicking through the UI (the pages render with real data; behaviour is tested through controllers and mock UI tests).
+- Real OS keychain restore, password sign-in against a real server (only an API key was used), self-signed TLS.
+- Downloads and offline playback against the real server (mock file server only).
+- macOS: media keys / Control Center, signing, notarization, a bundle running against a live server.
+- Multi-library switching on a real server (it has one library).
+
+## Missing or limited
+- Offline listening position is kept locally and never uploaded.
+- A book downloaded but never played online starts offline as one chapter (no chapter list stored).
+- Failed downloads never retry automatically.
+- Library, Authors and Series covers load straight from the server URL (token in the URL); only MPRIS and Now Playing use the on-disk cover cache.
+- Stream URLs carry `?token=`. libav logging is lowered on Unix to keep it out of stderr; not done on Windows.
+- No opt-in for self-signed certificates; no warning when signing in over plain http.
+- `AppWindow.openBook()` applies the default speed after every load, overriding the remembered last speed.
+- Sidebar highlights Library while Now Playing is open.
+- SortSeries ignores the series filter when ordering inside a filtered multi-series book.
+- A stale position event after a track switch may briefly map to the new track (not reproduced).
+- The server session stays open after a book finishes until quit.
+- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but there is no automatic re-open of an expired session (404) or revoked token (401), and the user is not told.
+
+## Release blockers
+- Final icon is still placeholder artwork. Bundle id `org.oriel.client` is the chosen id.
+- Licence texts and source offer are not wired into the installer, dmg or AppImage.
+- Code signing on all platforms.

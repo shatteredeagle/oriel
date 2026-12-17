@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project intends to follow [Semantic Versioning](https://semver.org/) once it has releases.
+
+Release tooling (`scripts/release-notes.sh`) looks for a section named after the version, for example `## 0.1.0`. Rename `[Unreleased]` to the version when tagging.
+
+## [Unreleased]
+
+First development state. No release has been made. Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built. Builds are unsigned.
+
+### Added
+
+- Native Qt 6 / QML desktop client for Audiobookshelf servers (unofficial, MIT).
+- Sign in with server address, username and password; access token kept in the OS keychain through QtKeychain.
+- Library browsing as grid or list with covers, sort and filter, Authors and Series pages, Continue Listening, search, and a library switcher.
+- Playback with chapters, speed, skip, sleep timer, bookmarks (add, rename, delete) and keyboard shortcuts.
+- Listening progress synced to the server every 15 seconds and on pause, seek and quit; resume from the server position.
+- OS media integration: MPRIS on Linux, Now Playing and remote commands on macOS, SMTC on Windows (Windows code never built or run).
+- Offline downloads with a cache-size setting (tested against a mock server only).
+- Portable mode (`oriel.portable`), light and dark themes following the system.
+- Packaging scripts for AppImage, dmg and Windows installer/zip (only the macOS dmg script has been run).
+- Test suites for the API client, models, session, player, audio output, MPRIS, macOS media session, downloads and an end-to-end flow, all against fixtures and mock servers.
+
+### Known limits
+
+See [docs/known-gaps.md](docs/known-gaps.md): password sign-in, real keychain restore, downloads and self-signed TLS are unverified against a real server; offline listening position is not uploaded; no signing or notarization; placeholder icon.

@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+// The playback backend the player talks to: AbsClient, plus offline playback.
+//
+// Online: starts the server session, then swaps the track urls for the downloaded files when the
+// book is fully downloaded (DownloadManager::resolveOffline), so playback never touches the network
+// while progress still syncs. Server unreachable: a downloaded book still starts, from the files
+// alone, as a session with an "offline:" id. Its position is remembered locally and its sync/close
+// calls stay local (nothing is sent to the server for it).
+#pragma once
+#include "api/abs_client.h"
+#include "downloads/download_manager.h"
+#include <QPointer>
+#include <QSettings>
+
+namespace abp {
+
+class OfflineBackend : public IPlaybackBackend {
+    Q_OBJECT
+public:
+    // `settings` (optional, must outlive this) keeps the local resume position of offline sessions.
+    OfflineBackend(AbsClient *client, DownloadManager *downloads, QSettings *settings, QObject *parent = nullptr);
+
+    void startSession(const QString &bookId) override;
+    void syncSession(const QString &sessionId, double currentSec, double listenedSec) override;
+    void closeSession(const QString &sessionId, double currentSec, double listenedSec) override;
+
+    // Close requests sent to the server that have not been answered yet (the app waits for them on exit).
+    int pendingCloses() const { return m_pendingCloses; }
+    static bool isOfflineId(const QString &sessionId) { return sessionId.startsWith(QLatin1String("offline:")); }
+
+private:
+    void onStarted(const PlaybackSession &s);
+    void onFailed(const QString &bookId, const QString &error);
+    QString chaptersFile(const QString &bookId) const;
+    void saveChapters(const PlaybackSession &s) const;
+    QVector<Chapter> loadChapters(const QString &bookId) const;
+
+    QPointer<AbsClient> m_client;
+    QPointer<DownloadManager> m_dl;
+    QSettings *m_settings;
+    int m_pendingCloses = 0;
+};
+
+} // namespace abp

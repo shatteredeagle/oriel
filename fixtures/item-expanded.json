@@ -1,0 +1,92 @@
+{
+  "id": "li_fixture_threefile",
+  "libraryId": "850bfee2-177f-57f1-a7aa-2a41c8bc833c",
+  "mediaType": "book",
+  "addedAt": 1742332253394,
+  "media": {
+    "id": "bk1",
+    "metadata": {
+      "title": "The Fixture Book",
+      "authorName": "Ada Example",
+      "narratorName": "Ben Reader",
+      "seriesName": "Test Series #2",
+      "description": "A book that exists only in tests."
+    },
+    "duration": 8400.75,
+    "chapters": [
+      {
+        "id": 0,
+        "start": 0,
+        "end": 1800,
+        "title": "Opening Credits"
+      },
+      {
+        "id": 1,
+        "start": 1800,
+        "end": 5000,
+        "title": "Chapter 1"
+      },
+      {
+        "id": 2,
+        "start": 5000,
+        "end": 8400.75,
+        "title": "Chapter 2"
+      }
+    ],
+    "tracks": [
+      {
+        "index": 1,
+        "startOffset": 0,
+        "duration": 3600.5,
+        "title": "Part 1.mp3",
+        "contentUrl": "/api/items/li_fixture_threefile/file/ino1",
+        "mimeType": "audio/mpeg",
+        "metadata": {
+          "filename": "Part 1.mp3"
+        }
+      },
+      {
+        "index": 2,
+        "startOffset": 3600.5,
+        "duration": 3000.25,
+        "title": "Part 2.mp3",
+        "contentUrl": "/api/items/li_fixture_threefile/file/ino2",
+        "mimeType": "audio/mpeg",
+        "metadata": {
+          "filename": "Part 2.mp3"
+        }
+      },
+      {
+        "index": 3,
+        "startOffset": 6600.75,
+        "duration": 1800.0,
+        "title": "Part 3.mp3",
+        "contentUrl": "/api/items/li_fixture_threefile/file/ino3",
+        "mimeType": "audio/mpeg",
+        "metadata": {
+          "filename": "Part 3.mp3"
+        }
+      }
+    ],
+    "audioFiles": [
+      {
+        "index": 1,
+        "ino": "ino1",
+        "duration": 3600.5,
+        "mimeType": "audio/mpeg"
+      },
+      {
+        "index": 2,
+        "ino": "ino2",
+        "duration": 3000.25,
+        "mimeType": "audio/mpeg"
+      },
+      {
+        "index": 3,
+        "ino": "ino3",
+        "duration": 1800.0,
+        "mimeType": "audio/mpeg"
+      }
+    ]
+  }
+}

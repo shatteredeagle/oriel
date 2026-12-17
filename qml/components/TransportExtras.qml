@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "Fmt.js" as Fmt
+
+// Speed, sleep timer, chapter menu.
+RowLayout {
+    id: root
+    property QtObject player
+    property int sleepDefault: 30         // minutes, 0 = end of chapter
+    property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+    spacing: 2
+
+    function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
+
+    ToolButton {
+        id: speed
+        text: root.rateText(root.player.rate)
+        font.features: { "tnum": 1 }
+        implicitWidth: 52; implicitHeight: 36
+        Accessible.name: qsTr("Playback speed %1").arg(text)
+        ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Playback speed ([ and ])")
+        onClicked: speedMenu.popup(0, -speedMenu.implicitHeight - 4)
+        Menu {
+            id: speedMenu
+            Repeater {
+                model: root.rates
+                MenuItem {
+                    required property real modelData
+                    text: root.rateText(modelData)
+                    checkable: true
+                    checked: Math.abs(root.player.rate - modelData) < 0.001
+                    onTriggered: root.player.setRate(modelData)
+                }
+            }
+        }
+    }
+    ToolButton {
+        id: sleep
+        implicitHeight: 36
+        implicitWidth: sleepRow.implicitWidth + 16
+        checked: root.player.sleepRemainingSec > 0
+        Accessible.name: root.player.sleepRemainingSec > 0
+                         ? qsTr("Sleep timer, %1 left").arg(Fmt.clock(root.player.sleepRemainingSec))
+                         : qsTr("Sleep timer")
+        ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Sleep timer (Ctrl+T)")
+        onClicked: sleepMenu.popup(0, -sleepMenu.implicitHeight - 4)
+        contentItem: Row {
+            id: sleepRow
+            spacing: 6
+            Glyph {
+                name: "moon"; width: 18; height: 18
+                color: sleep.checked ? sleep.palette.highlight : sleep.palette.buttonText
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Label {
+                visible: root.player.sleepRemainingSec > 0
+                text: Fmt.clock(root.player.sleepRemainingSec)
+                color: sleep.palette.highlight
+                font.features: { "tnum": 1 }
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+        Menu {
+            id: sleepMenu
+            Repeater {
+                model: [15, 30, 45, 60]
+                MenuItem {
+                    required property int modelData
+                    text: root.sleepDefault === modelData ? qsTr("%1 minutes (default)").arg(modelData) : qsTr("%1 minutes").arg(modelData)
+                    onTriggered: root.player.startSleep(modelData)
+                }
+            }
+            MenuItem { text: root.sleepDefault === 0 ? qsTr("End of chapter (default)") : qsTr("End of chapter"); onTriggered: root.player.startSleepEndOfChapter() }
+            MenuSeparator {}
+            MenuItem {
+                text: qsTr("Turn off")
+                enabled: root.player.sleepRemainingSec > 0
+                onTriggered: root.player.cancelSleep()
+            }
+        }
+    }
+    GlyphButton {
+        id: chapterBtn
+        glyph: "chapters"; glyphSize: 18
+        tip: qsTr("Chapters")
+        enabled: root.player.chapterCount > 0
+        onClicked: chapterPopup.opened ? chapterPopup.close() : chapterPopup.open()
+        ChapterPopup {
+            id: chapterPopup
+            player: root.player
+            x: chapterBtn.width - width
+            y: -height - 6
+        }
+    }
+}

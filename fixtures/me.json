@@ -1,0 +1,37 @@
+{
+  "id": "usr_fixture",
+  "username": "alice",
+  "type": "user",
+  "token": "FIXTURE.token.not-a-real-secret",
+  "mediaProgress": [
+    {
+      "id": "mp1",
+      "libraryItemId": "dc203264-9cec-5164-95fb-ee1df9462ecd",
+      "episodeId": null,
+      "duration": 89304.7,
+      "progress": 0.25,
+      "currentTime": 22326.175,
+      "isFinished": false,
+      "lastUpdate": 1742400000000
+    },
+    {
+      "id": "mp2",
+      "libraryItemId": "20ac5f47-67cf-57ce-b1b2-7ddeacc8f85a",
+      "episodeId": null,
+      "duration": 57281.9,
+      "progress": 1,
+      "currentTime": 57281.9,
+      "isFinished": true,
+      "lastUpdate": 1742400000000
+    },
+    {
+      "id": "mp3",
+      "libraryItemId": "li_pod",
+      "episodeId": "ep_1",
+      "duration": 100,
+      "progress": 0.5,
+      "currentTime": 50,
+      "isFinished": false
+    }
+  ]
+}

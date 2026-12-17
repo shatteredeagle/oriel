@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Builds dist/oriel-<version>-macos-<arch>.dmg (unsigned unless MACOS_SIGN_IDENTITY is set).
+# Usage: packaging/macos/build-dmg.sh [version]
+# Needs: Xcode command line tools, cmake, ninja, Qt 6 for macOS (QT_ROOT=/path/to/Qt/6.x/macos, or
+# Homebrew qt on PATH).
+# Verified on Apple Silicon with Homebrew Qt 6.12 + qtkeychain (QT_ROOT=/opt/homebrew): builds, bundles, ad-hoc signs, makes the dmg.
+# Signing with a Developer ID: MACOS_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" (see docs/build-macos.md).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"; cd "$root"
+version="${1:-$(sed -n 's/^project(oriel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)}"; version="${version#v}"
+arch="$(uname -m)"; jobs="${JOBS:-4}"
+[[ -z "${QT_ROOT:-}" && -d /opt/homebrew/opt/qt ]] && QT_ROOT=/opt/homebrew   # Homebrew default
+[[ -n "${QT_ROOT:-}" ]] && export CMAKE_PREFIX_PATH="$QT_ROOT" PATH="$QT_ROOT/bin:$PATH"
+
+# .icns from the 1024 px PNG
+iconset="$root/build/oriel.iconset"; rm -rf "$iconset"; mkdir -p "$iconset"
+src="$root/packaging/icons/oriel-1024.png"
+for s in 16 32 128 256 512; do
+  sips -z $s $s "$src" --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) "$src" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$root/packaging/macos/oriel.icns"
+
+cmake --preset macos-release -DABP_VERSION="$version"
+cmake --build build/macos-release -j"$jobs"
+app="$root/build/macos-release/oriel.app"
+
+macdeployqt "$app" -qmldir="$root/qml" ${MACOS_SIGN_IDENTITY:+-codesign="$MACOS_SIGN_IDENTITY"}
+# Homebrew's split Qt leaves plugins whose frameworks are not in the bundle (QtPdf comes from qtwebengine,
+# the virtual keyboard is not used). macdeployqt reports "Cannot resolve rpath" and the plugin would then load
+# a second copy of QtCore from /opt/homebrew at run time. Drop every plugin or qml module that needs a
+# framework we did not bundle.
+contents="$app/Contents"
+find "$contents/PlugIns" "$contents/Resources/qml" -name '*.dylib' 2>/dev/null | while read -r f; do
+  [[ -e "$f" ]] || continue   # dangling symlink into a plugin dir we already pruned; deleted below
+  for dep in $(otool -L "$f" | awk 'NR>1 && $1 ~ /^@rpath\// {print $1}'); do
+    name="${dep#@rpath/}"
+    if [[ ! -e "$contents/Frameworks/$name" && ! -e "$contents/Frameworks/$(basename "$name")" ]]; then
+      echo "removing $f (needs unbundled $name)"; rm -f "$f"; break
+    fi
+  done
+done
+# Licence texts come from CMake (Resources/licenses); refuse a GPL/nonfree FFmpeg (Homebrew's is --enable-gpl).
+for f in LICENSE THIRD-PARTY-NOTICES.md LICENSES; do
+  [[ -e "$contents/Resources/licenses/$f" ]] || { echo "ERROR: $f missing from Resources/licenses" >&2; exit 1; }
+done
+REQUIRE_FFMPEG="${REQUIRE_FFMPEG:-1}" "$root/packaging/check-ffmpeg-license.sh" "$app"
+# macdeployqt may write the build machine's qml dir into Resources/qt.conf (QmlImports); the app must not
+# reference it. The QML module is compiled into the executable (qrc:/qt/qml/OrielUi), Qt's own qml dir is
+# found relative to the bundle.
+if [[ -f "$contents/Resources/qt.conf" ]]; then
+  sed -i '' '/^QmlImports/d' "$contents/Resources/qt.conf"
+  if grep -E '^[A-Za-z]+ *= */' "$contents/Resources/qt.conf"; then echo "ERROR: qt.conf has absolute paths" >&2; exit 1; fi
+fi
+# Dangling symlinks (macdeployqt copies qml module symlinks whose targets were removed above) break
+# 'codesign --verify --deep --strict'.
+find "$app" -type l | while read -r l; do
+  [[ -e "$l" ]] || { echo "removing dangling symlink $l"; rm -f "$l"; }
+done
+if otool -L "$contents/MacOS/oriel" | grep -q /opt/homebrew; then echo "ERROR: executable links Homebrew" >&2; exit 1; fi
+
+# Signing is the LAST thing that touches the bundle: any file removed or edited afterwards breaks the seal.
+if [[ -z "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  codesign --force --deep --sign - "$app"      # ad-hoc: required for arm64 to launch at all
+  codesign --verify --deep --strict --verbose=2 "$app"
+else
+  # macdeployqt signs every nested binary but without hardened runtime or our entitlements;
+  # re-sign the whole bundle with both (needed for notarization).
+  codesign --force --deep --timestamp --options runtime \
+    --entitlements "$root/packaging/macos/entitlements.plist" --sign "$MACOS_SIGN_IDENTITY" "$app"
+  codesign --verify --deep --strict --verbose=2 "$app"
+fi
+
+mkdir -p dist; dmg="dist/oriel-$version-macos-$arch.dmg"; rm -f "$dmg"
+stage="$root/build/dmg-stage"; rm -rf "$stage"; mkdir -p "$stage"
+cp -R "$app" "$stage/"; cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.md" "$stage/"; ln -s /Applications "$stage/Applications"
+hdiutil create -volname "Oriel $version" -srcfolder "$stage" -ov -format UDZO "$dmg"
+ls -la dist
+if [[ "${SKIP_SMOKE:-0}" != 1 ]]; then
+  "$root/packaging/macos/smoke-test.sh" "$stage/oriel.app"
+fi

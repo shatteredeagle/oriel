@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MIT
+// Tiny HTTP/1.1 server on 127.0.0.1 that plays the part of Audiobookshelf using fixtures/.
+#pragma once
+#include <QDir>
+#include <QFile>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QList>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QUrl>
+
+struct SeenRequest {
+    QByteArray method, path, body;
+    QMap<QByteArray, QByteArray> headers;   // lower-case names
+    QJsonObject json() const { return QJsonDocument::fromJson(body).object(); }
+};
+
+class MockAbs : public QObject {
+public:
+    static constexpr const char *kToken = "FIXTURE.token.not-a-real-secret";
+    static constexpr const char *kPassword = "secret";
+
+    explicit MockAbs(QObject *parent = nullptr) : QObject(parent)
+    {
+        connect(&m_srv, &QTcpServer::newConnection, this, [this] {
+            while (auto *s = m_srv.nextPendingConnection()) {
+                connect(s, &QTcpSocket::readyRead, this, [this, s] { onData(s); });
+                connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        m_srv.listen(QHostAddress::LocalHost, 0);
+    }
+    QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_srv.serverPort())); }
+    QList<SeenRequest> seen;
+    int forceStatus = 0;           // when set, every request gets this status with a plain-text body
+    QByteArray forceBody = "Boom";
+    bool htmlOnError = false;
+
+    SeenRequest last() const { return seen.last(); }
+    int count(const QByteArray &method, const QByteArray &pathPrefix) const
+    {
+        int n = 0;
+        for (const auto &r : seen)
+            n += r.method == method && r.path.startsWith(pathPrefix);
+        return n;
+    }
+
+private:
+    static QByteArray fixture(const char *name)
+    {
+        QFile f(QDir(QStringLiteral(ABP_FIXTURES_DIR)).filePath(QString::fromLatin1(name)));
+        if (!f.open(QIODevice::ReadOnly))
+            qFatal("missing fixture %s", name);
+        return f.readAll();
+    }
+    void onData(QTcpSocket *s)
+    {
+        QByteArray &buf = m_bufs[s];
+        buf += s->readAll();
+        const int hdrEnd = buf.indexOf("\r\n\r\n");
+        if (hdrEnd < 0)
+            return;
+        const QList<QByteArray> lines = buf.left(hdrEnd).split('\n');
+        SeenRequest r;
+        const QList<QByteArray> rl = lines.first().trimmed().split(' ');
+        r.method = rl.value(0);
+        r.path = rl.value(1);
+        int len = 0;
+        for (int i = 1; i < lines.size(); ++i) {
+            const int c = lines[i].indexOf(':');
+            if (c > 0)
+                r.headers.insert(lines[i].left(c).trimmed().toLower(), lines[i].mid(c + 1).trimmed());
+        }
+        len = r.headers.value("content-length").toInt();
+        if (buf.size() < hdrEnd + 4 + len)
+            return;
+        r.body = buf.mid(hdrEnd + 4, len);
+        buf.clear();
+        seen.append(r);
+        reply(s, r);
+    }
+    static void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json")
+    {
+        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: " + type
+                 + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        s->disconnectFromHost();
+    }
+    void reply(QTcpSocket *s, const SeenRequest &r)
+    {
+        if (forceStatus) {
+            send(s, forceStatus, htmlOnError ? QByteArray("<html>nginx</html>") : forceBody, htmlOnError ? "text/html" : "text/plain");
+            return;
+        }
+        const QByteArray path = r.path.split('?').first();
+        if (path == "/ping")
+            return send(s, 200, fixture("ping.json"));
+        if (path == "/login") {
+            const QJsonObject b = r.json();
+            if (r.method == "POST" && b.value("username").toString() == "alice" && b.value("password").toString() == kPassword)
+                return send(s, 200, fixture("login-ok.json"));
+            return send(s, 401, "Invalid username or password", "text/plain");
+        }
+        if (r.headers.value("authorization") != QByteArray("Bearer ") + kToken)
+            return send(s, 401, "Unauthorized", "text/plain");
+        if (path == "/api/me") {
+            QJsonObject me = QJsonDocument::fromJson(fixture("me.json")).object();
+            me.insert("bookmarks", bookmarks);
+            return send(s, 200, QJsonDocument(me).toJson());
+        }
+        if (path.startsWith("/api/me/item/") && path.contains("/bookmark"))
+            return bookmarkRoute(s, r, path);
+        if (r.method == "DELETE" && path.startsWith("/api/me/progress/")) {
+            deletedProgress = QString::fromLatin1(path.mid(17));
+            return send(s, 200, "OK", "text/plain");
+        }
+        if (path.startsWith("/api/items/") && path.endsWith("/cover"))
+            return send(s, 200, coverBytes, "image/webp");
+        if (path == "/api/libraries")
+            return send(s, 200, fixture(multiLib ? "libraries-multi.json" : "libraries.json"));
+        if (path == "/api/libraries/lib2/items")
+            return send(s, 200, fixture("library-items-2.json"));
+        if (path.startsWith("/api/libraries/") && path.endsWith("/items"))
+            return send(s, 200, fixture("library-items.json"));
+        if (path == "/api/items/li_fixture_threefile")
+            return send(s, 200, fixture(legacy ? "item-expanded-legacy.json" : "item-expanded.json"));
+        if (path == "/api/items/li_fixture_threefile/play")
+            return send(s, 200, fixture("play-session.json"));
+        if (path.startsWith("/api/session/") && (path.endsWith("/sync") || path.endsWith("/close")))
+            return send(s, 200, "OK", "text/plain");
+        send(s, 404, "Not Found", "text/plain");
+    }
+    void bookmarkRoute(QTcpSocket *s, const SeenRequest &r, const QByteArray &path)
+    {
+        const QByteArray tail = path.mid(path.indexOf("/bookmark") + 9);   // "" or "/<time>"
+        const QString id = QString::fromLatin1(path.mid(13, path.indexOf("/bookmark") - 13));
+        const QJsonObject b = r.json();
+        auto timeOf = [](const QJsonValue &v) { return v.toDouble(-1); };
+        if (r.method == "POST" || r.method == "PATCH") {
+            QJsonObject nb{{"libraryItemId", id}, {"time", b.value("time")}, {"title", b.value("title")}, {"createdAt", 1742400000000.0}};
+            QJsonArray out;
+            bool found = false;
+            for (const auto &v : bookmarks) {
+                const QJsonObject o = v.toObject();
+                if (o.value("libraryItemId").toString() == id && timeOf(o.value("time")) == timeOf(b.value("time"))) {
+                    found = true;
+                    out.append(r.method == "PATCH" ? nb : o);
+                } else {
+                    out.append(o);
+                }
+            }
+            if (!found && r.method == "POST")
+                out.append(nb);
+            if (!found && r.method == "PATCH")
+                return send(s, 404, "Not Found", "text/plain");
+            bookmarks = out;
+            return send(s, 200, QJsonDocument(nb).toJson());
+        }
+        if (r.method == "DELETE") {
+            QJsonArray out;
+            for (const auto &v : bookmarks) {
+                const QJsonObject o = v.toObject();
+                if (!(o.value("libraryItemId").toString() == id && QByteArray::number(qint64(o.value("time").toDouble())) == tail.mid(1)))
+                    out.append(o);
+            }
+            bookmarks = out;
+            return send(s, 200, "OK", "text/plain");
+        }
+        send(s, 404, "Not Found", "text/plain");
+    }
+public:
+    bool legacy = false;
+    bool multiLib = false;
+    QJsonArray bookmarks;
+    QString deletedProgress;
+    QByteArray coverBytes = "RIFF....WEBPfake-cover-bytes";
+private:
+    QTcpServer m_srv;
+    QHash<QTcpSocket *, QByteArray> m_bufs;
+};

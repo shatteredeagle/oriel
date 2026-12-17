@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "group_model.h"
+#include "types.h"
+#include <QAbstractListModel>
+#include <QVector>
+
+namespace abp {
+
+// Filterable, sortable list of books. Search/sort/filter are properties so QML binds to them directly.
+class LibraryModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY searchTextChanged)
+    Q_PROPERTY(SortKey sortKey READ sortKey WRITE setSortKey NOTIFY sortKeyChanged)
+    Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY sortDescendingChanged)
+    // QML-friendly sorting: sortKeyName is one of sortKeys ("title","author","series","added","progress","duration"),
+    // sortOrder is Qt.AscendingOrder / Qt.DescendingOrder. They alias sortKey / sortDescending.
+    Q_PROPERTY(QString sortKeyName READ sortKeyName WRITE setSortKeyName NOTIFY sortKeyChanged)
+    Q_PROPERTY(Qt::SortOrder sortOrder READ sortOrder WRITE setSortOrder NOTIFY sortDescendingChanged)
+    Q_PROPERTY(QStringList sortKeys READ sortKeys CONSTANT)
+    // Grouping data (derived from the loaded books) and filters that narrow the view to one series/author.
+    Q_PROPERTY(abp::GroupModel *seriesGroups READ seriesGroups CONSTANT)
+    Q_PROPERTY(abp::GroupModel *authorGroups READ authorGroups CONSTANT)
+    Q_PROPERTY(QString seriesFilter READ seriesFilter WRITE setSeriesFilter NOTIFY groupFilterChanged)
+    Q_PROPERTY(QString authorFilter READ authorFilter WRITE setAuthorFilter NOTIFY groupFilterChanged)
+    Q_PROPERTY(Filter filter READ filter WRITE setFilter NOTIFY filterChanged)
+    Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
+public:
+    enum Roles {
+        BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, NarratorRole, SeriesRole,
+        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole
+    };
+    enum SortKey { SortTitle, SortAuthor, SortSeries, SortAdded, SortProgress, SortDuration };
+    Q_ENUM(SortKey)
+    enum Filter { FilterAll, FilterInProgress, FilterNotStarted, FilterFinished };
+    Q_ENUM(Filter)
+
+    explicit LibraryModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void setBooks(const QVector<BookSummary> &books);
+    // Live progress update (e.g. from the player); keeps current view order stable unless sorting by progress.
+    Q_INVOKABLE void updateProgress(const QString &bookId, double progress, bool finished);
+    Q_INVOKABLE int indexOfBook(const QString &bookId) const;   // row in the current view, -1 if hidden/unknown
+    int totalCount() const { return m_all.size(); }
+
+    QString searchText() const { return m_search; }
+    void setSearchText(const QString &s);
+    SortKey sortKey() const { return m_sortKey; }
+    void setSortKey(SortKey k);
+    bool sortDescending() const { return m_desc; }
+    void setSortDescending(bool d);
+    QString sortKeyName() const;
+    void setSortKeyName(const QString &name);
+    Qt::SortOrder sortOrder() const { return m_desc ? Qt::DescendingOrder : Qt::AscendingOrder; }
+    void setSortOrder(Qt::SortOrder o) { setSortDescending(o == Qt::DescendingOrder); }
+    QStringList sortKeys() const;
+    GroupModel *seriesGroups() const { return m_series; }
+    GroupModel *authorGroups() const { return m_authors; }
+    QString seriesFilter() const { return m_seriesFilter; }
+    void setSeriesFilter(const QString &s);
+    QString authorFilter() const { return m_authorFilter; }
+    void setAuthorFilter(const QString &s);
+    Filter filter() const { return m_filter; }
+    void setFilter(Filter f);
+
+signals:
+    void searchTextChanged();
+    void sortKeyChanged();
+    void sortDescendingChanged();
+    void filterChanged();
+    void groupFilterChanged();
+    void countChanged();
+
+private:
+    void rebuild();
+    bool accepts(const BookSummary &b) const;
+
+    QVector<BookSummary> m_all;
+    QVector<int> m_view;    // indices into m_all
+    QString m_search;
+    SortKey m_sortKey = SortTitle;
+    bool m_desc = false;
+    Filter m_filter = FilterAll;
+    QString m_seriesFilter, m_authorFilter;
+    GroupModel *m_series, *m_authors;
+};
+
+} // namespace abp

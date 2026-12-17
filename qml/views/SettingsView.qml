@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+import "../components/Fmt.js" as Fmt
+
+// Settings page. Preferences live in `prefs` (components/Prefs.qml); the
+// account comes from `session`; storage numbers from the optional `downloads`.
+Rectangle {
+    id: root
+    property QtObject session
+    property QtObject player
+    property QtObject prefs
+    property QtObject downloads
+    color: Theme.base
+    Accessible.role: Accessible.Pane
+    Accessible.name: qsTr("Settings")
+
+    readonly property bool narrow: width < 560
+    // THIRD-PARTY-NOTICES.md is compiled in as qrc:/legal/THIRD-PARTY-NOTICES.md (top-level CMakeLists.txt).
+    property string noticesText: ""
+    function loadNotices() {
+        if (noticesText.length) return
+        let text = ""
+        try {
+            const xhr = new XMLHttpRequest()
+            xhr.open("GET", "qrc:/legal/THIRD-PARTY-NOTICES.md", false)
+            xhr.send()
+            text = xhr.responseText
+        } catch (e) { }
+        noticesText = text.length ? text
+            : qsTr("The third-party notices are not bundled in this build. See THIRD-PARTY-NOTICES.md in the source repository.")
+    }
+    readonly property string mitText: qsTr("MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.")
+
+    function sizeText(bytes) {
+        if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + " GB"
+        return Math.round(bytes / 1048576) + " MB"
+    }
+    function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
+
+    ScrollView {
+        anchors.fill: parent
+        contentWidth: availableWidth
+        ColumnLayout {
+            id: col
+            width: Math.min(580, root.width - 48)
+            x: Math.max(24, (root.width - width) / 2)
+            spacing: 10
+
+            component Section: ColumnLayout {
+                property alias title: heading.text
+                Layout.fillWidth: true
+                Layout.topMargin: 14
+                spacing: 12
+                Label {
+                    id: heading
+                    Layout.fillWidth: true
+                    font.bold: true
+                    color: Theme.secondaryText
+                    font.pointSize: Theme.smallPt
+                    Accessible.role: Accessible.Heading
+                }
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.separator; Layout.topMargin: -6 }
+            }
+            // label on the left (right aligned, like a native form), control on the right
+            component FormRow: GridLayout {
+                id: r
+                property string label
+                default property alias content: holder.data
+                Layout.fillWidth: true
+                columns: root.narrow ? 1 : 2
+                columnSpacing: 16
+                rowSpacing: 4
+                Label {
+                    Layout.preferredWidth: root.narrow ? -1 : 150
+                    Layout.alignment: Qt.AlignTop | (root.narrow ? Qt.AlignLeft : Qt.AlignRight)
+                    Layout.topMargin: 6
+                    text: r.label
+                    color: Theme.secondaryText
+                    horizontalAlignment: root.narrow ? Text.AlignLeft : Text.AlignRight
+                    visible: r.label.length > 0 || !root.narrow
+                    Accessible.ignored: true
+                }
+                ColumnLayout { id: holder; Layout.fillWidth: true; spacing: 6 }
+            }
+            component Note: Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+            }
+
+            Item { Layout.preferredHeight: 6 }
+            // ------------------------------------------------------ account
+            Section { title: qsTr("Account") }
+            FormRow {
+                label: qsTr("Server")
+                Label { Layout.fillWidth: true; Layout.topMargin: 6; text: root.session.serverUrl; elide: Text.ElideMiddle }
+            }
+            FormRow {
+                label: qsTr("Signed in as")
+                Label { Layout.topMargin: 6; text: root.session.username }
+            }
+            FormRow {
+                label: ""
+                Button {
+                    text: qsTr("Sign Out…")
+                    onClicked: signOut.open()
+                    Accessible.name: qsTr("Sign out")
+                }
+            }
+            Dialog {
+                id: signOut
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                modal: true
+                title: qsTr("Sign out of %1?").arg(root.session.serverUrl.replace(/^https?:\/\//, ""))
+                standardButtons: Dialog.Cancel | Dialog.Ok
+                onAccepted: root.session.logout()
+                Label { width: 320; wrapMode: Text.Wrap; text: qsTr("Your listening progress is already on the server. Downloaded books stay on this device.") }
+            }
+
+            // ----------------------------------------------------- playback
+            Section { title: qsTr("Playback") }
+            FormRow {
+                label: qsTr("Default speed")
+                ComboBox {
+                    model: root.prefs.rates.map(function (r) { return root.rateText(r) })
+                    currentIndex: root.prefs.nearestRate(root.prefs.defaultRate)
+                    onActivated: i => root.prefs.defaultRate = root.prefs.rates[i]
+                    Accessible.name: qsTr("Default playback speed")
+                }
+                Note { text: qsTr("Used when you open a book from the library.") }
+            }
+            FormRow {
+                label: qsTr("Skip back")
+                ComboBox {
+                    model: root.prefs.skipChoices.map(function (s) { return qsTr("%1 seconds").arg(s) })
+                    currentIndex: Math.max(0, root.prefs.skipChoices.indexOf(root.prefs.skipBack))
+                    onActivated: i => root.prefs.skipBack = root.prefs.skipChoices[i]
+                    Accessible.name: qsTr("Skip back interval")
+                }
+            }
+            FormRow {
+                label: qsTr("Skip forward")
+                ComboBox {
+                    model: root.prefs.skipChoices.map(function (s) { return qsTr("%1 seconds").arg(s) })
+                    currentIndex: Math.max(0, root.prefs.skipChoices.indexOf(root.prefs.skipForward))
+                    onActivated: i => root.prefs.skipForward = root.prefs.skipChoices[i]
+                    Accessible.name: qsTr("Skip forward interval")
+                }
+            }
+            FormRow {
+                label: qsTr("Sleep timer")
+                ComboBox {
+                    model: root.prefs.sleepChoices.map(function (m) { return m === 0 ? qsTr("End of chapter") : qsTr("%1 minutes").arg(m) })
+                    currentIndex: Math.max(0, root.prefs.sleepChoices.indexOf(root.prefs.sleepMinutes))
+                    onActivated: i => root.prefs.sleepMinutes = root.prefs.sleepChoices[i]
+                    Accessible.name: qsTr("Default sleep timer")
+                }
+                Note { text: qsTr("What Ctrl+T starts. The sleep menu in the playback bar offers the others.") }
+            }
+            FormRow {
+                label: qsTr("Progress")
+                Note { Layout.topMargin: 6; text: qsTr("Synced to your server every 15 seconds while playing, and on pause and seek.") }
+            }
+
+            // ------------------------------------------------------ storage
+            Section { title: qsTr("Storage") }
+            FormRow {
+                label: qsTr("Downloads")
+                Label {
+                    Layout.topMargin: 6
+                    text: root.downloads
+                          ? qsTr("%1, %2").arg(Fmt.plural(root.downloads.count, qsTr("book"), qsTr("books"))).arg(root.sizeText(root.downloads.totalBytes))
+                          : qsTr("Not available in this version")
+                    color: root.downloads ? Theme.text : Theme.secondaryText
+                }
+            }
+            FormRow {
+                label: qsTr("Cache size")
+                RowLayout {
+                    spacing: 10
+                    ComboBox {
+                        enabled: root.downloads !== null
+                        model: root.prefs.cacheChoices.map(function (m) { return m >= 1024 ? qsTr("%1 GB").arg(m / 1024) : qsTr("%1 MB").arg(m) })
+                        currentIndex: Math.max(0, root.prefs.cacheChoices.indexOf(root.prefs.cacheLimitMB))
+                        onActivated: i => { root.prefs.cacheLimitMB = root.prefs.cacheChoices[i]; if (root.downloads) root.downloads.cacheLimitMB = root.prefs.cacheLimitMB }
+                        Accessible.name: qsTr("Cache size limit")
+                    }
+                    Label {
+                        visible: root.downloads !== null
+                        text: qsTr("%1 used").arg(root.downloads ? root.sizeText(root.downloads.cacheBytes) : "")
+                        color: Theme.secondaryText
+                    }
+                }
+                Note { text: qsTr("Covers and the audio just ahead of the playhead. Downloaded books are not part of the cache.") }
+                Button {
+                    text: qsTr("Clear Cache")
+                    enabled: root.downloads !== null && root.downloads.cacheBytes > 0
+                    onClicked: root.downloads.clearCache()
+                    Accessible.name: qsTr("Clear cache")
+                }
+            }
+
+            // ---------------------------------------------------- appearance
+            Section { title: qsTr("Appearance") }
+            FormRow {
+                label: qsTr("Theme")
+                Note { Layout.topMargin: 6; text: qsTr("Follows the system light or dark setting and accent colour.") }
+            }
+
+            // ---------------------------------------------------- shortcuts
+            Section { title: qsTr("Keyboard Shortcuts") }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 16
+                rowSpacing: 5
+                Accessible.role: Accessible.Table
+                Accessible.name: qsTr("Keyboard shortcuts")
+                Repeater {
+                    model: [
+                        { keys: qsTr("Space"), what: qsTr("Play or pause") },
+                        { keys: qsTr("J  /  K"), what: qsTr("Skip back / forward") },
+                        { keys: qsTr("Left  /  Right"), what: qsTr("Skip back / forward on the Now Playing page") },
+                        { keys: qsTr("[  /  ]"), what: qsTr("Slower / faster") },
+                        { keys: qsTr("P  /  N"), what: qsTr("Previous / next chapter") },
+                        { keys: "Ctrl+B", what: qsTr("Add a bookmark at this spot") },
+                        { keys: "Ctrl+T", what: qsTr("Start or cancel the sleep timer") },
+                        { keys: "Ctrl+N", what: qsTr("Show or hide Now Playing") },
+                        { keys: "Ctrl+F", what: qsTr("Search") },
+                        { keys: "Ctrl+1 … Ctrl+5", what: qsTr("Library, Continue Listening, Authors, Series, Downloads") },
+                        { keys: "Ctrl+,", what: qsTr("Settings") },
+                        { keys: "Ctrl+G  /  Ctrl+Shift+L", what: qsTr("Grid / list") }
+                    ]
+                    delegate: RowLayout {
+                        id: sc
+                        required property var modelData
+                        Layout.columnSpan: 2
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Accessible.role: Accessible.Row
+                        Accessible.name: qsTr("%1: %2").arg(modelData.what).arg(modelData.keys)
+                        Label {
+                            Layout.preferredWidth: root.narrow ? 120 : 170
+                            Layout.alignment: Qt.AlignTop
+                            horizontalAlignment: Text.AlignRight
+                            wrapMode: Text.Wrap
+                            text: sc.modelData.keys
+                            Accessible.ignored: true
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignTop
+                            text: sc.modelData.what
+                            color: Theme.secondaryText
+                            wrapMode: Text.Wrap
+                            Accessible.ignored: true
+                        }
+                    }
+                }
+            }
+            Note { Layout.topMargin: 6; text: qsTr("On macOS, Ctrl means the Command key.") }
+
+            // --------------------------------------------------------- about
+            Section { title: qsTr("About Oriel") }
+            FormRow {
+                label: qsTr("Version")
+                Label { Layout.topMargin: 6; text: qsTr("%1 · Qt 6 on %2").arg(Qt.application.version.length ? Qt.application.version : qsTr("development build")).arg(Qt.platform.os) }
+            }
+            FormRow {
+                label: qsTr("Licence")
+                Label { Layout.fillWidth: true; Layout.topMargin: 6; wrapMode: Text.Wrap; text: qsTr("Free software under the MIT License. No telemetry; the only network traffic goes to your own server.") }
+                Button {
+                    text: qsTr("Show Licence…")
+                    onClicked: licence.open()
+                    Accessible.name: qsTr("Show licence text")
+                }
+                Button {
+                    text: qsTr("Licences…")
+                    onClicked: { root.loadNotices(); notices.open() }
+                    Accessible.name: qsTr("Show third-party licences")
+                }
+            }
+            FormRow {
+                label: qsTr("Server software")
+                Note { Layout.topMargin: 6; text: qsTr("Oriel is an unofficial community desktop client for Audiobookshelf. Not affiliated with the Audiobookshelf project.") }
+            }
+            Item { Layout.preferredHeight: 28 }
+
+            Dialog {
+                id: notices
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                modal: true
+                width: Math.min(640, root.width - 40)
+                height: Math.min(520, root.height - 40)
+                title: qsTr("Third-party licences")
+                standardButtons: Dialog.Close
+                ScrollView {
+                    anchors.fill: parent
+                    contentWidth: availableWidth
+                    Label { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.MarkdownText; text: root.noticesText; font.pointSize: Theme.smallPt }
+                }
+            }
+
+            Dialog {
+                id: licence
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                modal: true
+                width: Math.min(520, root.width - 40)
+                height: Math.min(420, root.height - 40)
+                title: qsTr("MIT License")
+                standardButtons: Dialog.Close
+                ScrollView {
+                    anchors.fill: parent
+                    contentWidth: availableWidth
+                    Label { width: parent.width; wrapMode: Text.Wrap; text: root.mitText; font.pointSize: Theme.smallPt }
+                }
+            }
+        }
+    }
+}

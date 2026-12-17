@@ -1,0 +1,31 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base", "hidden": true, "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
+    },
+    { "name": "dev", "inherits": "base", "displayName": "Debug with tests",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "ABP_BUILD_TESTS": "ON" } },
+    { "name": "release", "inherits": "base", "displayName": "Release, no tests",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "ABP_BUILD_TESTS": "OFF" } },
+    { "name": "ci", "inherits": "base", "displayName": "Release with tests (CI)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "ABP_BUILD_TESTS": "ON" } },
+    { "name": "macos-release", "inherits": "release", "displayName": "macOS universal-less release (host arch)",
+      "cacheVariables": { "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0" } }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev", "jobs": 2 },
+    { "name": "release", "configurePreset": "release", "jobs": 2 },
+    { "name": "ci", "configurePreset": "ci", "jobs": 2 },
+    { "name": "macos-release", "configurePreset": "macos-release", "jobs": 4 }
+  ],
+  "testPresets": [
+    { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true },
+      "environment": { "QT_QPA_PLATFORM": "offscreen" } },
+    { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true },
+      "environment": { "QT_QPA_PLATFORM": "offscreen" } }
+  ]
+}

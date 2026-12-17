@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Oriel
+GenericName=Audiobook player
+Comment=Unofficial desktop client for Audiobookshelf servers
+Exec=oriel
+Icon=oriel
+Terminal=false
+Categories=AudioVideo;Audio;Player;

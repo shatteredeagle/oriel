@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: MIT
+cmake_minimum_required(VERSION 3.21)
+project(oriel VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Release scripts pass the tag's version here; otherwise the project version is used.
+set(ABP_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string shown in the app")
+
+option(ABP_BUILD_TESTS "Build the QtTest suites and register them with ctest" ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia)
+if(ABP_BUILD_TESTS)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    enable_testing()
+endif()
+qt_standard_project_setup(REQUIRES 6.5)
+if(QT_KNOWN_POLICY_QTP0004)   # Qt 6.8+: subdirectories of qml/ get their own qmldir
+    qt_policy(SET QTP0004 NEW)
+endif()
+
+# Lane libraries. Each lane owns its own CMakeLists.txt and must define the target
+# named here; a missing lane is reported, and the app still configures.
+foreach(lane api audio downloads)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/${lane}/CMakeLists.txt")
+        add_subdirectory(src/${lane})
+    else()
+        message(WARNING "src/${lane}/CMakeLists.txt not found: target abp_${lane} is missing")
+    endif()
+endforeach()
+
+if(TARGET abp_api AND TARGET abp_audio AND TARGET abp_downloads)
+    add_subdirectory(src/app)   # wiring library (abp_app), also used by tests/e2e
+else()
+    message(FATAL_ERROR "oriel needs the api, audio and downloads libraries")
+endif()
+
+if(ABP_BUILD_TESTS)
+    foreach(lane api audio downloads qa e2e)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${lane}/CMakeLists.txt")
+            add_subdirectory(tests/${lane})
+        endif()
+    endforeach()
+endif()
+
+# ---- app -------------------------------------------------------------------
+set(ABP_APP_SOURCES src/app/main.cpp)
+if(WIN32)
+    list(APPEND ABP_APP_SOURCES packaging/windows/oriel.rc)
+endif()
+qt_add_executable(oriel ${ABP_APP_SOURCES})
+
+target_compile_definitions(oriel PRIVATE ABP_VERSION="${ABP_VERSION}")
+target_include_directories(oriel PRIVATE src)
+target_link_libraries(oriel PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
+
+target_link_libraries(oriel PRIVATE abp_app abp_api abp_audio abp_downloads)
+
+# Development only: lets ABP_DEV_SERVER + ABP_DEV_TOKEN_FILE sign in without the keychain. Off by default,
+# so no release build contains it.
+option(ABP_DEV_TOKEN "Enable the ABP_DEV_TOKEN_FILE sign-in override (development builds only)" OFF)
+if(ABP_DEV_TOKEN)
+    target_compile_definitions(oriel PRIVATE ABP_DEV_TOKEN=1)
+endif()
+
+# The UI lane owns qml/. Every .qml file and asset under it goes into the module,
+# keeping its path relative to qml/ so Main.qml is OrielUi/Main.qml.
+file(GLOB_RECURSE ABP_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/qml" "qml/*.qml")
+file(GLOB_RECURSE ABP_QML_ASSETS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+    "qml/*.png" "qml/*.svg" "qml/*.jpg" "qml/*.ttf" "qml/*.otf" "qml/*.js")
+if(ABP_QML_FILES)
+    set(_abs_qml "")
+    foreach(f IN LISTS ABP_QML_FILES ABP_QML_ASSETS)
+        set_source_files_properties("qml/${f}" PROPERTIES QT_RESOURCE_ALIAS "${f}")
+        list(APPEND _abs_qml "qml/${f}")
+    endforeach()
+    set(_abs_qml_files "")
+    set(_abs_res_files "")
+    foreach(f IN LISTS _abs_qml)
+        if(f MATCHES "\\.(qml|js)$")
+            list(APPEND _abs_qml_files "${f}")
+        else()
+            list(APPEND _abs_res_files "${f}")
+        endif()
+    endforeach()
+    set_source_files_properties(qml/components/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    qt_add_qml_module(oriel
+        URI OrielUi
+        VERSION 1.0
+        QML_FILES ${_abs_qml_files}
+        RESOURCES ${_abs_res_files}
+    )
+    # No NO_RESOURCE_TARGET_PATH: the module must live at qrc:/qt/qml/OrielUi (the default import path of
+    # every Qt app). With it the files sit at qrc:/ and the module is only found when ./OrielUi/qmldir
+    # happens to be next to the executable (the dev build tree), never inside a macOS bundle.
+    target_compile_definitions(oriel PRIVATE ABP_HAVE_QML=1)
+else()
+    message(WARNING "qml/ has no .qml files yet: the app will start without a UI")
+endif()
+
+qt_add_resources(oriel abp_icons PREFIX /icons BASE packaging/icons FILES packaging/icons/oriel.svg)
+# Settings -> About -> Licences shows this file (qrc:/legal/THIRD-PARTY-NOTICES.md).
+qt_add_resources(oriel abp_legal PREFIX /legal BASE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES THIRD-PARTY-NOTICES.md)
+
+set_target_properties(oriel PROPERTIES
+    WIN32_EXECUTABLE ON
+    MACOSX_BUNDLE ON
+    MACOSX_BUNDLE_BUNDLE_NAME "Oriel"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "org.oriel.client"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${ABP_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${ABP_VERSION}"
+    MACOSX_BUNDLE_ICON_FILE "oriel"
+)
+if(APPLE)
+    set_target_properties(oriel PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in")
+    # packaging/macos/build-dmg.sh generates oriel.icns from the PNG before building.
+    set(_icns "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/oriel.icns")
+    if(EXISTS "${_icns}")
+        target_sources(oriel PRIVATE "${_icns}")
+        set_source_files_properties("${_icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    endif()
+endif()
+
+if(APPLE)   # licence texts inside oriel.app/Contents/Resources/licenses
+    file(GLOB _lic_texts "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/*.txt")
+    foreach(f LICENSE THIRD-PARTY-NOTICES.md)
+        target_sources(oriel PRIVATE "${f}")
+        set_source_files_properties("${f}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses)
+    endforeach()
+    target_sources(oriel PRIVATE ${_lic_texts})
+    set_source_files_properties(${_lic_texts} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses/LICENSES)
+endif()
+
+# Linux install layout, used by the AppImage script (DESTDIR=AppDir, prefix /usr).
+include(GNUInstallDirs)
+install(TARGETS oriel BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(UNIX AND NOT APPLE)
+    install(FILES packaging/linux/oriel.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/icons/oriel.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+endif()
+# Licence texts and third-party notices travel with every package (docs/licensing.md).
+set(ABP_LICENSE_FILES LICENSE THIRD-PARTY-NOTICES.md)
+file(GLOB ABP_LICENSE_TEXTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/*.txt")
+if(UNIX AND NOT APPLE)
+    install(FILES ${ABP_LICENSE_FILES} DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES ${ABP_LICENSE_TEXTS} DESTINATION ${CMAKE_INSTALL_DOCDIR}/LICENSES)
+endif()
+if(WIN32)
+    # `cmake --install build\release --prefix <dir>` gives <dir>\bin\oriel.exe plus the Qt
+    # runtime (windeployqt through Qt's deploy script, QML imports from the app's own module).
+    # packaging/windows/build-windows.ps1 stages with windeployqt directly and does not need this.
+    install(FILES ${ABP_LICENSE_FILES} DESTINATION licenses)
+    install(FILES ${ABP_LICENSE_TEXTS} DESTINATION licenses/LICENSES)
+    qt_generate_deploy_qml_app_script(TARGET oriel
+        OUTPUT_SCRIPT _abp_win_deploy_script
+        NO_TRANSLATIONS)
+    install(SCRIPT ${_abp_win_deploy_script})
+endif()

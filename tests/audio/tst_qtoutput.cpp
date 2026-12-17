@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+// Integration: PlayerController + the real QMediaPlayer based output over
+// ffmpeg-generated multi-file media. Skips (does not fail) on machines with no
+// usable audio backend/device, e.g. a headless CI box.
+#include "fakes.h"
+#include "mediafixture.h"
+#include "playercontroller.h"
+#include "qtaudiooutput.h"
+#include <QAudioDevice>
+#include <QMediaDevices>
+#include <QSignalSpy>
+#include <QtTest>
+
+using namespace abp;
+using namespace abptest;
+
+class TstQtOutput : public QObject {
+    Q_OBJECT
+    QVector<MediaFile> media;
+
+    PlaybackSession session(const QString &id = QStringLiteral("real"))
+    {
+        PlaybackSession s;
+        s.sessionId = QStringLiteral("sess-") + id;
+        s.bookId = id;
+        s.title = QStringLiteral("Generated");
+        double off = 0;
+        int i = 0;
+        for (const auto &m : media) {
+            s.tracks.append({i, off, m.sec, m.url(), "audio/mp4"});
+            s.chapters.append({i, QStringLiteral("Part %1").arg(i + 1), off, off + m.sec});
+            off += m.sec;
+            ++i;
+        }
+        s.durationSec = off;
+        return s;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QString why;
+        media = generateMedia(&why);
+        if (media.isEmpty()) QSKIP(qPrintable(why));
+    }
+
+    void fixtureMatchesDeclaredDurations()
+    {
+        for (const auto &m : media) {
+            const double d = probeSeconds(m.path);
+            QVERIFY2(d > 0, "ffprobe not available or failed");
+            QVERIFY2(qAbs(d - m.sec) < 0.15, qPrintable(QStringLiteral("%1: %2 vs %3").arg(m.path).arg(d).arg(m.sec)));
+        }
+    }
+
+    void playsAcrossFilesGaplessly()
+    {
+        if (QMediaDevices::audioOutputs().isEmpty()) QSKIP("no audio output device");
+        FakeBackend be;
+        QtAudioOutput out;
+        PlayerController::Options o;
+        o.syncIntervalMs = 1000;
+        PlayerController pc(&be, &out, o);
+        pc.setRate(3.0);   // 8 s of audio in ~3 s
+        QSignalSpy fin(&pc, &PlayerController::bookFinished);
+        QSignalSpy chap(&pc, &PlayerController::chapterChanged);
+        pc.loadBook(QStringLiteral("real"));
+        emit be.sessionStarted(session());
+
+        // Backend present but not usable (no codec/device)? Skip rather than fail.
+        QTest::qWait(1500);
+        if (!pc.error().isEmpty() || pc.positionSec() <= 0.0) QSKIP(qPrintable("audio backend unusable: " + pc.error()));
+
+        QTRY_VERIFY_WITH_TIMEOUT(fin.size() == 1, 15000);
+        QCOMPARE(pc.positionSec(), 8.0);
+        QVERIFY(pc.chapterIndex() == 2);
+        QVERIFY2(chap.size() >= 2, "crossed two file boundaries");
+        QVERIFY(!be.of(BackendCall::Sync).isEmpty());
+        QCOMPARE(be.of(BackendCall::Sync).last().current, 8.0);
+        // listened is wall clock: ~8 s of book at 3x is far less than 8 s of wall time
+        double listened = 0;
+        for (const auto &c : be.of(BackendCall::Sync)) listened += c.listened;
+        QVERIFY2(listened > 1.5 && listened < 6.5, qPrintable(QString::number(listened)));
+    }
+
+    void seekAcrossFilesWithRealPlayer()
+    {
+        if (QMediaDevices::audioOutputs().isEmpty()) QSKIP("no audio output device");
+        FakeBackend be;
+        QtAudioOutput out;
+        PlayerController::Options o;
+        o.autoPlayOnLoad = false;
+        PlayerController pc(&be, &out, o);
+        pc.loadBook(QStringLiteral("real"));
+        emit be.sessionStarted(session());
+        pc.seek(4.0);   // 1 s into part2
+        QCOMPARE(pc.chapterIndex(), 1);
+        pc.play();
+        QTest::qWait(1200);
+        if (!pc.error().isEmpty()) QSKIP(qPrintable("audio backend unusable: " + pc.error()));
+        QTRY_VERIFY_WITH_TIMEOUT(pc.positionSec() > 4.3, 5000);
+        QVERIFY(pc.chapterIndex() >= 1);
+        pc.stop();
+        QCOMPARE(be.of(BackendCall::Close).size(), 1);
+    }
+};
+
+QTEST_MAIN(TstQtOutput)
+#include "tst_qtoutput.moc"

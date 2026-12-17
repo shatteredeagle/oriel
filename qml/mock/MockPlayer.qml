@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import "../components/Fmt.js" as Fmt
+
+// Stand-in for abp::PlayerController: same property and method names, but it
+// just advances a clock. Chapters are synthesised (the fixtures carry none).
+QtObject {
+    id: p
+    property var library            // MockLibrary, set by MockMain
+
+    property string bookId: ""
+    property bool hasBook: false
+    property string title: ""
+    property string author: ""
+    property string narrator: ""
+    property url coverUrl: ""
+    property string chapterTitle: ""
+    property int chapterIndex: 0
+    property int chapterCount: 0
+    property double positionSec: 0
+    property double durationSec: 0
+    property double chapterStartSec: 0
+    property double chapterEndSec: 0
+    property double rate: 1.0
+    property bool playing: false
+    property bool buffering: false
+    property int sleepRemainingSec: 0
+
+    property ListModel chapters: ListModel {}      // roles: title startSec endSec index
+    property ListModel bookmarks: ListModel {}     // roles: title timeSec  (contract request: + addBookmark removeBookmark renameBookmark)
+
+    property bool _sleepAtChapterEnd: false
+
+    function loadBook(id) {
+        var i = library.indexOfBook(id)
+        if (i < 0) return
+        var b = library.get(i)
+        bookId = id; title = b.title; author = b.author; narrator = b.narrator
+        coverUrl = b.coverUrl; durationSec = b.durationSec
+        buildChapters(b.durationSec, b.title)
+        bookmarks.clear()
+        positionSec = b.progress > 0 && !b.isFinished ? b.progress * b.durationSec : 0
+        hasBook = true
+        updateChapter()
+    }
+    function buildChapters(total, seed) {
+        chapters.clear()
+        var n = Math.max(6, Math.round(total / 2700)), h = Fmt.hash(seed), w = [], sum = 0, i
+        for (i = 0; i < n; ++i) { var x = 0.6 + ((h >> (i % 20)) + i * 7) % 9 / 10; w.push(x); sum += x }
+        var t = 0
+        for (i = 0; i < n; ++i) {
+            var len = total * w[i] / sum
+            var name = i === 0 ? qsTr("Opening Credits") : i === n - 1 ? qsTr("Epilogue") : qsTr("Chapter %1").arg(i)
+            chapters.append({ title: name, startSec: t, endSec: t + len, index: i })
+            t += len
+        }
+        chapterCount = n
+    }
+    function updateChapter() {
+        var i = 0
+        while (i < chapters.count - 1 && chapters.get(i).endSec <= positionSec) ++i
+        var c = chapters.get(i)
+        if (i !== chapterIndex && _sleepAtChapterEnd && playing) { pause(); cancelSleep() }
+        chapterIndex = i; chapterTitle = c.title
+        chapterStartSec = c.startSec; chapterEndSec = c.endSec
+        if (_sleepAtChapterEnd) sleepRemainingSec = Math.max(1, Math.round((c.endSec - positionSec) / rate))
+    }
+    function togglePlay() { playing ? pause() : play() }
+    function play() { if (hasBook) playing = true }
+    function pause() { playing = false }
+    function seek(sec) { positionSec = Math.max(0, Math.min(durationSec, sec)); updateChapter() }
+    function skip(sec) { seek(positionSec + sec) }
+    function setRate(r) { rate = r }
+    function nextChapter() { seekToChapter(Math.min(chapterCount - 1, chapterIndex + 1)) }
+    function prevChapter() {
+        // like most players: first press restarts the chapter, second goes back
+        if (positionSec - chapterStartSec > 3) seek(chapterStartSec)
+        else seekToChapter(Math.max(0, chapterIndex - 1))
+    }
+    function seekToChapter(i) { seek(chapters.get(i).startSec) }
+    function startSleep(minutes) { _sleepAtChapterEnd = false; sleepRemainingSec = minutes * 60 }
+    function startSleepEndOfChapter() { _sleepAtChapterEnd = true; updateChapter() }
+    function cancelSleep() { _sleepAtChapterEnd = false; sleepRemainingSec = 0 }
+    // bookmarks stay sorted by time, like the server list
+    function addBookmark() { addBookmarkAt(positionSec, qsTr("%1, %2").arg(chapterTitle).arg(Fmt.clock(positionSec - chapterStartSec))) }
+    function addBookmarkAt(sec, name) {
+        var i = 0
+        while (i < bookmarks.count && bookmarks.get(i).timeSec <= sec) ++i
+        bookmarks.insert(i, { title: name, timeSec: sec })
+    }
+    function removeBookmark(i) { if (i >= 0 && i < bookmarks.count) bookmarks.remove(i) }
+    function renameBookmark(i, name) { if (i >= 0 && i < bookmarks.count && name.length) bookmarks.setProperty(i, "title", name) }
+
+    property Timer tick: Timer {
+        interval: 250; repeat: true; running: p.playing
+        onTriggered: {
+            p.positionSec = Math.min(p.durationSec, p.positionSec + 0.25 * p.rate)
+            p.updateChapter()
+            if (p.positionSec >= p.durationSec) p.pause()
+        }
+    }
+    property Timer sleepTick: Timer {
+        interval: 1000; repeat: true
+        running: p.sleepRemainingSec > 0 && !p._sleepAtChapterEnd
+        onTriggered: {
+            p.sleepRemainingSec = p.sleepRemainingSec - 1
+            if (p.sleepRemainingSec <= 0) p.pause()
+        }
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "libraries": [
+    {
+      "id": "850bfee2-177f-57f1-a7aa-2a41c8bc833c",
+      "name": "Audiobooks",
+      "folders": [
+        {
+          "id": "c9f33d5b-954c-5bd3-b00c-20b29b1ba421",
+          "fullPath": "/audiobooks",
+          "libraryId": "850bfee2-177f-57f1-a7aa-2a41c8bc833c"
+        }
+      ],
+      "displayOrder": 1,
+      "icon": "audiobookshelf",
+      "mediaType": "book",
+      "provider": "audible",
+      "createdAt": 1633522963509,
+      "lastUpdate": 1646520916818
+    },
+    {
+      "id": "lib_pod",
+      "name": "Podcasts",
+      "folders": [],
+      "displayOrder": 2,
+      "icon": "podcast",
+      "mediaType": "podcast",
+      "provider": "itunes"
+    }
+  ]
+}

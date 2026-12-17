@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+// Wiring only: builds the objects through abp::AppContext, exposes them to QML, loads the UI.
+// Everything with logic lives in src/api, src/audio, src/downloads and qml/.
+#include <cstdio>
+#include <memory>
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QtQml>
+
+#include "app_context.h"
+
+namespace {
+
+// Portable mode (Windows zip): an "oriel.portable" file beside the exe, or "portable" in
+// the exe name, keeps settings and caches in "oriel-data" next to it. Returns "" if off.
+// The directory is also exported as ABP_DATA_DIR so the lane libraries can place caches there.
+QString portableDir()
+{
+    const QDir exeDir(QCoreApplication::applicationDirPath());
+    const QString exe = QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName();
+    if (!exeDir.exists("oriel.portable") && !exe.contains("portable", Qt::CaseInsensitive))
+        return {};
+    return exeDir.filePath("oriel-data");
+}
+
+#ifdef ABP_DEV_TOKEN
+struct DevTokenStore : abp::ITokenStore {
+    QString token;
+    void read(const QString &, std::function<void(const QString &, const QString &)> cb) override { cb(token, {}); }
+    void write(const QString &, const QString &, std::function<void(const QString &)> cb) override { cb({}); }
+    void remove(const QString &, std::function<void(const QString &)> cb) override { cb({}); }
+};
+
+// Development driver (ABP_DEV_PLAY=<bookId>): once signed in, plays the book for ABP_DEV_PLAY_SECS seconds
+// (default 8), optionally seeking to ABP_DEV_SEEK first, logs the player state once a second, then stops
+// (final sync and close) and quits. Used to check the real client against a real server.
+// ABP_DEV_SHOT=<dir>: grabs the window to <dir>/library.png after ABP_DEV_SHOT_LIBRARY_S seconds (default 8)
+// and <dir>/nowplaying.png after ABP_DEV_SHOT_PLAYING_S (default 13), opening the Now Playing page first.
+void devScreenshots(QGuiApplication &app)
+{
+    const QString dir = qEnvironmentVariable("ABP_DEV_SHOT");
+    if (dir.isEmpty()) return;
+    QDir().mkpath(dir);
+    auto grab = [dir, &app](const QString &name, const QString &page) {
+        for (QWindow *w : app.topLevelWindows()) {
+            auto *qw = qobject_cast<QQuickWindow *>(w);
+            if (!qw || !qw->isVisible()) continue;
+            if (!page.isEmpty()) QMetaObject::invokeMethod(qw, "navigate", Q_ARG(QVariant, page));
+            QTimer::singleShot(1500, qw, [qw, dir, name] {
+                const QImage img = qw->grabWindow();
+                std::fprintf(stderr, "DEV shot %s %dx%d ok=%d\n", qPrintable(name), img.width(), img.height(),
+                             int(img.save(QDir(dir).filePath(name))));
+            });
+            return;
+        }
+        std::fprintf(stderr, "DEV shot %s: no window\n", qPrintable(name));
+    };
+    QTimer::singleShot(qEnvironmentVariable("ABP_DEV_SHOT_LIBRARY_S", "8").toInt() * 1000, &app, [grab] { grab("library.png", {}); });
+    QTimer::singleShot(qEnvironmentVariable("ABP_DEV_SHOT_PLAYING_S", "13").toInt() * 1000, &app, [grab] { grab("nowplaying.png", "nowplaying"); });
+    // ABP_DEV_SHOT_PAGES=authors,series,downloads,settings: one more shot each, 3 s apart, after the two above
+    int at = qEnvironmentVariable("ABP_DEV_SHOT_PLAYING_S", "13").toInt() + 3;
+    for (const QString &page : qEnvironmentVariable("ABP_DEV_SHOT_PAGES").split(',', Qt::SkipEmptyParts)) {
+        QTimer::singleShot(at * 1000, &app, [grab, page] { grab(page + ".png", page); });
+        at += 3;
+    }
+}
+
+void devAutoplay(abp::AppContext &ctx, QGuiApplication &app)
+{
+    const QString book = qEnvironmentVariable("ABP_DEV_PLAY");
+    if (book.isEmpty()) return;
+    const int secs = qEnvironmentVariable("ABP_DEV_PLAY_SECS", "8").toInt();
+    const double seek = qEnvironmentVariable("ABP_DEV_SEEK", "-1").toDouble();
+    auto *p = ctx.player();
+    QObject::connect(ctx.client(), &abp::AbsClient::sessionSynced, &app, [] { std::fprintf(stderr, "DEV server acknowledged a sync\n"); });
+    QObject::connect(ctx.client(), &abp::AbsClient::sessionClosed, &app, [] { std::fprintf(stderr, "DEV server acknowledged the close\n"); });
+    QObject::connect(ctx.client(), &abp::AbsClient::requestFailed, &app, [](const QString &op, const QString &e, bool) {
+        std::fprintf(stderr, "DEV request failed: %s: %s\n", qPrintable(op), qPrintable(e.left(120)));
+    });
+    auto started = std::make_shared<bool>(false);
+    QObject::connect(ctx.session(), &abp::Session::changed, &app, [&ctx, book, started, secs, seek, &app] {
+        auto *p = ctx.player();
+        if (!ctx.session()->loggedIn() || *started) return;
+        *started = true;
+        std::fprintf(stderr, "DEV signed in as %s, %d books\n", qPrintable(ctx.session()->username()), ctx.library()->totalCount());
+        p->loadBook(book);
+        auto *t = new QTimer(&app);
+        auto n = std::make_shared<int>(0);
+        QObject::connect(t, &QTimer::timeout, &app, [&ctx, t, n, secs, seek, &app] {
+            auto *p = ctx.player();
+            ++*n;
+            std::fprintf(stderr, "DEV t=%d hasBook=%d playing=%d buffering=%d pos=%.1f chapter=%d/%d \"%s\" err=%s\n", *n, p->hasBook(),
+                  p->playing(), p->buffering(), p->positionSec(), p->chapterIndex() + 1, p->chapterCount(),
+                  qPrintable(p->chapterTitle()), qPrintable(p->error()));
+            if (!qEnvironmentVariableIsEmpty("ABP_DEV_BOOKMARK") && p->bookmarks()) {   // add, rename, remove one bookmark
+                auto *bm = p->bookmarks();
+                if (*n == 4) p->addBookmark();
+                if (*n == 6 && bm->rowCount()) p->renameBookmark(0, QStringLiteral("abp dev test"));
+                if (*n == 8) std::fprintf(stderr, "DEV bookmarks=%d first=\"%s\"\n", int(bm->rowCount()),
+                                          qPrintable(bm->rowCount() ? bm->index(0, 0).data().toString() : QString()));
+                if (*n == 9 && bm->rowCount()) p->removeBookmark(0);
+                if (*n == 11) std::fprintf(stderr, "DEV bookmarks after remove=%d\n", int(bm->rowCount()));
+            }
+            if (*n == 3 && seek >= 0 && p->hasBook()) { std::fprintf(stderr, "DEV seek to %.1f\n", seek); p->seek(seek); }
+            if (*n >= secs) {
+                t->stop();
+                std::fprintf(stderr, "DEV stop\n");
+                p->stop();
+                QTimer::singleShot(1500, &app, [] { QCoreApplication::quit(); });   // let the close request finish
+            }
+        });
+        t->start(1000);
+    });
+    Q_UNUSED(p);
+}
+#endif
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setApplicationName("oriel");
+    QGuiApplication::setApplicationDisplayName("Oriel");
+    QGuiApplication::setOrganizationName("oriel");
+    QGuiApplication::setApplicationVersion(ABP_VERSION);
+    QGuiApplication::setWindowIcon(QIcon(":/icons/oriel.svg"));
+
+    const QString portable = portableDir();
+    if (!portable.isEmpty()) {
+        QDir().mkpath(portable);
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, portable);
+        qputenv("ABP_DATA_DIR", QDir::toNativeSeparators(portable).toUtf8());
+    }
+
+    // Native look: let Qt choose the platform style (macOS, Windows, KDE/Fusion), which follows
+    // the system palette. QT_QUICK_CONTROLS_STYLE still overrides it for debugging.
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
+        QQuickStyle::setStyle(
+#if defined(Q_OS_MACOS)
+            "macOS"
+#elif defined(Q_OS_WIN)
+            "Windows"
+#else
+            "Fusion"
+#endif
+        );
+
+    qRegisterMetaType<abp::PlaybackSession>();
+
+    abp::AppOptions opts;
+#ifdef ABP_DEV_TOKEN
+    // Development only (cmake -DABP_DEV_TOKEN=ON; not part of release builds): sign in with an API key
+    // read from a file instead of the keychain. ABP_DEV_SERVER is the server url, ABP_DEV_TOKEN_FILE the
+    // file. The key stays in memory; the server url goes to a scratch settings file, not the user's.
+    DevTokenStore devStore;
+    std::unique_ptr<QSettings> devSession;
+    if (!qEnvironmentVariableIsEmpty("ABP_DEV_TOKEN_FILE") && !qEnvironmentVariableIsEmpty("ABP_DEV_SERVER")) {
+        QFile f(qEnvironmentVariable("ABP_DEV_TOKEN_FILE"));
+        if (f.open(QIODevice::ReadOnly)) {
+            devStore.token = QString::fromUtf8(f.readAll()).trimmed();
+            const QString scratch = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath("oriel-dev-session.ini");
+            QFile::remove(scratch);
+            devSession = std::make_unique<QSettings>(scratch, QSettings::IniFormat);
+            devSession->setValue("server/url", qEnvironmentVariable("ABP_DEV_SERVER"));
+            devSession->setValue("server/username", "dev");
+            opts.tokenStore = &devStore;
+            opts.sessionSettings = devSession.get();
+            qInfo("dev sign-in with the key from ABP_DEV_TOKEN_FILE");
+        } else {
+            qWarning("ABP_DEV_TOKEN_FILE cannot be read");
+        }
+    }
+#endif
+    abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
+    QQmlApplicationEngine engine;
+    ctx.publish(engine.rootContext());
+    qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
+    qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());
+    qmlRegisterSingletonInstance("Abp", 1, 0, "Player", ctx.player());
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &ctx, &abp::AppContext::shutdown);
+    ctx.session()->restore(); // reads the OS keychain; never a plain-text file
+#ifdef ABP_DEV_TOKEN
+    devAutoplay(ctx, app);
+    devScreenshots(app);
+#endif
+
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+                     [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+#ifdef ABP_HAVE_QML
+    engine.loadFromModule("OrielUi", "Main");
+#else
+    qCritical("oriel built without qml/: nothing to show");
+    return 1;
+#endif
+    return app.exec();
+}

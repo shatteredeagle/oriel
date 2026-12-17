@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+#include "chapter_model.h"
+#include "library_model.h"
+#include <QSignalSpy>
+#include <QtTest>
+
+using namespace abp;
+
+static BookSummary book(const char *id, const char *title, const char *author, const char *series, double prog,
+                        bool fin, qint64 added)
+{
+    BookSummary b;
+    b.bookId = id; b.title = title; b.author = author; b.series = series;
+    b.progress = prog; b.isFinished = fin; b.addedAt = added; b.durationSec = 100;
+    return b;
+}
+
+class TstModels : public QObject {
+    Q_OBJECT
+    LibraryModel m;
+    QStringList titles() const
+    {
+        QStringList l;
+        for (int i = 0; i < m.rowCount(); ++i)
+            l << m.data(m.index(i), LibraryModel::TitleRole).toString();
+        return l;
+    }
+private slots:
+    void init()
+    {
+        m.setSearchText({}); m.setFilter(LibraryModel::FilterAll);
+        m.setSortKey(LibraryModel::SortTitle); m.setSortDescending(false);
+        m.setBooks({book("1", "The Hobbit", "J.R.R. Tolkien", "", 0.5, false, 30),
+                    book("2", "Dune", "Frank Herbert", "Dune #1", 1, true, 10),
+                    book("3", "Dune Messiah", "Frank Herbert", "Dune #2", 0, false, 20),
+                    book("4", "Children of Dune", "Frank Herbert", "Dune #3", 0, false, 40),
+                    book("5", "Armada", "Ernest Cline", "", 0.1, false, 50),
+                    book("6", "Dune #10 Special", "X", "Dune #10", 0, false, 5)});
+    }
+    void rolesMatchSpec()
+    {
+        const auto r = m.roleNames().values();
+        for (const char *n : {"bookId", "title", "author", "narrator", "series", "durationSec", "coverUrl", "progress", "isFinished", "addedAt"})
+            QVERIFY2(r.contains(n), n);
+        QCOMPARE(m.data(m.index(0), LibraryModel::AuthorRole).toString(), QString("Ernest Cline"));   // Armada first
+    }
+    void sortTitleIgnoresArticle()
+    {
+        QCOMPARE(titles(), QStringList({"Armada", "Children of Dune", "Dune", "Dune #10 Special", "Dune Messiah", "The Hobbit"}));
+        m.setSortDescending(true);
+        QCOMPARE(titles().first(), QString("The Hobbit"));
+    }
+    void sortSeriesNumeric()
+    {
+        m.setSortKey(LibraryModel::SortSeries);
+        // Dune #1, #2, #3, #10 then no-series by title
+        QCOMPARE(titles(), QStringList({"Dune", "Dune Messiah", "Children of Dune", "Dune #10 Special", "Armada", "The Hobbit"}));
+    }
+    void sortAuthorAndAdded()
+    {
+        m.setSortKey(LibraryModel::SortAuthor);
+        QCOMPARE(titles().first(), QString("Armada"));
+        m.setSortKey(LibraryModel::SortAdded);
+        QCOMPARE(titles().first(), QString("Dune #10 Special"));
+        m.setSortDescending(true);
+        QCOMPARE(titles().first(), QString("Armada"));
+    }
+    void search()
+    {
+        m.setSearchText("dune");
+        QCOMPARE(m.rowCount(), 4);
+        m.setSearchText("herbert messiah");   // words may match different fields
+        QCOMPARE(titles(), QStringList({"Dune Messiah"}));
+        m.setSearchText("tolkien");
+        QCOMPARE(titles(), QStringList({"The Hobbit"}));
+        m.setSearchText("Dune #2");           // series
+        QCOMPARE(titles(), QStringList({"Dune Messiah"}));
+        m.setSearchText("zzz");
+        QCOMPARE(m.rowCount(), 0);
+        QCOMPARE(m.totalCount(), 6);
+    }
+    void filters()
+    {
+        m.setFilter(LibraryModel::FilterInProgress);
+        QCOMPARE(titles(), QStringList({"Armada", "The Hobbit"}));
+        m.setFilter(LibraryModel::FilterFinished);
+        QCOMPARE(titles(), QStringList({"Dune"}));
+        m.setFilter(LibraryModel::FilterNotStarted);
+        QCOMPARE(m.rowCount(), 3);
+    }
+    void progressUpdateReflectedInFilter()
+    {
+        m.setFilter(LibraryModel::FilterInProgress);
+        QSignalSpy cnt(&m, &LibraryModel::countChanged);
+        m.updateProgress("3", 0.3, false);
+        QCOMPARE(m.rowCount(), 3);
+        QVERIFY(cnt.count() >= 1);
+        m.updateProgress("1", 1.0, true);
+        QCOMPARE(m.rowCount(), 2);
+        QCOMPARE(m.indexOfBook("1"), -1);
+    }
+    void progressUpdateCheapWhenUnfiltered()
+    {
+        QSignalSpy reset(&m, &QAbstractItemModel::modelReset);
+        QSignalSpy dc(&m, &QAbstractItemModel::dataChanged);
+        m.updateProgress("3", 0.9, false);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(dc.count(), 1);
+        QCOMPARE(m.data(m.index(m.indexOfBook("3")), LibraryModel::ProgressRole).toDouble(), 0.9);
+    }
+    void chapterModel()
+    {
+        ChapterModel cm;
+        QVERIFY(cm.indexAt(5) == -1);
+        cm.setChapters({{7, "A", 0, 100}, {7, "B", 100, 250}, {7, "C", 250, 400}});
+        QCOMPARE(cm.rowCount(), 3);
+        QCOMPARE(cm.data(cm.index(2), ChapterModel::IndexRole).toInt(), 2);   // re-indexed
+        QCOMPARE(cm.data(cm.index(1), ChapterModel::TitleRole).toString(), QString("B"));
+        QCOMPARE(cm.data(cm.index(1), ChapterModel::EndSecRole).toDouble(), 250.0);
+        QCOMPARE(cm.indexAt(0), 0);
+        QCOMPARE(cm.indexAt(99.9), 0);
+        QCOMPARE(cm.indexAt(100), 1);
+        QCOMPARE(cm.indexAt(9999), 2);
+        QCOMPARE(cm.indexAt(-3), 0);
+    }
+};
+QTEST_MAIN(TstModels)
+#include "tst_models.moc"

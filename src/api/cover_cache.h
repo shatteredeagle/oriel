@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+// On-disk cover cache with a size cap (least recently used files are removed first). Core + Network only.
+#pragma once
+#include "abs_client.h"
+#include <QPointer>
+#include <QSet>
+#include <QUrl>
+
+namespace abp {
+
+class CoverCache : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(qint64 maxBytes READ maxBytes WRITE setMaxBytes NOTIFY maxBytesChanged)
+public:
+    // dir empty: $ABP_DATA_DIR/cache/covers if set, else <CacheLocation>/covers. Files live in a per-server subfolder.
+    explicit CoverCache(AbsClient *client, const QString &dir = {}, QObject *parent = nullptr);
+
+    qint64 maxBytes() const { return m_max; }
+    void setMaxBytes(qint64 b);
+    QString directory() const { return m_dir; }
+    qint64 totalBytes() const;
+
+    // file:// URL when cached (and marks it recently used), else an empty URL.
+    Q_INVOKABLE QUrl cachedUrl(const QString &bookId, int width = 0);
+    // What an Image should load: the cached file now, or (and starts a download) the server URL meanwhile.
+    Q_INVOKABLE QUrl url(const QString &bookId, int width = 0);
+    Q_INVOKABLE void request(const QString &bookId, int width = 0);   // download if missing -> coverReady
+    Q_INVOKABLE void clear();
+
+signals:
+    void coverReady(const QString &bookId, int width, const QUrl &fileUrl);
+    void maxBytesChanged();
+
+private:
+    QString pathFor(const QString &bookId, int width) const;
+    void trim();
+
+    QPointer<AbsClient> m_client;
+    QString m_dir, m_serverDir;
+    qint64 m_max = 200LL * 1024 * 1024;
+    QSet<QString> m_pending;
+};
+
+} // namespace abp

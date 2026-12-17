@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MIT
+#include "abs_item_source.h"
+#include "api/safe_redirect.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkReply>
+
+namespace abp {
+
+static QUrl under(const QUrl &base, const QString &path)
+{
+    QUrl u = base;
+    QString p = u.path();
+    if (p.endsWith('/')) p.chop(1);
+    u.setPath(p + path);
+    u.setQuery(QString());
+    return u;
+}
+
+AbsItemSource::AbsItemSource(QNetworkAccessManager *nam, QObject *parent) : IDownloadSource(parent), m_nam(nam) {}
+
+void AbsItemSource::authorize(QNetworkRequest &req) const
+{
+    if (!m_token.isEmpty())
+        req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+}
+
+DownloadPlan AbsItemSource::parseItem(const QJsonObject &item, const QUrl &base, QString *error)
+{
+    DownloadPlan plan;
+    plan.bookId = item.value("id").toString();
+    const QJsonObject media = item.value("media").toObject();
+    const QJsonObject meta = media.value("metadata").toObject();
+    plan.title = meta.value("title").toString();
+    plan.author = meta.value("authorName").toString();
+    plan.narrator = meta.value("narratorName").toString();
+    plan.coverUrl = under(base, "/api/items/" + plan.bookId + "/cover");
+
+    double offset = 0;
+    const QJsonArray tracks = media.value("tracks").toArray();
+    const QJsonArray files = tracks.isEmpty() ? media.value("audioFiles").toArray() : tracks;
+    int n = 0;
+    for (const QJsonValue &v : files) {
+        const QJsonObject o = v.toObject();
+        if (o.value("exclude").toBool()) continue;
+        const QString ino = o.value("ino").toString();
+        if (ino.isEmpty()) continue;
+        PlanTrack t;
+        t.track.index = o.contains("index") ? o.value("index").toInt() : n + 1;
+        t.track.durationSec = o.value("duration").toDouble();
+        t.track.startOffsetSec = o.contains("startOffset") ? o.value("startOffset").toDouble() : offset;
+        t.track.mime = o.value("mimeType").toString();
+        t.track.url = under(base, "/api/items/" + plan.bookId + "/file/" + ino);
+        const QJsonObject fm = o.value("metadata").toObject();
+        t.sizeBytes = static_cast<qint64>(fm.value("size").toDouble());
+        t.fileName = fm.value("filename").toString();
+        offset = t.track.startOffsetSec + t.track.durationSec;
+        plan.tracks.push_back(t);
+        ++n;
+    }
+    if (plan.bookId.isEmpty() || plan.tracks.isEmpty()) {
+        if (error) *error = QStringLiteral("This item has no downloadable audio files");
+        return {};
+    }
+    return plan;
+}
+
+void AbsItemSource::requestPlan(const QString &bookId)
+{
+    if (!m_base.isValid() || m_base.isEmpty()) {
+        emit planFailed(bookId, QStringLiteral("No server configured"));
+        return;
+    }
+    QUrl u = under(m_base, "/api/items/" + bookId);
+    u.setQuery(QStringLiteral("expanded=1"));
+    QNetworkRequest req(u);
+    authorize(req);
+    req.setTransferTimeout(20000);
+    prepareRedirects(req);
+    QNetworkReply *r = m_nam->get(req);
+    guardRedirects(r);
+    connect(r, &QNetworkReply::finished, this, [this, r, bookId] {
+        r->deleteLater();
+        const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (r->error() != QNetworkReply::NoError && status == 0) {
+            emit planFailed(bookId, QStringLiteral("Server unreachable"));
+            return;
+        }
+        if (status == 401 || status == 403) { emit planFailed(bookId, QStringLiteral("Not authorised (HTTP %1)").arg(status)); return; }
+        if (status >= 400) { emit planFailed(bookId, QStringLiteral("Server error (HTTP %1)").arg(status)); return; }
+        const QJsonDocument d = QJsonDocument::fromJson(r->readAll());
+        QString err;
+        const DownloadPlan plan = parseItem(d.object(), m_base, &err);
+        if (plan.tracks.isEmpty()) { emit planFailed(bookId, err.isEmpty() ? QStringLiteral("Unexpected server reply") : err); return; }
+        emit planReady(plan);
+    });
+}
+
+} // namespace abp

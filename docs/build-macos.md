@@ -1,0 +1,66 @@
+# Building and shipping on macOS
+
+Verified on an Apple Silicon Mac (Apple M4, macOS 27.0, Xcode 27.1, Homebrew Qt 6.12.1) on 2026-12-17. See "What is verified" at the end.
+
+## Prerequisites (Homebrew)
+
+    brew install qt cmake ninja qtkeychain ffmpeg    # ffmpeg only for tests/audio fixtures (ffmpeg, ffprobe on PATH)
+
+`qtkeychain` is required: `src/api` links `Qt6Keychain`, the build stops without it. Configure with `-DCMAKE_PREFIX_PATH=/opt/homebrew`.
+
+Qt from the online installer works too: set `QT_ROOT=~/Qt/6.x/macos` (and put qtkeychain's prefix on `CMAKE_PREFIX_PATH`).
+
+## Build and test
+
+    cmake -S . -B ~/abp-build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=/opt/homebrew
+    cmake --build ~/abp-build -j4
+    cd ~/abp-build && ctest --output-on-failure
+
+If the repo is synced to the Mac between runs, the sync can delete `build/` inside it, so build outside the repo (`~/abp-build`) or do configure, build and test in one job.
+
+Tests on macOS run on the `cocoa` platform, not `offscreen` (`tests/audio/CMakeLists.txt` sets this on Apple). Qt's AVFoundation backend never loads media under `offscreen`, so `tst_qtoutput` fails there (position stays 0). `cocoa` needs the WindowServer (a logged-in session; an ssh job on the Mac is enough), and no window appears.
+
+## Package a dmg
+
+    QT_ROOT=/opt/homebrew packaging/macos/build-dmg.sh 0.1.0     # or just run it, Homebrew is auto-detected
+
+Output: `dist/oriel-<version>-macos-<arch>.dmg` (about 57 MB, arm64). The script builds `macos-release` (deployment target 13.0), makes `oriel.icns` from `packaging/icons/oriel-1024.png` (placeholder icon), runs `macdeployqt -qmldir=qml`, deletes plugins whose frameworks Homebrew's split Qt does not provide (QtPdf image plugin, Qt Virtual Keyboard, Qt3D/Timeline quick plugins; leaving them makes macOS load a second copy of QtCore from `/opt/homebrew`), then ad-hoc signs (`codesign -s -`, needed for arm64 to run at all).
+
+The dmg is not notarized. Gatekeeper says "cannot be verified": right click, Open, or `xattr -dr com.apple.quarantine oriel.app`.
+
+## What the bundle contains
+
+- `Info.plist` comes from `packaging/macos/Info.plist.in`. Bundle id `org.oriel.client` is the chosen id (decided 2026-12-17); if a domain is ever registered, change it (`MACOSX_BUNDLE_GUI_IDENTIFIER` in `CMakeLists.txt`, plus `kAppUserModelId` in `src/audio/platform/win/smtc.cpp` and the Linux application id) once a domain or GitHub handle is chosen. Category `public.app-category.music`, minimum macOS 13, high-DPI on.
+- No microphone, camera or network usage strings: the app records nothing. Only `NSLocalNetworkUsageDescription` is set (macOS asks before an app talks to LAN hosts such as `http://192.0.2.10:13378`). Qt networking bypasses App Transport Security, so plain http servers need no exception.
+- Style: `main.cpp` selects `macOS` (Qt Quick Controls native style, not Fusion) on macOS. Qt prints "The current style does not support customization" for any Control with a custom `contentItem`/`background`, which proves the native style is active. Such controls (for example the library switcher Button in `Sidebar.qml`) fall back to default rendering; the UI lane should use a non-customized control or `import QtQuick.Controls.Basic` for them.
+- Media keys / Control Center / lock screen: `src/audio/platform/mac/mediasession_mac.mm` (MPNowPlayingInfoCenter + MPRemoteCommandCenter: play, pause, toggle, stop, next/previous chapter, skip +-30 s, change playback position, title = chapter, artist, album, duration, elapsed, rate, artwork loaded from the cover URL). The playback-rate command is left disabled, rate is set in the app.
+
+## Signing, hardened runtime, notarization (not done, needs an Apple Developer ID)
+
+Prerequisites: Apple Developer Program membership, a "Developer ID Application" certificate in the login keychain, an app-specific password or an App Store Connect API key for `notarytool`.
+
+1. Final bundle id in `CMakeLists.txt`.
+2. Sign with hardened runtime and the entitlements in `packaging/macos/entitlements.plist` (JIT and unsigned executable memory, which Qt's QML JavaScript engine needs under the hardened runtime):
+
+        MACOS_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" packaging/macos/build-dmg.sh 0.1.0
+
+   The script then runs `macdeployqt -codesign=...` and re-signs the bundle with `--options runtime --timestamp --entitlements`. Check with `codesign --verify --deep --strict -v oriel.app` and `spctl -a -vv oriel.app` (will say "Unnotarized Developer ID" until step 3).
+3. Notarize and staple the dmg:
+
+        xcrun notarytool store-credentials abp-notary --apple-id you@example.com --team-id TEAMID    # once
+        xcrun notarytool submit dist/oriel-0.1.0-macos-arm64.dmg --keychain-profile abp-notary --wait
+        xcrun stapler staple dist/oriel-0.1.0-macos-arm64.dmg
+        spctl -a -t open --context context:primary-signature -vv dist/oriel-0.1.0-macos-arm64.dmg
+
+   If notarization rejects the bundle, `xcrun notarytool log <id> --keychain-profile abp-notary` lists the offending binary (usually an unsigned nested dylib; sign it with the same identity and `--options runtime`).
+4. Sign the dmg itself too if wanted: `codesign --sign "$ID" --timestamp dist/*.dmg` before submitting.
+5. A universal binary needs a universal Qt; Homebrew Qt is arm64 only, so the dmg is arm64 (Apple silicon). Intel Macs would need a second build on an Intel host.
+
+## What is verified (Apple Silicon Mac, 2026-12-17)
+
+- Configure, build (Debug, dev tests) and `macos-release` build with AppleClang 21, 0 errors; `mediasession_mac.mm` compiles with no warnings.
+- ctest: api_models, api_session, api_live (skipped without env), tst_player, tst_qtoutput (real AVFoundation playback of generated AAC, gapless and cross-file seek), tst_macmediasession (real MPNowPlayingInfoCenter and MPRemoteCommandCenter: metadata, rate, elapsed, paused/stopped state, next/previous enablement), downloads tests pass. `api_client` failed on the Mac in later runs on `TstClient::libraries()` (mock server wait) while another lane was editing `tests/api`; it passed in the first run.
+- `build-dmg.sh` end to end: bundle (no `/opt/homebrew` references, no duplicate-Qt warnings), `oriel.icns`, ad-hoc signature, dmg.
+- The bundled app starts and stays running (login screen, no server configured).
+
+Not verified: media keys and Control Center with a real playing book (the tests call the OS APIs but cannot press a key), screenshots of the macOS-styled UI (screencapture fails from ssh and launchd jobs with "could not create image from display"), signing, notarization, Intel build, a run against a real server from the Mac.

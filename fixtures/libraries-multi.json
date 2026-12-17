@@ -1,0 +1,22 @@
+{
+  "libraries": [
+    {
+      "id": "lib",
+      "name": "Audiobooks",
+      "mediaType": "book",
+      "displayOrder": 1
+    },
+    {
+      "id": "lib2",
+      "name": "Kids",
+      "mediaType": "book",
+      "displayOrder": 2
+    },
+    {
+      "id": "lib_pod",
+      "name": "Podcasts",
+      "mediaType": "podcast",
+      "displayOrder": 3
+    }
+  ]
+}

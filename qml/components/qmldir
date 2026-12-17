@@ -1,0 +1,19 @@
+module components
+singleton Theme 1.0 Theme.qml
+Glyph 1.0 Glyph.qml
+GlyphButton 1.0 GlyphButton.qml
+CoverImage 1.0 CoverImage.qml
+FilteredModel 1.0 FilteredModel.qml
+ThinProgress 1.0 ThinProgress.qml
+Scrubber 1.0 Scrubber.qml
+TransportControls 1.0 TransportControls.qml
+TransportExtras 1.0 TransportExtras.qml
+TransportBar 1.0 TransportBar.qml
+ChapterPopup 1.0 ChapterPopup.qml
+Sidebar 1.0 Sidebar.qml
+SearchField 1.0 SearchField.qml
+EmptyState 1.0 EmptyState.qml
+TransportInfo 1.0 TransportInfo.qml
+SidebarRow 1.0 SidebarRow.qml
+Prefs 1.0 Prefs.qml
+BookMenu 1.0 BookMenu.qml

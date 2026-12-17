@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// Shared value types. Owned by the integrator: lanes may ADD fields, never rename/remove.
+#pragma once
+#include <QString>
+#include <QUrl>
+#include <QVector>
+#include <QObject>
+
+namespace abp {
+
+struct Chapter {
+    int index = 0;
+    QString title;
+    double startSec = 0;   // absolute position in the whole book
+    double endSec = 0;
+};
+
+struct AudioTrack {        // an ABS book is one or many audio files
+    int index = 0;
+    double startOffsetSec = 0;  // where this file starts in the whole book
+    double durationSec = 0;
+    QUrl url;                   // fully resolved, auth included as ABS expects
+    QString mime;
+};
+
+struct BookSummary {
+    QString bookId;
+    QString title, author, narrator, series;
+    double durationSec = 0;
+    QUrl coverUrl;
+    double progress = 0;        // 0..1
+    bool isFinished = false;
+    qint64 addedAt = 0;
+};
+
+struct PlaybackSession {
+    QString sessionId;          // ABS listening-session id (used for sync/close)
+    QString bookId;
+    QString title, author, narrator;
+    QUrl coverUrl;
+    double durationSec = 0;
+    double startSec = 0;        // resume point
+    QVector<AudioTrack> tracks;
+    QVector<Chapter> chapters;
+};
+
+// What the player needs from the server. AbsClient implements it; tests use a fake.
+class IPlaybackBackend : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    ~IPlaybackBackend() override = default;
+    virtual void startSession(const QString &bookId) = 0;                       // -> sessionStarted / sessionFailed
+    virtual void syncSession(const QString &sessionId, double currentSec, double listenedSec) = 0;
+    virtual void closeSession(const QString &sessionId, double currentSec, double listenedSec) = 0;
+signals:
+    void sessionStarted(const abp::PlaybackSession &session);
+    void sessionFailed(const QString &bookId, const QString &error);
+};
+
+} // namespace abp
+Q_DECLARE_METATYPE(abp::PlaybackSession)

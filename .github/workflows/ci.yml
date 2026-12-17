@@ -1,0 +1,74 @@
+# UNVERIFIED: this workflow has never run. It was written on 2026-12-17 without access to GitHub
+# Actions. Expect to fix package names, the Qt modules list or the QtKeychain lookup on the first run.
+#
+# Windows is not in the matrix on purpose: the Windows code (SMTC, NSIS, build script) has never been
+# built by anyone, QtKeychain has no prebuilt package on the runner, and a CI job that is expected to
+# fail teaches nothing. Add it once someone has built Oriel on Windows by hand.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4.3.0
+        with:
+          version: 6.8.3
+          modules: qtmultimedia
+          cache: true
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ffmpeg qt6keychain-dev libsecret-1-dev \
+            libgl1-mesa-dev libxkbcommon-dev libpulse-dev libasound2-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja qtkeychain ffmpeg
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DABP_BUILD_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DABP_BUILD_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$(brew --prefix)"
+
+      - name: Build
+        run: cmake --build build/ci -j 4
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build/ci --output-on-failure
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        run: ctest --test-dir build/ci --output-on-failure

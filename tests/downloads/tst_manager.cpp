@@ -1,0 +1,510 @@
+// SPDX-License-Identifier: MIT
+#include "mock_http.h"
+#include "abs_item_source.h"
+#include "download_manager.h"
+#include "download_model.h"
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace abp;
+
+static const QByteArray kSecret = "SECRET-TOKEN-123";
+
+class FakeSource : public IDownloadSource {
+public:
+    QString base;
+    QMap<QString, DownloadPlan> plans;
+    QStringList asked;
+    bool failPlans = false;
+    void requestPlan(const QString &id) override
+    {
+        asked << id;
+        QTimer::singleShot(0, this, [this, id] {
+            if (failPlans || !plans.contains(id)) emit planFailed(id, "no such book");
+            else emit planReady(plans.value(id));
+        });
+    }
+    void authorize(QNetworkRequest &req) const override { req.setRawHeader("Authorization", "Bearer " + kSecret); }
+};
+
+static QByteArray slurp(const QString &p) { QFile f(p); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }
+
+class TstManager : public QObject {
+    Q_OBJECT
+    QTemporaryDir tmp;
+    MockHttp *http = nullptr;
+    FakeSource *src = nullptr;
+    QByteArray t1, t2, cover;
+    QString root;
+    int seq = 0;
+
+    DownloadPlan plan(const QString &id, bool token = true)
+    {
+        DownloadPlan p;
+        p.bookId = id; p.title = "Title " + id; p.author = "Author"; p.narrator = "Narr";
+        const QString q = token ? "?token=" + QString::fromLatin1(kSecret) : QString();
+        p.coverUrl = QUrl(http->base() + "/" + id + "/cover" + q);
+        for (int i = 0; i < 2; ++i) {
+            PlanTrack t;
+            t.track.index = i + 1;
+            t.track.startOffsetSec = i * 100.0;
+            t.track.durationSec = 100;
+            t.track.mime = "audio/mpeg";
+            t.track.url = QUrl(http->base() + "/" + id + "/t" + QString::number(i + 1) + ".mp3" + q);
+            t.sizeBytes = (i ? t2 : t1).size();
+            t.fileName = "Part " + QString::number(i + 1) + ".mp3";
+            p.tracks.push_back(t);
+        }
+        return p;
+    }
+    void serve(const QString &id)
+    {
+        http->routes[("/" + id + "/t1.mp3").toLatin1()].body = t1;
+        http->routes[("/" + id + "/t2.mp3").toLatin1()].body = t2;
+        http->routes[("/" + id + "/cover").toLatin1()].body = cover;
+        src->plans[id] = plan(id);
+    }
+    MockHttp::Route &route(const QString &id, int track) { return http->routes[("/" + id + "/t" + QString::number(track) + ".mp3").toLatin1()]; }
+    QString newBook() { QString id = "book" + QString::number(++seq); serve(id); return id; }
+    std::unique_ptr<DownloadManager> mgr() { return std::make_unique<DownloadManager>(src, root); }
+    static bool waitFor(std::function<bool()> c, int ms = 15000) { QElapsedTimer t; t.start(); while (!c() && t.elapsed() < ms) QTest::qWait(10); return c(); }
+    static bool waitState(DownloadManager &m, const QString &id, DownloadInfo::State s, int ms = 15000)
+    { return waitFor([&] { return m.info(id).state == s; }, ms); }
+    QString indexText() { return QString::fromUtf8(slurp(root + "/index.json")); }
+
+private slots:
+    void initTestCase()
+    {
+        t1 = MockHttp::pattern(300 * 1024, 1);
+        t2 = MockHttp::pattern(200 * 1024, 2);
+        cover = MockHttp::pattern(4096, 3);
+        qRegisterMetaType<abp::DownloadPlan>();
+    }
+    void init()
+    {
+        delete http; delete src;
+        http = new MockHttp; src = new FakeSource;
+        http->requiredToken = kSecret;
+        root = tmp.path() + "/r" + QString::number(++seq);
+    }
+    void cleanup() { }
+
+    void downloadsAndFinalizes()
+    {
+        const QString id = newBook();
+        auto m = mgr();
+        QSignalSpy done(m.get(), &DownloadManager::finished);
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QCOMPARE(done.count(), 1);
+        const DownloadInfo i = m->info(id);
+        QCOMPARE(i.bytesTotal, qint64(t1.size() + t2.size()));
+        QCOMPARE(i.bytesDone, i.bytesTotal);
+        QCOMPARE(i.progress, 1.0);
+        QCOMPARE(i.title, QString("Title " + id));
+        const QString dir = m->bookDir(id);
+        QCOMPARE(slurp(dir + "/track-000-1.mp3"), t1);
+        QCOMPARE(slurp(dir + "/track-001-2.mp3"), t2);
+        QCOMPARE(slurp(dir + "/cover.jpg"), cover);
+        QVERIFY(QDir(dir).entryList({"*.part"}).isEmpty());
+        // every request carried the Bearer header
+        for (const auto &g : http->seen) QCOMPARE(g.auth, "Bearer " + kSecret);
+
+        PlaybackSession s;
+        s.bookId = id; s.sessionId = "sess"; s.startSec = 12;
+        for (int k = 1; k <= 2; ++k) { AudioTrack t; t.index = k; t.url = QUrl("http://x/remote" + QString::number(k)); s.tracks.push_back(t); }
+        const PlaybackSession o = m->resolveOffline(s);
+        QCOMPARE(o.tracks.size(), 2);
+        QVERIFY(o.tracks[0].url.isLocalFile());
+        QCOMPARE(slurp(o.tracks[1].url.toLocalFile()), t2);
+        QCOMPARE(o.sessionId, s.sessionId);
+        QCOMPARE(o.startSec, 12.0);
+        QVERIFY(o.coverUrl.isLocalFile());
+        // unknown book / track count mismatch: unchanged
+        PlaybackSession other = s; other.bookId = "nope";
+        QVERIFY(!m->resolveOffline(other).tracks[0].url.isLocalFile());
+        PlaybackSession three = s; three.tracks.push_back(AudioTrack{});
+        QVERIFY(!m->resolveOffline(three).tracks[0].url.isLocalFile());
+    }
+
+    void tokenNeverPersisted()
+    {
+        const QString id = newBook();
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        const QString idx = indexText();
+        QVERIFY(!idx.isEmpty());
+        QVERIFY(!idx.contains(QString::fromLatin1(kSecret)));
+        QVERIFY(!idx.contains("token="));
+        QVERIFY(!idx.contains("Bearer"));
+        // failures do not leak it either
+        const QString bad = newBook();
+        route(bad, 1).status = 500;
+        m->enqueue(bad);
+        QVERIFY(waitState(*m, bad, DownloadInfo::Failed));
+        QVERIFY(!m->info(bad).error.contains(QString::fromLatin1(kSecret)));
+        QVERIFY(!indexText().contains(QString::fromLatin1(kSecret)));
+    }
+
+    void resumeAfterKill()
+    {
+        const QString id = newBook();
+        route(id, 1).bytesPerTick = 4096;   // ~1 MB/s
+        qint64 partSize = 0;
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            m->enqueue(id);
+            QVERIFY(waitFor([&] { return m->info(id).bytesDone > 80 * 1024; }));
+        }   // destroyed mid-transfer: the "kill"; .part stays
+        const QString part = root + "/books/" + id + "/track-000-1.mp3.part";
+        partSize = QFileInfo(part).size();
+        QVERIFY(partSize > 0 && partSize < t1.size());
+        QVERIFY(!QFile::exists(root + "/books/" + id + "/track-000-1.mp3"));
+        http->seen.clear();
+        route(id, 1).bytesPerTick = 0;
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        // progress is known right after load, before any request
+        QVERIFY(m2->info(id).bytesDone >= partSize);
+        QCOMPARE(m2->info(id).state, DownloadInfo::Queued);
+        QVERIFY(waitState(*m2, id, DownloadInfo::Done));
+        QCOMPARE(slurp(root + "/books/" + id + "/track-000-1.mp3"), t1);
+        bool sawRange = false;
+        for (const auto &g : http->seen)
+            if (g.path.endsWith("t1.mp3")) { QCOMPARE(g.range, "bytes=" + QByteArray::number(partSize) + "-"); sawRange = true; }
+        QVERIFY(sawRange);
+    }
+
+    void serverIgnoresRange()
+    {
+        const QString id = newBook();
+        route(id, 1).bytesPerTick = 4096;
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            m->enqueue(id);
+            QVERIFY(waitFor([&] { return m->info(id).bytesDone > 60 * 1024; }));
+        }
+        route(id, 1).bytesPerTick = 0;
+        route(id, 1).ignoreRange = true;
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        QVERIFY(waitState(*m2, id, DownloadInfo::Done));
+        QCOMPARE(slurp(m2->bookDir(id) + "/track-000-1.mp3"), t1);   // not t1 with a duplicated head
+    }
+
+    void pauseAndResume()
+    {
+        const QString id = newBook();
+        route(id, 1).bytesPerTick = 4096;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitFor([&] { return m->info(id).bytesDone > 40 * 1024; }));
+        m->pause(id);
+        QCOMPARE(m->info(id).state, DownloadInfo::Paused);
+        const qint64 at = m->info(id).bytesDone;
+        QTest::qWait(150);
+        QCOMPARE(m->info(id).bytesDone, at);   // really stopped
+        route(id, 1).bytesPerTick = 0;
+        m->resume(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QCOMPARE(slurp(m->bookDir(id) + "/track-000-1.mp3"), t1);
+        QCOMPARE(slurp(m->bookDir(id) + "/track-001-2.mp3"), t2);
+    }
+
+    void cancelDeletesEverything()
+    {
+        const QString id = newBook();
+        route(id, 1).bytesPerTick = 4096;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        DownloadModel model(m.get());
+        m->enqueue(id);
+        QCOMPARE(model.rowCount(), 1);
+        QVERIFY(waitFor([&] { return m->info(id).bytesDone > 40 * 1024; }));
+        QSignalSpy rem(m.get(), &DownloadManager::bookRemoved);
+        m->cancel(id);
+        QCOMPARE(rem.count(), 1);
+        QVERIFY(!QDir(root + "/books/" + id).exists());
+        QVERIFY(!m->info(id).valid);
+        QCOMPARE(model.rowCount(), 0);
+        QVERIFY(!indexText().contains(id));
+        const int n = http->count(("/" + id + "/t1.mp3").toLatin1());
+        QTest::qWait(100);
+        QCOMPARE(http->count(("/" + id + "/t1.mp3").toLatin1()), n);   // no retry loop
+        // removing a finished book works too
+        const QString id2 = newBook();
+        m->enqueue(id2);
+        QVERIFY(waitState(*m, id2, DownloadInfo::Done));
+        m->remove(id2);
+        QVERIFY(!QDir(root + "/books/" + id2).exists());
+    }
+
+    void shortFileKeepsPartAndRetryResumes()
+    {
+        const QString id = newBook();
+        route(id, 1).dropAfter = 100 * 1024;   // connection dies early
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
+        QVERIFY(!m->info(id).error.isEmpty());
+        QVERIFY(!QFile::exists(m->bookDir(id) + "/track-000-1.mp3"));   // never finalized
+        const qint64 part = QFileInfo(m->bookDir(id) + "/track-000-1.mp3.part").size();
+        QVERIFY(part > 0 && part < t1.size());
+        route(id, 1).dropAfter = -1;
+        http->seen.clear();
+        m->resume(id);                           // retry
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QCOMPARE(slurp(m->bookDir(id) + "/track-000-1.mp3"), t1);
+        QCOMPARE(http->seen.first().range, "bytes=" + QByteArray::number(part) + "-");
+    }
+
+    void serverSizeMismatchIsDetected()
+    {
+        // The server advertises (via the plan) more bytes than the file really has, and the body is
+        // complete from HTTP's point of view: must be reported as short, not finalized.
+        const QString id = newBook();
+        src->plans[id].tracks[0].sizeBytes = t1.size() + 5000;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
+        QVERIFY2(m->info(id).error.contains("Incomplete") || m->info(id).error.contains("range", Qt::CaseInsensitive), qPrintable(m->info(id).error));
+        QVERIFY(!QFile::exists(m->bookDir(id) + "/track-000-1.mp3"));
+        QVERIFY(!m->isDownloaded(id));
+    }
+
+    void corruptLongFileIsRejected()
+    {
+        const QString id = newBook();
+        src->plans[id].tracks[0].sizeBytes = t1.size() - 1000;   // server sends more than reported
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
+        QVERIFY(m->info(id).error.contains("Corrupt"));
+        QVERIFY(!QFile::exists(m->bookDir(id) + "/track-000-1.mp3"));
+        QVERIFY(!QFile::exists(m->bookDir(id) + "/track-000-1.mp3.part"));
+    }
+
+    void damagedFinishedBookDetectedAtStartupAndByVerify()
+    {
+        const QString id = newBook();
+        QString file;
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            m->enqueue(id);
+            QVERIFY(waitState(*m, id, DownloadInfo::Done));
+            file = m->bookDir(id) + "/track-001-2.mp3";
+            QVERIFY(m->verify(id));
+        }
+        {   // truncate a finished file behind our back
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            f.resize(1000);
+        }
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        QCOMPARE(m2->info(id).state, DownloadInfo::Failed);
+        QVERIFY(!m2->isDownloaded(id));
+        PlaybackSession s; s.bookId = id; AudioTrack a, b; a.index = 1; b.index = 2; s.tracks = {a, b};
+        QVERIFY(!m2->resolveOffline(s).tracks[0].url.isLocalFile());
+        // retry repairs it by re-fetching just the damaged track
+        http->seen.clear();
+        m2->resume(id);
+        QVERIFY(waitState(*m2, id, DownloadInfo::Done));
+        QCOMPARE(slurp(file), t2);
+        QCOMPARE(http->count(("/" + id + "/t1.mp3").toLatin1()), 0);
+        // verify() on a live manager catches a deleted file
+        QFile::remove(file);
+        QVERIFY(!m2->verify(id));
+        QCOMPARE(m2->info(id).state, DownloadInfo::Failed);
+    }
+
+    void lowDiskRefusesBeforeAnyRequest()
+    {
+        const QString id = newBook();
+        auto m = mgr();
+        m->setFreeSpaceProvider([](const QString &) { return qint64(1024 * 1024); });   // 1 MB free
+        m->setMinFreeBytes(0);
+        // book needs ~500 KB: fits
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        // headroom makes the same book not fit
+        const QString id2 = newBook();
+        m->setMinFreeBytes(900 * 1024);
+        http->seen.clear();
+        m->enqueue(id2);
+        QVERIFY(waitState(*m, id2, DownloadInfo::Failed));
+        QVERIFY(m->info(id2).error.contains("free space", Qt::CaseInsensitive));
+        QCOMPARE(http->seen.size(), 0);
+        QVERIFY(!QFile::exists(m->bookDir(id2) + "/track-000-1.mp3.part"));
+        // freeing space then retrying works
+        m->setFreeSpaceProvider([](const QString &) { return qint64(10) * 1024 * 1024 * 1024; });
+        m->resume(id2);
+        QVERIFY(waitState(*m, id2, DownloadInfo::Done));
+    }
+
+    void restartPersistence()
+    {
+        const QString done = newBook(), paused = newBook(), failedId = newBook();
+        route(paused, 1).bytesPerTick = 4096;
+        route(failedId, 1).status = 404;
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            m->enqueue(done);
+            QVERIFY(waitState(*m, done, DownloadInfo::Done));
+            m->enqueue(paused);
+            QVERIFY(waitFor([&] { return m->info(paused).bytesDone > 30 * 1024; }));
+            m->pause(paused);
+            m->enqueue(failedId);
+            QVERIFY(waitState(*m, failedId, DownloadInfo::Failed));
+        }
+        const QJsonObject idx = QJsonDocument::fromJson(slurp(root + "/index.json")).object();
+        QCOMPARE(idx["version"].toInt(), DownloadManager::kIndexVersion);
+
+        src->asked.clear();
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        QCOMPARE(m2->bookIds(), (QStringList{done, paused, failedId}));
+        QCOMPARE(m2->info(done).state, DownloadInfo::Done);
+        QCOMPARE(m2->info(done).title, QString("Title " + done));
+        QCOMPARE(m2->info(paused).state, DownloadInfo::Paused);
+        QVERIFY(m2->info(paused).bytesDone > 0);
+        QVERIFY(m2->info(paused).progress > 0 && m2->info(paused).progress < 1);
+        QCOMPARE(m2->info(failedId).state, DownloadInfo::Failed);
+        QVERIFY(m2->info(failedId).error.contains("404"));
+        QTest::qWait(100);
+        QVERIFY(src->asked.isEmpty());          // nothing re-planned, paused stays paused
+        QCOMPARE(m2->info(paused).state, DownloadInfo::Paused);
+        route(paused, 1).bytesPerTick = 0;
+        m2->resume(paused);
+        QVERIFY(waitState(*m2, paused, DownloadInfo::Done));
+        QCOMPARE(slurp(m2->bookDir(paused) + "/track-000-1.mp3"), t1);
+    }
+
+    void queuedBooksResumeAutomatically()
+    {
+        const QString id = newBook();
+        route(id, 1).bytesPerTick = 4096;
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            m->enqueue(id);
+            QVERIFY(waitFor([&] { return m->info(id).bytesDone > 20 * 1024; }));
+        }
+        route(id, 1).bytesPerTick = 0;
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        QVERIFY(waitState(*m2, id, DownloadInfo::Done));   // no explicit resume call
+    }
+
+    void futureOrCorruptIndexIsKeptAside()
+    {
+        QDir().mkpath(root);
+        QFile f(root + "/index.json");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"version":99,"books":[{"id":"x"}]})");
+        f.close();
+        auto m = mgr();
+        QVERIFY(m->bookIds().isEmpty());
+        QVERIFY(!QDir(root).entryList({"index.json.unreadable-*"}).isEmpty());   // preserved, not overwritten
+    }
+
+    void concurrencyIsBounded()
+    {
+        QStringList ids;
+        for (int i = 0; i < 4; ++i) { ids << newBook(); route(ids.last(), 1).bytesPerTick = 8192; route(ids.last(), 2).bytesPerTick = 8192; }
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        int peak = 0;
+        connect(m.get(), &DownloadManager::bookChanged, this, [&] {
+            int n = 0;
+            for (const QString &i : ids) n += m->info(i).state == DownloadInfo::Downloading;
+            peak = qMax(peak, n);
+        });
+        for (const QString &i : ids) m->enqueue(i);
+        QVERIFY(waitFor([&] { for (const QString &i : ids) if (m->info(i).state != DownloadInfo::Done) return false; return true; }, 30000));
+        QCOMPARE(peak, 2);
+    }
+
+    void failedPlanAndAuthFailure()
+    {
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue("unknown");
+        QVERIFY(waitState(*m, "unknown", DownloadInfo::Failed));
+        const QString id = newBook();
+        http->requiredToken = "different";
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
+        QVERIFY(m->info(id).error.contains("401"));
+    }
+
+    void missingCoverIsNotFatal()
+    {
+        const QString id = newBook();
+        http->routes.remove(("/" + id + "/cover").toLatin1());
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QVERIFY(m->localCoverUrl(id).isEmpty());
+    }
+
+    void modelRolesAndInvokables()
+    {
+        const QString id = newBook();
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        DownloadModel model(m.get());
+        QSignalSpy ins(&model, &QAbstractItemModel::rowsInserted);
+        model.enqueue(id);
+        QCOMPARE(ins.count(), 1);
+        const auto roles = model.roleNames().values();
+        for (const char *r : {"bookId", "title", "author", "state", "progress", "bytesDone", "bytesTotal", "error"})
+            QVERIFY2(roles.contains(r), r);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        const QModelIndex ix = model.index(0);
+        QCOMPARE(model.data(ix, DownloadModel::BookIdRole).toString(), id);
+        QCOMPARE(model.data(ix, DownloadModel::StateRole).toString(), QString("done"));
+        QCOMPARE(model.data(ix, DownloadModel::ProgressRole).toDouble(), 1.0);
+        QCOMPARE(model.data(ix, DownloadModel::BytesTotalRole).toLongLong(), qint64(t1.size() + t2.size()));
+        QCOMPARE(model.data(ix, DownloadModel::TitleRole).toString(), QString("Title " + id));
+        QVERIFY(model.isDownloaded(id));
+    }
+
+    void absItemSourceParsesItem()
+    {
+        const QByteArray js = R"({"id":"abc","media":{"metadata":{"title":"T","authorName":"A","narratorName":"N"},
+          "tracks":[{"index":1,"ino":"11","startOffset":0,"duration":10.5,"mimeType":"audio/mp4","metadata":{"filename":"a.m4b","size":1234}},
+                    {"index":2,"ino":"22","startOffset":10.5,"duration":5,"metadata":{"filename":"b.m4b","size":99}}]}})";
+        QString err;
+        const DownloadPlan p = AbsItemSource::parseItem(QJsonDocument::fromJson(js).object(), QUrl("https://h.example/abs"), &err);
+        QCOMPARE(p.tracks.size(), 2);
+        QCOMPARE(p.title, QString("T"));
+        QCOMPARE(p.tracks[0].sizeBytes, qint64(1234));
+        QCOMPARE(p.tracks[1].track.startOffsetSec, 10.5);
+        QCOMPARE(p.tracks[0].track.url.toString(), QString("https://h.example/abs/api/items/abc/file/11"));
+        QVERIFY(!p.tracks[0].track.url.hasQuery());
+        QVERIFY(!p.coverUrl.hasQuery());
+        QVERIFY(AbsItemSource::parseItem(QJsonDocument::fromJson("{\"id\":\"x\",\"media\":{}}").object(), QUrl("https://h"), &err).tracks.isEmpty());
+        QVERIFY(!err.isEmpty());
+    }
+};
+
+QTEST_MAIN(TstManager)
+#include "tst_manager.moc"

@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+// PlayerController: the playback engine behind the transport bar.
+//
+// Position model: everything public is an ABSOLUTE position in the whole book.
+// The output only knows per-file positions; the controller maps between them
+// using AudioTrack::startOffsetSec.
+//
+// Time accounting (ABS semantics): timeListened sent with a sync is the
+// wall-clock time spent actually playing since the previous sync. It is NOT
+// scaled by the playback rate: at 2x, 10 s of listening advances currentTime by
+// 20 s but timeListened is 10. Paused and buffering time is not counted.
+//
+// Everything time-driven (sync cadence, sleep timer, fade, accounting) runs from
+// tick(), driven by a QTimer in production and called by hand with an injected
+// clock in tests.
+#pragma once
+#include "api/types.h"
+#include "api/bookmark_model.h"
+#include "api/chapter_model.h"
+#include "audiooutput.h"
+#include <QAbstractItemModel>
+#include <QPointer>
+#include <QSettings>
+#include <QUrl>
+#include <functional>
+
+class QTimer;
+
+namespace abp {
+
+class AbsClient;
+
+class PlayerController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool hasBook READ hasBook NOTIFY hasBookChanged)
+    Q_PROPERTY(QString title READ title NOTIFY metadataChanged)
+    Q_PROPERTY(QString author READ author NOTIFY metadataChanged)
+    Q_PROPERTY(QString narrator READ narrator NOTIFY metadataChanged)
+    Q_PROPERTY(QUrl coverUrl READ coverUrl NOTIFY metadataChanged)
+    Q_PROPERTY(QString chapterTitle READ chapterTitle NOTIFY chapterChanged)
+    Q_PROPERTY(int chapterIndex READ chapterIndex NOTIFY chapterChanged)
+    Q_PROPERTY(int chapterCount READ chapterCount NOTIFY chaptersChanged)
+    Q_PROPERTY(double positionSec READ positionSec NOTIFY positionChanged)
+    Q_PROPERTY(double durationSec READ durationSec NOTIFY durationChanged)
+    Q_PROPERTY(double chapterStartSec READ chapterStartSec NOTIFY chapterChanged)
+    Q_PROPERTY(double chapterEndSec READ chapterEndSec NOTIFY chapterChanged)
+    Q_PROPERTY(double rate READ rate NOTIFY rateChanged)
+    Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
+    Q_PROPERTY(bool buffering READ buffering NOTIFY bufferingChanged)
+    Q_PROPERTY(int sleepRemainingSec READ sleepRemainingSec NOTIFY sleepChanged)
+    Q_PROPERTY(QAbstractItemModel *chapters READ chapters CONSTANT)
+    // Additions beyond SPEC.md (allowed: lanes may add):
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    // Id of the loaded book ("" when none), for "now playing" marks and reopening without a reload.
+    Q_PROPERTY(QString bookId READ bookId NOTIFY bookIdChanged)
+    // Bookmarks of the loaded book (roles title, timeSec, createdAt; get(row) like a ListModel).
+    // Null until setBookmarkClient() is called.
+    Q_PROPERTY(QAbstractItemModel *bookmarks READ bookmarks CONSTANT)
+    // Last minutes value passed to startSleep(); remembered in the settings given to setSettings().
+    Q_PROPERTY(int defaultSleepMinutes READ defaultSleepMinutes WRITE setDefaultSleepMinutes NOTIFY defaultSleepMinutesChanged)
+
+public:
+    struct Options {
+        int syncIntervalMs = 15000;
+        int tickIntervalMs = 250;     // 0: no internal timer, call tick() yourself
+        double fadeSec = 5.0;         // sleep timer fade-out length
+        double prevChapterRestartSec = 3.0;
+        bool autoPlayOnLoad = true;
+        double preloadLeadSec = 5.0;  // warm up the next file this early
+        std::function<qint64()> clock; // monotonic ms; default steady_clock
+    };
+
+    PlayerController(IPlaybackBackend *backend, IAudioOutput *output,
+                     const Options &opts, QObject *parent = nullptr);
+    PlayerController(IPlaybackBackend *backend, IAudioOutput *output, QObject *parent = nullptr);
+    ~PlayerController() override;
+
+    bool hasBook() const { return hasSession_; }
+    QString title() const { return session_.title; }
+    QString author() const { return session_.author; }
+    QString narrator() const { return session_.narrator; }
+    QUrl coverUrl() const { return session_.coverUrl; }
+    QString chapterTitle() const;
+    int chapterIndex() const { return chapterIdx_; }
+    int chapterCount() const { return hasSession_ ? int(chapters_.size()) : 0; }
+    double positionSec() const { return positionSec_; }
+    double durationSec() const { return session_.durationSec; }
+    double chapterStartSec() const;
+    double chapterEndSec() const;
+    double rate() const { return rate_; }
+    bool playing() const { return wantPlay_; }
+    bool buffering() const { return buffering_; }
+    int sleepRemainingSec() const { return sleepRemaining_; }
+    QAbstractItemModel *chapters() const;
+    QString error() const { return error_; }
+    bool loading() const { return !pendingBookId_.isEmpty(); }
+
+    QString bookId() const { return hasSession_ ? session_.bookId : QString(); }
+    QAbstractItemModel *bookmarks() const { return bookmarks_; }
+    int defaultSleepMinutes() const { return defaultSleepMinutes_; }
+    void setDefaultSleepMinutes(int m);
+
+    // Bookmarks are served by the ABS client (GET/POST/PATCH/DELETE /api/me/item/{id}/bookmark).
+    void setBookmarkClient(AbsClient *client);
+    // Remembers the playback rate and the sleep-timer default under "player/" (group of the given
+    // QSettings, which must outlive the controller). Restores the saved rate right away.
+    void setSettings(QSettings *settings);
+
+    bool sleepActive() const { return sleepMode_ != SleepOff; }
+
+public slots:
+    Q_INVOKABLE void loadBook(const QString &bookId);
+    Q_INVOKABLE void togglePlay();
+    Q_INVOKABLE void play();
+    Q_INVOKABLE void pause();
+    Q_INVOKABLE void seek(double sec);
+    Q_INVOKABLE void skip(double sec);
+    Q_INVOKABLE void setRate(double r);
+    Q_INVOKABLE void nextChapter();
+    Q_INVOKABLE void prevChapter();
+    Q_INVOKABLE void seekToChapter(int i);
+    Q_INVOKABLE void startSleep(int minutes);
+    Q_INVOKABLE void startSleepEndOfChapter();
+    Q_INVOKABLE void cancelSleep();
+    Q_INVOKABLE void addBookmark();                       // "<chapter>, m:ss" at the current position
+    Q_INVOKABLE void removeBookmark(int row);
+    Q_INVOKABLE void renameBookmark(int row, const QString &title);
+    Q_INVOKABLE void stop();       // pause, final sync, close the session, unload
+    void shutdown();               // same as stop(); call before the backend dies
+    void tick();                   // advance timers; public for tests
+
+signals:
+    void hasBookChanged();
+    void metadataChanged();
+    void chapterChanged();
+    void chaptersChanged();
+    void positionChanged();
+    void durationChanged();
+    void rateChanged();
+    void playingChanged();
+    void bufferingChanged();
+    void sleepChanged();
+    void errorChanged();
+    void loadingChanged();
+    void bookIdChanged();
+    void defaultSleepMinutesChanged();
+    void seeked(double sec);       // explicit jumps only, for MPRIS Seeked
+    void bookFinished();           // played to the very end
+
+private:
+    enum SleepMode { SleepOff, SleepMinutes, SleepChapter };
+
+    void onSessionStarted(const PlaybackSession &s);
+    void onSessionFailed(const QString &bookId, const QString &err);
+    void onOutputPosition(qint64 ms);
+    void onOutputFinished();
+    void onOutputError(const QString &msg);
+    void onOutputBuffering(bool b);
+
+    void accrue();                          // fold elapsed wall time into listened_
+    void sync(bool close);
+    void setPlaying(bool on);
+    void setError(const QString &e);
+    void jumpTo(double sec, bool emitSeeked);
+    int trackIndexFor(double sec) const;
+    int chapterIndexFor(double sec) const;
+    void updateChapter();
+    void loadTrack(int idx, double offsetInTrackSec);
+    void setFade(double f);
+    void sleepTick();
+    void finishSleep();
+    void setSleepRemaining(int v);
+    void resetState();
+    static QString sanitize(const QString &msg);
+
+    QPointer<IPlaybackBackend> backend_;
+    QPointer<IAudioOutput> out_;
+    Options opts_;
+    ChapterModel *chapterModel_;
+    BookmarkModel *bookmarks_ = nullptr;
+    QSettings *settings_ = nullptr;
+    int defaultSleepMinutes_ = 30;
+    QTimer *timer_ = nullptr;
+
+    PlaybackSession session_;
+    bool hasSession_ = false;
+    QString pendingBookId_;
+    QVector<Chapter> chapters_;
+    int trackIdx_ = 0;
+    int preloadedTrack_ = -1;
+    int chapterIdx_ = 0;
+    double positionSec_ = 0;
+    double rate_ = 1.0;
+    bool wantPlay_ = false;
+    bool buffering_ = false;
+    QString error_;
+
+    qint64 lastTickMs_ = 0;
+    qint64 lastSyncMs_ = 0;
+    double listenedSec_ = 0;
+
+    SleepMode sleepMode_ = SleepOff;
+    double sleepLeftSec_ = 0;
+    int sleepChapter_ = 0;
+    int sleepRemaining_ = 0;
+    double fade_ = 1.0;
+    double lastEmitPos_ = -1;
+    bool ignoreOutputPos_ = false;   // true while we ourselves stop or replace the source
+};
+
+} // namespace abp

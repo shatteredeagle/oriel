@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQml.Models
+import "components"
+import "views"
+import "components/Fmt.js" as Fmt
+
+// The whole application window. It talks to three objects only:
+//   library : abp::LibraryModel   (roles in SPEC.md)
+//   player  : abp::PlayerController
+//   session : abp::Session
+// qml/mock/ supplies stand-ins with the same names; the C++ types replace them.
+ApplicationWindow {
+    id: win
+    property QtObject library
+    property QtObject player
+    property QtObject session
+    property QtObject downloads            // contract request; null in builds that lack it
+    readonly property alias prefs: prefsObj
+    readonly property alias sidebar: sidebarBox      // for tests
+
+    // navigation state (also driven by the render harness)
+    property string page: "library"      // library continue authors series downloads settings nowplaying
+    property string lastPage: "library"
+    property string viewMode: "grid"     // grid | list
+    property string searchText: ""
+    property string filterKind: ""       // "" | author | series
+    property string filterValue: ""
+    property bool drawerOpen: false
+    // sort: 0 title, 1 author, 2 series, 3 added, 4 progress, 5 duration (LibraryModel.SortKey)
+    property int sortKey: prefs.sortKey
+    property bool sortDescending: prefs.sortDescending
+    property var savedSort: null          // sort to restore after a series was opened in series order
+
+    readonly property bool compact: width < 760
+    readonly property bool loggedIn: session ? session.loggedIn : false
+    readonly property bool browsing: page === "library" || page === "continue" || page === "authors" || page === "series"
+    readonly property bool sortable: page === "library" || page === "continue"
+    readonly property alias loginPage: loginView
+    // features the backend may not have yet (docs/contract-requests.md); the UI hides what is missing
+    readonly property bool hasBookmarks: player !== null && player.bookmarks !== undefined && player.addBookmark !== undefined
+    readonly property bool canSort: library !== null && library.sortKey !== undefined
+    readonly property bool hasLibraries: session !== null && session.libraries !== undefined
+    property int bookCount: 0
+    property int continueCount: 0
+
+    readonly property var sortNames: [qsTr("Title"), qsTr("Author"), qsTr("Series"), qsTr("Date Added"), qsTr("Progress"), qsTr("Duration")]
+
+    width: 1120
+    height: 740
+    minimumWidth: 480
+    minimumHeight: 420
+    visible: true
+    title: !loggedIn ? qsTr("Sign In")
+         : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Library")
+
+    Prefs { id: prefsObj }
+
+    // --- stats for sidebar badges (computed from model roles only) ---
+    DelegateModel {
+        id: stats
+        model: win.library
+        delegate: Item {}
+        function recount() {
+            var c = 0, n = items.count
+            for (var i = 0; i < n; ++i) {
+                var m = items.get(i).model
+                if (m.progress > 0 && !m.isFinished) c++
+            }
+            win.bookCount = n
+            win.continueCount = c
+        }
+        items.onChanged: recount()
+        Component.onCompleted: recount()
+    }
+
+    // ------------------------------------------------------------ actions
+    function navigate(key) {
+        if (key !== "nowplaying") lastPage = key
+        page = key
+        clearFilter()
+        drawerOpen = false
+    }
+    function clearFilter() {
+        filterKind = ""; filterValue = ""
+        if (savedSort) { setSort(savedSort.key, savedSort.desc); savedSort = null }
+    }
+    function showFiltered(kind, value) {
+        if (kind === "series" && !savedSort && sortKey !== 2) savedSort = { key: sortKey, desc: sortDescending }
+        if (kind === "series") setSort(2, false)
+        filterKind = kind; filterValue = value
+        page = "library"; lastPage = "library"
+        drawerOpen = false
+    }
+    function toggleNowPlaying() {
+        if (page === "nowplaying") page = lastPage
+        else { lastPage = page; page = "nowplaying" }
+    }
+    function openBook(id) {
+        if (player.hasBook && player.bookId !== undefined && player.bookId === id) { player.play(); return }
+        player.loadBook(id)
+        player.setRate(prefs.defaultRate)
+        player.play()
+    }
+    function setSort(key, descending) {
+        sortKey = key; sortDescending = descending
+        prefs.sortKey = key; prefs.sortDescending = descending
+        applySort()
+    }
+    function applySort() {
+        if (!canSort) return
+        library.sortKey = sortKey
+        library.sortDescending = sortDescending
+    }
+    // header click in the list view: same column flips direction, a new one starts ascending
+    function sortByColumn(key) { setSort(key, key === sortKey ? !sortDescending : false) }
+    function stepRate(dir) { player.setRate(prefs.steppedRate(player.rate, dir)) }
+    function skipBy(dir) { player.skip(dir * (dir < 0 ? prefs.skipBack : prefs.skipForward)) }
+    function toggleSleep() {
+        if (player.sleepRemainingSec > 0) player.cancelSleep()
+        else if (prefs.sleepMinutes > 0) player.startSleep(prefs.sleepMinutes)
+        else player.startSleepEndOfChapter()
+    }
+    function pageTitle() {
+        if (filterKind === "author") return filterValue
+        if (filterKind === "series") return filterValue
+        switch (page) {
+        case "library": return sidebarBox.libraryCount > 1 ? sidebarBox.currentLibraryName : qsTr("Library")
+        case "continue": return qsTr("Continue Listening")
+        case "authors": return qsTr("Authors")
+        case "series": return qsTr("Series")
+        case "downloads": return qsTr("Downloads")
+        case "settings": return qsTr("Settings")
+        case "nowplaying": return qsTr("Now Playing")
+        }
+        return ""
+    }
+    // Opens a menu by name, for the render harness and tests ("sort", "libraries", "book").
+    function closeMenus() { sortMenu.close(); sidebarBox.closeLibraryMenu(); libView.closeMenu() }
+    function openMenu(which) {
+        if (which === "sort") sortMenu.popup(sortBtn, 0, sortBtn.height + 2)
+        else if (which === "libraries") sidebarBox.openLibraryMenu()
+        else if (which === "book") libView.openMenuForRow(2, 330, 260)
+    }
+    onLibraryChanged: applySort()
+    onCanSortChanged: applySort()
+    Component.onCompleted: applySort()
+
+    // ---------------------------------------------------------- shortcuts
+    // Plain keys are ignored while a text field has focus (it claims them first).
+    // Space is also left alone when a button or combo box is focused, so it can press it.
+    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
+    // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
+    readonly property bool arrowsSkip: page === "nowplaying"
+    readonly property bool live: loggedIn && player && player.hasBook
+    Shortcut { sequences: ["Space"]; enabled: win.live && win.spaceFree; onActivated: win.player.togglePlay() }
+    Shortcut { sequences: ["Left"]; enabled: win.live && win.arrowsSkip; onActivated: win.skipBy(-1) }
+    Shortcut { sequences: ["Right"]; enabled: win.live && win.arrowsSkip; onActivated: win.skipBy(1) }
+    Shortcut { sequences: ["Ctrl+Left"]; enabled: win.live; onActivated: win.skipBy(-1) }
+    Shortcut { sequences: ["Ctrl+Right"]; enabled: win.live; onActivated: win.skipBy(1) }
+    Shortcut { sequences: ["J"]; enabled: win.live; onActivated: win.skipBy(-1) }
+    Shortcut { sequences: ["K"]; enabled: win.live; onActivated: win.skipBy(1) }
+    Shortcut { sequences: ["["]; enabled: win.live; onActivated: win.stepRate(-1) }
+    Shortcut { sequences: ["]"]; enabled: win.live; onActivated: win.stepRate(1) }
+    Shortcut { sequences: ["N", "Ctrl+]"]; enabled: win.live; onActivated: win.player.nextChapter() }
+    Shortcut { sequences: ["P", "Ctrl+["]; enabled: win.live; onActivated: win.player.prevChapter() }
+    Shortcut { sequences: ["Ctrl+B"]; enabled: win.live && win.hasBookmarks; onActivated: win.player.addBookmark() }
+    Shortcut { sequences: ["Ctrl+T"]; enabled: win.live; onActivated: win.toggleSleep() }
+    Shortcut { sequences: ["Ctrl+N"]; enabled: win.loggedIn; onActivated: win.toggleNowPlaying() }
+    Shortcut { sequences: ["Ctrl+F"]; enabled: win.loggedIn && win.browsing; onActivated: search.forceActiveFocus() }
+    Shortcut { sequences: ["Ctrl+1"]; enabled: win.loggedIn; onActivated: win.navigate("library") }
+    Shortcut { sequences: ["Ctrl+2"]; enabled: win.loggedIn; onActivated: win.navigate("continue") }
+    Shortcut { sequences: ["Ctrl+3"]; enabled: win.loggedIn; onActivated: win.navigate("authors") }
+    Shortcut { sequences: ["Ctrl+4"]; enabled: win.loggedIn; onActivated: win.navigate("series") }
+    Shortcut { sequences: ["Ctrl+5"]; enabled: win.loggedIn; onActivated: win.navigate("downloads") }
+    Shortcut { sequences: ["Ctrl+,"]; enabled: win.loggedIn; onActivated: win.navigate("settings") }
+    Shortcut { sequences: ["Ctrl+G"]; enabled: win.loggedIn && win.sortable; onActivated: win.viewMode = "grid" }
+    Shortcut { sequences: ["Ctrl+Shift+L"]; enabled: win.loggedIn && win.sortable; onActivated: win.viewMode = "list" }
+    Shortcut { sequences: ["Ctrl+Q"]; onActivated: Qt.quit() }
+
+    // ------------------------------------------------------------ toolbar
+    header: ToolBar {
+        visible: win.loggedIn
+        implicitHeight: 44
+        Accessible.role: Accessible.ToolBar
+        Accessible.name: qsTr("Toolbar")
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: win.compact ? 6 : 16
+            anchors.rightMargin: 12
+            spacing: 8
+
+            GlyphButton {
+                visible: win.compact
+                glyph: "sidebar"
+                tip: qsTr("Show sidebar")
+                onClicked: win.drawerOpen = true
+            }
+            Label {
+                text: win.pageTitle()
+                font.pointSize: Theme.basePt * 1.2
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                Layout.maximumWidth: win.width * (win.compact ? 0.34 : 0.4)
+            }
+            Label {
+                visible: !win.compact && win.browsing && shown >= 0
+                readonly property int shown: view.shownCount
+                text: Fmt.plural(shown, win.page === "authors" ? qsTr("author") : win.page === "series" ? qsTr("series") : qsTr("book"),
+                                 win.page === "authors" ? qsTr("authors") : win.page === "series" ? qsTr("series") : qsTr("books"))
+                color: Theme.secondaryText
+            }
+            ToolButton {
+                visible: win.filterKind.length > 0
+                text: win.compact ? qsTr("Clear") : qsTr("Clear Filter")
+                onClicked: win.clearFilter()
+                Accessible.name: qsTr("Clear filter and show all books")
+            }
+            Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
+
+            // sort menu (library and continue pages)
+            ToolButton {
+                id: sortBtn
+                visible: win.sortable && win.canSort
+                flat: true
+                implicitHeight: 36
+                implicitWidth: sortRow.implicitWidth + 16
+                focusPolicy: Qt.StrongFocus
+                Accessible.name: qsTr("Sort by %1, %2").arg(win.sortNames[win.sortKey])
+                                 .arg(win.sortDescending ? qsTr("descending") : qsTr("ascending"))
+                ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Sort: %1").arg(win.sortNames[win.sortKey])
+                onClicked: sortMenu.popup(0, height + 2)
+                contentItem: Row {
+                    id: sortRow
+                    spacing: 6
+                    Glyph { name: "sort"; width: 18; height: 18; color: sortBtn.palette.buttonText; anchors.verticalCenter: parent.verticalCenter }
+                    Label {
+                        visible: !win.compact
+                        text: win.sortNames[win.sortKey]
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Glyph {
+                        name: win.sortDescending ? "down" : "up"; width: 12; height: 12; stroke: 2.2
+                        color: Theme.secondaryText; anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                Menu {
+                    id: sortMenu
+                    ActionGroup { id: keyGroup }
+                    ActionGroup { id: dirGroup }
+                    Repeater {
+                        model: win.sortNames
+                        MenuItem {
+                            required property int index
+                            required property string modelData
+                            action: Action {
+                                text: modelData
+                                checkable: true
+                                checked: win.sortKey === index
+                                ActionGroup.group: keyGroup
+                                onTriggered: win.setSort(index, win.sortDescending)
+                            }
+                        }
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        action: Action {
+                            text: qsTr("Ascending")
+                            checkable: true; checked: !win.sortDescending
+                            ActionGroup.group: dirGroup
+                            onTriggered: win.setSort(win.sortKey, false)
+                        }
+                    }
+                    MenuItem {
+                        action: Action {
+                            text: qsTr("Descending")
+                            checkable: true; checked: win.sortDescending
+                            ActionGroup.group: dirGroup
+                            onTriggered: win.setSort(win.sortKey, true)
+                        }
+                    }
+                }
+            }
+
+            // grid / list switch, one checked at a time
+            Row {
+                visible: win.sortable
+                spacing: 0
+                ButtonGroup { id: viewGroup }
+                GlyphButton {
+                    glyph: "grid"; tip: qsTr("Show as grid (Ctrl+G)")
+                    checkable: true; checked: win.viewMode === "grid"; ButtonGroup.group: viewGroup
+                    onClicked: win.viewMode = "grid"
+                }
+                GlyphButton {
+                    glyph: "list"; tip: qsTr("Show as list (Ctrl+Shift+L)")
+                    checkable: true; checked: win.viewMode === "list"; ButtonGroup.group: viewGroup
+                    onClicked: win.viewMode = "list"
+                }
+            }
+            SearchField {
+                id: search
+                visible: win.browsing
+                Layout.preferredWidth: win.compact ? 150 : 240
+                Layout.minimumWidth: 90
+                text: win.searchText
+                onTextChanged: win.searchText = text
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ content
+    LoginView {
+        id: loginView
+        anchors.fill: parent
+        visible: !win.loggedIn
+        session: win.session
+    }
+
+    component AppSidebar: Sidebar {
+        current: win.page === "nowplaying" ? win.lastPage : win.page
+        bookCount: win.bookCount
+        continueCount: win.continueCount
+        downloadCount: win.downloads ? win.downloads.count : -1
+        libraries: win.hasLibraries ? win.session.libraries : null
+        currentLibraryId: win.hasLibraries ? win.session.currentLibraryId : ""
+        userLabel: win.session.username
+        serverLabel: win.session.serverUrl.replace(/^https?:\/\//, "")
+        onNavigate: key => win.navigate(key)
+        onSelectLibrary: id => { win.session.selectLibrary(id); win.navigate("library") }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        visible: win.loggedIn
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            AppSidebar {
+                id: sidebarBox
+                visible: !win.compact
+                Layout.fillHeight: true
+                Layout.preferredWidth: 212
+            }
+
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: ({ library: 0, "continue": 0, authors: 1, series: 2, downloads: 3, settings: 4, nowplaying: 5 })[win.page]
+
+                LibraryView {
+                    id: libView
+                    library: win.library
+                    downloads: win.downloads
+                    playingId: win.player.bookId ? String(win.player.bookId) : ""
+                    mode: win.viewMode
+                    query: win.searchText
+                    kind: win.filterKind.length ? win.filterKind : (win.page === "continue" ? "continue" : "all")
+                    kindValue: win.filterValue
+                    sortKey: win.canSort ? win.sortKey : -1
+                    sortDescending: win.sortDescending
+                    onOpenBook: id => win.openBook(id)
+                    onShowFiltered: (kind, value) => win.showFiltered(kind, value)
+                    onSortBy: key => win.sortByColumn(key)
+                }
+                GroupView {
+                    id: authorsView
+                    library: win.library
+                    kind: "author"
+                    query: win.searchText
+                    onPicked: name => win.showFiltered("author", name)
+                }
+                GroupView {
+                    id: seriesView
+                    library: win.library
+                    kind: "series"
+                    query: win.searchText
+                    onPicked: name => win.showFiltered("series", name)
+                }
+                DownloadsView {
+                    id: downloadsView
+                    downloads: win.downloads
+                    playingId: win.player.bookId ? String(win.player.bookId) : ""
+                    onOpenBook: id => win.openBook(id)
+                    onBrowse: win.navigate("library")
+                }
+                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads }
+                NowPlayingView { player: win.player; downloads: win.downloads }
+            }
+        }
+
+        TransportBar {
+            Layout.fillWidth: true
+            visible: win.player.hasBook
+            player: win.player
+            skipBack: prefs.skipBack
+            skipForward: prefs.skipForward
+            sleepDefault: prefs.sleepMinutes
+            rates: prefs.rates
+            onOpenNowPlaying: win.toggleNowPlaying()
+        }
+    }
+
+    // view currently feeding the toolbar count
+    property var view: page === "authors" ? authorsView : page === "series" ? seriesView : libView
+
+    onDrawerOpenChanged: if (drawerOpen && compact) drawer.open(); else drawer.close()
+
+    Drawer {
+        id: drawer
+        edge: Qt.LeftEdge
+        width: 232
+        height: win.height
+        modal: true
+        interactive: win.compact
+        onClosed: win.drawerOpen = false
+        AppSidebar { anchors.fill: parent }
+    }
+}

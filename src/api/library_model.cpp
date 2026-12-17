@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+#include "library_model.h"
+#include <QCollator>
+#include <algorithm>
+
+namespace abp {
+
+namespace {
+// "The Hobbit" sorts under H, like the server's titleIgnorePrefix.
+QString sortableTitle(const QString &t)
+{
+    for (const QString &p : {QStringLiteral("the "), QStringLiteral("a "), QStringLiteral("an ")})
+        if (t.startsWith(p, Qt::CaseInsensitive) && t.size() > p.size())
+            return t.mid(p.size());
+    return t;
+}
+// "Oz #10" -> name and number so volumes sort numerically within a series.
+void splitSeries(const QString &s, QString &name, double &num)
+{
+    const int h = s.lastIndexOf(QLatin1Char('#'));
+    num = 0;
+    name = s;
+    if (h > 0) {
+        bool ok = false;
+        const double n = s.mid(h + 1).toDouble(&ok);
+        if (ok) {
+            num = n;
+            name = s.left(h).trimmed();
+        }
+    }
+}
+} // namespace
+
+LibraryModel::LibraryModel(QObject *parent)
+    : QAbstractListModel(parent), m_series(new GroupModel(GroupModel::Series, this)),
+      m_authors(new GroupModel(GroupModel::Author, this))
+{
+}
+
+static const char *const kSortKeys[] = {"title", "author", "series", "added", "progress", "duration"};
+
+QStringList LibraryModel::sortKeys() const
+{
+    QStringList l;
+    for (const char *k : kSortKeys)
+        l << QString::fromLatin1(k);
+    return l;
+}
+
+QString LibraryModel::sortKeyName() const { return QString::fromLatin1(kSortKeys[m_sortKey]); }
+
+void LibraryModel::setSortKeyName(const QString &name)
+{
+    const int i = sortKeys().indexOf(name.toLower());
+    if (i >= 0)
+        setSortKey(SortKey(i));
+}
+
+int LibraryModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : m_view.size();
+}
+
+QVariant LibraryModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_view.size())
+        return {};
+    const BookSummary &b = m_all.at(m_view.at(index.row()));
+    switch (role) {
+    case BookIdRole: return b.bookId;
+    case Qt::DisplayRole:
+    case TitleRole: return b.title;
+    case AuthorRole: return b.author;
+    case NarratorRole: return b.narrator;
+    case SeriesRole: return b.series;
+    case DurationSecRole: return b.durationSec;
+    case CoverUrlRole: return b.coverUrl;
+    case ProgressRole: return b.progress;
+    case IsFinishedRole: return b.isFinished;
+    case AddedAtRole: return b.addedAt;
+    }
+    return {};
+}
+
+QHash<int, QByteArray> LibraryModel::roleNames() const
+{
+    return {{BookIdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {NarratorRole, "narrator"},
+            {SeriesRole, "series"}, {DurationSecRole, "durationSec"}, {CoverUrlRole, "coverUrl"},
+            {ProgressRole, "progress"}, {IsFinishedRole, "isFinished"}, {AddedAtRole, "addedAt"}};
+}
+
+void LibraryModel::setBooks(const QVector<BookSummary> &books)
+{
+    m_all = books;
+    m_series->setBooks(books);
+    m_authors->setBooks(books);
+    rebuild();
+}
+
+void LibraryModel::updateProgress(const QString &bookId, double progress, bool finished)
+{
+    for (int i = 0; i < m_all.size(); ++i) {
+        if (m_all[i].bookId != bookId)
+            continue;
+        m_all[i].progress = std::clamp(progress, 0.0, 1.0);
+        m_all[i].isFinished = finished;
+        // Filter or sort may depend on progress: rebuild only then, otherwise a cheap dataChanged.
+        if (m_filter != FilterAll || m_sortKey == SortProgress) {
+            rebuild();
+        } else {
+            const int row = m_view.indexOf(i);
+            if (row >= 0)
+                emit dataChanged(index(row), index(row), {ProgressRole, IsFinishedRole});
+        }
+        return;
+    }
+}
+
+int LibraryModel::indexOfBook(const QString &bookId) const
+{
+    for (int r = 0; r < m_view.size(); ++r)
+        if (m_all.at(m_view.at(r)).bookId == bookId)
+            return r;
+    return -1;
+}
+
+bool LibraryModel::accepts(const BookSummary &b) const
+{
+    switch (m_filter) {
+    case FilterAll: break;
+    case FilterInProgress: if (b.isFinished || b.progress <= 0) return false; break;
+    case FilterNotStarted: if (b.isFinished || b.progress > 0) return false; break;
+    case FilterFinished: if (!b.isFinished) return false; break;
+    }
+    if (!m_seriesFilter.isEmpty() && !seriesNames(b.series).contains(m_seriesFilter))
+        return false;
+    if (!m_authorFilter.isEmpty() && !authorNames(b.author).contains(m_authorFilter))
+        return false;
+    const QString q = m_search.trimmed();
+    if (q.isEmpty())
+        return true;
+    // every word must appear in title, author or series
+    for (const QString &w : q.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        if (!b.title.contains(w, Qt::CaseInsensitive) && !b.author.contains(w, Qt::CaseInsensitive)
+            && !b.series.contains(w, Qt::CaseInsensitive))
+            return false;
+    return true;
+}
+
+void LibraryModel::rebuild()
+{
+    QVector<int> view;
+    for (int i = 0; i < m_all.size(); ++i)
+        if (accepts(m_all.at(i)))
+            view.push_back(i);
+
+    QCollator coll;
+    coll.setNumericMode(true);
+    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    auto cmpTitle = [&](const BookSummary &a, const BookSummary &b) {
+        return coll.compare(sortableTitle(a.title), sortableTitle(b.title));
+    };
+    auto cmp = [&](int ia, int ib) -> int {
+        const BookSummary &a = m_all.at(ia), &b = m_all.at(ib);
+        switch (m_sortKey) {
+        case SortTitle: return cmpTitle(a, b);
+        case SortAuthor:
+            if (int c = coll.compare(a.author, b.author)) return c;
+            return cmpTitle(a, b);
+        case SortSeries: {
+            // books without a series go last
+            if (a.series.isEmpty() != b.series.isEmpty()) return a.series.isEmpty() ? 1 : -1;
+            QString na, nb; double xa, xb;
+            splitSeries(a.series, na, xa); splitSeries(b.series, nb, xb);
+            if (int c = coll.compare(na, nb)) return c;
+            if (xa != xb) return xa < xb ? -1 : 1;
+            return cmpTitle(a, b);
+        }
+        case SortAdded:
+            if (a.addedAt != b.addedAt) return a.addedAt < b.addedAt ? -1 : 1;
+            return cmpTitle(a, b);
+        case SortDuration:
+            if (a.durationSec != b.durationSec) return a.durationSec < b.durationSec ? -1 : 1;
+            return cmpTitle(a, b);
+        case SortProgress:
+            if (a.progress != b.progress) return a.progress < b.progress ? -1 : 1;
+            return cmpTitle(a, b);
+        }
+        return 0;
+    };
+    std::stable_sort(view.begin(), view.end(), [&](int a, int b) {
+        const int c = cmp(a, b);
+        return m_desc ? c > 0 : c < 0;
+    });
+
+    beginResetModel();
+    m_view = view;
+    endResetModel();
+    emit countChanged();
+}
+
+#define ABP_SETTER(Type, name, member, sig) \
+    void LibraryModel::name(Type v) { if (member == v) return; member = v; rebuild(); emit sig(); }
+ABP_SETTER(const QString &, setSearchText, m_search, searchTextChanged)
+ABP_SETTER(SortKey, setSortKey, m_sortKey, sortKeyChanged)
+ABP_SETTER(bool, setSortDescending, m_desc, sortDescendingChanged)
+ABP_SETTER(Filter, setFilter, m_filter, filterChanged)
+ABP_SETTER(const QString &, setSeriesFilter, m_seriesFilter, groupFilterChanged)
+ABP_SETTER(const QString &, setAuthorFilter, m_authorFilter, groupFilterChanged)
+#undef ABP_SETTER
+
+} // namespace abp

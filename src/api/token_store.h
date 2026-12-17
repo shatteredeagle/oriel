@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+// Where the auth token lives. Production: OS keychain via QtKeychain. Never plain text on disk.
+#pragma once
+#include <QObject>
+#include <functional>
+
+namespace abp {
+
+class ITokenStore {
+public:
+    virtual ~ITokenStore() = default;
+    // Callbacks run on the caller's thread; error empty on success. A missing entry reads as empty token, empty error.
+    virtual void read(const QString &account, std::function<void(const QString &token, const QString &error)> cb) = 0;
+    virtual void write(const QString &account, const QString &token, std::function<void(const QString &error)> cb) = 0;
+    virtual void remove(const QString &account, std::function<void(const QString &error)> cb) = 0;
+};
+
+class KeychainTokenStore : public QObject, public ITokenStore {
+    Q_OBJECT
+public:
+    explicit KeychainTokenStore(QObject *parent = nullptr, QString service = QStringLiteral("oriel"));
+    void read(const QString &account, std::function<void(const QString &, const QString &)> cb) override;
+    void write(const QString &account, const QString &token, std::function<void(const QString &)> cb) override;
+    void remove(const QString &account, std::function<void(const QString &)> cb) override;
+private:
+    QString m_service;
+};
+
+} // namespace abp

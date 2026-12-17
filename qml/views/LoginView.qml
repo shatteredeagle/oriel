@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+
+// Sign-in form. Talks only to Session: login(url, user, pass), error, busy.
+Rectangle {
+    id: root
+    property QtObject session
+    color: Theme.window
+
+    property alias serverText: urlField.text
+    property alias userText: userField.text
+    property alias passText: passField.text
+    property string localError: ""
+    readonly property string shownError: localError.length ? localError : (session ? session.error : "")
+
+    function submit() {
+        var url = urlField.text.trim()
+        localError = ""
+        if (!url.length) { localError = qsTr("Enter the address of your server."); urlField.forceActiveFocus(); return }
+        if (!/^https?:\/\//i.test(url)) { localError = qsTr("The server address should start with http:// or https://"); urlField.forceActiveFocus(); return }
+        if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
+        if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
+        session.login(url, userField.text.trim(), passField.text)
+    }
+    function fill() {
+        passField.text = ""; localError = ""
+        urlField.text = session.serverUrl;
+        userField.text = session.username;
+        (session.serverUrl.length ? (session.username.length ? passField : userField) : urlField).forceActiveFocus()
+    }
+    Component.onCompleted: fill()
+    onVisibleChanged: if (visible) fill()
+
+    ColumnLayout {
+        anchors.centerIn: parent
+        width: Math.min(460, root.width - 48)
+        spacing: 16
+
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Connect to your server")
+            font.pointSize: Theme.titlePt
+            font.weight: Font.DemiBold
+            wrapMode: Text.Wrap
+        }
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Sign in to the server that holds your audiobooks. Your password is only sent to that address.")
+            color: Theme.secondaryText
+            wrapMode: Text.Wrap
+        }
+
+        // Desktop-style form: right-aligned labels beside the fields.
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            columns: root.width < 520 ? 1 : 2
+            columnSpacing: 12
+            rowSpacing: 10
+
+            Label { text: qsTr("Server"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            TextField {
+                id: urlField
+                Layout.fillWidth: true
+                placeholderText: "https://books.example.com"
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
+                enabled: !root.session.busy
+                selectByMouse: true
+                Accessible.name: qsTr("Server address")
+                onAccepted: userField.forceActiveFocus()
+            }
+            Label { text: qsTr("Username"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            TextField {
+                id: userField
+                Layout.fillWidth: true
+                placeholderText: parent.columns === 1 ? qsTr("Username") : ""
+                enabled: !root.session.busy
+                selectByMouse: true
+                inputMethodHints: Qt.ImhNoAutoUppercase
+                Accessible.name: qsTr("Username")
+                onAccepted: passField.forceActiveFocus()
+            }
+            Label { text: qsTr("Password"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            TextField {
+                id: passField
+                Layout.fillWidth: true
+                placeholderText: parent.columns === 1 ? qsTr("Password") : ""
+                echoMode: TextInput.Password
+                enabled: !root.session.busy
+                Accessible.name: qsTr("Password")
+                onAccepted: root.submit()
+            }
+        }
+
+        // Inline error: text plus a bordered box, never colour alone.
+        Rectangle {
+            Layout.fillWidth: true
+            visible: root.shownError.length > 0
+            implicitHeight: errText.implicitHeight + 16
+            radius: 5
+            color: Qt.alpha(Theme.error, 0.10)
+            border.width: 1
+            border.color: Qt.alpha(Theme.error, 0.55)
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: root.shownError
+            Label {
+                id: errText
+                anchors.fill: parent
+                anchors.margins: 8
+                text: root.shownError
+                color: Theme.error
+                wrapMode: Text.Wrap
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            BusyIndicator { running: root.session.busy; visible: running; implicitWidth: 22; implicitHeight: 22 }
+            Label { visible: root.session.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
+            Item { Layout.fillWidth: true }
+            Button {
+                text: qsTr("Sign In")
+                highlighted: true
+                enabled: !root.session.busy
+                onClicked: root.submit()
+                Accessible.name: qsTr("Sign in")
+            }
+        }
+    }
+}

@@ -1,0 +1,458 @@
+import QtQuick
+import QtTest
+import "../../qml/mock"
+import "../../qml/components"
+
+// Behaviour tests for the UI against the mock data layer.
+// Run: qml/tests/run.sh   (qmltestrunner, offscreen)
+TestCase {
+    id: tc
+    name: "AbpUi"
+    when: true
+
+    Component { id: appC; MockMain {} }
+
+    function app() {
+        var a = createTemporaryObject(appC, null)
+        verify(a, "app created")
+        return a
+    }
+
+    function countWhere(lib, fn) {
+        var n = 0
+        for (var i = 0; i < lib.count; ++i) if (fn(lib.get(i))) n++
+        return n
+    }
+    function distinct(lib, fn) {
+        var seen = {}, n = 0
+        for (var i = 0; i < lib.count; ++i) {
+            var names = fn(lib.get(i))
+            for (var j = 0; j < names.length; ++j) if (!seen[names[j]]) { seen[names[j]] = 1; n++ }
+        }
+        return n
+    }
+    // run fn on the item and every descendant (visual children only)
+    function walk(item, fn) {
+        fn(item)
+        for (var i = 0; i < item.children.length; ++i) walk(item.children[i], fn)
+    }
+
+    function test_library_loaded() {
+        var a = app()
+        compare(a.library.count, 67)            // synthetic library (mockups/gen_mock_data.py)
+        tryCompare(a, "bookCount", 67)
+        tryCompare(a, "continueCount", countWhere(a.library, function (b) { return b.progress > 0 && !b.isFinished }))
+        verify(a.continueCount > 5)
+        // generated cover tiles for a subset; the rest keep the typographic placeholder
+        var withCover = countWhere(a.library, function (b) { return b.coverUrl.toString().length > 0 })
+        verify(withCover >= 20 && withCover < 67, "covers: " + withCover)
+        verify(a.library.get(0).coverUrl.toString().indexOf("/mockups/covers/") > 0)
+    }
+
+    function test_search_filters_grid_and_list() {
+        var a = app()
+        var verne = countWhere(a.library, function (b) { return b.author.toLowerCase().indexOf("verne") >= 0 || b.narrator.toLowerCase().indexOf("verne") >= 0 || b.title.toLowerCase().indexOf("verne") >= 0 || b.series.toLowerCase().indexOf("verne") >= 0 })
+        verify(verne > 5)
+        a.searchText = "verne"
+        tryCompare(a.view, "shownCount", verne)
+        a.viewMode = "list"
+        tryCompare(a.view, "shownCount", verne)
+        a.searchText = "oz baum"       // all words must match, any role
+        tryCompare(a.view, "shownCount", 14)
+        a.searchText = "zzzq"
+        tryCompare(a.view, "shownCount", 0)
+    }
+
+    function test_continue_and_filters() {
+        var a = app()
+        a.navigate("continue")
+        tryCompare(a.view, "shownCount", a.continueCount)
+        a.showFiltered("series", "Oz")
+        compare(a.page, "library")
+        tryCompare(a.view, "shownCount", 14)
+        a.showFiltered("author", "Arthur Conan Doyle")
+        tryCompare(a.view, "shownCount", countWhere(a.library, function (b) { return b.author.indexOf("Arthur Conan Doyle") >= 0 }))
+        a.navigate("library")
+        compare(a.filterKind, "")
+        tryCompare(a.view, "shownCount", 67)
+    }
+
+    function test_group_views() {
+        var a = app()
+        a.navigate("authors")
+        var authors = distinct(a.library, function (b) { return b.author.split(/,\s*/).map(function (x) { return x.replace(/\s+-\s+\w+$/, "").trim() }).filter(function (x) { return x.length }) })
+        tryCompare(a.view, "shownCount", authors)
+        a.searchText = "doyle"
+        tryCompare(a.view, "shownCount", 1)
+        var row = a.view.rows[0]
+        compare(row.name, "Arthur Conan Doyle")
+        verify(row.count >= 5)
+        verify(row.strip.length === 4)            // cover strip: up to four covers
+        verify(row.context.length > 0)            // the series he writes
+        a.searchText = ""
+        a.navigate("series")
+        tryCompare(a.view, "shownCount", distinct(a.library, function (b) { return b.series.length ? [b.series.replace(/\s*#[\d.]+$/, "")] : [] }))
+        var wot = a.view.rows.filter(function (r) { return r.name === "Oz" })[0]
+        compare(wot.count, 14)
+        compare(wot.strip[0].title.indexOf("The Wonderful Wizard of Oz"), 0)     // book #1 first
+        verify(wot.context.indexOf("L. Frank Baum") >= 0)
+    }
+
+    // ---- sort ----------------------------------------------------------
+    function ordered(lib, key, desc) {
+        for (var i = 1; i < lib.count; ++i) {
+            var d = lib.get(i).durationSec - lib.get(i - 1).durationSec
+            if (key === "duration" && (desc ? d > 0 : d < 0)) return false
+            var t = lib.get(i).addedAt - lib.get(i - 1).addedAt
+            if (key === "added" && (desc ? t > 0 : t < 0)) return false
+        }
+        return true
+    }
+    function test_sort_control() {
+        var a = app()
+        verify(a.canSort)
+        compare(a.sortKey, 0); compare(a.sortDescending, false)
+        a.setSort(5, false);  compare(a.library.sortKey, 5)
+        verify(ordered(a.library, "duration", false))
+        a.setSort(5, true);   verify(ordered(a.library, "duration", true))
+        a.setSort(3, true);   verify(ordered(a.library, "added", true))
+        a.setSort(1, false)
+        verify(a.library.get(0).author.localeCompare(a.library.get(a.library.count - 1).author) <= 0)
+        // progress, descending: finished books first, then in progress, then untouched
+        a.setSort(4, true)
+        verify(a.library.get(0).isFinished)
+        verify(a.library.get(a.library.count - 1).progress === 0)
+        // list header click: same column flips, another starts ascending
+        a.setSort(0, false)
+        a.sortByColumn(0); compare(a.sortDescending, true)
+        a.sortByColumn(5); compare(a.sortKey, 5); compare(a.sortDescending, false)
+        // the choice is kept in the preferences object
+        compare(a.prefs.sortKey, 5)
+    }
+    function test_series_filter_uses_series_order_and_restores() {
+        var a = app()
+        a.setSort(5, true)
+        a.showFiltered("series", "Oz")
+        compare(a.sortKey, 2); compare(a.sortDescending, false)
+        var first = a.library.get(0)
+        // within the series books are in #N order
+        var n = 0, prev = 0
+        for (var i = 0; i < a.library.count; ++i) {
+            var b = a.library.get(i)
+            if (b.series.indexOf("Oz") !== 0) continue
+            var k = parseFloat(b.series.split("#")[1])
+            verify(k >= prev, b.title); prev = k; n++
+        }
+        compare(n, 14)
+        a.clearFilter()
+        compare(a.sortKey, 5); compare(a.sortDescending, true)
+    }
+
+    // ---- libraries ----------------------------------------------------
+    function test_library_switcher() {
+        var a = app()
+        compare(a.session.libraries.count, 1)             // a single library: no switcher
+        a.session.multiLibrary = true
+        compare(a.session.libraries.count, 2)
+        a.navigate("library")
+        compare(a.pageTitle(), "Books")
+        a.session.selectLibrary("audio-dramas")
+        compare(a.pageTitle(), "Audio Dramas")
+        tryVerify(function () { return a.library.count > 0 && a.library.count < 67 })
+        tryCompare(a, "bookCount", a.library.count)
+        a.session.selectLibrary("books")
+        tryCompare(a, "bookCount", 67)
+    }
+
+    // ---- downloads -----------------------------------------------------
+    function test_downloads_empty_and_flow() {
+        var a = app(), d = a.downloads
+        compare(d.count, 5)                               // demo seed
+        verify(d.totalBytes > 0)
+        d.removeAll()
+        compare(d.count, 0); compare(d.totalBytes, 0)
+        var id = a.library.get(3).bookId
+        compare(d.stateOf(id), "")
+        d.simulate = true
+        d.download(id)
+        compare(d.stateOf(id), "queued")
+        compare(d.count, 1); compare(d.activeCount, 1)
+        tryCompare(d, "activeCount", 0, 6000)
+        compare(d.stateOf(id), "done")
+        verify(d.totalBytes > 0)
+        d.download(id)                                    // already there: no duplicate
+        compare(d.count, 1)
+        d.remove(id)
+        compare(d.count, 0); compare(d.stateOf(id), "")
+    }
+    function test_downloads_cancel() {
+        var a = app(), d = a.downloads
+        d.removeAll()
+        var id = a.library.get(4).bookId
+        d.download(id); d.cancel(id)
+        compare(d.count, 0)
+    }
+
+    // ---- bookmarks -----------------------------------------------------
+    function test_bookmarks() {
+        var a = app(), p = a.player
+        p.loadBook(p.bookId)                              // reload clears the demo bookmarks
+        compare(p.bookmarks.count, 0)
+        p.seek(1234); p.addBookmark()
+        compare(p.bookmarks.count, 1)
+        compare(p.bookmarks.get(0).timeSec, 1234)
+        verify(p.bookmarks.get(0).title.length > 0)
+        p.seek(100); p.addBookmark()                      // kept sorted by time
+        compare(p.bookmarks.get(0).timeSec, 100)
+        p.renameBookmark(1, "The duel")
+        compare(p.bookmarks.get(1).title, "The duel")
+        p.renameBookmark(1, "")                           // empty names are ignored
+        compare(p.bookmarks.get(1).title, "The duel")
+        p.removeBookmark(0)
+        compare(p.bookmarks.count, 1)
+        compare(p.bookmarks.get(0).timeSec, 1234)
+        p.removeBookmark(7)                               // out of range: no-op
+        compare(p.bookmarks.count, 1)
+        verify(a.hasBookmarks)
+    }
+    function test_demo_state_has_bookmarks() {
+        var a = app()
+        compare(a.player.bookmarks.count, 3)
+    }
+
+    // ---- preferences, keyboard --------------------------------------------
+    function test_preferences_apply() {
+        var a = app(), p = a.player
+        a.prefs.skipBack = 10; a.prefs.skipForward = 45
+        p.seek(1000)
+        a.skipBy(-1); compare(p.positionSec, 990)
+        a.skipBy(1);  compare(p.positionSec, 1035)
+        p.setRate(1.0)
+        a.stepRate(1);  compare(p.rate, 1.25)
+        a.stepRate(1);  compare(p.rate, 1.5)
+        a.stepRate(-1); a.stepRate(-1); compare(p.rate, 1.0)
+        a.stepRate(-1); a.stepRate(-1); a.stepRate(-1); compare(p.rate, 0.75)      // clamps
+        for (var i = 0; i < 8; ++i) a.stepRate(1)
+        compare(p.rate, 2.0)
+        compare(a.prefs.nearestRate(1.3), 2)
+        // default speed applies when a book is opened from the library, not when the loaded one is resumed
+        a.prefs.defaultRate = 1.5
+        var other = a.library.get(0).bookId
+        verify(other !== p.bookId)
+        a.openBook(other)
+        compare(p.bookId, other); compare(p.rate, 1.5); verify(p.playing)
+        p.setRate(1.0)
+        a.openBook(other)
+        compare(p.rate, 1.0)
+        // sleep timer default
+        a.prefs.sleepMinutes = 30
+        a.toggleSleep(); compare(p.sleepRemainingSec, 1800)
+        a.toggleSleep(); compare(p.sleepRemainingSec, 0)
+        a.prefs.sleepMinutes = 0
+        a.toggleSleep(); verify(p.sleepRemainingSec > 0)
+        a.toggleSleep(); compare(p.sleepRemainingSec, 0)
+    }
+
+    function test_reopening_loaded_book_keeps_state() {
+        var a = app(), p = a.player
+        var id = p.bookId, n = p.bookmarks.count, pos = p.positionSec
+        a.openBook(id)
+        compare(p.bookmarks.count, n); compare(p.positionSec, pos); verify(p.playing)
+    }
+
+    Component { id: prefsC; Prefs {} }
+    function test_prefs_persist_between_runs() {
+        // run.sh points XDG_CONFIG_HOME at a scratch directory, so this never touches real settings
+        var saved = Qt.application.organization
+        Qt.application.organization = "abp-ui-test"
+        var p1 = createTemporaryObject(prefsC, null)
+        p1.skipBack = 45; p1.defaultRate = 1.75; p1.sortDescending = true; p1.sortKey = 3
+        p1.save()
+        p1._store.sync()
+        var p2 = createTemporaryObject(prefsC, null)
+        compare(p2.skipBack, 45); compare(p2.defaultRate, 1.75)
+        compare(p2.sortDescending, true); compare(p2.sortKey, 3)
+        p2.skipBack = 15; p2.defaultRate = 1.0; p2.sortDescending = false; p2.sortKey = 0
+        p2.save(); p2._store.sync()
+        Qt.application.organization = saved
+    }
+
+    function test_shortcuts_registered() {
+        var a = app(), seqs = []
+        var all = a.contentItem.data
+        for (var i = 0; i < all.length; ++i) {
+            var o = all[i]
+            if (o.sequences !== undefined) for (var j = 0; j < o.sequences.length; ++j) seqs.push(String(o.sequences[j]))
+        }
+        var want = ["Space", "Left", "Right", "J", "K", "[", "]", "N", "P", "Ctrl+B", "Ctrl+T", "Ctrl+N", "Ctrl+F", "Ctrl+,", "Ctrl+G", "Ctrl+Shift+L"]
+        for (var k = 0; k < want.length; ++k)
+            verify(seqs.indexOf(want[k]) >= 0, "shortcut " + want[k])
+        // no sequence is bound twice
+        var seen = {}
+        for (var m = 0; m < seqs.length; ++m) { verify(!seen[seqs[m]], "duplicate " + seqs[m]); seen[seqs[m]] = 1 }
+        // Left / Right only skip on the Now Playing page, where they would not move a selection
+        a.page = "library"; verify(!a.arrowsSkip)
+        a.page = "nowplaying"; verify(a.arrowsSkip)
+        verify(a.spaceFree)
+    }
+
+    function test_sidebar_arrow_navigation() {
+        var a = app()
+        a.navigate("library")
+        a.sidebar.step(1);  compare(a.page, "continue")
+        a.sidebar.step(1);  compare(a.page, "authors")
+        a.sidebar.step(-1); compare(a.page, "continue")
+        for (var i = 0; i < 10; ++i) a.sidebar.step(1)
+        compare(a.page, "settings")                      // clamps at the end
+        a.sidebar.step(-1); compare(a.page, "downloads")
+    }
+
+    function test_icon_buttons_have_names() {
+        var a = app(), n = 0, missing = []
+        var check = function (it) {
+            if (it.glyph !== undefined && it.tip !== undefined) { n++; if (!it.tip.length) missing.push(it.glyph) }
+        }
+        walk(a.header, check); walk(a.contentItem, check)
+        verify(n >= 8, "found " + n + " glyph buttons")
+        compare(missing.length, 0)
+        a.navigate("nowplaying")
+        walk(a.contentItem, check)
+        compare(missing.length, 0)
+    }
+
+    function test_every_list_is_a_tab_stop() {
+        var a = app(), lists = 0, bad = []
+        var check = function (it) {
+            if (it.keyNavigationEnabled !== undefined && it.currentIndex !== undefined && it.count !== undefined && it.model !== undefined) {
+                lists++
+                if (!it.activeFocusOnTab) bad.push(String(it))
+            }
+        }
+        var pages = ["library", "authors", "series", "downloads", "nowplaying"]
+        for (var i = 0; i < pages.length; ++i) { a.navigate(pages[i]); walk(a.contentItem, check) }
+        a.viewMode = "list"; a.navigate("library"); walk(a.contentItem, check)
+        verify(lists >= 6, "lists: " + lists)
+        compare(bad.length, 0)
+    }
+
+    function test_narrow_window() {
+        var a = app()
+        a.width = 900; tryCompare(a, "compact", false)
+        a.width = 500; tryCompare(a, "compact", true)
+        a.width = 480; tryCompare(a, "width", 480)
+        a.drawerOpen = true
+        a.navigate("series")
+        verify(!a.drawerOpen)                           // choosing a page closes the drawer
+        a.showFiltered("author", "Arthur Conan Doyle")
+        verify(!a.drawerOpen)
+    }
+
+    function test_book_menu_entries() {
+        var a = app()
+        a.openMenu("book")                             // opens on the third book, an author with one name
+        a.openMenu("sort")
+        a.closeMenus()
+        a.downloads.removeAll()
+        var id = a.library.get(2).bookId
+        compare(a.downloads.stateOf(id), "")
+        a.downloads.download(id)
+        compare(a.downloads.stateOf(id), "queued")
+    }
+
+    function test_library_without_optional_features() {
+        // a build whose backend has no sort / bookmarks / downloads / libraries: the UI hides, never throws
+        var a = app()
+        a.downloads = null
+        a.navigate("downloads"); a.navigate("settings"); a.navigate("library")
+        verify(a.canSort)
+        a.navigate("nowplaying")
+        verify(a.hasBookmarks)
+    }
+
+    function test_player_transport() {
+        var a = app(), p = a.player
+        verify(p.hasBook)
+        verify(p.chapterCount > 10)
+        verify(Math.abs(p.positionSec / p.durationSec - 0.38) < 0.01)
+        verify(p.positionSec >= p.chapterStartSec && p.positionSec < p.chapterEndSec)
+        p.togglePlay();  verify(p.playing)
+        p.togglePlay();  verify(!p.playing)
+        p.seek(-50);     compare(p.positionSec, 0);  compare(p.chapterIndex, 0)
+        p.skip(30);      compare(p.positionSec, 30)
+        p.skip(-100);    compare(p.positionSec, 0)
+        p.seek(p.durationSec * 2); compare(p.positionSec, p.durationSec)
+        compare(p.chapterIndex, p.chapterCount - 1)
+        p.seekToChapter(5);        compare(p.chapterIndex, 5)
+        p.nextChapter();           compare(p.chapterIndex, 6)
+        p.skip(10); p.prevChapter(); compare(p.chapterIndex, 6)   // first press restarts chapter
+        p.prevChapter();           compare(p.chapterIndex, 5)
+        p.setRate(1.5);            compare(p.rate, 1.5)
+        compare(p.chapters.get(5).startSec, p.chapterStartSec)
+    }
+
+    function test_open_book_switches_title() {
+        var a = app()
+        var i = a.library.indexOfBook(a.library.get(0).bookId)
+        a.openBook(a.library.get(i).bookId)
+        compare(a.player.title, a.library.get(0).title)
+        verify(a.player.playing)
+    }
+
+    function test_sleep_timer() {
+        var a = app(), p = a.player
+        p.startSleep(15);          compare(p.sleepRemainingSec, 900)
+        p.cancelSleep();           compare(p.sleepRemainingSec, 0)
+        // end of chapter: playing across the boundary pauses and clears the timer
+        p.seek(p.chapterEndSec - 0.3)
+        p.startSleepEndOfChapter()
+        verify(p.sleepRemainingSec > 0)
+        p.play()
+        tryVerify(function () { return !p.playing }, 3000)
+        compare(p.sleepRemainingSec, 0)
+    }
+
+
+    function test_now_playing_toggle() {
+        var a = app()
+        a.navigate("authors")
+        a.toggleNowPlaying();  compare(a.page, "nowplaying")
+        a.toggleNowPlaying();  compare(a.page, "authors")
+    }
+
+    function test_login_validation_and_errors() {
+        var a = app(), l, s = a.session
+        s.loggedIn = false
+        l = a.loginPage
+        l.serverText = "";                  l.userText = "u"; l.passText = "p"; l.submit()
+        verify(l.shownError.indexOf("address") >= 0)
+        l.serverText = "books.local";       l.submit()
+        verify(l.shownError.indexOf("http://") >= 0)
+        l.serverText = "http://abs.example.com";    l.userText = "";  l.submit()
+        verify(l.shownError.indexOf("username") >= 0)
+        l.userText = "reader";              l.passText = ""; l.submit()
+        verify(l.shownError.indexOf("password") >= 0)
+        verify(!s.busy)
+
+        l.passText = "wrong"; l.submit()
+        compare(l.localError, "")
+        verify(s.busy)
+        tryVerify(function () { return !s.busy }, 3000)
+        verify(l.shownError.indexOf("rejected") >= 0)
+        verify(!s.loggedIn)
+
+        l.serverText = "http://down.example.com"; l.passText = "x"; l.submit()
+        tryVerify(function () { return !s.busy }, 3000)
+        verify(l.shownError.indexOf("reach") >= 0)
+
+        l.serverText = "https://abs.example.com"; l.submit()
+        tryVerify(function () { return s.loggedIn }, 3000)
+        compare(s.serverUrl, "https://abs.example.com")
+        compare(s.error, "")
+    }
+
+    function test_logout_returns_to_login() {
+        var a = app()
+        a.session.logout()
+        verify(!a.loggedIn)
+    }
+}

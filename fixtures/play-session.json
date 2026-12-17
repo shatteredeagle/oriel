@@ -1,0 +1,80 @@
+{
+  "id": "play_fixture_1",
+  "userId": "usr_fixture",
+  "libraryId": "850bfee2-177f-57f1-a7aa-2a41c8bc833c",
+  "libraryItemId": "li_fixture_threefile",
+  "episodeId": null,
+  "mediaType": "book",
+  "mediaMetadata": {
+    "title": "The Fixture Book",
+    "authorName": "Ada Example",
+    "narratorName": "Ben Reader",
+    "seriesName": "Test Series #2"
+  },
+  "chapters": [
+    {
+      "id": 0,
+      "start": 0,
+      "end": 1800,
+      "title": "Opening Credits"
+    },
+    {
+      "id": 1,
+      "start": 1800,
+      "end": 5000,
+      "title": "Chapter 1"
+    },
+    {
+      "id": 2,
+      "start": 5000,
+      "end": 8400.75,
+      "title": "Chapter 2"
+    }
+  ],
+  "displayTitle": "The Fixture Book",
+  "displayAuthor": "Ada Example",
+  "coverPath": "/audiobooks/Fixture/cover.jpg",
+  "duration": 8400.75,
+  "playMethod": 0,
+  "mediaPlayer": "abs-player",
+  "timeListening": 0,
+  "startTime": 4200.5,
+  "currentTime": 4200.5,
+  "startedAt": 1742400000000,
+  "updatedAt": 1742400000000,
+  "audioTracks": [
+    {
+      "index": 1,
+      "startOffset": 0,
+      "duration": 3600.5,
+      "title": "Part 1.mp3",
+      "contentUrl": "/public/session/play_fixture_1/track/1",
+      "mimeType": "audio/mpeg",
+      "metadata": {
+        "filename": "Part 1.mp3"
+      }
+    },
+    {
+      "index": 2,
+      "startOffset": 3600.5,
+      "duration": 3000.25,
+      "title": "Part 2.mp3",
+      "contentUrl": "/public/session/play_fixture_1/track/2",
+      "mimeType": "audio/mpeg",
+      "metadata": {
+        "filename": "Part 2.mp3"
+      }
+    },
+    {
+      "index": 3,
+      "startOffset": 6600.75,
+      "duration": 1800.0,
+      "title": "Part 3.mp3",
+      "contentUrl": "/public/session/play_fixture_1/track/3",
+      "mimeType": "audio/mpeg",
+      "metadata": {
+        "filename": "Part 3.mp3"
+      }
+    }
+  ]
+}

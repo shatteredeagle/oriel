@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+# Builds the per-user installer and the portable zip into dist\.
+#   pwsh packaging\windows\build-windows.ps1 -Version 0.1.0
+# Needs (on PATH or via -QtRoot): Qt 6 MSVC kit (e.g. C:\Qt\6.8.0\msvc2022_64), Visual Studio Build Tools
+# in the environment (run from "x64 Native Tools" or let the script call vcvars64), cmake, ninja,
+# NSIS (makensis) for the installer. Without makensis only the portable zip is produced.
+# UNVERIFIED: written on Linux, never run on Windows yet. See docs/build-windows.md.
+param(
+  [string]$Version = "0.1.0",
+  [string]$QtRoot = $env:QT_ROOT,
+  [int]$Jobs = 8
+)
+$ErrorActionPreference = "Stop"
+$Version = $Version.TrimStart("v")
+$root = Resolve-Path "$PSScriptRoot\..\.."
+Set-Location $root
+
+if ($QtRoot) { $env:CMAKE_PREFIX_PATH = $QtRoot; $env:PATH = "$QtRoot\bin;$env:PATH" }
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+  $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+  cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && set" | ForEach-Object {
+    if ($_ -match '^(.*?)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+}
+
+cmake --preset release "-DABP_VERSION=$Version"
+if ($LASTEXITCODE) { throw "cmake configure failed" }
+cmake --build build/release -j $Jobs
+if ($LASTEXITCODE) { throw "build failed" }
+
+$stage = "$root\build\win-stage\oriel"
+Remove-Item -Recurse -Force "$root\build\win-stage" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item "$root\build\release\oriel.exe" $stage
+windeployqt --release --compiler-runtime --qmldir "$root\qml" --no-translations "$stage\oriel.exe"
+if ($LASTEXITCODE) { throw "windeployqt failed" }
+# Licence texts: <install dir>\licenses (also in the portable zip), plus the check that no GPL FFmpeg is bundled.
+$lic = "$stage\licenses"
+New-Item -ItemType Directory -Force "$lic\LICENSES" | Out-Null
+Copy-Item "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md" $lic
+Copy-Item "$root\LICENSES\*.txt" "$lic\LICENSES"
+Copy-Item "$root\LICENSE" $stage
+& "$root\packaging\check-ffmpeg-license.ps1" $stage
+if ($LASTEXITCODE) { throw "FFmpeg licence check failed (see docs/licensing.md)" }
+
+# Text for the installer's licence page: MIT plus a pointer to the third-party notices.
+$licPage = "$root\build\installer-licence.txt"
+(Get-Content "$root\LICENSE" -Raw) + @"
+
+
+---
+Oriel includes third-party software, mainly Qt (LGPL-3.0, used as shared libraries you can replace)
+and an LGPL FFmpeg inside Qt Multimedia. Their licences, the Qt source offer and how to replace the Qt
+libraries are in THIRD-PARTY-NOTICES.md and the LICENSES folder, installed to the "licenses" folder
+next to oriel.exe and shown in Settings > About > Licences.
+"@ | Set-Content -Encoding UTF8 $licPage
+
+New-Item -ItemType Directory -Force "$root\dist" | Out-Null
+
+# Portable zip: the marker file turns on portable mode (settings in oriel-data\ beside the exe).
+$portable = "$root\build\win-portable\oriel"
+Remove-Item -Recurse -Force "$root\build\win-portable" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $portable | Out-Null
+Copy-Item "$stage\*" $portable -Recurse
+New-Item -ItemType File "$portable\oriel.portable" | Out-Null
+$zip = "$root\dist\oriel-$Version-windows-x64-portable.zip"
+Remove-Item $zip -ErrorAction SilentlyContinue
+Compress-Archive -Path $portable -DestinationPath $zip
+Write-Host "wrote $zip"
+
+# Installer: per-user NSIS (no admin prompt).
+$nsis = Get-Command makensis.exe -ErrorAction SilentlyContinue
+if (-not $nsis) { $nsis = Get-Item "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -ErrorAction SilentlyContinue }
+if ($nsis) {
+  & $nsis.Path /DVERSION=$Version "/DSRCDIR=$stage" "/DLICENSEFILE=$licPage" "/DOUTFILE=$root\dist\oriel-$Version-windows-x64-setup.exe" "$root\packaging\windows\installer.nsi"
+  if ($LASTEXITCODE) { throw "makensis failed" }
+} else {
+  Write-Warning "makensis not found: installer skipped, portable zip only"
+}
+Get-ChildItem "$root\dist"
