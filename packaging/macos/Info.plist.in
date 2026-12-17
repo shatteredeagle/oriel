@@ -19,8 +19,15 @@
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>NSHumanReadableCopyright</key><string>MIT License</string>
-    <!-- No camera/microphone/contacts strings: the app uses none. Qt networking does not go
-         through App Transport Security, so plain http LAN servers need no exception. -->
+    <!-- No camera/microphone/contacts strings: the app uses none. -->
+    <!-- Qt's own networking (login, library, covers) is not subject to App Transport Security, but the
+         audio stream is played by AVFoundation (Qt's darwin media plugin), which blocks cleartext http://.
+         Self-hosted Audiobookshelf servers are often plain http on a LAN, so allow insecure loads for
+         MEDIA only (not for web content or app networking). -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsForMedia</key><true/>
+    </dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Connects to your Audiobookshelf server on the local network.</string>
 </dict>
