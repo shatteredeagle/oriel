@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# In-app EPUB reader: zip/EPUB loading, rich-text layout, pagination, audio<->text alignment (BookBridge word map).
+# Qt Core, Gui (QTextDocument), Network, Quick (the page item). No web engine, no new third-party code.
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Quick)
+
+add_library(abp_reader STATIC
+    inflate.h inflate.cpp
+    zip_reader.h zip_reader.cpp
+    dom.h dom.cpp
+    css.h css.cpp
+    epub_book.h epub_book.cpp
+    chapter_document.h chapter_document.cpp
+)
+set_target_properties(abp_reader PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_compile_features(abp_reader PUBLIC cxx_std_17)
+target_include_directories(abp_reader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(abp_reader PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick)
+if(TARGET abp_api)
+    target_link_libraries(abp_reader PUBLIC abp_api)
+endif()

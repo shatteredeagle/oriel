@@ -25,7 +25,7 @@ endif()
 
 # Lane libraries. Each lane owns its own CMakeLists.txt and must define the target
 # named here; a missing lane is reported, and the app still configures.
-foreach(lane api audio downloads)
+foreach(lane api audio downloads reader)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/${lane}/CMakeLists.txt")
         add_subdirectory(src/${lane})
     else()
@@ -33,14 +33,14 @@ foreach(lane api audio downloads)
     endif()
 endforeach()
 
-if(TARGET abp_api AND TARGET abp_audio AND TARGET abp_downloads)
+if(TARGET abp_api AND TARGET abp_audio AND TARGET abp_downloads AND TARGET abp_reader)
     add_subdirectory(src/app)   # wiring library (abp_app), also used by tests/e2e
 else()
-    message(FATAL_ERROR "oriel needs the api, audio and downloads libraries")
+    message(FATAL_ERROR "oriel needs the api, audio, downloads and reader libraries")
 endif()
 
 if(ABP_BUILD_TESTS)
-    foreach(lane api audio downloads qa e2e)
+    foreach(lane api audio downloads reader qa e2e)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${lane}/CMakeLists.txt")
             add_subdirectory(tests/${lane})
         endif()
@@ -59,7 +59,7 @@ target_include_directories(oriel PRIVATE src)
 target_link_libraries(oriel PRIVATE
     Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
 
-target_link_libraries(oriel PRIVATE abp_app abp_api abp_audio abp_downloads)
+target_link_libraries(oriel PRIVATE abp_app abp_api abp_audio abp_downloads abp_reader)
 
 # Development only: lets ABP_DEV_SERVER + ABP_DEV_TOKEN_FILE sign in without the keychain. Off by default,
 # so no release build contains it.

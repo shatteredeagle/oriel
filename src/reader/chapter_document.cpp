@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: MIT
+#include "chapter_document.h"
+#include <QAbstractTextDocumentLayout>
+#include <QFontMetricsF>
+#include <QImage>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextImageFormat>
+
+namespace abp {
+
+class ChapterBuilder {
+public:
+    ChapterBuilder(const EpubBook &b, int spine, const RenderOptions &o, ChapterDocument &out)
+        : m_book(b), m_spine(spine), m_opt(o), m_out(out), m_cursor(out.m_doc.get()),
+          m_em(QFontMetricsF(o.font).height()) {}
+
+    struct Fmt {
+        bool bold = false, italic = false, underline = false, smallCaps = false, pre = false, mono = false;
+        double scale = 1.0;
+        int align = -1;
+        int vertical = 0;      // 1 super, -1 sub
+        double indentEm = 0;
+        double leftEm = 0;
+    };
+
+    void run()
+    {
+        const QString path = m_book.spine()[m_spine].path;
+        auto dom = parseXml(m_book.read(path));
+        if (!dom) return;
+        // Style sheets: <link rel=stylesheet> and <style>, in document order.
+        collectCss(dom.get(), path);
+        const DomNode *body = nullptr;
+        for (int i = 0; i < dom->elementCount(); ++i)
+            if (dom->element(i)->name == QLatin1String("body")) body = dom->element(i);
+        if (!body) return;
+        for (int i = 0; i < dom->elementCount(); ++i)
+            if (dom->element(i) == body) m_path = {2 * (i + 1)};   // step of <body> under <html>
+        m_basePath = path;
+        Fmt f;
+        walkChildren(body, f);
+        flushAnchors();
+    }
+
+private:
+    void collectCss(const DomNode *n, const QString &docPath)
+    {
+        for (const auto &c : n->children) {
+            if (c->isText) continue;
+            if (c->name == QLatin1String("link") && c->attr(QStringLiteral("rel")).toLower().contains(QLatin1String("stylesheet"))) {
+                const QString p = EpubBook::resolvePath(docPath, c->attr(QStringLiteral("href")));
+                m_sheet.add(QString::fromUtf8(m_book.read(p)));
+            } else if (c->name == QLatin1String("style")) {
+                QString s;
+                for (const auto &t : c->children) if (t->isText) s += t->text;
+                m_sheet.add(s);
+            } else {
+                collectCss(c.get(), docPath);
+            }
+        }
+    }
+
+    static QString pathKey(const QVector<int> &p)
+    {
+        QString k;
+        for (int s : p) { if (!k.isEmpty()) k += QLatin1Char('/'); k += QString::number(s); }
+        return k;
+    }
+
+    void walkChildren(const DomNode *el, const Fmt &f)
+    {
+        int ei = 0;
+        for (const auto &c : el->children) {
+            if (c->isText) {
+                m_path.push_back(2 * ei + 1);
+                emitText(c->text, f, true);
+                m_path.pop_back();
+            } else {
+                ++ei;
+                m_path.push_back(2 * ei);
+                walkElement(c.get(), f);
+                m_path.pop_back();
+            }
+        }
+    }
+
+    static bool isBlock(const QString &n)
+    {
+        static const QSet<QString> b = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "li", "ul", "ol", "pre", "section",
+            "article", "aside", "header", "footer", "figure", "figcaption", "table", "tr", "dd", "dt", "dl", "nav", "hr", "body", "center", "address"};
+        return b.contains(n);
+    }
+
+    void walkElement(const DomNode *el, const Fmt &parent)
+    {
+        const QString &n = el->name;
+        if (n == QLatin1String("head") || n == QLatin1String("script") || n == QLatin1String("style") || n == QLatin1String("title")) return;
+        const QString id = el->attr(QStringLiteral("id"));
+        if (!id.isEmpty()) m_pendingAnchors << id;
+        const QStringList classes = el->attr(QStringLiteral("class")).toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        CssStyle css = m_sheet.match(n, classes);
+        if (!el->attr(QStringLiteral("style")).isEmpty()) css.overlay(StyleSheet::parseDeclarations(el->attr(QStringLiteral("style"))));
+        if (css.hidden == 1 || el->attr(QStringLiteral("hidden")).size()) return;
+
+        Fmt f = parent;
+        static const double hs[] = {2.0, 1.6, 1.35, 1.2, 1.1, 1.0};
+        if (n == QLatin1String("b") || n == QLatin1String("strong")) f.bold = true;
+        else if (n == QLatin1String("i") || n == QLatin1String("em") || n == QLatin1String("cite") || n == QLatin1String("dfn") || n == QLatin1String("var")) f.italic = true;
+        else if (n == QLatin1String("u") || n == QLatin1String("ins")) f.underline = true;
+        else if (n == QLatin1String("small")) f.scale *= 0.85;
+        else if (n == QLatin1String("sup")) { f.vertical = 1; f.scale *= 0.75; }
+        else if (n == QLatin1String("sub")) { f.vertical = -1; f.scale *= 0.75; }
+        else if (n == QLatin1String("pre")) { f.pre = true; f.mono = true; }
+        else if (n == QLatin1String("code") || n == QLatin1String("tt") || n == QLatin1String("kbd")) f.mono = true;
+        else if (n.size() == 2 && n[0] == QLatin1Char('h') && n[1] >= QLatin1Char('1') && n[1] <= QLatin1Char('6')) { f.bold = true; f.scale *= hs[n[1].unicode() - '1']; }
+        if (css.bold >= 0) f.bold = css.bold;
+        if (css.italic >= 0) f.italic = css.italic;
+        if (css.underline >= 0) f.underline = css.underline;
+        if (css.smallCaps >= 0) f.smallCaps = css.smallCaps;
+        if (css.fontScale > 0) f.scale *= css.fontScale;
+        f.scale = qBound(0.5, f.scale, 3.0);
+
+        if (n == QLatin1String("br")) { insertInline(QString(QChar::LineSeparator), f); m_prevSpace = true; return; }
+        if (n == QLatin1String("img") || n == QLatin1String("image")) { emitImage(el); return; }
+        if (n == QLatin1String("svg") || n == QLatin1String("math")) { walkChildren(el, f); return; }
+        if (n == QLatin1String("hr")) { closeBlock(); startBlock(f, css, n); insertInline(QStringLiteral("* * *"), f); closeBlock(); return; }
+
+        if (isBlock(n)) {
+            closeBlock();
+            Fmt bf = f;
+            bf.align = css.align >= 0 ? css.align : (n == QLatin1String("center") ? int(Qt::AlignHCenter) : f.align);
+            if (css.indentEm >= 0) bf.indentEm = css.indentEm; else if (n == QLatin1String("p")) bf.indentEm = parent.indentEm;
+            if (n == QLatin1String("blockquote")) bf.leftEm += 2;
+            if (css.marginLeftEm >= 0) bf.leftEm += css.marginLeftEm;
+            m_pendingCss = css;
+            m_pendingName = n;
+            m_pendingFmt = bf;
+            m_havePending = true;
+            if (n == QLatin1String("li")) { startBlock(bf, css, n); insertInline(QStringLiteral("• "), bf); m_prevSpace = true; }
+            walkChildren(el, bf);
+            closeBlock();
+            return;
+        }
+        if (n == QLatin1String("td") || n == QLatin1String("th")) {
+            walkChildren(el, f);
+            insertInline(QStringLiteral("  "), f);
+            m_prevSpace = true;
+            return;
+        }
+        walkChildren(el, f);
+    }
+
+    QTextCharFormat charFormat(const Fmt &f) const
+    {
+        QTextCharFormat cf;
+        QFont font = m_opt.font;
+        font.setBold(f.bold);
+        font.setItalic(f.italic);
+        font.setUnderline(f.underline);
+        if (f.smallCaps) font.setCapitalization(QFont::SmallCaps);
+        if (f.mono) font.setFamilies({QStringLiteral("monospace")});
+        font.setPointSizeF(m_opt.font.pointSizeF() * f.scale);
+        cf.setFont(font);
+        if (f.vertical == 1) cf.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+        if (f.vertical == -1) cf.setVerticalAlignment(QTextCharFormat::AlignSubScript);
+        return cf;
+    }
+
+    QTextBlockFormat blockFormat(const Fmt &f, const CssStyle &css, const QString &name) const
+    {
+        QTextBlockFormat bf;
+        bf.setAlignment(f.align >= 0 ? Qt::Alignment(f.align) : Qt::AlignLeft);
+        bf.setLineHeight(m_opt.lineHeightPercent, QTextBlockFormat::ProportionalHeight);
+        bf.setTextIndent(f.indentEm * m_em);
+        bf.setLeftMargin(f.leftEm * m_em);
+        const bool heading = name.size() == 2 && name[0] == QLatin1Char('h');
+        double top = css.marginTopEm >= 0 ? css.marginTopEm : (heading ? 0.8 : 0);
+        double bottom = css.marginBottomEm >= 0 ? css.marginBottomEm : (heading ? 0.6 : (f.indentEm > 0 || name == QLatin1String("li") ? 0 : 0.6));
+        if (name == QLatin1String("p") || heading || name == QLatin1String("blockquote") || name == QLatin1String("hr")) {
+            bf.setTopMargin(top * m_em);
+            bf.setBottomMargin(bottom * m_em);
+        }
+        return bf;
+    }
+
+    // Makes sure a block is open for inline content. The very first block reuses the document's empty one.
+    void startBlock(const Fmt &f, const CssStyle &css, const QString &name)
+    {
+        const QTextBlockFormat bf = blockFormat(f, css, name);
+        const QTextCharFormat cf = charFormat(f);
+        if (m_cursor.block().length() > 1) m_cursor.insertBlock(bf, cf);
+        else { m_cursor.setBlockFormat(bf); m_cursor.setBlockCharFormat(cf); }
+        m_inBlock = true;
+        m_prevSpace = true;
+        m_havePending = false;
+    }
+    void closeBlock() { m_inBlock = false; }
+    void ensureBlock(const Fmt &f)
+    {
+        if (m_inBlock) return;
+        if (m_havePending) startBlock(m_pendingFmt, m_pendingCss, m_pendingName);
+        else startBlock(f, CssStyle(), QStringLiteral("p"));
+    }
+    void flushAnchors()
+    {
+        for (const QString &id : m_pendingAnchors) if (!m_out.m_anchors.contains(id)) m_out.m_anchors.insert(id, m_cursor.position());
+        m_pendingAnchors.clear();
+    }
+
+    void insertInline(const QString &text, const Fmt &f)
+    {
+        ensureBlock(f);
+        flushAnchors();
+        m_cursor.insertText(text, charFormat(f));
+    }
+
+    void emitText(const QString &raw, const Fmt &f, bool mapped)
+    {
+        QString run;
+        QVector<int> rel(raw.size() + 1);
+        bool prev = m_inBlock ? m_prevSpace : true;
+        for (int i = 0; i < raw.size(); ++i) {
+            rel[i] = run.size();
+            QChar c = raw[i];
+            if (f.pre) {
+                run += c == QLatin1Char('\n') ? QChar(QChar::LineSeparator) : c;
+                prev = false;
+            } else if (c.isSpace() || c == QChar(0x200B)) {
+                if (!prev && c != QChar(0x200B)) { run += QLatin1Char(' '); prev = true; }
+            } else {
+                run += c;
+                prev = false;
+            }
+        }
+        rel[raw.size()] = run.size();
+        int base;
+        if (run.isEmpty()) {
+            base = m_cursor.position();
+        } else {
+            ensureBlock(f);
+            flushAnchors();
+            base = m_cursor.position();
+            m_cursor.insertText(run, charFormat(f));
+            m_prevSpace = prev;
+        }
+        if (mapped) {
+            QVector<int> map(raw.size() + 1);
+            for (int i = 0; i <= raw.size(); ++i) map[i] = base + rel[i];
+            m_out.m_textMaps.insert(pathKey(m_path), map);
+        }
+    }
+
+    void emitImage(const DomNode *el)
+    {
+        QString href = el->attr(QStringLiteral("src"));
+        if (href.isEmpty()) href = el->attr(QStringLiteral("href"));
+        if (href.isEmpty()) return;
+        const QString p = EpubBook::resolvePath(m_basePath, href);
+        QImage img = QImage::fromData(m_book.read(p));
+        if (img.isNull()) return;
+        double w = img.width(), h = img.height();
+        const double maxW = qMax(40.0, m_opt.viewport.width()), maxH = qMax(40.0, m_opt.viewport.height() * 0.85);
+        const double k = qMin(1.0, qMin(maxW / w, maxH / h));
+        w *= k; h *= k;
+        const QUrl key(QStringLiteral("epub:///") + p);
+        m_out.m_doc->addResource(QTextDocument::ImageResource, key, img);
+        QTextImageFormat imf;
+        imf.setName(key.toString());
+        imf.setWidth(w);
+        imf.setHeight(h);
+        Fmt f;
+        f.align = int(Qt::AlignHCenter);
+        const bool alone = !m_inBlock;
+        if (alone) { m_pendingFmt = f; m_pendingFmt.indentEm = 0; m_pendingCss = CssStyle(); m_pendingName = QStringLiteral("p"); m_havePending = true; }
+        ensureBlock(f);
+        flushAnchors();
+        m_cursor.insertImage(imf);
+        m_prevSpace = false;
+    }
+
+    const EpubBook &m_book;
+    int m_spine;
+    RenderOptions m_opt;
+    ChapterDocument &m_out;
+    QTextCursor m_cursor;
+    double m_em;
+    StyleSheet m_sheet;
+    QVector<int> m_path;
+    QString m_basePath;
+    bool m_inBlock = false, m_prevSpace = true, m_havePending = false;
+    Fmt m_pendingFmt;
+    CssStyle m_pendingCss;
+    QString m_pendingName;
+    QStringList m_pendingAnchors;
+};
+
+std::unique_ptr<ChapterDocument> ChapterDocument::build(const EpubBook &book, int spineIndex, const RenderOptions &opts)
+{
+    auto cd = std::make_unique<ChapterDocument>();
+    cd->m_spine = spineIndex;
+    cd->m_doc = std::make_unique<QTextDocument>();
+    cd->m_doc->setDocumentMargin(0);
+    cd->m_doc->setDefaultFont(opts.font);
+    if (spineIndex >= 0 && spineIndex < book.spine().size()) ChapterBuilder(book, spineIndex, opts, *cd).run();
+    cd->m_plain = cd->m_doc->toPlainText();
+    return cd;
+}
+
+bool ChapterDocument::parseCfi(const QString &cfi, QVector<int> *steps, int *offset)
+{
+    steps->clear();
+    *offset = 0;
+    if (!cfi.startsWith(QLatin1Char('/'))) return false;
+    const int colon = cfi.indexOf(QLatin1Char(':'));
+    const QString path = colon < 0 ? cfi : cfi.left(colon);
+    for (const QString &s : path.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        bool ok;
+        int v = s.toInt(&ok);
+        if (!ok || v < 0) return false;
+        steps->push_back(v);
+    }
+    if (colon >= 0) {
+        bool ok;
+        *offset = cfi.mid(colon + 1).toInt(&ok);
+        if (!ok || *offset < 0) return false;
+    }
+    return !steps->isEmpty();
+}
+
+int ChapterDocument::docOffset(const QVector<int> &steps, int rawOffset) const
+{
+    QString k;
+    for (int s : steps) { if (!k.isEmpty()) k += QLatin1Char('/'); k += QString::number(s); }
+    auto it = m_textMaps.constFind(k);
+    if (it == m_textMaps.constEnd()) return -1;
+    return (*it)[qBound(0, rawOffset, int(it->size()) - 1)];
+}
+
+int ChapterDocument::docOffset(const QString &cfi) const
+{
+    QVector<int> s;
+    int off;
+    return parseCfi(cfi, &s, &off) ? docOffset(s, off) : -1;
+}
+
+} // namespace abp
