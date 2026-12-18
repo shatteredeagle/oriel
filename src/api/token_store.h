@@ -24,6 +24,10 @@ public:
     void remove(const QString &account, std::function<void(const QString &)> cb) override;
 private:
     QString m_service;
+#ifdef ABP_NO_KEYCHAIN
+    ITokenStore *impl();                 // Android: the Keystore-backed store, created on first use
+    ITokenStore *m_impl = nullptr;
+#endif
 };
 
 } // namespace abp

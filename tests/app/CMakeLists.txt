@@ -12,3 +12,12 @@ target_compile_definitions(tst_core PRIVATE ABP_FIXTURES_DIR="${CMAKE_CURRENT_SO
 add_test(NAME core_headless COMMAND tst_core)
 # "minimal" is the Qt platform with no windowing system at all; the test also checks that no QGuiApplication exists.
 set_tests_properties(core_headless PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)
+
+# Android core host and token-store contract (desktop, fakes): ctest -R '^core_host'
+add_executable(tst_core_host tst_core_host.cpp)
+target_link_libraries(tst_core_host PRIVATE oriel_core_host Qt6::Test)
+target_include_directories(tst_core_host PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
+target_compile_definitions(tst_core_host PRIVATE ABP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
+add_test(NAME core_host COMMAND tst_core_host)
+set_tests_properties(core_host PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)

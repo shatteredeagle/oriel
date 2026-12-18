@@ -23,3 +23,6 @@ set_target_properties(abp_app PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON
 target_compile_features(abp_app PUBLIC cxx_std_17)
 target_include_directories(abp_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(abp_app PUBLIC oriel_core abp_reader Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml)
+
+# Headless core host for the Android service (also built on desktop for its test).
+add_subdirectory(android)

@@ -3,7 +3,7 @@
 #ifndef ABP_NO_KEYCHAIN
 #include <qt6keychain/keychain.h>
 #else
-#include <QHash>
+#include "platform/android/token_store_android.h"
 #endif
 
 namespace abp {
@@ -51,13 +51,17 @@ void KeychainTokenStore::remove(const QString &account, std::function<void(const
 }
 
 #else
-// Android A0 stand-in: tokens live in memory for this run only (no QtKeychain on Android). The real store is
-// AndroidTokenStore over the Keystore (docs/mobile/android-design.md section 7).
-static QHash<QString, QString> &memStore() { static QHash<QString, QString> h; return h; }
+// Android: no QtKeychain. KeychainTokenStore forwards to the Keystore-backed store (docs/mobile/android-design.md
+// section 7), so every default-constructed Session and reader in either process uses it.
 KeychainTokenStore::KeychainTokenStore(QObject *parent, QString service) : QObject(parent), m_service(std::move(service)) {}
-void KeychainTokenStore::read(const QString &a, std::function<void(const QString &, const QString &)> cb) { cb(memStore().value(a), {}); }
-void KeychainTokenStore::write(const QString &a, const QString &t, std::function<void(const QString &)> cb) { memStore().insert(a, t); cb({}); }
-void KeychainTokenStore::remove(const QString &a, std::function<void(const QString &)> cb) { memStore().remove(a); cb({}); }
+ITokenStore *KeychainTokenStore::impl()
+{
+    if (!m_impl) m_impl = android::createAndroidTokenStore(this);
+    return m_impl;
+}
+void KeychainTokenStore::read(const QString &a, std::function<void(const QString &, const QString &)> cb) { impl()->read(a, std::move(cb)); }
+void KeychainTokenStore::write(const QString &a, const QString &t, std::function<void(const QString &)> cb) { impl()->write(a, t, std::move(cb)); }
+void KeychainTokenStore::remove(const QString &a, std::function<void(const QString &)> cb) { impl()->remove(a, std::move(cb)); }
 #endif
 
 } // namespace abp

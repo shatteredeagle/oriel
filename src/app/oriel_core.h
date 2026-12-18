@@ -36,6 +36,7 @@ class QLockFile;
 namespace abp {
 
 class MediaSessionBridge;
+class IPlatformMediaSession;
 
 struct CoreOptions {
     enum class WriterMode {
@@ -52,6 +53,7 @@ struct CoreOptions {
     IDownloadSource *downloadSource = nullptr;   // null: AbsItemSource against the signed-in server
     PlayerController::Options player;
     bool mediaSession = true;                // publish to MPRIS / Now Playing / SMTC
+    IPlatformMediaSession *mediaSessionImpl = nullptr;   // use this instead of createPlatformMediaSession() (Android: AndroidMediaSession); the core takes ownership
     bool persistCatalog = true;              // keep the merged library on disk (catalog.json) and load it at start
     bool browseSnapshot = false;             // write browse.json (Android Auto tree); the Android service turns this on
     WriterMode writerMode = WriterMode::Always;
