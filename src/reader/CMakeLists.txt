@@ -16,9 +16,11 @@ add_library(abp_reader STATIC
     bookbridge_client.h bookbridge_client.cpp
     paginator.h paginator.cpp
     chapter_fallback.h chapter_fallback.cpp
-    reader_controller.h reader_controller.cpp
+    reader_controller.h reader_controller.cpp reader_features.cpp
     reader_image_provider.h
     sentence_index.h sentence_index.cpp
+    book_search.h book_search.cpp
+    annotation_store.h annotation_store.cpp
 )
 set_target_properties(abp_reader PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_reader PUBLIC cxx_std_17)
