@@ -14,6 +14,9 @@ ListModel {
     property string libraryId: ""            // "" or the first library: everything; the second mock library: a subset
     readonly property int totalCount: Data.books.length
     property var _rows: []
+    property var ebookOnlyIds: []            // books that have no audio, only an ebook
+    function isEbookOnly(id) { return ebookOnlyIds.indexOf(id) >= 0 }
+    function ebookFormat(id) { return ebookOnlyIds.indexOf(id) >= 0 ? (id === ebookOnlyIds[ebookOnlyIds.length - 1] && ebookOnlyIds.length > 1 ? "pdf" : "epub") : "" }
 
     function _title(b) { return b.title.toLowerCase().replace(/^(the|a|an)\s+/, "") }
     function _seq(b) { var i = Fmt.seriesIndex(b.series); return i.length ? parseFloat(i) : 0 }

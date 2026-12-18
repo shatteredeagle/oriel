@@ -35,6 +35,8 @@ public:
     const QVector<TocEntry> &toc() const { return m_toc; }
     QByteArray read(const QString &path) const { return m_zip.read(path); }
     bool contains(const QString &path) const { return m_zip.contains(path); }
+    // Uncompressed size of a spine document: a cheap stand-in for its share of the book (reading progress).
+    qint64 spineBytes(int spineIndex) const { return spineIndex >= 0 && spineIndex < m_spine.size() ? m_zip.uncompressedSize(m_spine[spineIndex].path) : 0; }
     int spineIndexForPath(const QString &path) const;
     // Title of the TOC entry that points at this spine item, or "" .
     QString chapterTitle(int spineIndex) const;

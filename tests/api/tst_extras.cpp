@@ -42,6 +42,93 @@ private slots:
     }
     void cleanup() { delete c; delete srv; }
 
+    // ---- ebooks
+    void ebookOnlyItemsAreRecognised()
+    {
+        // library listing shape: an ebook-only item has no tracks and an ebookFormat
+        const QJsonObject ebook{{"id", "e1"}, {"addedAt", 5}, {"mediaType", "book"}, {"media", QJsonObject{
+            {"metadata", QJsonObject{{"title", "Read Me"}, {"authorName", "A. Writer"}}},
+            {"numTracks", 0}, {"numAudioFiles", 0}, {"duration", 0}, {"ebookFormat", "epub"}}}};
+        const BookSummary b = parse::bookSummary(ebook);
+        QVERIFY(!b.hasAudio);
+        QCOMPARE(b.ebookFormat, QStringLiteral("epub"));
+        // an audiobook that also carries an ebook keeps its audio
+        const QJsonObject both{{"id", "e2"}, {"mediaType", "book"}, {"media", QJsonObject{
+            {"metadata", QJsonObject{{"title", "Both"}}}, {"numTracks", 3}, {"numAudioFiles", 3}, {"duration", 3600}, {"ebookFormat", "epub"}}}};
+        QVERIFY(parse::bookSummary(both).hasAudio);
+        // an item without those keys (older listings, fixtures) is an audiobook
+        QVERIFY(parse::bookSummary(QJsonObject{{"id", "e3"}, {"media", QJsonObject{{"metadata", QJsonObject{{"title", "Old"}}}}}}).hasAudio);
+        // the expanded item names the file instead
+        const QJsonObject expanded{{"id", "e4"}, {"media", QJsonObject{{"metadata", QJsonObject{{"title", "X"}}}, {"numTracks", 0},
+            {"ebookFile", QJsonObject{{"metadata", QJsonObject{{"ext", ".PDF"}}}}}}}};
+        QCOMPARE(parse::bookSummary(expanded).ebookFormat, QStringLiteral("pdf"));
+    }
+    void ebookProgressIsParsed()
+    {
+        const auto m = parse::mediaProgress(QJsonArray{QJsonObject{{"libraryItemId", "e1"}, {"progress", 0}, {"ebookProgress", 0.42},
+            {"ebookLocation", "epubcfi(/6/14!/4/2/1:3)"}, {"id", "p1"}}, QJsonObject{{"libraryItemId", "e2"}, {"ebookProgress", 7}}});
+        QCOMPARE(m.value("e1").ebookProgress, 0.42);
+        QCOMPARE(m.value("e1").ebookLocation, QStringLiteral("epubcfi(/6/14!/4/2/1:3)"));
+        QCOMPARE(m.value("e2").ebookProgress, 1.0);       // clamped
+        QVERIFY(m.value("e2").ebookLocation.isEmpty());
+    }
+    void fetchEbookGetsSavedPositionFirst()
+    {
+        srv->ebookProgress = QJsonObject{{"id", "p9"}, {"ebookLocation", "epubcfi(/6/4!/4/1:0)"}, {"ebookProgress", 0.1}};
+        QSignalSpy got(c, &AbsClient::ebookReady);
+        c->fetchEbook("e1");
+        QTRY_COMPARE(got.size(), 1);
+        QCOMPARE(got.at(0).at(1).toByteArray(), srv->ebookBytes);
+        QCOMPARE(c->progressFor("e1").ebookLocation, QStringLiteral("epubcfi(/6/4!/4/1:0)"));
+        QCOMPARE(srv->seen.first().path, QByteArray("/api/me/progress/e1"));      // position before the file
+    }
+    void fetchEbookWorksWhenNeverOpened()
+    {
+        QSignalSpy got(c, &AbsClient::ebookReady);
+        QSignalSpy bad(c, &AbsClient::requestFailed);
+        c->fetchEbook("e1");                          // progress answers 404: not an error
+        QTRY_COMPARE(got.size(), 1);
+        QCOMPARE(bad.size(), 0);
+        QVERIFY(c->progressFor("e1").ebookLocation.isEmpty());
+    }
+    void saveEbookProgressPatches()
+    {
+        QSignalSpy done(c, &AbsClient::ebookProgressSaved);
+        c->saveEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.375);
+        QTRY_COMPARE(done.size(), 1);
+        const auto r = srv->last();
+        QCOMPARE(r.method, QByteArray("PATCH"));
+        QCOMPARE(r.path, QByteArray("/api/me/progress/e1"));
+        QCOMPARE(r.json().value("ebookLocation").toString(), QStringLiteral("epubcfi(/6/8!/4/2/1:9)"));
+        QCOMPARE(r.json().value("ebookProgress").toDouble(), 0.375);
+        QVERIFY(!r.json().contains("isFinished"));     // never touch the flag an audiobook may have set
+        c->saveEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 1.7, 1);
+        QTRY_COMPARE(done.size(), 2);
+        QCOMPARE(srv->last().json().value("ebookProgress").toDouble(), 1.0);   // clamped
+        QVERIFY(srv->last().json().value("isFinished").toBool());
+        QCOMPARE(c->progressFor("e1").ebookProgress, 1.0);
+    }
+    void libraryModelKnowsEbookOnlyItems()
+    {
+        LibraryModel m;
+        BookSummary a = bk("a", "Audio", "X", "", 3600);
+        BookSummary e = bk("e", "Ebook", "X", "", 0);
+        e.hasAudio = false;
+        e.ebookFormat = "epub";
+        BookSummary both = bk("b", "Both", "X", "", 100);
+        both.ebookFormat = "epub";
+        m.setBooks({a, e, both});
+        QVERIFY(!m.isEbookOnly("a"));
+        QVERIFY(m.isEbookOnly("e"));
+        QVERIFY(!m.isEbookOnly("b"));
+        QVERIFY(!m.isEbookOnly("missing"));
+        QCOMPARE(m.ebookFormat("e"), QStringLiteral("epub"));
+        QVERIFY(m.roleNames().values().contains("hasAudio"));
+        const int row = m.indexOfBook("e");
+        QVERIFY(row >= 0);
+        QVERIFY(!m.data(m.index(row), LibraryModel::HasAudioRole).toBool());
+    }
+
     // ---- bookmarks
     void bookmarkModelLoadsSortedPerBook()
     {

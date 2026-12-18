@@ -619,6 +619,56 @@ TestCase {
         compare(a.page, "nowplaying")
     }
 
+    function test_ebook_only_item_opens_in_reader_not_player() {
+        var a = app()
+        var id = a.library.get(0).bookId
+        a.library.ebookOnlyIds = [id]
+        a.navigate("library")
+        a.openBook(id)
+        compare(a.page, "reader")
+        compare(a.reader.openedItems.length, 1)
+        compare(a.reader.openedItems[0], id + ":epub")
+        verify(String(a.player.bookId) !== id, "nothing was loaded into the player")
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.ebookOnly, true)
+        verify(!findButton(a.contentItem, "Play from here"), "no audio controls for a plain ebook")
+        verify(!findButton(a.contentItem, "Jump to audio"), "no jump button either")
+        var back = findButton(a.contentItem, "Library")
+        verify(back, "the way back says Library")
+        back.clicked()
+        compare(a.page, "library")
+        compare(a.reader.closes, 1)
+    }
+
+    function test_ebook_only_stays_open_when_player_empties() {
+        var a = app()
+        var id = a.library.get(0).bookId
+        a.library.ebookOnlyIds = [id]
+        a.openBook(id)
+        tryVerify(function () { return a.reader.isOpen })
+        a.reader.probe("")                      // the player reports no book
+        compare(a.reader.isOpen, true)
+        compare(a.page, "reader")
+    }
+
+    function test_pdf_ebook_is_explained() {
+        var a = app()
+        var x = a.library.get(0).bookId, y = a.library.get(1).bookId
+        a.library.ebookOnlyIds = [x, y]         // the mock reports the last one as a PDF
+        a.openBook(y)
+        compare(a.reader.openedItems[0], y + ":pdf")
+        verify(a.reader.status.indexOf("EPUB") >= 0)
+        compare(a.reader.isOpen, false)
+    }
+
+    function test_audio_book_still_plays() {
+        var a = app()
+        var id = a.library.get(0).bookId
+        a.openBook(id)
+        compare(a.reader.openedItems.length, 0)
+        compare(String(a.player.bookId), id)
+    }
+
     function test_reader_viewport_and_keys() {
         var a = app()
         a.reader.available = true

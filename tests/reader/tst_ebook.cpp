@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MIT
+// Ebook items (no audio): CFI strings, position <-> path round trips, and the controller's standalone mode.
+#include "cfi.h"
+#include "chapter_document.h"
+#include "reader_controller.h"
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace abp;
+
+static QByteArray fixture(const char *n)
+{
+    QFile f(QStringLiteral(ABP_FIXTURES_DIR "/") + QString::fromLatin1(n));
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+struct MemStore : ITokenStore {
+    void read(const QString &, std::function<void(const QString &, const QString &)> cb) override { cb({}, {}); }
+    void write(const QString &, const QString &, std::function<void(const QString &)> cb) override { cb({}); }
+    void remove(const QString &, std::function<void(const QString &)> cb) override { cb({}); }
+};
+
+class TstEbook : public QObject {
+    Q_OBJECT
+    QTemporaryDir m_dir;
+    MemStore m_store;
+    std::unique_ptr<QSettings> m_settings;
+    std::unique_ptr<ReaderController> m_r;
+
+    void makeReader()
+    {
+        m_settings = std::make_unique<QSettings>(m_dir.filePath(QStringLiteral("s%1.ini").arg(QRandomGenerator::global()->generate())), QSettings::IniFormat);
+        ReaderController::Options o;
+        o.settings = m_settings.get();
+        o.tokenStore = &m_store;
+        o.cacheDir = m_dir.filePath(QStringLiteral("cache"));
+        m_r = std::make_unique<ReaderController>(o);
+        m_r->setViewport(260, 120, 1);
+    }
+    void openItem(const QString &startCfi = {})
+    {
+        QSignalSpy asked(m_r.get(), &ReaderController::ebookRequested);
+        m_r->openEbookItem(QStringLiteral("item-1"), QStringLiteral("epub"));
+        QCOMPARE(asked.size(), 1);
+        m_r->onEbookData(QStringLiteral("item-1"), fixture("tiny.epub"), startCfi);
+        m_r->openReader();
+        QVERIFY(m_r->isOpen());
+    }
+private slots:
+    void parsesPlainCfi();
+    void parsesWhatOtherAppsWrite();
+    void rejectsGarbage();
+    void makeRoundTrips();
+    void pathAtInvertsDocOffset();
+    void nearFindsTextUnderAnElement();
+    void opensWithoutAudioOrServer();
+    void savesPositionOnClose();
+    void restoresSavedPosition();
+    void autosavesAfterAPause();
+    void finishedAtTheLastPage();
+    void audioPlayerEmptyingDoesNotCloseTheBook();
+    void nonEpubIsExplained();
+    void failureIsShown();
+};
+
+void TstEbook::parsesPlainCfi()
+{
+    const auto c = cfi::parse(QStringLiteral("epubcfi(/6/14!/4/2/4/1:17)"));
+    QVERIFY(c.valid());
+    QCOMPARE(c.spineIndex, 6);
+    QCOMPARE(c.path, QStringLiteral("/4/2/4/1:17"));
+    QCOMPARE(cfi::parse(QStringLiteral("epubcfi(/6/2!)")).spineIndex, 0);
+    QVERIFY(cfi::parse(QStringLiteral("epubcfi(/6/2!)")).path.isEmpty());
+}
+
+void TstEbook::parsesWhatOtherAppsWrite()
+{
+    // epub.js adds id assertions; ranges name parent,start,end
+    auto c = cfi::parse(QStringLiteral("epubcfi(/6/8[chap03]!/4[body01]/10[para05]/3:10)"));
+    QVERIFY(c.valid());
+    QCOMPARE(c.spineIndex, 3);
+    QCOMPARE(c.path, QStringLiteral("/4/10/3:10"));
+    c = cfi::parse(QStringLiteral("epubcfi(/6/4!/4/2,/1:0,/1:5)"));
+    QVERIFY(c.valid());
+    QCOMPARE(c.spineIndex, 1);
+    QCOMPARE(c.path, QStringLiteral("/4/2/1:0"));
+    c = cfi::parse(QStringLiteral("epubcfi(/6/4!/4/2/1:3~12.5@10:20)"));   // temporal / spatial offsets are dropped
+    QCOMPARE(c.path, QStringLiteral("/4/2/1:3"));
+}
+
+void TstEbook::rejectsGarbage()
+{
+    QVERIFY(!cfi::parse({}).valid());
+    QVERIFY(!cfi::parse(QStringLiteral("page 12")).valid());
+    QVERIFY(!cfi::parse(QStringLiteral("epubcfi(/4/2!/4)")).valid());     // not the spine step
+    QVERIFY(!cfi::parse(QStringLiteral("epubcfi(/6/3!/4)")).valid());     // odd step: not an itemref
+    QVERIFY(!cfi::parse(QStringLiteral("epubcfi(/6/0!/4)")).valid());
+}
+
+void TstEbook::makeRoundTrips()
+{
+    for (int spine : {0, 1, 5, 40}) {
+        const QString s = cfi::make(spine, QStringLiteral("/4/2/4/1:17"));
+        const auto c = cfi::parse(s);
+        QVERIFY2(c.valid(), qPrintable(s));
+        QCOMPARE(c.spineIndex, spine);
+        QCOMPARE(c.path, QStringLiteral("/4/2/4/1:17"));
+    }
+    QCOMPARE(cfi::make(6, QStringLiteral("/4/2")), QStringLiteral("epubcfi(/6/14!/4/2)"));
+}
+
+void TstEbook::pathAtInvertsDocOffset()
+{
+    auto book = EpubBook::open(fixture("tiny.epub"));
+    QVERIFY(book);
+    const int spine = 0;
+    auto doc = ChapterDocument::build(*book, spine, RenderOptions());
+    QVERIFY(!doc->plainText().isEmpty());
+    int checked = 0;
+    for (int pos = 0; pos < doc->plainText().size(); pos += 1) {
+        const QString path = doc->pathAt(pos);
+        if (path.isEmpty()) continue;
+        const int back = doc->docOffset(path);
+        QVERIFY2(back >= 0, qPrintable(path));
+        QVERIFY2(back <= pos, qPrintable(QStringLiteral("%1 -> %2 -> %3").arg(pos).arg(path).arg(back)));
+        QVERIFY2(pos - back < 4, qPrintable(QStringLiteral("%1 -> %2 -> %3").arg(pos).arg(path).arg(back)));   // at most collapsed whitespace away
+        ++checked;
+    }
+    QVERIFY(checked > 5);
+}
+
+void TstEbook::nearFindsTextUnderAnElement()
+{
+    auto book = EpubBook::open(fixture("tiny.epub"));
+    auto doc = ChapterDocument::build(*book, 0, RenderOptions());
+    const QString p = doc->pathAt(doc->plainText().size() / 2);
+    QVERIFY(!p.isEmpty());
+    // an element path (what other apps often save): drop the text step and the offset
+    QVector<int> steps;
+    int off;
+    QVERIFY(ChapterDocument::parseCfi(p, &steps, &off));
+    steps.removeLast();
+    QString elem;
+    for (int s : steps) elem += QLatin1Char('/') + QString::number(s);
+    QVERIFY(doc->docOffset(elem) < 0);          // exact lookup does not know elements
+    QVERIFY(doc->docOffsetNear(elem) >= 0);     // the loose one lands on the text inside
+    QCOMPARE(doc->docOffsetNear(QStringLiteral("/99/99/99")), doc->docOffsetNear(QStringLiteral("/99/99")));   // unknown: -1 both
+}
+
+void TstEbook::opensWithoutAudioOrServer()
+{
+    makeReader();
+    QVERIFY(!m_r->configured());                 // no BookBridge at all
+    openItem();
+    QVERIFY(m_r->ebookOnly());
+    QVERIFY(!m_r->following());
+    QVERIFY(!m_r->canPlayFromHere());
+    QVERIFY(!m_r->available());                  // the Read Along button stays hidden
+    QVERIFY(m_r->pageCount() >= 1);
+    QCOMPARE(m_r->page(), 0);
+    QVERIFY(m_r->readProgress() < 0.05);
+    QVERIFY(!m_r->renderPage().isNull());
+}
+
+void TstEbook::savesPositionOnClose()
+{
+    makeReader();
+    openItem();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    int turned = 0;
+    for (int i = 0; i < 6; ++i) { m_r->nextPage(); ++turned; }
+    const double progress = m_r->readProgress();
+    QVERIFY(progress > 0);
+    m_r->closeReader();
+    QVERIFY(saved.size() >= 1);
+    const auto args = saved.last();
+    QCOMPARE(args.at(0).toString(), QStringLiteral("item-1"));
+    const QString loc = args.at(1).toString();
+    QVERIFY2(cfi::parse(loc).valid(), qPrintable(loc));
+    QVERIFY(loc.startsWith(QLatin1String("epubcfi(/6/")));
+    QVERIFY(qAbs(args.at(2).toDouble() - progress) < 0.001);
+    QVERIFY(!args.at(3).toBool());
+}
+
+void TstEbook::restoresSavedPosition()
+{
+    makeReader();
+    openItem();
+    for (int i = 0; i < 8; ++i) m_r->nextPage();
+    const int spine = m_r->chapterSpine(), page = m_r->page();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    m_r->closeReader();
+    QVERIFY(saved.size() >= 1);
+    const QString loc = saved.last().at(1).toString();
+
+    makeReader();                                // a fresh start, another session
+    openItem(loc);
+    QCOMPARE(m_r->chapterSpine(), spine);
+    QCOMPARE(m_r->page(), page);
+}
+
+void TstEbook::autosavesAfterAPause()
+{
+    makeReader();
+    openItem();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    m_r->nextPage();
+    QCOMPARE(saved.size(), 0);                   // not on every turn
+    QTRY_VERIFY_WITH_TIMEOUT(saved.size() == 1, 4000);
+    QTest::qWait(3000);
+    QCOMPARE(saved.size(), 1);                   // and not again while nothing moved
+}
+
+void TstEbook::finishedAtTheLastPage()
+{
+    makeReader();
+    openItem();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    for (int i = 0; i < 400 && !(m_r->readProgress() > 0.999 && m_r->page() == m_r->pageCount() - 1 && m_r->chapterSpine() > 0); ++i) m_r->nextPage();
+    m_r->closeReader();
+    QVERIFY(saved.size() >= 1);
+    QVERIFY(saved.last().at(3).toBool());
+    QCOMPARE(saved.last().at(2).toDouble(), 1.0);
+}
+
+void TstEbook::audioPlayerEmptyingDoesNotCloseTheBook()
+{
+    makeReader();
+    openItem();
+    m_r->probe(QString());                       // the player reports "no book"
+    QVERIFY(m_r->isOpen());
+    QVERIFY(m_r->ebookOnly());
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    m_r->nextPage();
+    m_r->probe(QStringLiteral("some-audiobook"));  // an audiobook starts: the ebook is put away, position kept
+    QVERIFY(!m_r->ebookOnly());
+    QVERIFY(!m_r->isOpen());
+    QVERIFY(saved.size() >= 1);
+}
+
+void TstEbook::nonEpubIsExplained()
+{
+    makeReader();
+    QSignalSpy asked(m_r.get(), &ReaderController::ebookRequested);
+    m_r->openEbookItem(QStringLiteral("item-2"), QStringLiteral("pdf"));
+    QCOMPARE(asked.size(), 0);                   // nothing is downloaded
+    QVERIFY(m_r->status().contains(QLatin1String("EPUB")));
+    QVERIFY(m_r->status().contains(QLatin1String("PDF")));
+    QVERIFY(!m_r->isOpen());
+}
+
+void TstEbook::failureIsShown()
+{
+    makeReader();
+    m_r->openEbookItem(QStringLiteral("item-3"), QStringLiteral("epub"));
+    QVERIFY(m_r->busy());
+    m_r->onEbookFailed(QStringLiteral("other"), QStringLiteral("ignored"));     // a stale answer for another book
+    QVERIFY(m_r->busy());
+    m_r->onEbookFailed(QStringLiteral("item-3"), QStringLiteral("Cannot reach server"));
+    QVERIFY(!m_r->busy());
+    QVERIFY(m_r->status().contains(QLatin1String("Cannot reach server")));
+    m_r->onEbookData(QStringLiteral("item-3"), QByteArray("not an epub"), {});
+    QVERIFY(!m_r->isOpen());
+}
+
+QTEST_MAIN(TstEbook)
+#include "tst_ebook.moc"

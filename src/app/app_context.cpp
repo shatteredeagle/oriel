@@ -105,6 +105,19 @@ void AppContext::setupReader(const AppOptions &o)
     });
     connect(m_player, &PlayerController::positionChanged, m_reader, [this] { m_reader->onAudioPosition(m_player->positionSec()); });
     connect(m_reader, &ReaderController::seekRequested, m_player, &PlayerController::seek);
+
+    // Ebook items: Audiobookshelf holds the file and the reading position (EPUB CFI), so the reader just asks.
+    connect(m_reader, &ReaderController::ebookRequested, m_client, &AbsClient::fetchEbook);
+    connect(m_client, &AbsClient::ebookReady, m_reader, [this](const QString &id, const QByteArray &epub) {
+        m_reader->onEbookData(id, epub, m_client->progressFor(id).ebookLocation);
+    });
+    connect(m_client, &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool) {
+        if (op == QLatin1String("ebook")) m_reader->onEbookFailed(m_reader->currentEbookId(), err);
+    });
+    connect(m_reader, &ReaderController::progressChanged, m_client, [this](const QString &id, const QString &cfi, double fraction, bool finished) {
+        m_client->saveEbookProgress(id, cfi, fraction, finished ? 1 : -1);
+        if (m_library->isEbookOnly(id)) m_library->updateProgress(id, fraction, finished);   // audio items show audio progress
+    });
 }
 
 void AppContext::setupMediaSession()

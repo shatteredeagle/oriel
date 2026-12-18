@@ -16,6 +16,8 @@ struct BookProgress {
     double currentSec = 0;
     bool isFinished = false;
     QString id;               // mediaProgress id, needed for DELETE /api/me/progress/{id}
+    double ebookProgress = 0; // 0..1
+    QString ebookLocation;    // EPUB CFI, e.g. "epubcfi(/6/14!/4/2/4/1:17)"
 };
 
 struct Bookmark {

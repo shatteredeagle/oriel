@@ -9,6 +9,7 @@ add_library(abp_reader STATIC
     dom.h dom.cpp
     css.h css.cpp
     epub_book.h epub_book.cpp
+    cfi.h cfi.cpp
     chapter_document.h chapter_document.cpp
     word_map.h word_map.cpp
     alignment.h alignment.cpp

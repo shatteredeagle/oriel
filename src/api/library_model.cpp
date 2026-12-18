@@ -78,6 +78,8 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
     case ProgressRole: return b.progress;
     case IsFinishedRole: return b.isFinished;
     case AddedAtRole: return b.addedAt;
+    case HasAudioRole: return b.hasAudio;
+    case EbookFormatRole: return b.ebookFormat;
     }
     return {};
 }
@@ -86,7 +88,8 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
 {
     return {{BookIdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {NarratorRole, "narrator"},
             {SeriesRole, "series"}, {DurationSecRole, "durationSec"}, {CoverUrlRole, "coverUrl"},
-            {ProgressRole, "progress"}, {IsFinishedRole, "isFinished"}, {AddedAtRole, "addedAt"}};
+            {ProgressRole, "progress"}, {IsFinishedRole, "isFinished"}, {AddedAtRole, "addedAt"},
+            {HasAudioRole, "hasAudio"}, {EbookFormatRole, "ebookFormat"}};
 }
 
 void LibraryModel::setBooks(const QVector<BookSummary> &books)
@@ -114,6 +117,22 @@ void LibraryModel::updateProgress(const QString &bookId, double progress, bool f
         }
         return;
     }
+}
+
+QString LibraryModel::ebookFormat(const QString &bookId) const
+{
+    for (const BookSummary &b : m_all)
+        if (b.bookId == bookId)
+            return b.ebookFormat;
+    return {};
+}
+
+bool LibraryModel::isEbookOnly(const QString &bookId) const
+{
+    for (const BookSummary &b : m_all)
+        if (b.bookId == bookId)
+            return !b.hasAudio && !b.ebookFormat.isEmpty();
+    return false;
 }
 
 int LibraryModel::indexOfBook(const QString &bookId) const

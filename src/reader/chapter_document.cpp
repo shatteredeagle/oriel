@@ -345,4 +345,46 @@ int ChapterDocument::docOffset(const QString &cfi) const
     return parseCfi(cfi, &s, &off) ? docOffset(s, off) : -1;
 }
 
+int ChapterDocument::docOffsetNear(const QString &cfi) const
+{
+    QVector<int> steps;
+    int off;
+    if (!parseCfi(cfi, &steps, &off)) return -1;
+    if (const int exact = docOffset(steps, off); exact >= 0) return exact;
+    // Walk up the path until some text under it exists; take the first one in document order.
+    while (!steps.isEmpty()) {
+        QString k;
+        for (int s : steps) { if (!k.isEmpty()) k += QLatin1Char('/'); k += QString::number(s); }
+        int best = -1;
+        for (auto it = m_textMaps.constBegin(); it != m_textMaps.constEnd(); ++it) {
+            if (it.key() == k || it.key().startsWith(k + QLatin1Char('/')))
+                if (best < 0 || it->first() < best) best = it->first();
+        }
+        if (best >= 0) return best;
+        steps.removeLast();
+    }
+    return -1;
+}
+
+QString ChapterDocument::pathAt(int docPos) const
+{
+    const QString *bestKey = nullptr;
+    const QVector<int> *bestMap = nullptr;
+    for (auto it = m_textMaps.constBegin(); it != m_textMaps.constEnd(); ++it) {
+        const int first = it->first();
+        if (first <= docPos && (!bestMap || first > bestMap->first())) { bestKey = &it.key(); bestMap = &it.value(); }
+    }
+    if (!bestMap) {              // before every text: the earliest one
+        for (auto it = m_textMaps.constBegin(); it != m_textMaps.constEnd(); ++it)
+            if (!bestMap || it->first() < bestMap->first()) { bestKey = &it.key(); bestMap = &it.value(); }
+        if (!bestMap) return {};
+        return QLatin1Char('/') + *bestKey + QLatin1String(":0");
+    }
+    int raw = 0;
+    for (int i = 0; i < bestMap->size(); ++i) {
+        if ((*bestMap)[i] <= docPos) raw = i; else break;
+    }
+    return QLatin1Char('/') + *bestKey + QLatin1Char(':') + QString::number(raw);
+}
+
 } // namespace abp

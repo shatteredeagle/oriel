@@ -21,6 +21,10 @@ QtObject {
     property int page: 0
     property int pageCount: 3
     property bool following: true
+    property bool ebookOnly: false         // an ebook item without audio
+    property real readProgress: 0.25
+    property var openedItems: []
+    property bool _loaded: false
     property bool canPlayFromHere: isOpen
     property bool highlight: true
     property real fontSize: 13
@@ -39,8 +43,19 @@ QtObject {
     property var viewport: [0, 0, 1]
     signal seekRequested(double sec)
 
-    function probe(id) { available = id.length > 0 && id !== "none" }
-    function openReader() { isOpen = true; following = true; chapterSpine = audioChapter; page = audioPage; ++opens }
+    function probe(id) { if (ebookOnly && id.length === 0) return; ebookOnly = false; available = id.length > 0 && id !== "none" }
+    function openEbookItem(id, format) {
+        openedItems = openedItems.concat([id + ":" + format])
+        ebookOnly = true; available = false; following = false
+        chapterSpine = 1; page = 0
+        _loaded = format === "epub"
+        if (_loaded) isOpen = true
+        else status = qsTr("Oriel reads EPUB books only; this one is a %1.").arg(format.toUpperCase())
+    }
+    function openReader() {
+        if (ebookOnly) { isOpen = _loaded; ++opens; return }
+        isOpen = true; following = true; chapterSpine = audioChapter; page = audioPage; ++opens
+    }
     function closeReader() { if (isOpen) ++closes; isOpen = false }
     function setViewport(w, h, dpr) { viewport = [w, h, dpr] }
     function nextPage() {
@@ -53,7 +68,7 @@ QtObject {
         else if (chapterSpine > 1) { chapterSpine = 1; page = pageCount - 1 }
         userMoved()
     }
-    function userMoved() { following = chapterSpine === audioChapter && page === audioPage; ++revision }
+    function userMoved() { if (ebookOnly) { ++revision; return } following = chapterSpine === audioChapter && page === audioPage; ++revision }
     function goToToc(i) { chapterSpine = toc[i].spine; page = 0; userMoved() }
     // the audio reaches a page; follow mode goes there
     function audioAt(chapter, p) {

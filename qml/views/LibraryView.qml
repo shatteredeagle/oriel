@@ -29,13 +29,16 @@ Rectangle {
         var r = downloads.revision        // makes callers re-evaluate when downloads change
         return downloads.stateOf(id)
     }
+    function ebookOnlyBook(id) { return library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id) }
     function popupFor(item, row) {
+        menu.ebookOnly = ebookOnlyBook(row.bookId)
         menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series }
         menu.popup()
     }
     function closeMenu() { menu.close() }
     function openMenuForRow(i, x, y) {         // render harness and tests
         var m = library.get(i)
+        menu.ebookOnly = ebookOnlyBook(m.bookId)
         menu.book = { bookId: m.bookId, title: m.title, author: m.author, series: m.series }
         menu.popup(root, x, y)
     }
@@ -67,6 +70,8 @@ Rectangle {
 
     function status(progress, finished, durationSec) {
         if (finished) return qsTr("Finished")
+        if (durationSec <= 0)     // no audio: an ebook, whose progress is how much has been read
+            return progress > 0 ? qsTr("Ebook · %1% read").arg(Math.round(progress * 100)) : qsTr("Ebook")
         if (progress > 0) return qsTr("%1% · %2 left").arg(Math.round(progress * 100)).arg(Fmt.duration(durationSec * (1 - progress)))
         return Fmt.duration(durationSec)
     }
@@ -381,7 +386,7 @@ Rectangle {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: Fmt.duration(row.durationSec)
+                        text: row.durationSec > 0 ? Fmt.duration(row.durationSec) : qsTr("Ebook")
                         horizontalAlignment: Text.AlignRight
                         color: parent.parent.fg2
                         font.features: { "tnum": 1 }

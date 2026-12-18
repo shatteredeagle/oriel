@@ -16,6 +16,7 @@ Rectangle {
     Accessible.name: qsTr("Reader")
 
     readonly property bool ready: reader !== null && reader.isOpen
+    readonly property bool ebookOnly: reader !== null && reader.ebookOnly === true     // no audio: a plain ebook
     // lets the render harness and tests read what the page area measures
     readonly property alias stage: stage
 
@@ -40,10 +41,10 @@ Rectangle {
             Layout.leftMargin: 8; Layout.rightMargin: 8
             spacing: 6
             Button {
-                text: qsTr("Now Playing")
+                text: root.ebookOnly ? qsTr("Library") : qsTr("Now Playing")
                 flat: true
                 onClicked: root.closeRequested()
-                Accessible.name: qsTr("Back to Now Playing")
+                Accessible.name: root.ebookOnly ? qsTr("Back to the library") : qsTr("Back to Now Playing")
             }
             Label {
                 Layout.fillWidth: true
@@ -181,6 +182,13 @@ Rectangle {
                 Layout.maximumWidth: 360
             }
             Label {
+                visible: root.ready && root.ebookOnly
+                text: qsTr("%1% read").arg(Math.round(root.reader.readProgress * 100))
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+                font.features: { "tnum": 1 }
+            }
+            Label {
                 visible: root.ready && root.reader.following
                 text: qsTr("Following the audio")
                 color: Theme.secondaryText
@@ -189,7 +197,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
             Button {
                 id: jumpBtn
-                visible: root.ready && !root.reader.following
+                visible: root.ready && !root.ebookOnly && !root.reader.following
                 text: qsTr("Jump to audio")
                 highlighted: true
                 onClicked: root.reader.jumpToAudio()
@@ -197,7 +205,7 @@ Rectangle {
             }
             Button {
                 id: playHereBtn
-                visible: root.ready
+                visible: root.ready && !root.ebookOnly
                 enabled: root.ready && root.reader.canPlayFromHere
                 text: qsTr("Play from here")
                 onClicked: root.reader.playFromHere()

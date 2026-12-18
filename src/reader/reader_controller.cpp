@@ -70,6 +70,9 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_relayout.setSingleShot(true);
     m_relayout.setInterval(80);
     connect(&m_relayout, &QTimer::timeout, this, &ReaderController::relayout);
+    m_save.setSingleShot(true);
+    m_save.setInterval(2500);
+    connect(&m_save, &QTimer::timeout, this, &ReaderController::flushProgress);
     loadServerSettings();
 }
 
@@ -157,6 +160,12 @@ void ReaderController::setAvailable(bool a)
 
 void ReaderController::reset()
 {
+    if (m_ebookOnly) flushProgress();
+    m_save.stop();
+    if (m_ebookOnly) { m_ebookOnly = false; emit ebookOnlyChanged(); }
+    m_ebookId.clear();
+    m_startCfi.clear();
+    m_lastSavedCfi.clear();
     if (m_open) { m_open = false; emit openChanged(); }
     m_wantOpen = false;
     m_probing = false;
@@ -185,6 +194,7 @@ void ReaderController::reset()
 void ReaderController::probe(const QString &absId)
 {
     if (absId == m_absId && !absId.isEmpty()) return;
+    if (m_ebookOnly && absId.isEmpty()) return;     // the player emptying out must not close the ebook being read
     reset();
     m_absId = absId;
     if (absId.isEmpty() || !configured()) return;
@@ -227,6 +237,11 @@ void ReaderController::setAudioChapters(const QVector<AudioChapter> &chapters)
 
 void ReaderController::openReader()
 {
+    if (m_ebookOnly) {                       // downloading already, or the book is here
+        m_wantOpen = true;
+        if (m_book) finishOpen();
+        return;
+    }
     if (!m_available || m_absId.isEmpty()) return;
     m_wantOpen = true;
     if (m_book) { finishOpen(); return; }
@@ -256,6 +271,22 @@ void ReaderController::onEpub(const QString &absId, const QByteArray &epub)
 void ReaderController::finishOpen()
 {
     int spine = -1, anchor = 0;
+    if (m_ebookOnly) {
+        const cfi::Parsed c = cfi::parse(m_startCfi);
+        if (c.valid() && c.spineIndex < m_book->spine().size()) {
+            spine = c.spineIndex;
+            if (!c.path.isEmpty())
+                if (const ChapterDocument *d = docFor(spine)) anchor = qMax(0, d->docOffsetNear(c.path));
+        }
+        if (spine < 0) spine = m_curSpine >= 0 ? m_curSpine : adjacentSpine(-1, 1);
+        if (spine < 0) { m_wantOpen = false; setStatus(tr("This book has no readable chapters."), false); return; }
+        m_following = false;
+        m_open = true;
+        showChapter(spine, m_curSpine == spine && anchor == 0 ? m_pager.pageStart(m_page) : anchor);
+        emit followingChanged();
+        emit openChanged();
+        return;
+    }
     if (m_audioSec >= 0) {
         m_audioPos = m_align->locate(m_audioSec);
         if (m_audioPos.valid()) { spine = m_audioPos.spineIndex; anchor = m_audioPos.offset; }
@@ -273,10 +304,87 @@ void ReaderController::finishOpen()
 void ReaderController::closeReader()
 {
     if (!m_open && !m_wantOpen) return;
+    if (m_ebookOnly) flushProgress();
     m_open = false;
     m_wantOpen = false;
-    m_client->syncNow(m_absId);
+    if (!m_ebookOnly) m_client->syncNow(m_absId);
     emit openChanged();
+}
+
+// ------------------------------------------------------------------ ebook items
+
+void ReaderController::openEbookItem(const QString &id, const QString &format)
+{
+    if (id.isEmpty()) return;
+    if (m_ebookOnly && m_ebookId == id && m_book) { m_wantOpen = true; finishOpen(); return; }
+    reset();
+    m_ebookOnly = true;
+    m_ebookId = id;
+    emit ebookOnlyChanged();
+    if (!format.isEmpty() && format.compare(QLatin1String("epub"), Qt::CaseInsensitive) != 0) {
+        setStatus(tr("Oriel reads EPUB books only; this one is a %1.").arg(format.toUpper()), false);
+        return;
+    }
+    m_wantOpen = true;
+    setStatus(tr("Downloading the book…"), true);
+    emit ebookRequested(id);
+}
+
+void ReaderController::onEbookData(const QString &id, const QByteArray &epub, const QString &startCfi)
+{
+    if (!m_ebookOnly || id != m_ebookId) return;
+    QString err;
+    auto book = EpubBook::open(epub, &err);
+    if (!book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(err), false); return; }
+    m_book = std::move(book);
+    m_startCfi = startCfi;
+    buildToc();
+    setStatus({}, false);
+    if (m_wantOpen) finishOpen();
+    else emit chapterChanged();
+}
+
+void ReaderController::onEbookFailed(const QString &id, const QString &error)
+{
+    if (!m_ebookOnly || id != m_ebookId) return;
+    m_wantOpen = false;
+    setStatus(tr("Cannot download the book: %1").arg(error), false);
+}
+
+double ReaderController::readProgress() const
+{
+    if (!m_book || m_curSpine < 0 || !m_cur) return 0;
+    double total = 0, before = 0;
+    for (int i = 0; i < m_book->spine().size(); ++i) {
+        if (!m_book->spine()[i].linear) continue;
+        const double w = double(m_book->spineBytes(i));
+        total += w;
+        if (i < m_curSpine) before += w;
+    }
+    if (total <= 0) return 0;
+    const int len = m_cur->plainText().size();
+    const double inside = len > 0 ? double(m_pager.pageStart(m_page)) / len : 0;
+    return qBound(0.0, (before + inside * double(m_book->spineBytes(m_curSpine))) / total, 1.0);
+}
+
+void ReaderController::scheduleSave()
+{
+    if (m_ebookOnly && m_open) m_save.start();
+}
+
+void ReaderController::flushProgress()
+{
+    m_save.stop();
+    if (!m_ebookOnly || !m_cur || m_curSpine < 0 || m_ebookId.isEmpty()) return;
+    int off = m_pager.pageStart(m_page);
+    const QString &t = m_cur->plainText();
+    while (off < t.size() && t[off].isSpace()) ++off;
+    const QString path = m_cur->pathAt(off);
+    const QString loc = cfi::make(m_curSpine, path);
+    const bool atEnd = adjacentSpine(m_curSpine, 1) < 0 && m_page >= m_pager.pageCount() - 1;
+    if (loc == m_lastSavedCfi && !atEnd) return;
+    m_lastSavedCfi = loc;
+    emit progressChanged(m_ebookId, loc, atEnd ? 1.0 : readProgress(), atEnd);
 }
 
 // ------------------------------------------------------------------ layout and navigation
@@ -333,6 +441,7 @@ bool ReaderController::showChapter(int spine, int anchor)
     emit pageChanged();
     updateHighlight();
     bump();
+    scheduleSave();
     return true;
 }
 
@@ -377,6 +486,7 @@ void ReaderController::setPage(int p, bool byUser)
     m_page = p;
     emit pageChanged();
     bump();
+    scheduleSave();
     if (byUser) userMoved();
 }
 

@@ -44,6 +44,11 @@ public:
 
     // Removes the user's progress for a book (DELETE /api/me/progress/{id}); needs fetchMe/fetchItems first.
     void resetProgress(const QString &bookId);
+    // Ebooks: the item's ebook file (GET /api/items/{id}/ebook) and the reading position (PATCH /api/me/progress/{id}).
+    // `location` is an EPUB CFI, `fraction` 0..1 of the whole book. finished: -1 leave the flag alone, 0 clear, 1 set.
+    void fetchEbook(const QString &bookId);                                      // -> ebookReady
+    void saveEbookProgress(const QString &bookId, const QString &location, double fraction, int finished = -1);
+    BookProgress progressFor(const QString &bookId) const { return m_progress.value(bookId); }
     // Raw cover bytes (token sent as header). width 0 = server default size.
     void fetchCover(const QString &bookId, int width = 0);
 
@@ -67,10 +72,12 @@ signals:
     void progressReady(const QHash<QString, abp::BookProgress> &progress);
     void progressReset(const QString &bookId);
     void bookmarksReady(const QString &bookId, const QVector<abp::Bookmark> &bookmarks);   // sorted by time
+    void ebookReady(const QString &bookId, const QByteArray &epub);
+    void ebookProgressSaved(const QString &bookId);
     void coverFetched(const QString &bookId, int width, const QByteArray &data, const QString &mime);
     void sessionSynced(const QString &sessionId);
     void sessionClosed(const QString &sessionId);
-    // op: "libraries", "items", "item", "me", "sync", "close", "bookmarks", "progress", "cover". authFailed = HTTP 401/403.
+    // op: "libraries", "items", "item", "me", "sync", "close", "bookmarks", "progress", "cover", "ebook". authFailed = HTTP 401/403.
     void requestFailed(const QString &op, const QString &error, bool authFailed);
 
 public:

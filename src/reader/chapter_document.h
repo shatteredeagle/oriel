@@ -37,6 +37,12 @@ public:
     // Document position of a DOM text position, or -1 when that text did not make it into the document.
     int docOffset(const QVector<int> &steps, int rawOffset) const;
     int docOffset(const QString &cfi) const;
+    // Like docOffset(cfi), but a path that names an element (or a text that did not make it into the document) lands on the
+    // nearest text inside it instead of failing. -1 only when nothing under that path was laid out.
+    int docOffsetNear(const QString &cfi) const;
+    // The DOM path ("/4/2/4/1:17") of the text at this document position (clamped into the nearest text node). Empty when
+    // the document has no mapped text.
+    QString pathAt(int docPos) const;
     // Position of the element with this id attribute, or -1.
     int anchorOffset(const QString &id) const { return m_anchors.value(id, -1); }
 

@@ -34,6 +34,12 @@ BookSummary bookSummary(const QJsonObject &item)
     b.series = md.value("seriesName").toString();
     b.durationSec = media.value("duration").toDouble();
     b.addedAt = qint64(item.value("addedAt").toDouble());
+    b.ebookFormat = media.value("ebookFormat").toString();
+    if (b.ebookFormat.isEmpty() && media.contains("ebookFile"))
+        b.ebookFormat = media.value("ebookFile").toObject().value("metadata").toObject().value("ext").toString().mid(1).toLower();
+    // numAudioFiles/numTracks are only present in library listings; a bare item without them keeps the old default.
+    if (media.contains("numAudioFiles") || media.contains("numTracks"))
+        b.hasAudio = media.value("numAudioFiles").toInt() > 0 || media.value("numTracks").toInt() > 0 || b.durationSec > 0;
     return b;
 }
 
@@ -59,6 +65,8 @@ QHash<QString, BookProgress> mediaProgress(const QJsonArray &arr)
         p.progress = p.isFinished ? 1.0 : std::clamp(o.value("progress").toDouble(), 0.0, 1.0);
         p.currentSec = o.value("currentTime").toDouble();
         p.id = o.value("id").toString();
+        p.ebookProgress = std::clamp(o.value("ebookProgress").toDouble(), 0.0, 1.0);
+        p.ebookLocation = o.value("ebookLocation").toString();
         const QString id = o.value("libraryItemId").toString();
         if (!id.isEmpty())
             out.insert(id, p);

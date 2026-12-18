@@ -40,6 +40,18 @@ the Audiobookshelf library item id) and fetches the word map. When the map is re
 Chapters that the word map does not cover fall back to matching chapter titles between the EPUB and the audiobook, which
 only moves the reader to the start of the right chapter.
 
+## Ebooks without audio
+
+An Audiobookshelf library can hold ebooks next to audiobooks (a book library whose folder has `.epub` files). An item that has an ebook and no audio files is an ebook item:
+
+- It shows in the library with "Ebook" where the duration would be, and its progress bar is how much you have read.
+- A double click (or Read in the context menu) opens it in the reader. Nothing is played, no BookBridge server is needed, and the Read Along button stays hidden.
+- The file comes from `GET /api/items/{id}/ebook`. The saved position comes first from `GET /api/me/progress/{id}`, so another device's position wins over what was cached at sign-in.
+- The position goes back with `PATCH /api/me/progress/{id}` as `ebookLocation` (an EPUB CFI) and `ebookProgress` (0..1): 2.5 seconds after you stop turning pages, and when the reader closes. Reaching the last page of the last chapter sets the item finished; the flag is never cleared by the reader, so an audiobook that also has an ebook keeps its audio state.
+- The CFI is `epubcfi(/6/<2*(spine index+1)>!<path>)`, the same step list the word map uses, so other clients can read it. When reading another client's CFI, id assertions are ignored, ranges use their start, and a path that names an element lands on the first text inside it.
+- Progress for the whole book is estimated from the uncompressed size of the chapters, not from page counts (which depend on the window).
+- Only EPUB opens. PDF and other formats show a message.
+
 ## The word map, as verified
 
 `GET <base>/device-sync/books/<abs_id>/word-map` (200 ready, 202 still building, 409 no ebook, `ETag`/`If-None-Match`

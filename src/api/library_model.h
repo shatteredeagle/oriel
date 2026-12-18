@@ -29,7 +29,7 @@ class LibraryModel : public QAbstractListModel {
 public:
     enum Roles {
         BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, NarratorRole, SeriesRole,
-        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole
+        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole, HasAudioRole, EbookFormatRole
     };
     enum SortKey { SortTitle, SortAuthor, SortSeries, SortAdded, SortProgress, SortDuration };
     Q_ENUM(SortKey)
@@ -45,6 +45,8 @@ public:
     void setBooks(const QVector<BookSummary> &books);
     // Live progress update (e.g. from the player); keeps current view order stable unless sorting by progress.
     Q_INVOKABLE void updateProgress(const QString &bookId, double progress, bool finished);
+    Q_INVOKABLE QString ebookFormat(const QString &bookId) const;
+    Q_INVOKABLE bool isEbookOnly(const QString &bookId) const;   // an ebook with no audio: open it in the reader, not the player
     Q_INVOKABLE int indexOfBook(const QString &bookId) const;   // row in the current view, -1 if hidden/unknown
     int totalCount() const { return m_all.size(); }
 

@@ -16,6 +16,7 @@ public:
     bool ok() const { return m_error.isEmpty(); }
     QString error() const { return m_error; }
     QStringList names() const;
+    qint64 uncompressedSize(const QString &name) const { return m_entries.contains(name) ? qint64(m_entries[name].usize) : 0; }
     bool contains(const QString &name) const { return m_entries.contains(name); }
     // Uncompressed bytes of an entry; empty (and *okOut false) when missing or corrupt.
     QByteArray read(const QString &name, bool *okOut = nullptr) const;

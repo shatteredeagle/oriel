@@ -100,6 +100,14 @@ ApplicationWindow {
         else { lastPage = page; page = "nowplaying" }
     }
     function openBook(id) {
+        // an ebook without audio opens in the reader; nothing plays
+        if (library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id)) {
+            if (reader) {
+                reader.openEbookItem(id, library.ebookFormat(id))
+                if (page !== "reader") { if (page !== "nowplaying") lastPage = page; page = "reader" }
+            }
+            return
+        }
         if (player.hasBook && player.bookId !== undefined && player.bookId === id) { player.play(); return }
         player.loadBook(id)
         player.setRate(prefs.defaultRate)
@@ -400,7 +408,7 @@ ApplicationWindow {
                 }
                 SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader }
                 NowPlayingView { player: win.player; downloads: win.downloads; reader: win.reader; onReadRequested: win.page = "reader" }
-                ReaderView { id: readerView; reader: win.reader; onCloseRequested: win.page = "nowplaying" }
+                ReaderView { id: readerView; reader: win.reader; onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
             }
         }
 
@@ -423,7 +431,9 @@ ApplicationWindow {
     Connections {
         target: win.reader
         ignoreUnknownSignals: true
-        function onAvailableChanged() { if (win.reader && !win.reader.available && win.page === "reader") win.page = "nowplaying" }
+        function onAvailableChanged() { if (win.reader && !win.reader.available && !win.reader.ebookOnly && win.page === "reader") win.page = "nowplaying" }
+        // the reader was reset under us (another book started): leave the empty page
+        function onOpenChanged() { if (win.reader && !win.reader.isOpen && !win.reader.ebookOnly && win.page === "reader" && !win.reader.available) win.page = "nowplaying" }
     }
 
     // view currently feeding the toolbar count

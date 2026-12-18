@@ -10,6 +10,7 @@
 //    audiobook's own progress sync carries the position, and BookBridge's sync-now is poked when the reader closes.
 #pragma once
 #include "alignment.h"
+#include "cfi.h"
 #include "api/token_store.h"
 #include "bookbridge_client.h"
 #include "chapter_document.h"
@@ -55,6 +56,8 @@ class ReaderController : public QObject {
     Q_PROPERTY(QColor textColor READ textColor NOTIFY displayChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)           // changes whenever the page image changes
     Q_PROPERTY(bool nativePage READ nativePage CONSTANT)                     // true: show image://reader/page
+    Q_PROPERTY(bool ebookOnly READ ebookOnly NOTIFY ebookOnlyChanged)        // an ebook item without audio: no follow, no word map
+    Q_PROPERTY(double readProgress READ readProgress NOTIFY pageChanged)     // 0..1 of the whole book
 
 public:
     struct Options {
@@ -105,6 +108,15 @@ public:
     Q_INVOKABLE void playFromHere();
     Q_INVOKABLE void setViewport(double width, double height, double dpr);
 
+    // ---- ebook items (Audiobookshelf items that have an ebook and, perhaps, no audio)
+    //  openEbookItem() asks (signal ebookRequested) for the book; whoever owns the server connection answers with
+    //  onEbookData(id, epub, startCfi) or onEbookFailed(id, error). While reading, the position goes back out as
+    //  progressChanged(id, cfi, fraction, finished): after a short pause on a page, and when the reader closes.
+    bool ebookOnly() const { return m_ebookOnly; }
+    QString currentEbookId() const { return m_ebookId; }
+    double readProgress() const;
+    Q_INVOKABLE void openEbookItem(const QString &id, const QString &format = QStringLiteral("epub"));
+
     // ---- display
     bool highlight() const { return m_highlight; }
     void setHighlight(bool on);
@@ -130,6 +142,8 @@ public:
 
 public slots:
     void onAudioPosition(double sec);
+    void onEbookData(const QString &id, const QByteArray &epub, const QString &startCfi);
+    void onEbookFailed(const QString &id, const QString &error);
 
 signals:
     void serverChanged();
@@ -144,6 +158,9 @@ signals:
     void displayChanged();
     void revisionChanged();
     void seekRequested(double sec);
+    void ebookOnlyChanged();
+    void ebookRequested(const QString &id);
+    void progressChanged(const QString &id, const QString &cfi, double fraction, bool finished);
 
 private:
     void setStatus(const QString &text, bool busy);
@@ -169,6 +186,8 @@ private:
     int adjacentSpine(int from, int dir) const;
     void buildToc();
     QFont baseFont() const;
+    void scheduleSave();
+    void flushProgress();
 
     QSettings *m_settings;
     ITokenStore *m_store;
@@ -176,6 +195,9 @@ private:
     QString m_url, m_user, m_connection;
 
     QString m_absId, m_testing;
+    bool m_ebookOnly = false;
+    QString m_ebookId, m_startCfi, m_lastSavedCfi;
+    QTimer m_save;
     QTimer m_relayout;
     bool m_probing = false;
     bool m_available = false, m_busy = false, m_open = false, m_wantOpen = false;

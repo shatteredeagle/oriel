@@ -221,7 +221,9 @@ void AbsClient::fetchItems(const QString &libraryId)
                 b.coverUrl = coverUrl(b.bookId);
                 const auto it = m_progress.constFind(b.bookId);
                 if (it != m_progress.constEnd()) {
-                    b.progress = it->progress;
+                    b.ebookProgress = it->ebookProgress;
+                    b.ebookLocation = it->ebookLocation;
+                    b.progress = b.hasAudio ? it->progress : it->ebookProgress;   // ebook-only items track only reading progress
                     b.isFinished = it->isFinished;
                 }
                 out.push_back(b);
@@ -300,6 +302,44 @@ void AbsClient::resetProgress(const QString &bookId)
         m_progress.remove(bookId);
         emit progressReady(m_progress);
         emit progressReset(bookId);
+    });
+}
+
+void AbsClient::fetchEbook(const QString &bookId)
+{
+    // The saved position first, so another device's progress wins over what was cached at login. 404 = never opened: fine.
+    send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [this, bookId](const Result &p) {
+        if (p.error.isEmpty()) {
+            const QJsonObject o = p.doc.object();
+            BookProgress &bp = m_progress[bookId];
+            bp.ebookLocation = o.value("ebookLocation").toString();
+            bp.ebookProgress = std::clamp(o.value("ebookProgress").toDouble(), 0.0, 1.0);
+            bp.isFinished = o.value("isFinished").toBool();
+            bp.id = o.value("id").toString();
+        }
+        send("GET", QStringLiteral("/api/items/%1/ebook").arg(bookId), nullptr, [this, bookId](const Result &r) {
+            if (!r.error.isEmpty())
+                return failOp("ebook", r);
+            emit ebookReady(bookId, r.raw);
+        }, true, false);
+    });
+}
+
+void AbsClient::saveEbookProgress(const QString &bookId, const QString &location, double fraction, int finished)
+{
+    fraction = std::clamp(fraction, 0.0, 1.0);
+    QJsonObject body{{"ebookLocation", location}, {"ebookProgress", fraction}};
+    if (finished >= 0)
+        body.insert("isFinished", finished > 0);
+    BookProgress &p = m_progress[bookId];          // keep the cache current so a re-open starts where we left off
+    p.ebookLocation = location;
+    p.ebookProgress = fraction;
+    if (finished >= 0)
+        p.isFinished = finished > 0;
+    send("PATCH", QStringLiteral("/api/me/progress/%1").arg(bookId), &body, [this, bookId](const Result &r) {
+        if (!r.error.isEmpty())
+            return failOp("progress", r);
+        emit ebookProgressSaved(bookId);
     });
 }
 

@@ -37,6 +37,8 @@ public:
     QList<SeenRequest> seen;
     int forceStatus = 0;           // when set, every request gets this status with a plain-text body
     QByteArray forceBody = "Boom";
+    QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
+    QJsonObject ebookProgress;                  // GET /api/me/progress/<id> (empty: 404); PATCH merges into it
     bool htmlOnError = false;
 
     SeenRequest last() const { return seen.last(); }
@@ -112,6 +114,15 @@ private:
         }
         if (path.startsWith("/api/me/item/") && path.contains("/bookmark"))
             return bookmarkRoute(s, r, path);
+        if (path.startsWith("/api/items/") && path.endsWith("/ebook"))
+            return send(s, 200, ebookBytes, "application/epub+zip");
+        if (r.method == "GET" && path.startsWith("/api/me/progress/"))
+            return ebookProgress.isEmpty() ? send(s, 404, "Not Found", "text/plain") : send(s, 200, QJsonDocument(ebookProgress).toJson());
+        if (r.method == "PATCH" && path.startsWith("/api/me/progress/")) {
+            const QJsonObject b = r.json();
+            for (auto it = b.begin(); it != b.end(); ++it) ebookProgress.insert(it.key(), it.value());
+            return send(s, 200, "OK", "text/plain");
+        }
         if (r.method == "DELETE" && path.startsWith("/api/me/progress/")) {
             deletedProgress = QString::fromLatin1(path.mid(17));
             return send(s, 200, "OK", "text/plain");
