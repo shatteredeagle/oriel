@@ -43,9 +43,16 @@ QtObject {
     property var viewport: [0, 0, 1]
     signal seekRequested(double sec)
 
-    function probe(id) { if (ebookOnly && id.length === 0) return; ebookOnly = false; available = id.length > 0 && id !== "none" }
+    property string _playerBook: ""        // what the player has loaded, kept while a plain ebook is open
+    property string _ebookId: ""
+    function probe(id) {
+        _playerBook = id
+        if (ebookOnly && (id.length === 0 || isOpen)) return
+        ebookOnly = false; available = id.length > 0 && id !== "none"
+    }
     function openEbookItem(id, format) {
         openedItems = openedItems.concat([id + ":" + format])
+        _ebookId = id
         ebookOnly = true; available = false; following = false
         chapterSpine = 1; page = 0
         _loaded = format === "epub"
@@ -56,7 +63,12 @@ QtObject {
         if (ebookOnly) { isOpen = _loaded; ++opens; return }
         isOpen = true; following = true; chapterSpine = audioChapter; page = audioPage; ++opens
     }
-    function closeReader() { if (isOpen) ++closes; isOpen = false }
+    function closeReader() {
+        if (isOpen) ++closes
+        isOpen = false
+        // reading the loaded book as a plain ebook dropped Read Along; closing brings it back
+        if (ebookOnly && _playerBook.length > 0 && _playerBook === _ebookId) { ebookOnly = false; available = true }
+    }
     function setViewport(w, h, dpr) { viewport = [w, h, dpr] }
     function nextPage() {
         if (page + 1 < pageCount) page++

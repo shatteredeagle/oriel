@@ -20,7 +20,9 @@ Rectangle {
     property string kind: "all"         // "all" | "continue" | "author" | "series"
     property string kindValue: ""
     readonly property int shownCount: mode === "grid" ? gridModel.shownCount : listModel.shownCount
+    property string contentKind: "all"  // "all" | "ebooks" | "audio": only when the library holds both
     signal openBook(string bookId)
+    signal readBook(string bookId)      // an audiobook that also has an ebook: read it without audio
     signal showFiltered(string kind, string value)
     signal sortBy(int key)
 
@@ -29,16 +31,24 @@ Rectangle {
         var r = downloads.revision        // makes callers re-evaluate when downloads change
         return downloads.stateOf(id)
     }
+    // a downloaded ebook-only item is the ebook file; an audiobook shows its audio download
+    function dlStateOfItem(id) {
+        return downloads && downloads.ebookKey && ebookOnlyBook(id) ? dlState(downloads.ebookKey(id)) : dlState(id)
+    }
     function ebookOnlyBook(id) { return library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id) }
+    function hasEbookBook(id) { return library && typeof library.hasEbook === "function" && library.hasEbook(id) }
     function popupFor(item, row) {
         menu.ebookOnly = ebookOnlyBook(row.bookId)
+        menu.hasEbook = hasEbookBook(row.bookId)
         menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series }
         menu.popup()
     }
+    readonly property alias bookMenu: menu          // test hook
     function closeMenu() { menu.close() }
     function openMenuForRow(i, x, y) {         // render harness and tests
         var m = library.get(i)
         menu.ebookOnly = ebookOnlyBook(m.bookId)
+        menu.hasEbook = hasEbookBook(m.bookId)
         menu.book = { bookId: m.bookId, title: m.title, author: m.author, series: m.series }
         menu.popup(root, x, y)
     }
@@ -46,6 +56,7 @@ Rectangle {
         id: menu
         downloads: root.downloads
         onPlay: id => root.openBook(id)
+        onRead: id => root.readBook(id)
         onShowFiltered: (kind, value) => root.showFiltered(kind, value)
     }
 
@@ -54,6 +65,8 @@ Rectangle {
     Accessible.name: qsTr("Books")
 
     function matches(m) {
+        if (contentKind === "ebooks" && m.hasEbook !== true) return false
+        if (contentKind === "audio" && m.hasAudio === false) return false
         if (kind === "continue" && !(m.progress > 0 && !m.isFinished)) return false
         if (kind === "author" && Fmt.authors(m.author).indexOf(kindValue) < 0) return false
         if (kind === "series" && Fmt.seriesName(m.series) !== kindValue) return false
@@ -66,6 +79,7 @@ Rectangle {
     function refreshAll() { gridModel.refresh(); listModel.refresh() }
     onQueryChanged: refreshAll()
     onKindChanged: refreshAll()
+    onContentKindChanged: refreshAll()
     onKindValueChanged: refreshAll()
 
     function status(progress, finished, durationSec) {
@@ -125,14 +139,15 @@ Rectangle {
             required property url coverUrl
             required property double progress
             required property bool isFinished
+            required property bool hasEbook
             readonly property bool current: GridView.isCurrentItem
-            readonly property string dl: root.dlState(bookId)
+            readonly property string dl: root.dlStateOfItem(bookId)
             readonly property bool playing: root.playingId === bookId
             width: grid.cellWidth
             height: grid.cellHeight
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
-                             .arg(root.status(progress, isFinished, durationSec)) + (dl === "done" ? qsTr(", downloaded") : "")
+                             .arg(root.status(progress, isFinished, durationSec)) + (hasEbook ? qsTr(", has an ebook") : "") + (dl === "done" ? qsTr(", downloaded") : "")
             Accessible.selected: current
             Accessible.onPressAction: root.openBook(bookId)
 
@@ -160,6 +175,19 @@ Rectangle {
                         width: parent.width - 12; height: 3; radius: 1.5
                         color: Qt.alpha("black", 0.45)
                         Rectangle { width: parent.width * cell.progress; height: parent.height; radius: 1.5; color: Theme.highlight }
+                    }
+                    // ebook badge: this item can be read
+                    Rectangle {
+                        visible: cell.hasEbook
+                        x: parent.width - width - 6; y: 6
+                        width: 22; height: 22; radius: 11
+                        color: Qt.alpha("black", 0.6)
+                        Glyph {
+                            anchors.centerIn: parent
+                            width: 14; height: 14
+                            name: "ebook"; stroke: 2; color: "white"
+                            Accessible.name: qsTr("Has an ebook")
+                        }
                     }
                     // selection ring
                     Rectangle {
@@ -309,7 +337,7 @@ Rectangle {
             required property bool isFinished
             readonly property bool current: ListView.isCurrentItem
             readonly property bool playing: root.playingId === bookId
-            readonly property string dl: root.dlState(bookId)
+            readonly property string dl: root.dlStateOfItem(bookId)
             width: table.width
             height: 52
             leftPadding: table.pad; rightPadding: table.pad

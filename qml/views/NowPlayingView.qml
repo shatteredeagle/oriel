@@ -12,7 +12,13 @@ Rectangle {
     property QtObject player
     property QtObject downloads            // may be null
     property QtObject reader               // may be null; the Read button needs reader.available
+    property QtObject library              // may be null; says whether the loaded book also has an ebook
     signal readRequested()
+    signal ebookReadRequested(string bookId)   // read the ebook of the loaded book, without following the audio
+    readonly property bool hasEbook: library !== null && typeof library.hasEbook === "function" && player.bookId !== undefined
+                                     && player.bookId !== "" && library.hasEbook(String(player.bookId))
+    readonly property string ebookDlKey: hasEbook && downloads && downloads.ebookKey ? downloads.ebookKey(String(player.bookId)) : ""
+    readonly property string ebookDlState: { var r = downloads ? downloads.revision : 0; return ebookDlKey && downloads ? downloads.stateOf(ebookDlKey) : "" }
     readonly property string dlState: { var r = downloads ? downloads.revision : 0; return downloads && player.bookId ? downloads.stateOf(player.bookId) : "" }
     readonly property bool compact: width < 820
     readonly property bool hasBookmarks: player.bookmarks !== undefined && player.addBookmark !== undefined
@@ -76,6 +82,28 @@ Rectangle {
                   .arg(Fmt.duration(Math.max(0, root.player.durationSec - root.player.positionSec)))
             color: Theme.secondaryText
             font.pointSize: Theme.smallPt
+        }
+        RowLayout {
+            visible: root.hasEbook
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            spacing: 6
+            Glyph {
+                Layout.preferredWidth: 14; Layout.preferredHeight: 14
+                name: "ebook"; stroke: 2; color: Theme.secondaryText
+            }
+            Label {
+                text: root.ebookDlState === "done" ? qsTr("Ebook available offline") : qsTr("Has an ebook")
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+            }
+            Item { Layout.fillWidth: true }
+            Button {
+                text: qsTr("Read")
+                onClicked: root.ebookReadRequested(String(root.player.bookId))
+                Accessible.name: qsTr("Read the ebook of this book, without audio")
+                ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Read the ebook; the audio does not move the page")
+            }
         }
         RowLayout {
             visible: root.downloads !== null && player.bookId !== undefined && player.bookId !== ""

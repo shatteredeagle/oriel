@@ -10,33 +10,66 @@ Menu {
     width: 290
     property var book: ({ bookId: "", title: "", author: "", series: "" })
     property QtObject downloads         // may be null: download entries disappear
-    property bool ebookOnly: false      // no audio: "Read" instead of "Play", nothing to download for offline listening
+    property bool ebookOnly: false      // no audio: "Read" instead of "Play"; downloads are the ebook file
+    property bool hasEbook: false       // an audiobook with an ebook as well: adds "Read" (plain ebook, no audio follow)
     property int revision: downloads && downloads.revision !== undefined ? downloads.revision : 0
-    readonly property string dlState: { revision; return downloads && book.bookId ? downloads.stateOf(book.bookId) : "" }
+    // An ebook-only item downloads its ebook; an audiobook downloads its audio, and its ebook has its own entries below.
+    readonly property string dlKey: ebookOnly ? ebookKeyOf(book.bookId) : book.bookId
+    readonly property string ebookDlKey: hasEbook && !ebookOnly ? ebookKeyOf(book.bookId) : ""
+    function ebookKeyOf(id) { return downloads && downloads.ebookKey ? downloads.ebookKey(id) : "" }
+    readonly property string dlState: { revision; return downloads && dlKey ? downloads.stateOf(dlKey) : "" }
+    readonly property string ebookDlState: { revision; return downloads && ebookDlKey ? downloads.stateOf(ebookDlKey) : "" }
     readonly property var authorNames: Fmt.authors(book.author)
     readonly property string seriesLabel: Fmt.seriesName(book.series)
     signal play(string bookId)
+    signal read(string bookId)          // open the ebook of an audiobook in the reader
     signal showFiltered(string kind, string value)
 
     MenuItem { text: menu.ebookOnly ? qsTr("Read") : qsTr("Play"); onTriggered: menu.play(menu.book.bookId) }
-    MenuSeparator { visible: menu.downloads !== null && !menu.ebookOnly; height: visible ? implicitHeight : 0 }
     MenuItem {
-        visible: menu.downloads && !menu.ebookOnly && (menu.dlState === "" || menu.dlState === "failed")
+        visible: menu.hasEbook && !menu.ebookOnly
+        height: visible ? implicitHeight : 0
+        text: qsTr("Read")
+        onTriggered: menu.read(menu.book.bookId)
+    }
+    MenuSeparator { visible: menu.downloads !== null; height: visible ? implicitHeight : 0 }
+    // the item's main download: audio, or the ebook file for an ebook-only item
+    MenuItem {
+        visible: menu.downloads && menu.dlKey !== "" && (menu.dlState === "" || menu.dlState === "failed")
         height: visible ? implicitHeight : 0
         text: menu.dlState === "failed" ? qsTr("Retry Download") : qsTr("Download")
-        onTriggered: menu.downloads.download(menu.book.bookId)
+        onTriggered: menu.downloads.download(menu.dlKey)
     }
     MenuItem {
-        visible: menu.downloads && !menu.ebookOnly && (menu.dlState === "queued" || menu.dlState === "downloading")
+        visible: menu.downloads && menu.dlKey !== "" && (menu.dlState === "queued" || menu.dlState === "downloading")
         height: visible ? implicitHeight : 0
         text: qsTr("Cancel Download")
-        onTriggered: menu.downloads.cancel(menu.book.bookId)
+        onTriggered: menu.downloads.cancel(menu.dlKey)
     }
     MenuItem {
-        visible: menu.downloads && !menu.ebookOnly && menu.dlState === "done"
+        visible: menu.downloads && menu.dlKey !== "" && menu.dlState === "done"
         height: visible ? implicitHeight : 0
         text: qsTr("Remove Download")
-        onTriggered: menu.downloads.remove(menu.book.bookId)
+        onTriggered: menu.downloads.remove(menu.dlKey)
+    }
+    // the ebook of an audiobook, kept separately so reading works offline too
+    MenuItem {
+        visible: menu.downloads && menu.ebookDlKey !== "" && (menu.ebookDlState === "" || menu.ebookDlState === "failed")
+        height: visible ? implicitHeight : 0
+        text: menu.ebookDlState === "failed" ? qsTr("Retry Ebook Download") : qsTr("Download Ebook")
+        onTriggered: menu.downloads.download(menu.ebookDlKey)
+    }
+    MenuItem {
+        visible: menu.downloads && menu.ebookDlKey !== "" && (menu.ebookDlState === "queued" || menu.ebookDlState === "downloading")
+        height: visible ? implicitHeight : 0
+        text: qsTr("Cancel Ebook Download")
+        onTriggered: menu.downloads.cancel(menu.ebookDlKey)
+    }
+    MenuItem {
+        visible: menu.downloads && menu.ebookDlKey !== "" && menu.ebookDlState === "done"
+        height: visible ? implicitHeight : 0
+        text: qsTr("Remove Ebook Download")
+        onTriggered: menu.downloads.remove(menu.ebookDlKey)
     }
     MenuSeparator {}
     MenuItem {

@@ -28,6 +28,8 @@ ApplicationWindow {
     property string viewMode: "grid"     // grid | list
     property string searchText: ""
     property string filterKind: ""       // "" | author | series
+    property string contentKind: "all"   // "all" | "ebooks" | "audio": the Ebooks / Audiobooks switch in the toolbar
+    readonly property bool kindSwitchVisible: loggedIn && (page === "library" || page === "continue") && library && library.hasBothKinds === true
     property string filterValue: ""
     property bool drawerOpen: false
     // sort: 0 title, 1 author, 2 series, 3 added, 4 progress, 5 duration (LibraryModel.SortKey)
@@ -99,13 +101,16 @@ ApplicationWindow {
         if (page === "nowplaying") page = lastPage
         else { lastPage = page; page = "nowplaying" }
     }
+    // Plain reading: opens the ebook in the reader, never plays and never follows audio.
+    function readBook(id, format) {
+        if (!reader) return
+        reader.openEbookItem(id, format || (library && typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
+        if (page !== "reader") { if (page !== "nowplaying") lastPage = page; page = "reader" }
+    }
     function openBook(id) {
         // an ebook without audio opens in the reader; nothing plays
         if (library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id)) {
-            if (reader) {
-                reader.openEbookItem(id, library.ebookFormat(id))
-                if (page !== "reader") { if (page !== "nowplaying") lastPage = page; page = "reader" }
-            }
+            readBook(id, library.ebookFormat(id))
             return
         }
         if (player.hasBook && player.bookId !== undefined && player.bookId === id) { player.play(); return }
@@ -300,6 +305,28 @@ ApplicationWindow {
                 }
             }
 
+            // Everything / Audiobooks / Ebooks, only when the library has both kinds
+            Row {
+                visible: win.kindSwitchVisible
+                spacing: 0
+                ButtonGroup { id: kindGroup }
+                Repeater {
+                    model: [{ key: "all", label: qsTr("All"), tip: qsTr("Show all books") },
+                            { key: "audio", label: qsTr("Audiobooks"), tip: qsTr("Show audiobooks only") },
+                            { key: "ebooks", label: qsTr("Ebooks"), tip: qsTr("Show ebooks only") }]
+                    ToolButton {
+                        required property var modelData
+                        text: modelData.label
+                        checkable: true
+                        checked: win.contentKind === modelData.key
+                        ButtonGroup.group: kindGroup
+                        onClicked: win.contentKind = modelData.key
+                        Accessible.name: modelData.tip
+                        ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: modelData.tip
+                    }
+                }
+            }
+
             // grid / list switch, one checked at a time
             Row {
                 visible: win.sortable
@@ -378,10 +405,12 @@ ApplicationWindow {
                     mode: win.viewMode
                     query: win.searchText
                     kind: win.filterKind.length ? win.filterKind : (win.page === "continue" ? "continue" : "all")
+                    contentKind: win.kindSwitchVisible || win.contentKind === "all" ? win.contentKind : "all"
                     kindValue: win.filterValue
                     sortKey: win.canSort ? win.sortKey : -1
                     sortDescending: win.sortDescending
                     onOpenBook: id => win.openBook(id)
+                    onReadBook: id => win.readBook(id)
                     onShowFiltered: (kind, value) => win.showFiltered(kind, value)
                     onSortBy: key => win.sortByColumn(key)
                 }
@@ -404,10 +433,15 @@ ApplicationWindow {
                     downloads: win.downloads
                     playingId: win.player.bookId ? String(win.player.bookId) : ""
                     onOpenBook: id => win.openBook(id)
+                    onReadBook: id => win.readBook(id, "epub")
                     onBrowse: win.navigate("library")
                 }
                 SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader }
-                NowPlayingView { player: win.player; downloads: win.downloads; reader: win.reader; onReadRequested: win.page = "reader" }
+                NowPlayingView {
+                    player: win.player; downloads: win.downloads; reader: win.reader; library: win.library
+                    onReadRequested: win.page = "reader"
+                    onEbookReadRequested: id => win.readBook(id)
+                }
                 ReaderView { id: readerView; reader: win.reader; onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
             }
         }

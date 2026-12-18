@@ -17,15 +17,19 @@ QtObject {
     readonly property int activeCount: { revision; var n = 0; for (var i = 0; i < model.count; ++i) if (model.get(i).status === "queued" || model.get(i).status === "downloading") n++; return n }
 
     function _row(id) { for (var i = 0; i < model.count; ++i) if (model.get(i).bookId === id) return i; return -1 }
+    function ebookKey(id) { return "ebook:" + id }
     function stateOf(id) { revision; var i = _row(id); return i < 0 ? "" : model.get(i).status }
     function download(id) {
         var i = _row(id)
         if (i >= 0 && model.get(i).status !== "failed") return
-        var li = library.indexOfBook(id)
+        var isEbook = id.indexOf("ebook:") === 0
+        var itemId = isEbook ? id.substring(6) : id
+        var li = library.indexOfBook(itemId)
         if (li < 0) return
         var b = library.get(li)
         var row = { bookId: id, title: b.title, author: b.author, coverUrl: b.coverUrl.toString(),
-                    sizeBytes: Math.round(b.durationSec * 16000), progress: 0, status: "queued" }
+                    sizeBytes: isEbook ? 1800000 : Math.round(b.durationSec * 16000), progress: 0, status: "queued",
+                    itemId: itemId, isEbook: isEbook }
         if (i >= 0) model.set(i, row); else model.append(row)
         revision++
     }

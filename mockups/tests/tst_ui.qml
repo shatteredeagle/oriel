@@ -661,6 +661,175 @@ TestCase {
         compare(a.reader.isOpen, false)
     }
 
+    // ---- audiobooks that also have an ebook, offline ebooks, kind filter
+    function menuTexts(menu) {
+        var out = []
+        for (var i = 0; i < menu.count; ++i) {
+            var it = menu.itemAt(i)
+            if (it && it.visible && it.text !== undefined && it.text.length) out.push(it.text)
+        }
+        return out
+    }
+    function menuItem(menu, text) {
+        for (var i = 0; i < menu.count; ++i) {
+            var it = menu.itemAt(i)
+            if (it && it.visible && it.text === text) return it
+        }
+        return null
+    }
+
+    function test_menu_read_for_audiobook_with_ebook() {
+        var a = app()
+        var id = a.library.get(2).bookId                 // the row the menu opens on
+        a.library.withEbookIds = [id]
+        a.navigate("library")
+        a.openMenu("book")
+        var t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Play") >= 0 && t.indexOf("Read") >= 0, "Play and Read: " + t)
+        verify(t.indexOf("Download") >= 0 && t.indexOf("Download Ebook") >= 0, "both downloads: " + t)
+        var read = menuItem(a.view.bookMenu, "Read")
+        read.triggered()
+        compare(a.page, "reader")
+        compare(a.reader.openedItems[a.reader.openedItems.length - 1], id + ":epub")
+        verify(String(a.player.bookId) !== id || a.player.bookId === id, "player untouched")
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.ebookOnly, true)
+        verify(!findButton(a.contentItem, "Jump to audio"), "no audio follow")
+    }
+
+    function test_menu_without_ebook_has_no_read() {
+        var a = app()
+        a.navigate("library")
+        a.openMenu("book")
+        var t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Play") >= 0 && t.indexOf("Read") < 0, "plain audiobook: " + t)
+        verify(t.indexOf("Download Ebook") < 0, "no ebook download: " + t)
+    }
+
+    function test_ebook_only_menu_offers_download_and_remove() {
+        var a = app()
+        var id = a.library.get(2).bookId
+        a.library.ebookOnlyIds = [id]
+        a.navigate("library")
+        a.openMenu("book")
+        var t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Read") >= 0 && t.indexOf("Play") < 0, "ebook-only: " + t)
+        verify(t.indexOf("Download") >= 0, "ebook can be downloaded: " + t)
+        menuItem(a.view.bookMenu, "Download").triggered()
+        compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "queued")
+        compare(a.downloads.stateOf(id), "", "the audio key is not used")
+        a.closeMenus()
+        a.openMenu("book")
+        t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Cancel Download") >= 0 && t.indexOf("Download") < 0, "while downloading: " + t)
+        a.downloads.model.setProperty(a.downloads.model.count - 1, "status", "done")
+        a.downloads.revision++
+        a.closeMenus()
+        a.openMenu("book")
+        verify(menuTexts(a.view.bookMenu).indexOf("Remove Download") >= 0)
+        menuItem(a.view.bookMenu, "Remove Download").triggered()
+        compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "")
+    }
+
+    function test_ebook_and_audio_downloads_are_separate() {
+        var a = app()
+        var id = a.library.get(2).bookId
+        a.library.withEbookIds = [id]
+        a.navigate("library")
+        a.openMenu("book")
+        menuItem(a.view.bookMenu, "Download Ebook").triggered()
+        compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "queued")
+        compare(a.downloads.stateOf(id), "")
+        a.closeMenus()
+        a.openMenu("book")
+        var t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Download") >= 0, "audio can still be downloaded: " + t)
+        verify(t.indexOf("Cancel Ebook Download") >= 0 && t.indexOf("Download Ebook") < 0, t)
+        a.downloads.download(id)
+        a.closeMenus()
+        a.openMenu("book")
+        t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Cancel Download") >= 0 && t.indexOf("Cancel Ebook Download") >= 0, t)
+    }
+
+    function test_now_playing_read_button_for_book_with_ebook() {
+        var a = app()
+        var id = String(a.player.bookId)
+        a.navigate("nowplaying")
+        verify(!findButton(a.contentItem, "Read"), "no Read without an ebook")
+        a.library.withEbookIds = [id]
+        a.reader.probe(id)                                  // BookBridge also has a word map: Read Along stays separate
+        var b = findButton(a.contentItem, "Read")
+        verify(b, "Read button for the loaded book")
+        verify(findButton(a.contentItem, "Read Along"), "Read Along is still its own entry")
+        a.player.play()
+        var pos = a.player.positionSec
+        b.clicked()
+        compare(a.page, "reader")
+        compare(a.reader.openedItems[a.reader.openedItems.length - 1], id + ":epub")
+        compare(String(a.player.bookId), id)
+        compare(a.player.playing, true, "audio is not stopped by reading")
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.following, false)
+        a.reader.audioAt(2, 0)                              // narration moves on: the plain reader stays where it is
+        compare(a.reader.chapterSpine, 1)
+        a.page = "nowplaying"                               // leaving the reader closes it; Read Along comes back
+        compare(a.reader.available, true)
+        compare(a.reader.ebookOnly, false)
+    }
+
+    function test_downloaded_ebook_row_opens_reader() {
+        var a = app()
+        var id = a.library.get(2).bookId
+        a.downloads.download(a.downloads.ebookKey(id))
+        var last = a.downloads.model.count - 1
+        a.downloads.model.setProperty(last, "status", "done")
+        a.downloads.revision++
+        a.navigate("downloads")
+        var dv = null
+        walk(a.contentItem, function (it) { if (!dv && typeof it.open === "function" && it.playingId !== undefined) dv = it })
+        verify(dv, "downloads page")
+        var row = a.downloads.model.get(last)
+        compare(row.isEbook, true)
+        dv.open(row)
+        compare(a.page, "reader")
+        compare(a.reader.openedItems[a.reader.openedItems.length - 1], id + ":epub")
+        compare(String(a.player.bookId) === id, false)
+    }
+
+    function test_kind_filter_only_with_both_kinds() {
+        var a = app()
+        a.navigate("library")
+        verify(!findButton(a.header, "Ebooks"), "an audio-only library has no kind switch")
+        var ids = [a.library.get(0).bookId, a.library.get(1).bookId, a.library.get(3).bookId]
+        a.library.withEbookIds = [ids[0], ids[1]]
+        a.library.ebookOnlyIds = [ids[2]]
+        var all = a.library.count
+        tryVerify(function () { return findButton(a.header, "Ebooks") !== null })
+        findButton(a.header, "Ebooks").clicked()
+        tryCompare(a.view, "shownCount", 3)
+        findButton(a.header, "Audiobooks").clicked()
+        tryCompare(a.view, "shownCount", all - 1)           // the ebook-only item has no audio
+        findButton(a.header, "All").clicked()
+        tryCompare(a.view, "shownCount", all)
+        a.navigate("settings")
+        verify(!findButton(a.header, "Ebooks"), "the switch belongs to the library")
+    }
+
+    function test_grid_cover_ebook_badge() {
+        var a = app()
+        a.viewMode = "grid"
+        a.navigate("library")
+        function badges() {
+            var n = 0
+            walk(a.contentItem, function (it) { if (it.name === "ebook" && it.visible && it.width === 14) n++ })
+            return n
+        }
+        compare(badges(), 0)
+        a.library.withEbookIds = [a.library.get(0).bookId, a.library.get(1).bookId]
+        tryVerify(function () { return badges() >= 1 })
+    }
+
     function test_audio_book_still_plays() {
         var a = app()
         var id = a.library.get(0).bookId

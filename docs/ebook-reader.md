@@ -52,6 +52,27 @@ An Audiobookshelf library can hold ebooks next to audiobooks (a book library who
 - Progress for the whole book is estimated from the uncompressed size of the chapters, not from page counts (which depend on the window).
 - Only EPUB opens. PDF and other formats show a message.
 
+## Audiobooks that also have an ebook
+
+When Audiobookshelf holds an ebook next to the audio, the item can be read without BookBridge and without a word map:
+
+- **Read** in the book context menu (library grid and list), and **Read** in the metadata column of Now Playing for the loaded book. Both call `openEbookItem`, the same path as ebook-only items.
+- Plain mode never follows the audio: `onAudioPosition` is ignored without a word map, so the narrator cannot move the page, and no sentence is highlighted. Playback is not stopped or paused.
+- Only `ebookLocation` and `ebookProgress` are written. `saveEbookProgress` leaves `isFinished` alone except when the last page is reached, and never touches `currentTime`, so audio progress is not affected.
+- **Read Along** (word map, BookBridge) is a separate entry. Opening the plain reader for the book that is playing drops the Read Along state; closing the reader probes the book again, so the Read Along button returns once the map is ready. Another book starting while the plain reader is open closes it, as before.
+
+## Offline ebooks
+
+- The EPUB downloads like an audiobook, through the same manager, under the key `ebook:<itemId>` (`ebookKey()` in `download_source.h`). It sits next to the item's audio download, so an audiobook with an ebook can have either, both or neither. The file is `books/<key hash>/track-000-1.epub` in the downloads folder, size-checked against the size the server reports, with resume, cancel and remove like audio. Source: `GET /api/items/{id}/ebook` (plan from `GET /api/items/{id}?expanded=1`, `media.ebookFile`). Only EPUB is downloaded.
+- Context menu: ebook-only items use the normal Download / Cancel / Remove Download entries; an audiobook with an ebook gets Download Ebook / Cancel Ebook Download / Remove Ebook Download in addition. The Downloads page lists ebook downloads with an ebook mark and opens them in the reader.
+- `ebookRequested` is answered from the downloaded file when there is one (`DownloadManager::ebookPath`), otherwise from the server. With a local file the app asks the server only for the saved position (`fetchEbookPosition`, 4 s timeout); if it does not answer, the local position is used.
+- **Positions.** `ebook-positions.json` in the downloads folder (`EbookPendingStore`) keeps the last position of each ebook that was read: item id, CFI, fraction, the device clock when it was saved, and a *dirty* flag. Every position is written there first and then sent. It stays dirty until Audiobookshelf accepts it. Unsent positions are retried when you sign in and once a minute with `syncEbookProgress`, which first reads the server's progress: if the server's `lastUpdate` is later than our save time and its location differs, the upload is skipped and the server's position replaces ours locally. Otherwise it is uploaded. Where to open: server unreachable, local position; local position not dirty, server's; dirty, local unless the server's is newer. Delivered entries are kept for 90 days (so an offline restart still resumes), unsent ones indefinitely.
+- Limit: `lastUpdate` is the server clock and the save time is the device clock; a skewed clock or audio progress written by another device after you stopped can make a position count as superseded when it was not. The cost is a lost offline position, never an overwritten newer one.
+
+## Library
+
+A switch in the toolbar (All / Audiobooks / Ebooks) appears when the loaded library has both kinds (`LibraryModel::hasBothKinds`). Ebooks lists every item that has an ebook, including audiobooks with one; Audiobooks lists items with audio. Grid covers of items that have an ebook carry a small book badge (`hasEbook` role).
+
 ## The word map, as verified
 
 `GET <base>/device-sync/books/<abs_id>/word-map` (200 ready, 202 still building, 409 no ebook, `ETag`/`If-None-Match`
@@ -102,6 +123,7 @@ changes.
   retry, 409, 304, auth headers), and the controller (follow, manual turns, play from here, highlight, themes).
   Fixture book: `fixtures/tiny.epub` and `fixtures/tiny-wordmap.json`, generated with original text by
   `fixtures/make_epub.py`.
+- `tests/api` (`tst_pending`, `tst_extras`), `tests/downloads`, `tests/e2e` (`offlineEbookReading`): positions on disk, the newer-position rule, ebook download and local open with the server down.
 - `mockups/tests/tst_ui.qml`: the reader button only with a word map, follow pause and jump, play from here, settings form.
 - Optional, never in CI: `ABP_EPUB_FILE=book.epub ABP_WORDMAP_FILE=map.json ctest -R reader_real -V` checks a real book
   against its real map (every point resolves and is monotonic; the sentence never steps backwards when the audio is walked
@@ -113,6 +135,7 @@ changes.
   quality is whatever BookBridge's aligner produced (`quality_score`).
 - The word map and the EPUB are parsed on the GUI thread (a few hundred ms for a long book).
 - Basic CSS only; tables are flattened; no footnote popups, no text selection, no search, no bookmarks in the reader.
+- Offline ebooks and the offline position queue are tested against mock servers and a local file only; no real device or real server outage was tried.
 - Cover and illustration pages render as images; very large images are scaled to the page.
 - If BookBridge's EPUB differs from the one the word map was built for (`epub.sha256`), positions drift; the reader shows a
   warning in its footer in that case but still opens the book.
