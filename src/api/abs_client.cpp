@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "abs_client.h"
 #include "safe_redirect.h"
+#include <QDateTime>
 #include <QEventLoop>
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -85,7 +86,18 @@ QString AbsClient::scrub(QString text) const
     return text;
 }
 
-void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth, bool json, int timeoutMs)
+void AbsClient::noteServerDate(const QByteArray &date)
+{
+    if (date.isEmpty()) return;
+    const QDateTime server = QDateTime::fromString(QString::fromLatin1(date), Qt::RFC2822Date);
+    if (!server.isValid()) return;
+    const qint64 sample = server.toMSecsSinceEpoch() - QDateTime::currentMSecsSinceEpoch();   // latency under a second: ignored
+    m_skewMs = m_haveSkew ? (m_skewMs + sample) / 2 : sample;                                  // light smoothing
+    m_haveSkew = true;
+}
+
+void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth, bool json, int timeoutMs,
+                     const Headers &hdrs, bool retried)
 {
     QNetworkRequest req(endpoint(path));
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("oriel"));
@@ -94,6 +106,8 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
     prepareRedirects(req);
     if (auth && !m_token.isEmpty())
         req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    for (const auto &h : hdrs)
+        req.setRawHeader(h.first, h.second);
     QByteArray payload;
     if (body) {
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
@@ -104,9 +118,12 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
                                            : m_nam->sendCustomRequest(req, verb, payload);
     guardRedirects(reply);
     ++m_inflight;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, cb, json]() {
+    const bool hasBody = body != nullptr;
+    const QJsonObject bodyCopy = body ? *body : QJsonObject();
+    connect(reply, &QNetworkReply::finished, this, [=]() {
         --m_inflight;
         reply->deleteLater();
+        noteServerDate(reply->rawHeader("Date"));
         Result r;
         r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray data = reply->readAll();
@@ -133,8 +150,43 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
                                       : QStringLiteral("Cannot reach server");
             r.error = scrub(text);
         }
+        // An expired access token: refresh once, then repeat this request with the new one.
+        if (r.status == 401 && auth && !retried && !m_refreshToken.isEmpty()) {
+            refreshAccess([=](bool ok) {
+                if (ok) send(verb, path, hasBody ? &bodyCopy : nullptr, cb, auth, json, timeoutMs, hdrs, true);
+                else cb(r);
+            });
+            return;
+        }
         cb(r);
     });
+}
+
+// POST /auth/refresh with the refresh token in `x-refresh-token`. One call serves every request waiting for a new token.
+void AbsClient::refreshAccess(std::function<void(bool)> done)
+{
+    m_refreshWaiters.append(done);
+    if (m_refreshing) return;
+    m_refreshing = true;
+    const QString used = m_refreshToken;
+    send("POST", "/auth/refresh", nullptr, [this, used](const Result &r) {
+        m_refreshing = false;
+        const QJsonObject user = r.doc.object().value("user").toObject();
+        QString access = user.value("accessToken").toString();
+        if (access.isEmpty()) access = user.value("token").toString();
+        const bool ok = r.error.isEmpty() && !access.isEmpty();
+        if (ok) {
+            m_token = access;
+            const QString rt = user.value("refreshToken").toString();
+            if (!rt.isEmpty()) m_refreshToken = rt;
+            emit tokenRefreshed(m_token, m_refreshToken);
+        } else if (r.authFailed && m_refreshToken == used) {
+            m_refreshToken.clear();   // revoked or expired for good: do not keep retrying
+        }
+        const auto waiters = m_refreshWaiters;
+        m_refreshWaiters.clear();
+        for (const auto &w : waiters) w(ok);
+    }, false, true, 0, {{"x-refresh-token", used.toUtf8()}}, true);
 }
 
 void AbsClient::flushPending(int timeoutMs)
@@ -160,7 +212,11 @@ void AbsClient::login(const QString &username, const QString &password)
             return;
         }
         const QJsonObject user = r.doc.object().value("user").toObject();
-        const QString token = user.value("token").toString();
+        // Audiobookshelf 2.26+: with `x-return-tokens` the reply carries a short-lived accessToken and a refreshToken;
+        // older servers (and the legacy token) only have `token`.
+        QString token = user.value("accessToken").toString();
+        if (token.isEmpty()) token = user.value("token").toString();
+        m_refreshToken = user.value("refreshToken").toString();
         if (token.isEmpty()) {
             emit loginFailed(QStringLiteral("Server did not return a token"));
             return;
@@ -169,7 +225,7 @@ void AbsClient::login(const QString &username, const QString &password)
         m_progress = parse::mediaProgress(user.value("mediaProgress").toArray());
         setBookmarks(parse::bookmarks(user.value("bookmarks").toArray()));
         emit loginSucceeded(token, user.value("username").toString(username));
-    }, false);
+    }, false, true, 0, {{"x-return-tokens", "true"}});
 }
 
 void AbsClient::ping()
@@ -311,6 +367,7 @@ void AbsClient::readProgress(BookProgress &bp, const QJsonObject &o)
     bp.ebookProgress = std::clamp(o.value("ebookProgress").toDouble(), 0.0, 1.0);
     bp.isFinished = o.value("isFinished").toBool();
     bp.id = o.value("id").toString();
+    bp.currentSec = o.value("currentTime").toDouble();
     bp.lastUpdate = static_cast<qint64>(o.value("lastUpdate").toDouble());
 }
 
@@ -355,6 +412,7 @@ void AbsClient::patchEbookProgress(const QString &bookId, const QString &locatio
 void AbsClient::saveEbookProgress(const QString &bookId, const QString &location, double fraction, int finished)
 {
     fraction = std::clamp(fraction, 0.0, 1.0);
+    emit ebookBaseline(bookId, m_progress.value(bookId).ebookLocation);   // what the server last told us, before we overwrite it
     BookProgress &p = m_progress[bookId];          // keep the cache current so a re-open starts where we left off
     p.ebookLocation = location;
     p.ebookProgress = fraction;
@@ -365,7 +423,16 @@ void AbsClient::saveEbookProgress(const QString &bookId, const QString &location
 
 void AbsClient::syncEbookProgress(const QString &bookId, const QString &location, double fraction, int finished, qint64 localTimeMs)
 {
-    fraction = std::clamp(fraction, 0.0, 1.0);
+    EbookPosition p;
+    p.id = bookId; p.cfi = location; p.fraction = fraction; p.finished = finished; p.savedAt = localTimeMs;
+    syncEbookProgress(p);   // no baseline known: decided by time, corrected for the clock skew
+}
+
+void AbsClient::syncEbookProgress(const EbookPosition &local)
+{
+    const QString bookId = local.id, location = local.cfi;
+    const double fraction = std::clamp(local.fraction, 0.0, 1.0);
+    const int finished = local.finished;
     send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [=](const Result &p) {
         if (!p.error.isEmpty() && p.status != 404) {
             emit ebookProgressFailed(bookId, location);
@@ -374,12 +441,17 @@ void AbsClient::syncEbookProgress(const QString &bookId, const QString &location
         if (p.error.isEmpty()) {
             BookProgress remote;
             readProgress(remote, p.doc.object());
-            if (remote.lastUpdate > localTimeMs && remote.ebookLocation != location) {   // read on elsewhere since: that wins
+            const auto d = EbookPendingStore::decide(local, remote.ebookLocation, remote.lastUpdate, m_skewMs);
+            if (d == EbookPendingStore::Decision::UseServer) {   // read on elsewhere, and later than us: that wins
                 BookProgress &bp = m_progress[bookId];
                 bp.ebookLocation = remote.ebookLocation;
                 bp.ebookProgress = remote.ebookProgress;
                 bp.lastUpdate = remote.lastUpdate;
                 emit ebookPositionSuperseded(bookId);
+                return;
+            }
+            if (d == EbookPendingStore::Decision::AlreadyEqual) {   // nothing to say, and no write that would bump lastUpdate
+                emit ebookProgressDelivered(bookId, location);
                 return;
             }
         }
@@ -389,6 +461,57 @@ void AbsClient::syncEbookProgress(const QString &bookId, const QString &location
         if (finished >= 0)
             bp.isFinished = finished > 0;
         patchEbookProgress(bookId, location, fraction, finished);
+    });
+}
+
+void AbsClient::fetchProgressFor(const QString &bookId, int timeoutMs)
+{
+    send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [this, bookId](const Result &r) {
+        BookProgress bp;
+        if (r.error.isEmpty()) {
+            readProgress(bp, r.doc.object());
+            bp.progress = std::clamp(r.doc.object().value("progress").toDouble(), 0.0, 1.0);
+        }
+        emit progressFetched(bookId, r.error.isEmpty() ? 200 : (r.status == 0 ? 0 : r.status), bp);
+    }, true, true, timeoutMs);
+}
+
+void AbsClient::uploadAudioPosition(const AudioUpload &u)
+{
+    const double dur = std::max(0.0, u.durationSec);
+    const double pos = dur > 0 ? std::clamp(u.positionSec, 0.0, dur) : std::max(0.0, u.positionSec);
+    auto patch = [this, u, pos, dur]() {
+        if (!u.patchPosition) return emit audioPositionUploaded(u.bookId, pos, u.listenedSec);
+        // `progress` must be sent: the server does not derive it from currentTime (verified live 2026-12-18).
+        QJsonObject body{{"currentTime", pos}, {"progress", dur > 0 ? pos / dur : 0.0}};
+        if (dur > 0) body.insert("duration", dur);
+        send("PATCH", QStringLiteral("/api/me/progress/%1").arg(u.bookId), &body, [this, u, pos](const Result &r) {
+            if (!r.error.isEmpty()) {
+                emit audioPositionFailed(u.bookId, r.authFailed);
+                return failOp("progress", r);
+            }
+            auto it = m_progress.find(u.bookId);
+            if (it != m_progress.end()) it->currentSec = pos;
+            emit audioPositionUploaded(u.bookId, pos, u.listenedSec);
+        });
+    };
+    if (u.listenedSec <= 0 || u.sessionId.isEmpty()) return patch();
+    // The offline session, as the official apps deliver it. Its id is ours, the server stores the cumulative
+    // timeListening per id, so a retry never counts twice. It also moves the progress row (lastUpdate comes out
+    // hours off on this server: verified live), hence the PATCH after it.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch() + m_skewMs;
+    QJsonObject device{{"deviceId", QStringLiteral("oriel")}, {"clientName", QStringLiteral("oriel")}, {"clientVersion", QStringLiteral("0.1")}};
+    QJsonObject body{{"id", u.sessionId}, {"libraryItemId", u.bookId}, {"mediaType", QStringLiteral("book")},
+                     {"duration", dur}, {"currentTime", pos}, {"timeListening", u.listenedSec},
+                     {"startedAt", double(u.startedAtMs ? u.startedAtMs + m_skewMs : now)}, {"updatedAt", double(now)},
+                     {"startTime", u.startSec}, {"displayTitle", u.title.isEmpty() ? QStringLiteral("Audiobook") : u.title},
+                     {"displayAuthor", u.author}, {"playMethod", 3}, {"mediaPlayer", QStringLiteral("oriel")}, {"deviceInfo", device}};
+    send("POST", QStringLiteral("/api/session/local"), &body, [this, u, patch](const Result &r) {
+        if (!r.error.isEmpty()) {
+            emit audioPositionFailed(u.bookId, r.authFailed);
+            return failOp("sync", r);
+        }
+        patch();
     });
 }
 
@@ -421,17 +544,22 @@ void AbsClient::fetchItemDetail(const QString &bookId)
     });
 }
 
-void AbsClient::startSession(const QString &bookId)
+static QJsonObject playBody()
 {
     QJsonObject device{{"deviceId", QStringLiteral("oriel")}, {"clientName", QStringLiteral("oriel")},
                        {"clientVersion", QStringLiteral("0.1")}};
-    QJsonObject body{{"deviceInfo", device},
-                     {"forceDirectPlay", true},
-                     {"forceTranscode", false},
-                     {"mediaPlayer", QStringLiteral("oriel")},
-                     {"supportedMimeTypes",
-                      QJsonArray{"audio/flac", "audio/mpeg", "audio/mp4", "audio/m4b", "audio/x-m4b", "audio/ogg",
-                                 "audio/opus", "audio/aac", "audio/x-aac", "audio/wav", "audio/x-ms-wma", "audio/webm"}}};
+    return QJsonObject{{"deviceInfo", device},
+                       {"forceDirectPlay", true},
+                       {"forceTranscode", false},
+                       {"mediaPlayer", QStringLiteral("oriel")},
+                       {"supportedMimeTypes",
+                        QJsonArray{"audio/flac", "audio/mpeg", "audio/mp4", "audio/m4b", "audio/x-m4b", "audio/ogg",
+                                   "audio/opus", "audio/aac", "audio/x-aac", "audio/wav", "audio/x-ms-wma", "audio/webm"}}};
+}
+
+void AbsClient::startSession(const QString &bookId)
+{
+    QJsonObject body = playBody();
     send("POST", QStringLiteral("/api/items/%1/play").arg(bookId), &body, [this, bookId](const Result &r) {
         if (!r.error.isEmpty())
             return emit sessionFailed(bookId, r.error);
@@ -444,6 +572,7 @@ void AbsClient::startSession(const QString &bookId)
         for (auto &t : s.tracks)
             t.url = resolveMediaUrl(t.url);
         m_sessionDuration.insert(s.sessionId, s.durationSec);
+        m_sessionBook.insert(s.sessionId, s.bookId);
         emit sessionStarted(s);
     });
 }
@@ -456,28 +585,76 @@ QJsonObject AbsClient::syncBody(double currentSec, double listenedSec, double du
     return o;
 }
 
-void AbsClient::syncSession(const QString &sessionId, double currentSec, double listenedSec)
+// The server forgets a session after a while (404). The player keeps its old id: the client opens a new session for the
+// same book, remembers the pair, and repeats the request, so nothing needs the user. Listened time is carried over.
+void AbsClient::reopenAndRetry(const QString &playerId, bool close, double currentSec, double listenedSec)
 {
-    // Listened time that a failed sync could not deliver is carried into the next one.
-    listenedSec += m_unsentListened.take(sessionId);
-    QJsonObject body = syncBody(currentSec, listenedSec, m_sessionDuration.value(sessionId));
-    send("POST", QStringLiteral("/api/session/%1/sync").arg(sessionId), &body, [this, sessionId, listenedSec](const Result &r) {
-        if (!r.error.isEmpty()) {
-            m_unsentListened[sessionId] += listenedSec;
-            return failOp("sync", r);
+    const QString book = m_sessionBook.value(playerId);
+    if (book.isEmpty() || m_reopening.contains(playerId)) {   // unknown book, or a reopen is already under way: keep the time
+        m_unsentListened[playerId] += listenedSec;
+        if (!close) emit sessionSyncFailed(playerId, false);
+        emit requestFailed(close ? "close" : "sync", QStringLiteral("The server no longer has this session"), false);
+        return;
+    }
+    m_reopening.insert(playerId);
+    QJsonObject body = playBody();
+    send("POST", QStringLiteral("/api/items/%1/play").arg(book), &body, [=](const Result &r) {
+        m_reopening.remove(playerId);
+        const PlaybackSession s = r.error.isEmpty() ? parse::playbackSession(r.doc.object()) : PlaybackSession();
+        if (s.sessionId.isEmpty()) {
+            m_unsentListened[playerId] += listenedSec;
+            if (!close) emit sessionSyncFailed(playerId, r.authFailed);
+            return failOp(close ? "close" : "sync", r);
         }
-        emit sessionSynced(sessionId);
+        m_alias.insert(playerId, s.sessionId);
+        m_sessionDuration.insert(s.sessionId, m_sessionDuration.value(playerId, s.durationSec));
+        emit sessionReopened(playerId, s.sessionId);
+        if (close) doClose(playerId, currentSec, listenedSec, false);
+        else doSync(playerId, currentSec, listenedSec, false);
     });
 }
 
-void AbsClient::closeSession(const QString &sessionId, double currentSec, double listenedSec)
+void AbsClient::syncSession(const QString &playerId, double currentSec, double listenedSec)
 {
-    listenedSec += m_unsentListened.take(sessionId);
-    QJsonObject body = syncBody(currentSec, listenedSec, m_sessionDuration.take(sessionId));
-    send("POST", QStringLiteral("/api/session/%1/close").arg(sessionId), &body, [this, sessionId](const Result &r) {
-        if (!r.error.isEmpty())
+    // Listened time that a failed sync could not deliver is carried into the next one.
+    doSync(playerId, currentSec, listenedSec + m_unsentListened.take(playerId), true);
+}
+
+void AbsClient::closeSession(const QString &playerId, double currentSec, double listenedSec)
+{
+    doClose(playerId, currentSec, listenedSec + m_unsentListened.take(playerId), true);
+}
+
+void AbsClient::doSync(const QString &playerId, double currentSec, double listenedSec, bool allowReopen)
+{
+    const QString sessionId = liveSession(playerId);
+    QJsonObject body = syncBody(currentSec, listenedSec, m_sessionDuration.value(sessionId));
+    send("POST", QStringLiteral("/api/session/%1/sync").arg(sessionId), &body, [=](const Result &r) {
+        if (r.status == 404 && allowReopen && !m_reopening.contains(playerId))
+            return reopenAndRetry(playerId, false, currentSec, listenedSec);
+        if (!r.error.isEmpty()) {
+            m_unsentListened[playerId] += listenedSec;
+            emit sessionSyncFailed(playerId, r.authFailed);
+            return failOp("sync", r);
+        }
+        emit sessionSynced(playerId);
+    });
+}
+
+void AbsClient::doClose(const QString &playerId, double currentSec, double listenedSec, bool allowReopen)
+{
+    const QString sessionId = liveSession(playerId);
+    QJsonObject body = syncBody(currentSec, listenedSec, m_sessionDuration.value(sessionId));
+    send("POST", QStringLiteral("/api/session/%1/close").arg(sessionId), &body, [=](const Result &r) {
+        if (r.status == 404 && allowReopen && !m_reopening.contains(playerId))
+            return reopenAndRetry(playerId, true, currentSec, listenedSec);   // the final position and time still have to land
+        if (!r.error.isEmpty()) {
+            m_unsentListened[playerId] += listenedSec;
+            emit sessionSyncFailed(playerId, r.authFailed);
             return failOp("close", r);
-        emit sessionClosed(sessionId);
+        }
+        m_sessionDuration.remove(sessionId); m_sessionBook.remove(playerId); m_alias.remove(playerId);
+        emit sessionClosed(playerId);
     });
 }
 

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Tiny HTTP/1.1 server on 127.0.0.1 that plays the part of Audiobookshelf using fixtures/.
 #pragma once
+#include <QDateTime>
 #include <QDir>
+#include <QLocale>
+#include <QSet>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -40,6 +43,18 @@ public:
     QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
     QJsonObject ebookProgress;                  // GET /api/me/progress/<id> (empty: 404); PATCH merges into it
     bool htmlOnError = false;
+    // --- A1a sync tests ---
+    qint64 clockSkewMs = 0;                     // the server's clock minus the test machine's, shown in the Date header
+    QByteArray validToken = kToken;             // the access token the server accepts right now
+    QByteArray refreshTokenValue;               // non-empty: POST /auth/refresh with this x-refresh-token yields nextAccess
+    QByteArray nextAccess = "ACCESS-2";
+    bool loginReturnsTokens = false;            // login answers with accessToken + refreshToken (ABS 2.26+)
+    QSet<QByteArray> deadSessions;              // sync/close of these ids answers 404
+    bool uniqueSessionIds = false;              // each /play answers a new session id (ses_1, ses_2, ...)
+    int plays = 0;
+    QJsonArray localSessions;                   // bodies of POST /api/session/local
+    bool autoLastUpdate = false;                // PATCH and local sessions stamp lastUpdate with the server's clock
+    int localSessionStatus = 200;
 
     SeenRequest last() const { return seen.last(); }
     int count(const QByteArray &method, const QByteArray &pathPrefix) const
@@ -84,9 +99,14 @@ private:
         seen.append(r);
         reply(s, r);
     }
-    static void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json")
+    QByteArray dateHeader() const
     {
-        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: " + type
+        const QDateTime t = QDateTime::currentDateTimeUtc().addMSecs(clockSkewMs);
+        return QLocale::c().toString(t, QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'")).toLatin1();
+    }
+    void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json")
+    {
+        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\nContent-Type: " + type
                  + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
         s->disconnectFromHost();
     }
@@ -102,10 +122,26 @@ private:
         if (path == "/login") {
             const QJsonObject b = r.json();
             if (r.method == "POST" && b.value("username").toString() == "alice" && b.value("password").toString() == kPassword)
-                return send(s, 200, fixture("login-ok.json"));
+            {
+                if (!loginReturnsTokens) return send(s, 200, fixture("login-ok.json"));
+                QJsonObject d = QJsonDocument::fromJson(fixture("login-ok.json")).object();
+                QJsonObject u = d.value("user").toObject();
+                u.insert("accessToken", QString::fromLatin1(validToken));
+                u.insert("refreshToken", QString::fromLatin1(refreshTokenValue));
+                u.remove("token");
+                d.insert("user", u);
+                return send(s, 200, QJsonDocument(d).toJson());
+            }
             return send(s, 401, "Invalid username or password", "text/plain");
         }
-        if (r.headers.value("authorization") != QByteArray("Bearer ") + kToken)
+        if (path == "/auth/refresh") {
+            if (r.method == "POST" && !refreshTokenValue.isEmpty() && r.headers.value("x-refresh-token") == refreshTokenValue) {
+                validToken = nextAccess;
+                return send(s, 200, QJsonDocument(QJsonObject{{"user", QJsonObject{{"accessToken", QString::fromLatin1(nextAccess)}}}}).toJson());
+            }
+            return send(s, 401, "Invalid refresh token", "text/plain");
+        }
+        if (r.headers.value("authorization") != QByteArray("Bearer ") + validToken)
             return send(s, 401, "Unauthorized", "text/plain");
         if (path == "/api/me") {
             QJsonObject me = QJsonDocument::fromJson(fixture("me.json")).object();
@@ -121,6 +157,7 @@ private:
         if (r.method == "PATCH" && path.startsWith("/api/me/progress/")) {
             const QJsonObject b = r.json();
             for (auto it = b.begin(); it != b.end(); ++it) ebookProgress.insert(it.key(), it.value());
+            if (autoLastUpdate) ebookProgress.insert("lastUpdate", double(QDateTime::currentMSecsSinceEpoch() + clockSkewMs));
             return send(s, 200, "OK", "text/plain");
         }
         if (r.method == "DELETE" && path.startsWith("/api/me/progress/")) {
@@ -137,10 +174,24 @@ private:
             return send(s, 200, fixture("library-items.json"));
         if (path == "/api/items/li_fixture_threefile")
             return send(s, 200, fixture(legacy ? "item-expanded-legacy.json" : "item-expanded.json"));
-        if (path == "/api/items/li_fixture_threefile/play")
-            return send(s, 200, fixture("play-session.json"));
-        if (path.startsWith("/api/session/") && (path.endsWith("/sync") || path.endsWith("/close")))
+        if (path == "/api/items/li_fixture_threefile/play") {
+            if (!uniqueSessionIds) return send(s, 200, fixture("play-session.json"));
+            QJsonObject d = QJsonDocument::fromJson(fixture("play-session.json")).object();
+            d.insert("id", QStringLiteral("ses_%1").arg(++plays));
+            return send(s, 200, QJsonDocument(d).toJson());
+        }
+        if (r.method == "POST" && path == "/api/session/local") {
+            if (localSessionStatus != 200) return send(s, localSessionStatus, "Boom", "text/plain");
+            localSessions.append(r.json());
+            if (autoLastUpdate) ebookProgress.insert("lastUpdate", double(QDateTime::currentMSecsSinceEpoch() + clockSkewMs));
+            ebookProgress.insert("currentTime", r.json().value("currentTime"));
             return send(s, 200, "OK", "text/plain");
+        }
+        if (path.startsWith("/api/session/") && (path.endsWith("/sync") || path.endsWith("/close"))) {
+            const QByteArray sid = path.mid(13, path.lastIndexOf('/') - 13);
+            if (deadSessions.contains(sid)) return send(s, 404, "Not Found", "text/plain");
+            return send(s, 200, "OK", "text/plain");
+        }
         send(s, 404, "Not Found", "text/plain");
     }
     void bookmarkRoute(QTcpSocket *s, const SeenRequest &r, const QByteArray &path)

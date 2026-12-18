@@ -20,6 +20,8 @@ void EbookPendingStore::put(const EbookPosition &p)
     if (!p.valid()) return;
     EbookPosition e = p;
     e.dirty = true;
+    const auto old = m_all.constFind(e.id);
+    if (!e.baseKnown && old != m_all.constEnd()) { e.baseCfi = old->baseCfi; e.baseKnown = old->baseKnown; }
     m_all.insert(e.id, e);
     save();
 }
@@ -29,6 +31,17 @@ void EbookPendingStore::markSynced(const QString &id, const QString &cfi)
     auto it = m_all.find(id);
     if (it == m_all.end() || it->cfi != cfi || !it->dirty) return;
     it->dirty = false;
+    it->baseCfi = cfi;
+    it->baseKnown = true;
+    save();
+}
+
+void EbookPendingStore::setBaseline(const QString &id, const QString &serverCfi)
+{
+    auto it = m_all.find(id);
+    if (it == m_all.end() || it->baseKnown) return;
+    it->baseCfi = serverCfi;
+    it->baseKnown = true;
     save();
 }
 
@@ -46,14 +59,21 @@ QStringList EbookPendingStore::dirtyIds() const
     return out;
 }
 
-QString EbookPendingStore::startLocation(const EbookPosition &local, const QString &serverCfi, qint64 serverLastUpdate, bool serverKnown)
+EbookPendingStore::Decision EbookPendingStore::decide(const EbookPosition &local, const QString &serverCfi, qint64 serverLastUpdate, qint64 skewMs)
+{
+    if (serverCfi == local.cfi) return Decision::AlreadyEqual;
+    if (serverCfi.isEmpty()) return Decision::UploadLocal;                       // never opened elsewhere
+    if (local.baseKnown && serverCfi == local.baseCfi) return Decision::UploadLocal;   // nobody else moved: lastUpdate is irrelevant
+    if (local.baseKnown && local.cfi == local.baseCfi) return Decision::UseServer;     // only the server moved
+    return local.savedAt + skewMs >= serverLastUpdate ? Decision::UploadLocal : Decision::UseServer;   // both moved (or unknown): later wins
+}
+
+QString EbookPendingStore::startLocation(const EbookPosition &local, const QString &serverCfi, qint64 serverLastUpdate, bool serverKnown, qint64 skewMs)
 {
     if (!local.valid()) return serverCfi;
     if (!serverKnown) return local.cfi;                  // offline: what we last saw here
     if (!local.dirty) return serverCfi.isEmpty() ? local.cfi : serverCfi;   // the server has it, and may have moved on
-    if (serverLastUpdate > local.savedAt && !serverCfi.isEmpty() && serverCfi != local.cfi)
-        return serverCfi;                                // another device read on after we stopped
-    return local.cfi;
+    return decide(local, serverCfi, serverLastUpdate, skewMs) == Decision::UseServer ? serverCfi : local.cfi;
 }
 
 void EbookPendingStore::load()
@@ -72,6 +92,8 @@ void EbookPendingStore::load()
         p.finished = o.value("finished").toInt(-1);
         p.savedAt = static_cast<qint64>(o.value("savedAt").toDouble());
         p.dirty = o.value("dirty").toBool(true);
+        p.baseCfi = o.value("baseCfi").toString();
+        p.baseKnown = o.value("baseKnown").toBool(false);
         if (!p.valid() || (!p.dirty && now - p.savedAt > kKeepSyncedMs)) continue;
         m_all.insert(p.id, p);
     }
@@ -82,7 +104,7 @@ void EbookPendingStore::save() const
     QJsonArray arr;
     for (const EbookPosition &p : m_all)
         arr.append(QJsonObject{{"id", p.id}, {"cfi", p.cfi}, {"fraction", p.fraction}, {"finished", p.finished},
-                               {"savedAt", double(p.savedAt)}, {"dirty", p.dirty}});
+                               {"savedAt", double(p.savedAt)}, {"dirty", p.dirty}, {"baseCfi", p.baseCfi}, {"baseKnown", p.baseKnown}});
     QDir().mkpath(QFileInfo(m_file).absolutePath());
     QSaveFile f(m_file);
     if (!f.open(QIODevice::WriteOnly)) return;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "app_context.h"
+#include "api/audio_sync.h"
 #include "audio/platform/mediasession.h"
 #include "audio/platform/mediasessionbridge.h"
 #include "audio/qtaudiooutput.h"
@@ -37,6 +38,7 @@ AppContext::AppContext(const AppOptions &o, QObject *parent) : QObject(parent)
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_backend = new OfflineBackend(m_client, m_dlManager, m_settings, this);
+    m_backend->setAudioSync(new AudioPositionSync(m_client, QDir(dlRoot).filePath(QStringLiteral("audio-positions.json")), this));
 
     m_player = new PlayerController(m_backend, o.output ? o.output : new QtAudioOutput(this), o.player, this);
     m_player->setBookmarkClient(m_client);
@@ -126,7 +128,7 @@ void AppContext::setupReader(const AppOptions &o)
     });
     connect(m_client, &AbsClient::ebookReady, m_reader, [this](const QString &id, const QByteArray &epub) {
         const BookProgress bp = m_client->progressFor(id);
-        m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(m_pending->get(id), bp.ebookLocation, bp.lastUpdate, true));
+        m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(m_pending->get(id), bp.ebookLocation, bp.lastUpdate, true, m_client->skewMs()));
     });
     connect(m_client, &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool) {
         if (op == QLatin1String("ebook")) m_reader->onEbookFailed(m_reader->currentEbookId(), err);
@@ -140,6 +142,7 @@ void AppContext::setupReader(const AppOptions &o)
         else m_library->updateEbookProgress(id, fraction);
     });
     connect(m_client, &AbsClient::ebookProgressDelivered, m_pending, &EbookPendingStore::markSynced);
+    connect(m_client, &AbsClient::ebookBaseline, m_pending, &EbookPendingStore::setBaseline);
     connect(m_client, &AbsClient::ebookPositionSuperseded, m_pending, [this](const QString &id) {
         const BookProgress bp = m_client->progressFor(id);
         EbookPosition p = m_pending->get(id);                       // the newer position from the other device is the truth now
@@ -158,15 +161,14 @@ void AppContext::openLocalEbook(const QString &id, bool serverAnswered)
     if (!f.open(QIODevice::ReadOnly)) { m_client->fetchEbook(id); return; }   // the file vanished: fall back to the server
     const QByteArray epub = f.readAll();
     const BookProgress bp = m_client->progressFor(id);
-    m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(m_pending->get(id), bp.ebookLocation, bp.lastUpdate, serverAnswered));
+    m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(m_pending->get(id), bp.ebookLocation, bp.lastUpdate, serverAnswered, m_client->skewMs()));
 }
 
 void AppContext::syncPendingEbookPositions()
 {
     if (!m_session->loggedIn() || !m_client->hasToken()) return;
     for (const QString &id : m_pending->dirtyIds()) {
-        const EbookPosition p = m_pending->get(id);
-        m_client->syncEbookProgress(id, p.cfi, p.fraction, p.finished, p.savedAt);
+        m_client->syncEbookProgress(m_pending->get(id));
     }
 }
 

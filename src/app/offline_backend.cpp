@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "offline_backend.h"
+#include "api/audio_sync.h"
+#include <QDateTime>
+#include <QTimer>
+#include <memory>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -20,10 +24,46 @@ OfflineBackend::OfflineBackend(AbsClient *client, DownloadManager *downloads, QS
     });
 }
 
-void OfflineBackend::startSession(const QString &bookId) { m_client->startSession(bookId); }
+void OfflineBackend::setAudioSync(AudioPositionSync *sync)
+{
+    m_sync = sync;
+    if (!sync) return;
+    AudioPendingStore *st = sync->store();
+    // An online sync the server accepted: its position is now the server's, and the baseline for later conflicts.
+    auto accepted = [this, st](const QString &id) {
+        const auto it = m_live.constFind(id);
+        if (it == m_live.constEnd()) return;
+        if (st->has(it->book)) st->adopt(it->book, it->lastPos, QDateTime::currentMSecsSinceEpoch());
+        else st->noteServerValue(it->book, it->lastPos);
+    };
+    connect(m_client, &AbsClient::sessionSynced, this, accepted);
+    connect(m_client, &AbsClient::sessionClosed, this, [this, accepted](const QString &id) { accepted(id); m_live.remove(id); });
+    // A sync that did not land (offline, 401, session gone and not reopenable): the position goes to the durable queue.
+    connect(m_client, &AbsClient::sessionSyncFailed, this, [this, st](const QString &id, bool) {
+        const auto it = m_live.constFind(id);
+        if (it != m_live.constEnd())
+            st->record(it->book, it->lastPos, it->duration, QDateTime::currentMSecsSinceEpoch(), 0, it->title, it->author);
+    });
+}
+
+void OfflineBackend::startSession(const QString &bookId)
+{
+    if (!m_sync || !m_client->hasToken() || !m_sync->hasPending(bookId)) return m_client->startSession(bookId);
+    // A position is waiting: settle it against the server first, so /play answers with the merged value.
+    auto done = std::make_shared<bool>(false);
+    auto go = [this, bookId, done] { if (*done) return; *done = true; if (m_client) m_client->startSession(bookId); };
+    auto *ctx = new QObject(this);
+    connect(m_sync, &AudioPositionSync::bookSettled, ctx, [ctx, bookId, go](const QString &id) { if (id == bookId) { ctx->deleteLater(); go(); } });
+    QTimer::singleShot(6000, ctx, [ctx, go] { ctx->deleteLater(); go(); });
+    m_sync->syncBook(bookId);
+}
 
 void OfflineBackend::onStarted(const PlaybackSession &s)
 {
+    if (m_sync && !isOfflineId(s.sessionId)) {
+        m_live.insert(s.sessionId, {s.bookId, s.title, s.author, s.durationSec, s.startSec});
+        m_sync->store()->noteServerValue(s.bookId, s.startSec);   // what the server holds now: the baseline
+    }
     if (!m_dl || !m_dl->isDownloaded(s.bookId)) {
         emit sessionStarted(s);
         return;
@@ -39,8 +79,18 @@ void OfflineBackend::onFailed(const QString &bookId, const QString &error)
         if (!s.bookId.isEmpty()) {
             s.sessionId = QStringLiteral("offline:") + bookId;
             s.chapters = loadChapters(bookId);
-            if (m_settings)
+            if (m_sync) {
+                AudioPendingStore *st = m_sync->store();
+                const AbsClient *cl = m_client;
+                if (!st->has(bookId) && cl && !cl->progressFor(bookId).id.isEmpty()) st->noteServerValue(bookId, cl->progressFor(bookId).currentSec);
+                const AudioPosition known = st->get(bookId);
+                if (known.savedAt > 0 || known.dirty) s.startSec = known.positionSec;
+                else if (m_settings) s.startSec = m_settings->value(QStringLiteral("offline/position/") + bookId, 0.0).toDouble();
+                st->beginSession(bookId, s.startSec, QDateTime::currentMSecsSinceEpoch());
+                m_live.insert(s.sessionId, {bookId, s.title, s.author, s.durationSec, s.startSec});
+            } else if (m_settings) {
                 s.startSec = m_settings->value(QStringLiteral("offline/position/") + bookId, 0.0).toDouble();
+            }
             emit sessionStarted(s);
             return;
         }
@@ -50,17 +100,27 @@ void OfflineBackend::onFailed(const QString &bookId, const QString &error)
 
 void OfflineBackend::syncSession(const QString &id, double cur, double listened)
 {
-    if (!isOfflineId(id)) return m_client->syncSession(id, cur, listened);
-    if (m_settings) m_settings->setValue(QStringLiteral("offline/position/") + id.mid(8), cur);
+    if (!isOfflineId(id)) {
+        if (m_live.contains(id)) m_live[id].lastPos = cur;
+        return m_client->syncSession(id, cur, listened);
+    }
+    if (m_sync) {
+        const Live l = m_live.value(id, Live{id.mid(8), {}, {}, 0, 0});
+        m_sync->store()->record(l.book, cur, l.duration, QDateTime::currentMSecsSinceEpoch(), listened, l.title, l.author);
+    } else if (m_settings) {
+        m_settings->setValue(QStringLiteral("offline/position/") + id.mid(8), cur);
+    }
 }
 
 void OfflineBackend::closeSession(const QString &id, double cur, double listened)
 {
     if (!isOfflineId(id)) {
         ++m_pendingCloses;
+        if (m_live.contains(id)) m_live[id].lastPos = cur;
         return m_client->closeSession(id, cur, listened);
     }
     syncSession(id, cur, listened);
+    m_live.remove(id);
 }
 
 QString OfflineBackend::chaptersFile(const QString &bookId) const

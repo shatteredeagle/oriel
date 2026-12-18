@@ -2,13 +2,29 @@
 // Async, signal-based Audiobookshelf HTTP client. No UI dependencies.
 #pragma once
 #include "abs_parse.h"
+#include "ebook_pending.h"
 #include <QHash>
+#include <QList>
+#include <QPair>
+#include <QSet>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QUrl>
 #include <functional>
 
 namespace abp {
+
+// An audio position (and optionally the listening time of an offline session) to deliver to the server.
+struct AudioUpload {
+    QString bookId;
+    double positionSec = 0, durationSec = 0;
+    double listenedSec = 0;       // cumulative for sessionId; > 0 sends POST /api/session/local first
+    QString sessionId;            // stable id of the offline session (the server replaces, so a retry is safe)
+    qint64 startedAtMs = 0;
+    double startSec = 0;
+    QString title, author;
+    bool patchPosition = true;    // false: the server's position stays, only the listening time is delivered
+};
 
 class AbsClient : public IPlaybackBackend {
     Q_OBJECT
@@ -21,6 +37,12 @@ public:
     void setToken(const QString &token) { m_token = token; }
     bool hasToken() const { return !m_token.isEmpty(); }
     QString token() const { return m_token; }   // for the download source; never log it
+    // Short-lived access tokens (Audiobookshelf 2.26+): with a refresh token a 401 is answered by POST /auth/refresh and
+    // one retry. Empty (a legacy long-lived token, an API key): a 401 goes straight to requestFailed.
+    void setRefreshToken(const QString &t) { m_refreshToken = t; }
+    QString refreshToken() const { return m_refreshToken; }   // never log it
+    // Server clock minus device clock in ms, smoothed from the HTTP Date header of every reply. 0 until one is seen.
+    qint64 skewMs() const { return m_skewMs; }
     // Fire-and-forget safety valve for tests/slow links. Default 20 s.
     void setTimeoutMs(int ms) { m_timeoutMs = ms; }
 
@@ -54,6 +76,11 @@ public:
     // Uploads a position that was saved while the server was out of reach. `localTimeMs` is when the reader stopped there.
     // If the server's lastUpdate is newer (another device read on) the upload is skipped and ebookPositionSuperseded fires.
     void syncEbookProgress(const QString &bookId, const QString &location, double fraction, int finished, qint64 localTimeMs);
+    void syncEbookProgress(const EbookPosition &p);   // same, deciding against the position's baseline instead of lastUpdate
+    // Reads one book's progress row (audio and ebook fields). -> progressFetched(status): 200 ok, 404 none, 401/403 auth, 0 unreachable.
+    void fetchProgressFor(const QString &bookId, int timeoutMs = 4000);
+    // Offline audio: POST /api/session/local (listening time, when listenedSec > 0), then PATCH /api/me/progress/{id}.
+    void uploadAudioPosition(const AudioUpload &u);
     BookProgress progressFor(const QString &bookId) const { return m_progress.value(bookId); }
     // Raw cover bytes (token sent as header). width 0 = server default size.
     void fetchCover(const QString &bookId, int width = 0);
@@ -79,6 +106,7 @@ signals:
     void progressReset(const QString &bookId);
     void bookmarksReady(const QString &bookId, const QVector<abp::Bookmark> &bookmarks);   // sorted by time
     void ebookReady(const QString &bookId, const QByteArray &epub);
+    void ebookBaseline(const QString &bookId, const QString &serverLocation);   // the server's location before a local save (baseline for the pending store)
     void ebookProgressSaved(const QString &bookId);
     void ebookProgressDelivered(const QString &bookId, const QString &location);   // PATCH accepted (also after a sync)
     void ebookProgressFailed(const QString &bookId, const QString &location);      // PATCH or the check before it failed: keep it
@@ -87,6 +115,12 @@ signals:
     void coverFetched(const QString &bookId, int width, const QByteArray &data, const QString &mime);
     void sessionSynced(const QString &sessionId);
     void sessionClosed(const QString &sessionId);
+    void sessionSyncFailed(const QString &sessionId, bool authFailed);     // a sync could not be delivered (after any reopen attempt)
+    void sessionReopened(const QString &sessionId, const QString &newId);  // the server forgot the session (404): a new one carries on
+    void tokenRefreshed(const QString &accessToken, const QString &refreshToken);
+    void progressFetched(const QString &bookId, int status, const abp::BookProgress &progress);
+    void audioPositionUploaded(const QString &bookId, double positionSec, double listenedSec);
+    void audioPositionFailed(const QString &bookId, bool authFailed);
     // op: "libraries", "items", "item", "me", "sync", "close", "bookmarks", "progress", "cover", "ebook". authFailed = HTTP 401/403.
     void requestFailed(const QString &op, const QString &error, bool authFailed);
 
@@ -106,13 +140,28 @@ private:
         QString mime;
     };
     using Callback = std::function<void(const Result &)>;
-    void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true, int timeoutMs = 0);
+    using Headers = QList<QPair<QByteArray, QByteArray>>;
+    void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true,
+              int timeoutMs = 0, const Headers &hdrs = {}, bool retried = false);
+    void refreshAccess(std::function<void(bool)> done);
+    void noteServerDate(const QByteArray &date);
+    void doSync(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
+    void doClose(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
+    void reopenAndRetry(const QString &playerId, bool close, double currentSec, double listenedSec);
+    QString liveSession(const QString &playerId) const { return m_alias.value(playerId, playerId); }
     QUrl endpoint(const QString &path) const;
     void failOp(const QString &op, const Result &r);
 
     QNetworkAccessManager *m_nam;
     QUrl m_base;
-    QString m_token;
+    QString m_token, m_refreshToken;
+    qint64 m_skewMs = 0;
+    bool m_haveSkew = false;
+    bool m_refreshing = false;
+    QList<std::function<void(bool)>> m_refreshWaiters;
+    QHash<QString, QString> m_sessionBook;   // player-visible session id -> book id
+    QHash<QString, QString> m_alias;         // player-visible session id -> the id the server knows now (after a reopen)
+    QSet<QString> m_reopening;
     int m_timeoutMs = 20000;
     QHash<QString, BookProgress> m_progress;
     QHash<QString, QVector<Bookmark>> m_bookmarks;

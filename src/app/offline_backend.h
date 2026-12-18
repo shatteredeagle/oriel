@@ -9,10 +9,13 @@
 #pragma once
 #include "api/abs_client.h"
 #include "downloads/download_manager.h"
+#include <QHash>
 #include <QPointer>
 #include <QSettings>
 
 namespace abp {
+
+class AudioPositionSync;
 
 class OfflineBackend : public IPlaybackBackend {
     Q_OBJECT
@@ -23,6 +26,10 @@ public:
     void startSession(const QString &bookId) override;
     void syncSession(const QString &sessionId, double currentSec, double listenedSec) override;
     void closeSession(const QString &sessionId, double currentSec, double listenedSec) override;
+
+    // Queues positions the server did not accept (offline sessions and failed syncs) and reconciles them before a book
+    // starts. Optional: without it offline positions stay in the QSettings and are never uploaded.
+    void setAudioSync(AudioPositionSync *sync);
 
     // Close requests sent to the server that have not been answered yet (the app waits for them on exit).
     int pendingCloses() const { return m_pendingCloses; }
@@ -35,6 +42,9 @@ private:
     void saveChapters(const PlaybackSession &s) const;
     QVector<Chapter> loadChapters(const QString &bookId) const;
 
+    struct Live { QString book, title, author; double duration = 0, lastPos = 0; };
+    QPointer<AudioPositionSync> m_sync;
+    QHash<QString, Live> m_live;   // session id -> what the queue needs when a sync fails
     QPointer<AbsClient> m_client;
     QPointer<DownloadManager> m_dl;
     QSettings *m_settings;

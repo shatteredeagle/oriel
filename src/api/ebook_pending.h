@@ -16,6 +16,10 @@ struct EbookPosition {
     int finished = -1;          // -1 leave the flag alone, 0 clear, 1 set
     qint64 savedAt = 0;         // device clock, ms since epoch
     bool dirty = true;          // not yet accepted by the server
+    // BASELINE: the location the server held when we last agreed with it (A1a). The upload decision compares the server
+    // with this, never with the shared lastUpdate clock. baseKnown false: unknown (older files), decided by time.
+    QString baseCfi;
+    bool baseKnown = false;
     bool valid() const { return !id.isEmpty() && !cfi.isEmpty(); }
 };
 
@@ -27,14 +31,21 @@ public:
 
     void put(const EbookPosition &p);                    // replaces the entry, marks it dirty
     EbookPosition get(const QString &id) const { return m_all.value(id); }
-    void markSynced(const QString &id, const QString &cfi);   // only if the stored position is still `cfi`
+    void markSynced(const QString &id, const QString &cfi);   // only if the stored position is still `cfi`; also the new baseline
+    void setBaseline(const QString &id, const QString &serverCfi);   // first value wins; later ones only through markSynced
     void drop(const QString &id);
     QStringList dirtyIds() const;
     int size() const { return m_all.size(); }
 
     // Where to open the book. `serverKnown`: the server answered (404 included). Offline, the local position is
     // used; online, a dirty local position is used unless the server's was written after it by another device.
-    static QString startLocation(const EbookPosition &local, const QString &serverCfi, qint64 serverLastUpdate, bool serverKnown);
+    static QString startLocation(const EbookPosition &local, const QString &serverCfi, qint64 serverLastUpdate, bool serverKnown, qint64 skewMs = 0);
+
+    // What to do with a dirty local position once the server answered. Rule (docs/mobile/android-design.md section 8):
+    // server still at the baseline (or already equal) -> ours; only the server moved -> theirs; both moved -> the later
+    // one on the server's clock (skewMs = server minus device). lastUpdate alone never decides the first two.
+    enum class Decision { UploadLocal, UseServer, AlreadyEqual };
+    static Decision decide(const EbookPosition &local, const QString &serverCfi, qint64 serverLastUpdate, qint64 skewMs);
 
 private:
     void load();
