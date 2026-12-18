@@ -4,6 +4,9 @@
 #include "paginator.h"
 #include "sentence_index.h"
 #include <QFile>
+#include <QAbstractTextDocumentLayout>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QtTest>
 
 using namespace abp;
@@ -28,6 +31,7 @@ private slots:
     void pagesCoverTheChapter();
     void biggerFontMorePages();
     void offsetToPageRoundTrips();
+    void noLineStraddlesAPage();
     void emptyDocument();
     void sentencesBasic();
     void sentencesAbbreviationsAndInitials();
@@ -95,6 +99,34 @@ void TstLayout::offsetToPageRoundTrips()
     const int alder = d->docOffset(QStringLiteral("/4/4/1:4"));
     const int ap = pg.pageForOffset(alder);
     QVERIFY(pg.pageStart(ap) <= alder && alder < pg.pageEnd(ap));
+}
+
+void TstLayout::noLineStraddlesAPage()
+{
+    auto b = book();
+    for (int pt : {10, 13, 17}) {
+        RenderOptions o;
+        o.font = QFont(QStringLiteral("Sans"), pt);
+        o.viewport = QSizeF(240, 131);
+        auto d = ChapterDocument::build(*b, 1, o);
+        Paginator pg;
+        pg.layout(d->document(), QSizeF(240, 131));
+        QTextDocument *doc = d->document();
+        int checked = 0;
+        for (QTextBlock blk = doc->begin(); blk.isValid(); blk = blk.next()) {
+            const qreal top = doc->documentLayout()->blockBoundingRect(blk).top();
+            for (int i = 0; i < blk.layout()->lineCount(); ++i) {
+                const QTextLine l = blk.layout()->lineAt(i);
+                const int page = pg.pageForOffset(blk.position() + l.textStart());
+                const qreal y = top + l.y(), bottom = y + l.height();
+                QVERIFY2(y >= pg.pageTop(page) - 0.01, "a line starts inside its page band");
+                QVERIFY2(bottom <= pg.pageTop(page) + 131.0 + 0.6, qPrintable(QStringLiteral("pt %1: line %2..%3 runs past page %4 (top %5)").arg(pt).arg(y).arg(bottom).arg(page).arg(pg.pageTop(page))));
+                QVERIFY(bottom <= pg.pageTop(page) + pg.pageContentHeight(page) + 0.01);
+                ++checked;
+            }
+        }
+        QVERIFY(checked > 10);
+    }
 }
 
 void TstLayout::emptyDocument()

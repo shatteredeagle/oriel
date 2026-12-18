@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Splits a laid-out chapter into pages. QTextDocument's own page layout keeps a text line from straddling a page
-// boundary, so a page is the band [n * pageHeight, (n + 1) * pageHeight) of the document; this class records the
-// first document position of every page, which gives (position <-> page) in O(log pages).
+// Splits a laid-out chapter into pages: lines are packed greedily into bands of at most the page height and a line is
+// never split between two pages. Records the first document position and the vertical band of every page, which gives
+// (position <-> page) in O(log pages).
 #pragma once
 #include <QSizeF>
 #include <QTextDocument>
@@ -20,13 +20,16 @@ public:
     int pageEnd(int page) const;
     // Page that shows this document position (clamped to the valid range).
     int pageForOffset(int pos) const;
-    // Top of the page in document coordinates.
-    qreal pageTop(int page) const { return page * m_size.height(); }
+    // The page's band in document coordinates: top is where its first line starts (page 0: the document top), the height
+    // ends at its last line's bottom, so a line of the next page is never half visible.
+    qreal pageTop(int page) const { return m_tops.value(qBound(0, page, int(m_tops.size()) - 1)); }
+    qreal pageContentHeight(int page) const { return qMin(m_size.height(), m_bottoms.value(qBound(0, page, int(m_bottoms.size()) - 1)) - pageTop(page)); }
 
 private:
     QSizeF m_size{0, 0};
     int m_length = 0;
     QVector<int> m_starts;
+    QVector<qreal> m_tops, m_bottoms;
 };
 
 } // namespace abp

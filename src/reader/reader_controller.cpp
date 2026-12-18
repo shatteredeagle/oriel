@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "reader_controller.h"
 #include <QAbstractTextDocumentLayout>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QGuiApplication>
@@ -172,6 +173,7 @@ void ReaderController::reset()
     m_audioPos = {};
     m_toc.clear();
     m_following = true;
+    if (!m_warning.isEmpty()) { m_warning.clear(); emit warningChanged(); }
     setAvailable(false);
     setStatus({}, false);
     emit chapterChanged();
@@ -239,6 +241,11 @@ void ReaderController::onEpub(const QString &absId, const QByteArray &epub)
     auto book = EpubBook::open(epub, &err);
     if (!book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(err), false); return; }
     m_book = std::move(book);
+    // The map was built from one particular EPUB: say so when the downloaded file is another one.
+    const QString want = m_wordMap->epubSha256();
+    const QString have = QString::fromLatin1(QCryptographicHash::hash(epub, QCryptographicHash::Sha256).toHex());
+    m_warning = (!want.isEmpty() && want != have) ? tr("This ebook file differs from the one the audio alignment was made for; the text may drift from the audio.") : QString();
+    emit warningChanged();
     m_align = std::make_unique<Alignment>(m_wordMap, m_book.get(), [this](int spine) { return docFor(spine); });
     m_fallback = ChapterFallback(m_audioChapters, m_book.get());
     buildToc();
@@ -575,7 +582,7 @@ QImage ReaderController::renderPage()
     QPainter p(&img);
     p.setRenderHints(QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     const qreal top = m_pager.pageTop(m_page);
-    const QRectF clip(0, top, m_viewport.width(), m_viewport.height());
+    const QRectF clip(0, top, m_viewport.width(), qMax(1.0, m_pager.pageContentHeight(m_page)));
     p.translate(0, -top);
     p.setClipRect(clip);
     QAbstractTextDocumentLayout::PaintContext ctx;

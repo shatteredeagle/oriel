@@ -47,6 +47,7 @@ private slots:
     void parseBasics();
     void parseRejectsBad();
     void parseSkipsBadPoints();
+    void parseReadsEpubHash();
     void pointLookup();
     void everyPointLandsOnItsWord();
     void secondsRoundTrip();
@@ -93,6 +94,14 @@ void TstAlignment::parseSkipsBadPoints()
     // kept: 1.0/ch0, 4.0/ch1, 6.0/ch1; dropped: short, time went back (0.5), non-numeric time (-1), chapter out of range, chapter went back (5.0/ch0)
     QCOMPARE(m.pointCount(), 3);
     QCOMPARE(m.chapterAt(1), 1);
+}
+
+void TstAlignment::parseReadsEpubHash()
+{
+    WordMap m = WordMap::parse(R"({"chapters":[{"href":"a"}],"epub":{"sha256":"ABCDEF"},"points":[[1.0,0,"/4/2/1:0"]]})");
+    QVERIFY(m.isValid());
+    QCOMPARE(m.epubSha256(), QStringLiteral("abcdef"));
+    QVERIFY(m_map->epubSha256().isEmpty());
 }
 
 void TstAlignment::pointLookup()

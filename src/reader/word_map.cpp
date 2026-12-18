@@ -20,6 +20,7 @@ WordMap WordMap::parse(const QByteArray &json, QString *error)
     m.m_absId = o.value(QStringLiteral("abs_id")).toString();
     m.m_version = o.value(QStringLiteral("map_version")).toString();
     m.m_duration = o.value(QStringLiteral("duration")).toDouble();
+    m.m_epubSha = o.value(QStringLiteral("epub")).toObject().value(QStringLiteral("sha256")).toString().toLower();
     const QJsonArray chs = o.value(QStringLiteral("chapters")).toArray();
     for (const QJsonValue &c : chs) m.m_hrefs << c.toObject().value(QStringLiteral("href")).toString();
     const QJsonArray pts = o.value(QStringLiteral("points")).toArray();

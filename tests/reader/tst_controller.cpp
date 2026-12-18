@@ -93,6 +93,7 @@ private slots:
     void fontChangeKeepsPlace();
     void tocNavigation();
     void closeSendsSyncNow();
+    void warnsWhenEpubDiffers();
     void fallbackByTitle();
 };
 
@@ -381,6 +382,20 @@ void TstController::closeSendsSyncNow()
     m_r->openReader();
     QVERIFY(m_r->isOpen());
     QCOMPARE(m_srv->count("GET /koreader/device-sync/books/fixture-book/download"), dl);
+}
+
+void TstController::warnsWhenEpubDiffers()
+{
+    // a word map that names another EPUB hash
+    QJsonObject o = QJsonDocument::fromJson(fixture("tiny-wordmap.json")).object();
+    o["epub"] = QJsonObject{{"sha256", "00ff"}};
+    m_srv->routes["GET /koreader/device-sync/books/fixture-book/word-map"] = {{200, QJsonDocument(o).toJson(), "application/json"}};
+    openOnFixture();
+    QVERIFY(!m_r->warning().isEmpty());
+    QVERIFY(m_r->isOpen());                 // still opens
+    m_r->probe(QStringLiteral("zzz"));
+    QVERIFY(m_r->warning().isEmpty());
+    m_srv->routes["GET /koreader/device-sync/books/fixture-book/word-map"] = {{200, fixture("tiny-wordmap.json"), "application/json", "\"e1\""}};
 }
 
 void TstController::fallbackByTitle()

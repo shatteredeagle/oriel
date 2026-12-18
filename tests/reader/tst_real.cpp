@@ -5,7 +5,9 @@
 #include "paginator.h"
 #include "sentence_index.h"
 #include <QElapsedTimer>
+#include <QAbstractTextDocumentLayout>
 #include <QFile>
+#include <QPainter>
 #include <QtTest>
 #include <map>
 
@@ -119,6 +121,29 @@ void TstReal::realBook()
         pg.layout(d->document(), page);
         qInfo() << "chapter" << spine << "page" << page << "->" << pg.pageCount() << "pages," << d->plainText().size() << "chars, layout" << timer.elapsed() << "ms";
         QVERIFY(pg.pageCount() > 3);
+    }
+    // optional: write the first pages of two chapters as PNGs (ABP_PAGE_SHOT=/dir) to look at the layout of a real book
+    const QString shotDir = qEnvironmentVariable("ABP_PAGE_SHOT");
+    if (!shotDir.isEmpty()) {
+        for (int c : {0, 5}) {
+            ro.viewport = QSizeF(520, 640);
+            auto d = ChapterDocument::build(*book, book->spineIndexForPath(map->chapterHref(c)), ro);
+            Paginator pg;
+            pg.layout(d->document(), QSizeF(520, 640));
+            for (int page = 0; page < 2; ++page) {
+                QImage img(520, 640, QImage::Format_ARGB32_Premultiplied);
+                img.fill(QColor("#fdfdfc"));
+                QPainter p(&img);
+                p.translate(0, -pg.pageTop(page));
+                QAbstractTextDocumentLayout::PaintContext ctx;
+                ctx.clip = QRectF(0, pg.pageTop(page), 520, pg.pageContentHeight(page));
+                p.setClipRect(ctx.clip);
+                ctx.palette.setColor(QPalette::Text, QColor("#1c1c1c"));
+                d->document()->documentLayout()->draw(&p, ctx);
+                p.end();
+                img.save(QStringLiteral("%1/book-c%2-p%3.png").arg(shotDir).arg(c).arg(page));
+            }
+        }
     }
 }
 

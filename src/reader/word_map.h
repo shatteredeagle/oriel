@@ -25,6 +25,7 @@ public:
     QString absId() const { return m_absId; }
     QString version() const { return m_version; }
     double duration() const { return m_duration; }
+    QString epubSha256() const { return m_epubSha; }   // hash of the EPUB the map was built from (may be empty)
     int pointCount() const { return m_secs.size(); }
     int chapterCount() const { return m_hrefs.size(); }
     QString chapterHref(int c) const { return m_hrefs.value(c); }
@@ -41,7 +42,7 @@ public:
 
 private:
     bool m_valid = false;
-    QString m_absId, m_version;
+    QString m_absId, m_version, m_epubSha;
     double m_duration = 0;
     QVector<QString> m_hrefs;
     QVector<double> m_secs;

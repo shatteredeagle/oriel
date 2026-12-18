@@ -36,6 +36,7 @@ class ReaderController : public QObject {
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)       // word map ready for the loaded audiobook
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)             // progress / error text for the reader
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    Q_PROPERTY(QString warning READ warning NOTIFY warningChanged)         // e.g. the EPUB is not the one the map was built for
     Q_PROPERTY(bool isOpen READ isOpen NOTIFY openChanged)
     Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY chapterChanged)
     Q_PROPERTY(QString chapterTitle READ chapterTitle NOTIFY chapterChanged)
@@ -79,6 +80,7 @@ public:
     // ---- book availability
     bool available() const { return m_available; }
     QString status() const { return m_status; }
+    QString warning() const { return m_warning; }
     bool busy() const { return m_busy; }
     // Audiobook loaded in the player (Audiobookshelf item id); "" when none. Resets the reader when it changes.
     Q_INVOKABLE void probe(const QString &absId);
@@ -134,6 +136,7 @@ signals:
     void connectionStatusChanged();
     void availableChanged();
     void statusChanged();
+    void warningChanged();
     void openChanged();
     void chapterChanged();
     void pageChanged();
@@ -176,7 +179,7 @@ private:
     QTimer m_relayout;
     bool m_probing = false;
     bool m_available = false, m_busy = false, m_open = false, m_wantOpen = false;
-    QString m_status;
+    QString m_status, m_warning;
     qint64 m_manifestAt = 0;
     std::unique_ptr<EpubBook> m_book;
     std::shared_ptr<WordMap> m_wordMap;
