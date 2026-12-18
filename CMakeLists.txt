@@ -18,6 +18,22 @@ if(ABP_BUILD_TESTS)
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
     enable_testing()
 endif()
+
+# Optional text-to-speech ("Listen to any ebook"). ABP_TTS: AUTO (use Qt TextToSpeech when installed), ON (require it),
+# OFF. Without the module the speech engine compiles out, TtsReader reports `available` false and the Listen button
+# never shows. Found here (top level) so the imported target is visible to every lane and test.
+set(ABP_TTS AUTO CACHE STRING "Qt TextToSpeech for reading ebooks aloud: AUTO, ON or OFF")
+set_property(CACHE ABP_TTS PROPERTY STRINGS AUTO ON OFF)
+if(NOT ABP_TTS STREQUAL "OFF")
+    find_package(Qt6 6.5 QUIET COMPONENTS TextToSpeech)
+    if(TARGET Qt6::TextToSpeech)
+        message(STATUS "Qt TextToSpeech found: Listen to any ebook is enabled")
+    elseif(ABP_TTS STREQUAL "ON")
+        message(FATAL_ERROR "ABP_TTS=ON but Qt6 TextToSpeech was not found")
+    else()
+        message(STATUS "Qt TextToSpeech not found: Listen to any ebook is compiled out")
+    endif()
+endif()
 qt_standard_project_setup(REQUIRES 6.5)
 if(QT_KNOWN_POLICY_QTP0004)   # Qt 6.8+: subdirectories of qml/ get their own qmldir
     qt_policy(SET QTP0004 NEW)

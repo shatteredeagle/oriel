@@ -10,6 +10,7 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 
 ### Added
 
+- Listen to any ebook: a Listen button in the reader (plain ebooks only) reads the book aloud with the system speech engine (Qt TextToSpeech, optional at build time: `ABP_TTS`). It speaks sentence by sentence from the top of the page, highlights the sentence, turns pages and chapters, pauses and resumes with Space, and offers speed, voice and "stop at the end of the chapter". Turning a page by hand stops it.
 - Native Qt 6 / QML desktop client for Audiobookshelf servers (unofficial, MIT).
 - Sign in with server address, username and password; access token kept in the OS keychain through QtKeychain.
 - Library browsing as grid or list with covers, sort and filter, Authors and Series pages, Continue Listening, search, and a library switcher.

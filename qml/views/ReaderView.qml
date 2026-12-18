@@ -92,6 +92,7 @@ Rectangle {
                 font.bold: true
                 Accessible.role: Accessible.Heading
             }
+            ReaderListen { id: listenBtn; reader: root.reader }   // text-to-speech: its own file
             Button {
                 id: backBtn
                 text: qsTr("Back")

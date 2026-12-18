@@ -117,6 +117,32 @@ QtObject {
     function setHighlightNote(id, note) { highlights = highlights.map(function (h) { if (h.id === id) h.note = note; return h }) }
     function goToHighlight(id) { for (var i = 0; i < highlights.length; ++i) if (highlights[i].id === id) { chapterSpine = highlights[i].spine; page = highlights[i].off } }
 
+    // stand-in for abp::TtsReader ("Listen to any ebook"); the tests drive it with sentenceDone()
+    property QtObject tts: QtObject {
+        id: tts
+        property bool available: true
+        property string state: "stopped"
+        readonly property bool active: state !== "stopped"
+        readonly property bool speaking: state === "speaking"
+        readonly property bool paused: state === "paused"
+        property real rate: 0
+        property string voice: "Ada"
+        property var voices: ["Ada", "Grace"]
+        property bool stopAtChapterEnd: false
+        property string error: ""
+        property int sentence: -1
+        property int starts: 0
+        function start() { if (!r.isOpen || !r.ebookOnly) return; ++starts; sentence = 0; state = "speaking" }
+        function pause() { if (state === "speaking") state = "paused" }
+        function resume() { if (state === "paused") state = "speaking" }
+        function toggle() { if (state === "stopped") start(); else if (state === "speaking") pause(); else resume() }
+        function stop() { state = "stopped"; sentence = -1 }
+        function sentenceDone() { if (state === "speaking") ++sentence }
+    }
+    // the real reader stops speech when the user turns a page
+    onPageChanged: tts.stop()
+    onChapterSpineChanged: tts.stop()
+
     property string _playerBook: ""        // what the player has loaded, kept while a plain ebook is open
     property string _ebookId: ""
     function probe(id) {
