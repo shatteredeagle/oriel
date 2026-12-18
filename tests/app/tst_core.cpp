@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+// OrielCore on a plain QCoreApplication: no QGuiApplication, no QML, no display. Covers construction, sign-in and
+// catalog load, the cold-start path (catalog and browse snapshot from disk before any network), and the single-writer rule.
+#include "browse_snapshot.h"
+#include "fakes.h"
+#include "mock_server.h"
+#include "oriel_core.h"
+#include <QCoreApplication>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace abp;
+
+namespace {
+struct MemoryStore : ITokenStore {
+    QHash<QString, QString> tokens;
+    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(tokens.value(a), {}); }
+    void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override { tokens.insert(a, t); cb({}); }
+    void remove(const QString &a, std::function<void(const QString &)> cb) override { tokens.remove(a); cb({}); }
+};
+} // namespace
+
+class TstCore : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+    MemoryStore store;
+
+    CoreOptions options(abptest::FakeOutput *out, const QString &tag, QSettings *&settings, QSettings *&sessionSettings)
+    {
+        settings = new QSettings(dir.filePath(tag + "-app.ini"), QSettings::IniFormat, this);
+        sessionSettings = new QSettings(dir.filePath(tag + "-session.ini"), QSettings::IniFormat, this);
+        CoreOptions o;
+        o.output = out;
+        o.tokenStore = &store;
+        o.settings = settings;
+        o.sessionSettings = sessionSettings;
+        o.downloadsDir = dir.filePath("data");
+        o.coversDir = dir.filePath("covers");
+        o.mediaSession = false;
+        o.browseSnapshot = true;
+        o.player.tickIntervalMs = 0;
+        return o;
+    }
+    static QString readFile(const QString &p) { QFile f(p); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(); }
+
+private slots:
+    void init() { QVERIFY(dir.isValid()); }
+    void cleanup() { QDir(dir.path()).removeRecursively(); QDir().mkpath(dir.path()); store.tokens.clear(); }
+
+    void runsWithoutAnyGui()
+    {
+        QVERIFY(QCoreApplication::instance() != nullptr);
+        QVERIFY(QCoreApplication::instance()->metaObject()->className() == QByteArray("QCoreApplication"));   // not QGuiApplication
+        MockAbs mock;
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore core(options(&out, "a", s, ss));
+        QVERIFY(core.isWriter());
+        QVERIFY(core.player() && core.client() && core.catalog() && core.downloads() && core.ebookPositions());
+        QVERIFY(!core.session()->loggedIn());
+        core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY2(core.session()->loggedIn(), qPrintable(core.session()->error()));
+        QTRY_VERIFY(core.library()->totalCount() > 0);
+        QCOMPARE(core.authToken(), core.client()->token());
+        QVERIFY(!core.authToken().isEmpty());
+        // the persisted catalog and the browse snapshot appear next to the downloads
+        QTRY_VERIFY(QFile::exists(core.catalogPath()));
+        QTRY_VERIFY(QFile::exists(core.snapshotPath()));
+        Snapshot snap;
+        QVERIFY(snapshotFromJson(readFile(core.snapshotPath()).toUtf8(), snap));
+        QCOMPARE(snap.nodes["root"].items.size(), 4);
+        QVERIFY(!snap.nodes["tab:recent"].items.isEmpty());
+        QVERIFY(!readFile(core.catalogPath()).contains(QString::fromLatin1(MockAbs::kToken)));
+        QVERIFY(!readFile(core.snapshotPath()).contains(QString::fromLatin1(MockAbs::kToken)));
+        // QML-free search over the live catalog
+        const QString first = core.library()->allBooks().first().title;
+        QVERIFY(!core.catalog()->search(first).isEmpty());
+    }
+
+    void coldStartServesCatalogAndSnapshotBeforeTheNetwork()
+    {
+        int total = 0;
+        {
+            MockAbs mock;
+            abptest::FakeOutput out;
+            QSettings *s, *ss;
+            OrielCore core(options(&out, "a", s, ss));
+            core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+            QTRY_VERIFY(core.library()->totalCount() > 0);
+            QTRY_VERIFY(QFile::exists(core.catalogPath()));
+            total = core.library()->totalCount();
+            core.shutdown();
+            QVERIFY(QFile::exists(core.snapshotPath()));
+        }
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore cold(options(&out, "b", s, ss));          // new settings: signed out, no server reachable
+        QCOMPARE(cold.library()->totalCount(), total);       // served from disk, nothing asked of the network
+        QVERIFY(cold.catalog()->fromCache());
+        QVERIFY(!cold.session()->loggedIn());
+        QVERIFY(!cold.catalog()->search(cold.library()->allBooks().first().title).isEmpty());
+        // a signed-out core must not wipe the good snapshot
+        cold.writeBrowseSnapshot();
+        Snapshot snap;
+        QVERIFY(snapshotFromJson(readFile(cold.snapshotPath()).toUtf8(), snap));
+        QVERIFY(!snap.nodes["tab:recent"].items.isEmpty());
+    }
+
+    void corruptCatalogFileStartsEmpty()
+    {
+        QDir().mkpath(dir.filePath("data"));
+        QFile f(dir.filePath("data/catalog.json")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("garbage{"); f.close();
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore core(options(&out, "a", s, ss));
+        QCOMPARE(core.library()->totalCount(), 0);
+        QVERIFY(!core.catalog()->fromCache());
+    }
+
+    // ---- single writer
+    void onlyOneCorePerDataDirIsTheWriter()
+    {
+        MockAbs mock;
+        abptest::FakeOutput out1, out2;
+        QSettings *s1, *ss1, *s2, *ss2;
+        CoreOptions o1 = options(&out1, "w", s1, ss1);
+        o1.writerMode = CoreOptions::WriterMode::Enforce;
+        auto writer = std::make_unique<OrielCore>(o1);
+        QVERIFY(writer->isWriter());
+        writer->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(writer->library()->totalCount() > 0);
+        QTRY_VERIFY(QFile::exists(writer->catalogPath()));
+        const QString catalogBefore = readFile(writer->catalogPath());
+        QFile::remove(writer->snapshotPath());
+
+        CoreOptions o2 = options(&out2, "r", s2, ss2);
+        o2.writerMode = CoreOptions::WriterMode::Enforce;
+        auto reader = std::make_unique<OrielCore>(o2);       // the "UI process"
+        QVERIFY(!reader->isWriter());
+        QVERIFY(reader->authToken().isEmpty());               // auth is held by the writer
+        QVERIFY(!reader->mayWrite("test"));
+        QVERIFY(reader->library()->totalCount() > 0);         // still reads the persisted catalog
+        QVERIFY(!reader->catalog()->saveNow());
+        QVERIFY(!reader->writeBrowseSnapshot());
+        QVERIFY(!QFile::exists(reader->snapshotPath()));
+        QCOMPARE(readFile(writer->catalogPath()), catalogBefore);
+        // audio progress cannot leave a read-only core: starting a session is refused before it reaches the server
+        const int plays = mock.count("POST", "/api/items/");
+        reader->player()->loadBook("li_fixture_threefile");
+        QTRY_VERIFY(!reader->player()->error().isEmpty());
+        QVERIFY(!reader->player()->hasBook());
+        QCOMPARE(mock.count("POST", "/api/items/"), plays);
+        QCOMPARE(mock.count("POST", "/api/session/"), 0);
+
+        // the lock goes with the writer: the next core becomes the writer
+        reader.reset();
+        writer.reset();
+        abptest::FakeOutput out3;
+        QSettings *s3, *ss3;
+        CoreOptions o3 = options(&out3, "n", s3, ss3);
+        o3.writerMode = CoreOptions::WriterMode::Enforce;
+        OrielCore next(o3);
+        QVERIFY(next.isWriter());
+    }
+
+    void desktopDefaultIsAlwaysTheWriter()
+    {
+        abptest::FakeOutput out1, out2;
+        QSettings *s1, *ss1, *s2, *ss2;
+        OrielCore a(options(&out1, "a", s1, ss1));
+        OrielCore b(options(&out2, "b", s2, ss2));            // WriterMode::Always: no cross-process lock, as before
+        QVERIFY(a.isWriter());
+        QVERIFY(b.isWriter());
+    }
+};
+
+QTEST_GUILESS_MAIN(TstCore)
+#include "tst_core.moc"

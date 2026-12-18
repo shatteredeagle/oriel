@@ -3,7 +3,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 enable_testing()
 
-foreach(t client models session live extras pending merge)
+foreach(t client models session live extras pending merge catalog)
     add_executable(tst_api_${t} tst_${t}.cpp)
     set_target_properties(tst_api_${t} PROPERTIES AUTOMOC ON)
     target_link_libraries(tst_api_${t} PRIVATE abp_api Qt6::Test)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "library_catalog.h"
 #include "book_merge.h"
+#include <QDateTime>
 
 namespace abp {
 
@@ -43,6 +44,10 @@ int LibraryListModel::indexOfId(const QString &id) const
 LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *parent)
     : QObject(parent), m_client(client), m_books(books)
 {
+    m_persistTimer.setSingleShot(true);
+    m_persistTimer.setInterval(10000);
+    connect(&m_persistTimer, &QTimer::timeout, this, &LibraryCatalog::saveNow);
+    connect(books, &QAbstractItemModel::dataChanged, this, &LibraryCatalog::persistSoon);   // live progress
     connect(client, &AbsClient::librariesReady, this, [this](const QVector<LibraryInfo> &all) {
         QVector<LibraryInfo> libs;       // podcast libraries are not supported by the player
         for (const LibraryInfo &l : all)
@@ -77,6 +82,8 @@ LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *
             return;
         setLoading(false);
         setError({});
+        if (m_fromCache) { m_fromCache = false; emit fromCacheChanged(); }
+        saveNow();
         emit itemsLoaded(m_current, m_books ? m_books->totalCount() : 0);
     });
     connect(client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &err, bool) {
@@ -86,6 +93,74 @@ LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *
             setError(err);
         }
     });
+}
+
+bool LibraryCatalog::applyState(const CatalogState &st)
+{
+    m_real.clear();
+    for (const LibraryInfo &l : st.libraries)
+        if (l.id != AllLibrariesId) m_real << l.id;
+    m_list.setLibraries(st.libraries);
+    m_current = m_list.indexOfId(st.currentLibraryId) >= 0 ? st.currentLibraryId : st.libraries.first().id;
+    QVector<BookSummary> books = st.books;
+    for (BookSummary &b : books)
+        b.coverUrl = m_client ? m_client->coverUrl(b.bookId) : QUrl();   // the file holds a reference, never the token
+    m_books->setBooks(books);
+    return true;
+}
+
+bool LibraryCatalog::setPersistPath(const QString &path)
+{
+    m_persistPath = path;
+    m_fromCache = false;
+    if (path.isEmpty() || m_books->totalCount() > 0) return false;
+    const auto st = loadCatalogFile(path);
+    if (!st || st->libraries.isEmpty()) return false;
+    applyState(*st);
+    m_fromCache = true;
+    emit fromCacheChanged();
+    emit currentChanged();
+    emit restoredFromDisk();
+    return true;
+}
+
+bool LibraryCatalog::saveNow()
+{
+    m_persistTimer.stop();
+    if (m_persistPath.isEmpty() || !m_persistWritable || m_fromCache || m_loading) return false;
+    if (m_current.isEmpty() || m_list.rowCount() == 0) return false;   // never overwrite a good file with nothing
+    CatalogState st;
+    for (int i = 0; i < m_list.rowCount(); ++i) st.libraries.push_back(m_list.at(i));
+    st.currentLibraryId = m_current;
+    st.books = m_books->allBooks();
+    st.savedAt = QDateTime::currentMSecsSinceEpoch();
+    if (!saveCatalogFile(m_persistPath, st)) return false;
+    emit saved();
+    return true;
+}
+
+void LibraryCatalog::persistSoon()
+{
+    if (m_persistPath.isEmpty() || !m_persistWritable || m_fromCache) return;
+    if (!m_persistTimer.isActive()) m_persistTimer.start();
+}
+
+QVector<SearchHit> LibraryCatalog::searchHits(const QString &query, int limit) const
+{
+    return searchBooks(m_books->allBooks(), query, limit);
+}
+
+QVariantList LibraryCatalog::search(const QString &query, int limit) const
+{
+    static const char *const names[] = {"title", "author", "series", "narrator", "mixed"};
+    QVariantList out;
+    const QVector<BookSummary> &all = m_books->allBooks();
+    for (const SearchHit &h : searchHits(query, limit)) {
+        const BookSummary &b = all.at(h.index);
+        out.push_back(QVariantMap{{"bookId", b.bookId}, {"title", b.title}, {"author", b.author}, {"series", b.series},
+                                  {"narrator", b.narrator}, {"score", h.score}, {"field", QString::fromLatin1(names[h.field])}});
+    }
+    return out;
 }
 
 void LibraryCatalog::fetchCurrent()
