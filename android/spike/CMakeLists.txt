@@ -12,3 +12,12 @@ set_target_properties(oriel_spike PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging"
     QT_ANDROID_MIN_SDK_VERSION 28
     QT_ANDROID_TARGET_SDK_VERSION 36)
+
+set(SPIKE_OPENSSL_DIR "$ENV{HOME}/Android/openssl3" CACHE PATH "OpenSSL 3 for Android, <abi>/libssl_3.so")
+set_property(TARGET oriel_spike APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+    "${SPIKE_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libssl_3.so" "${SPIKE_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libcrypto_3.so")
+
+option(SPIKE_GUI_CORE "Use QGuiApplication in the headless core" OFF)
+if(SPIKE_GUI_CORE)
+    target_compile_definitions(oriel_spike PRIVATE SPIKE_GUI_CORE=1)
+endif()

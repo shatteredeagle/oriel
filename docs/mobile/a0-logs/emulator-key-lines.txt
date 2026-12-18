@@ -1,0 +1,51 @@
+12-18 16:24:32.039  9441  9465 I ORIELSPIKE: [1797629072039] UI main() entered pid=9441 rss=162600kB
+12-18 16:24:32.105  9441  9465 I ORIELSPIKE: [1797629072106] ui tls: supportsSsl=1 build=OpenSSL 3.5.9 29 Sep 2026 runtime=OpenSSL 3.1.8 11 Feb 2025 backends=openssl active=openssl
+12-18 16:24:32.800  9441  9465 I ORIELSPIKE: [1797629072801] ui tls: default CA count=134
+12-18 16:24:32.989  9441  9465 I ORIELSPIKE: [1797629072989] UI QML loaded after 1472 ms rss=189768kB roots=1
+12-18 16:24:34.354  9441  9465 I ORIELSPIKE: [1797629074355] ssl error for ui https extra: The issuer certificate of a locally looked up certificate could not be found
+12-18 16:24:34.354  9441  9465 I ORIELSPIKE: [1797629074355] ssl error for ui https extra: No certificates could be verified
+12-18 16:24:34.359  9441  9465 I ORIELSPIKE: [1797629074359] http ui https extra -> status=0 err=SSL handshake failed: The issuer certificate of a locally looked up certificate could not be found bytes=0 ms=52
+12-18 16:24:34.919  9441  9465 I ORIELSPIKE: [1797629074919] http ui https example.com -> status=200 err=none bytes=577 ms=614
+12-18 16:24:35.019  9407  9492 I ORIELSPIKE: [1797629075020] CORE main() entered pid=9407 rss=279580kB uid-files=/data/user/0/org.orielspike/files
+12-18 16:24:35.031  9407  9492 I ORIELSPIKE: [1797629075031] core tls: supportsSsl=1 build=OpenSSL 3.5.9 29 Sep 2026 runtime=OpenSSL 3.1.8 11 Feb 2025 backends=openssl active=openssl
+12-18 16:24:35.582  9407  9492 I ORIELSPIKE: [1797629075583] core tls: default CA count=134
+12-18 16:24:35.587  9407  9492 I ORIELSPIKE: [1797629075587] CORE ready after 581 ms in main() rss=288568kB
+12-18 16:24:35.827  9441  9465 I ORIELSPIKE: [1797629075828] UI RemoteObjects replica initialized ticks=0
+12-18 16:24:37.123  9407  9492 I ORIELSPIKE: [1797629077124] ssl error for https extra: The issuer certificate of a locally looked up certificate could not be found
+12-18 16:24:37.123  9407  9492 I ORIELSPIKE: [1797629077124] ssl error for https extra: No certificates could be verified
+12-18 16:24:37.124  9407  9492 I ORIELSPIKE: [1797629077124] http https extra -> status=0 err=SSL handshake failed: The issuer certificate of a locally looked up certificate could not be found bytes=0 ms=23
+12-18 16:24:37.128  9407  9492 I ORIELSPIKE: [1797629077128] http abs /api/me (first) -> status=200 err=none bytes=1710 ms=38
+12-18 16:24:37.700  9407  9492 I ORIELSPIKE: [1797629077701] http https example.com -> status=200 err=none bytes=577 ms=603
+12-18 16:24:47.571  9441  9465 I ORIELSPIKE: [1797629087571] UI RemoteObjects state=2 ticks=1
+12-18 16:25:36.093  9407  9492 I ORIELSPIKE: [1797629136093] http abs /api/me -> status=200 err=none bytes=1709 ms=514
+12-18 16:26:36.095  9407  9492 I ORIELSPIKE: [1797629196096] http abs /api/me -> status=200 err=none bytes=1708 ms=515
+12-18 16:27:36.096  9407  9492 I ORIELSPIKE: [1797629256097] http abs /api/me -> status=200 err=none bytes=1709 ms=517
+12-18 16:28:36.094  9407  9492 I ORIELSPIKE: [1797629316095] http abs /api/me -> status=200 err=none bytes=1710 ms=514
+12-18 16:29:36.088  9407  9492 I ORIELSPIKE: [1797629376089] http abs /api/me -> status=200 err=none bytes=1710 ms=508
+12-18 16:30:36.103  9407  9492 I ORIELSPIKE: [1797629436104] http abs /api/me -> status=200 err=none bytes=1710 ms=523
+12-18 16:31:36.086  9407  9492 I ORIELSPIKE: [1797629496087] http abs /api/me -> status=200 err=none bytes=1709 ms=513
+12-18 16:32:36.088  9407  9492 I ORIELSPIKE: [1797629556088] http abs /api/me -> status=200 err=none bytes=1709 ms=513
+12-18 16:33:36.092  9407  9492 I ORIELSPIKE: [1797629616093] http abs /api/me -> status=200 err=none bytes=1710 ms=512
+12-18 16:34:36.093  9407  9492 I ORIELSPIKE: [1797629676094] http abs /api/me -> status=200 err=none bytes=1710 ms=513
+12-18 16:35:36.087  9407  9492 I ORIELSPIKE: [1797629736088] http abs /api/me -> status=200 err=none bytes=1710 ms=514
+12-18 16:36:36.092  9407  9492 I ORIELSPIKE: [1797629796092] http abs /api/me -> status=200 err=none bytes=1710 ms=514
+12-18 16:37:36.093  9407  9492 I ORIELSPIKE: [1797629856094] http abs /api/me -> status=200 err=none bytes=1710 ms=513
+12-18 16:38:36.114  9407  9492 I ORIELSPIKE: [1797629916115] http abs /api/me -> status=200 err=none bytes=1710 ms=531
+12-18 16:39:36.086  9407  9492 I ORIELSPIKE: [1797629976087] http abs /api/me -> status=200 err=none bytes=1710 ms=513
+12-18 16:40:36.093  9407  9492 I ORIELSPIKE: [1797630036094] http abs /api/me -> status=200 err=none bytes=1710 ms=512
+12-18 16:41:36.089  9407  9492 I ORIELSPIKE: [1797630096090] http abs /api/me -> status=200 err=none bytes=1709 ms=516
+12-18 16:42:35.971  9407  9492 I ORIELSPIKE: [1797630155971] http abs /api/me -> status=200 err=none bytes=1710 ms=398
+12-18 16:43:36.084  9407  9492 I ORIELSPIKE: [1797630216085] http abs /api/me -> status=200 err=none bytes=1710 ms=511
+12-18 16:44:36.089  9407  9492 I ORIELSPIKE: [1797630276089] http abs /api/me -> status=200 err=none bytes=1710 ms=515
+12-18 16:45:36.094  9407  9492 I ORIELSPIKE: [1797630336095] http abs /api/me -> status=200 err=none bytes=1710 ms=514
+12-18 16:46:36.011  9407  9492 I ORIELSPIKE: [1797630396012] http abs /api/me -> status=200 err=none bytes=1710 ms=431
+12-18 16:47:36.084  9407  9492 I ORIELSPIKE: [1797630456085] http abs /api/me -> status=200 err=none bytes=1710 ms=511
+12-18 16:48:36.092  9407  9492 I ORIELSPIKE: [1797630516093] http abs /api/me -> status=200 err=none bytes=1710 ms=512
+12-18 16:49:36.086  9407  9492 I ORIELSPIKE: [1797630576086] http abs /api/me -> status=200 err=none bytes=1710 ms=513
+12-18 16:50:36.097  9407  9492 I ORIELSPIKE: [1797630636098] http abs /api/me -> status=200 err=none bytes=1709 ms=516
+12-18 16:51:36.095  9407  9492 I ORIELSPIKE: [1797630696096] http abs /api/me -> status=200 err=none bytes=1710 ms=514
+12-18 16:52:36.098  9407  9492 I ORIELSPIKE: [1797630756099] http abs /api/me -> status=200 err=none bytes=1709 ms=518
+12-18 16:53:36.078  9407  9492 I ORIELSPIKE: [1797630816079] http abs /api/me -> status=200 err=none bytes=1710 ms=505
+12-18 16:54:36.086  9407  9492 I ORIELSPIKE: [1797630876087] http abs /api/me -> status=200 err=none bytes=1710 ms=506
+12-18 16:55:36.085  9407  9492 I ORIELSPIKE: [1797630936085] http abs /api/me -> status=200 err=none bytes=1710 ms=505
+12-18 16:56:36.085  9407  9492 I ORIELSPIKE: [1797630996086] http abs /api/me -> status=200 err=none bytes=1709 ms=505

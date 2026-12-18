@@ -77,7 +77,12 @@ signals:
 static int runCore(int argc, char **argv)
 {
     QElapsedTimer boot; boot.start();
+    // SPIKE_GUI_CORE: QGuiApplication in the service (attempt 2 for the blocked Java main thread)
+#ifdef SPIKE_GUI_CORE
+    QGuiApplication app(argc, argv);
+#else
     QCoreApplication app(argc, argv);
+#endif
     L(QString("CORE main() entered pid=%1 rss=%2kB uid-files=%3").arg(QCoreApplication::applicationPid()).arg(rssKb()).arg(filesDir()));
     tlsInfo("core");
     static QNetworkAccessManager nam;

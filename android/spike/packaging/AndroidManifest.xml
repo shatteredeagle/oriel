@@ -38,16 +38,18 @@
 
         <!-- Headless Qt core: own process, no Activity. Same library, started with -service. -->
         <service
-            android:name="org.qtproject.qt.android.bindings.QtService"
+            android:name="org.orielspike.SpikeQtService"
             android:process=":core"
+            android:foregroundServiceType="mediaPlayback"
             android:exported="true">
             <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --" />
             <meta-data android:name="android.app.arguments" android:value="-service" />
         </service>
 
-        <!-- Media3 playback service (default process, the "S" layout; Qt Activity shares it). -->
+        <!-- Media3 playback service. Layout Q: same process as the headless Qt core (:core). For layout S, remove android:process. -->
         <service
             android:name="org.orielspike.SpikePlaybackService"
+            android:process=":core"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>

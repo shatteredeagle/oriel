@@ -55,11 +55,28 @@ public class SpikePlaybackService extends MediaLibraryService {
                 return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), p));
             }
         }).build();
+        if (System.getProperty("spike.nocontroller") == null) {
+            // Experiment: Media3 only promotes the service to the foreground when a controller (an Activity,
+            // Android Auto, the system UI) is connected, not when the service is just started with an Intent.
+            new androidx.media3.session.MediaController.Builder(this, session.getToken()).buildAsync();
+        }
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.postDelayed(new Runnable() { public void run() {
+            Log.i(TAG, "JAVA position pos=" + player.getCurrentPosition() + "ms playing=" + player.isPlaying()
+                + " state=" + player.getPlaybackState() + " buffered=" + player.getBufferedPosition());
+            h.postDelayed(this, 30000); } }, 10000);
         Log.i(TAG, "service onCreate pid=" + android.os.Process.myPid());
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         int r = super.onStartCommand(intent, flags, startId);
+        // Explicit foreground promotion: Media3 did not do it for a service started with an Intent and no
+        // connected controller (see a0-results.md). Real A2 code must make sure this happens on every start path.
+        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+        nm.createNotificationChannel(new android.app.NotificationChannel("spike", "Spike playback", android.app.NotificationManager.IMPORTANCE_LOW));
+        android.app.Notification n = new android.app.Notification.Builder(this, "spike")
+            .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("A0 spike playing").build();
+        startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         if (intent != null && intent.hasExtra("url")) {
             String url = intent.getStringExtra("url");
             Log.i(TAG, "onStartCommand play request (url not logged) pid=" + android.os.Process.myPid());

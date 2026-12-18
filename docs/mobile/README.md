@@ -1,6 +1,6 @@
 # Oriel on phones: one-page summary
 
-Written 2026-12-18. Design only; nothing is built yet. Details: [android-design.md](android-design.md), [ios-design.md](ios-design.md). Background research and licensing sources: [../mobile-plan.md](../mobile-plan.md).
+Written 2026-12-18. A0 spike run the same day: results in [a0-results.md](a0-results.md), setup in [a0-setup.md](a0-setup.md); the design below is not yet updated for them. Details: [android-design.md](android-design.md), [ios-design.md](ios-design.md). Background research and licensing sources: [../mobile-plan.md](../mobile-plan.md).
 
 ## Recommendation
 
