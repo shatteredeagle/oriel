@@ -2,11 +2,15 @@
 // Multi-library support: the list of book libraries on the server, the selected one, and loading its items into a LibraryModel.
 #pragma once
 #include "abs_client.h"
+#include "catalog_search.h"
 #include "library_model.h"
+#include "catalog_store.h"
 #include <QAbstractListModel>
 #include <QHash>
 #include <QPointer>
 #include <QSet>
+#include <QTimer>
+#include <QVariantList>
 
 namespace abp {
 
@@ -33,6 +37,7 @@ class LibraryCatalog : public QObject {
     Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(bool fromCache READ fromCache NOTIFY fromCacheChanged)
     Q_PROPERTY(QString preferredLibraryId READ preferredLibraryId WRITE setPreferredLibraryId NOTIFY preferredChanged)
 public:
     // Pseudo library id: the items of every book library, merged into one entry per title (shown when there are 2+).
@@ -49,6 +54,22 @@ public:
     QString preferredLibraryId() const { return m_preferred; }
     void setPreferredLibraryId(const QString &id);   // the app stores the last choice; used on the next refresh()
 
+    // Disk copy of the merged library (JSON). Set once, before the first refresh: a valid file is loaded at once (the
+    // libraries, the current one and its books, with covers rebuilt from the client), so a browse tree can be served
+    // before the network answers. A finished load replaces the file atomically; a corrupt or foreign file is ignored.
+    // Empty path: no persistence (the default). Returns true when a file was loaded.
+    bool setPersistPath(const QString &path);
+    QString persistPath() const { return m_persistPath; }
+    // Only the single writer (OrielCore) may touch the file; a read-only catalog still loads it. Default true.
+    void setPersistWritable(bool w) { m_persistWritable = w; }
+    bool fromCache() const { return m_fromCache; }   // the books shown came from disk and no refresh has completed yet
+    bool saveNow();                                  // writes the current state; false when disabled, read-only or on failure
+
+    // Ranked matches over the whole loaded library (see searchBooks); at most `limit` (<= 0: all). Each map has
+    // bookId, title, author, series, narrator, score, field ("title"|"author"|"series"|"narrator"|"mixed").
+    Q_INVOKABLE QVariantList search(const QString &query, int limit = 0) const;
+    QVector<SearchHit> searchHits(const QString &query, int limit = 0) const;
+
     Q_INVOKABLE void refresh();                      // libraries, then the items of the current (or preferred, or first) one
     Q_INVOKABLE void selectLibrary(const QString &libraryId);
     Q_INVOKABLE void selectIndex(int row);
@@ -60,6 +81,9 @@ signals:
     void errorChanged();
     void preferredChanged();
     void itemsLoaded(const QString &libraryId, int count);
+    void fromCacheChanged();
+    void restoredFromDisk();             // setPersistPath loaded a file
+    void saved();                        // the file was (re)written
 
 private:
     void fetchCurrent();                 // one fetch per library in scope; results are merged as they arrive
@@ -67,7 +91,14 @@ private:
     void setLoading(bool l);
     void setError(const QString &e);
 
+    void persistSoon();
+    bool applyState(const CatalogState &st);
+
     QPointer<AbsClient> m_client;
+    QString m_persistPath;
+    bool m_persistWritable = true;
+    bool m_fromCache = false;
+    QTimer m_persistTimer;
     QPointer<LibraryModel> m_books;
     LibraryListModel m_list;
     QString m_current, m_preferred, m_error;

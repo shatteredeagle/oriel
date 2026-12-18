@@ -55,6 +55,7 @@ public:
     // Reading progress of the ebook item `ebookItemId` (a merged entry shows it next to its audio progress).
     void updateEbookProgress(const QString &ebookItemId, double progress);
     int totalCount() const { return m_all.size(); }
+    const QVector<BookSummary> &allBooks() const { return m_all; }   // every entry, unfiltered, in load order
 
     QString searchText() const { return m_search; }
     void setSearchText(const QString &s);

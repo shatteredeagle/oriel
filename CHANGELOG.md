@@ -14,6 +14,10 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 
 ### Added
 
+- The library is kept on disk (`catalog.json` next to the downloads) and shown at start before the server answers, so the list is there offline. Refreshing replaces it atomically. The file holds titles, authors, series, progress and ids, never the access token.
+- Library search API for voice and the car: `LibraryCatalog.search(query)` ranks exact title, title prefix, title words, author, series and narrator, ignoring case and accents, and understands `format:` tokens.
+- Android groundwork: the app's non-UI parts are now `OrielCore` (usable with no window, no QML), a single-writer rule for audio progress and sign-in, and a browse-tree snapshot writer (`docs/mobile/browse-snapshot.md`). No change to the desktop UI.
+
 - Read Along holds its place in gaps. Where the word map has no points for more than 20 s (the audiobook is not 1:1 with the text) the page and highlight stay put instead of freezing and then jumping, and `ReaderController.audioInGap` tells the UI. After a gap, a jump forward is one page change; a point far behind the held place is believed only when a second point agrees.
 - Read Along shows "Audio not in text here — holding your place" in the reader footer while the audio is in a stretch the book text does not cover (intro, music, narrator notes). The reader stays on its page until the audio rejoins the text.
 - One library entry per title. An audiobook and the ebook-only item of the same title (same normalized title and primary author, usually in a separate Ebooks library) show as one entry with headphones and book glyphs, Listen / Read / Read Along in the menu, and "Listened 40% · Read 12%" as status. The library switcher gains "All libraries" (the default with two or more libraries). Type `format:ebook` or `format:audio` in the search box to see one format only. Ebook downloads, reading and progress use the ebook item's id.

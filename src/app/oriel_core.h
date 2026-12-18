@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+// OrielCore: every backend object of the app, with no QML and no QtQuick/QtGui API. Constructible with a plain
+// QCoreApplication, so the Android playback service can host it with no Activity (docs/mobile/android-design.md,
+// section 15) and tests can build it without a GUI. AppContext (app_context.h) is the thin QML-facing glue that owns one.
+//
+// SINGLE-WRITER RULE. Exactly one OrielCore per data directory is "the writer". The writer, and only the writer:
+//   - uploads audio progress and listening sessions (PlayerController -> OfflineBackend -> AbsClient),
+//   - holds the auth token and refreshes or drops it on a 401 (a UI client asks authToken() and reports a 401 back),
+//   - writes the persisted catalog (catalog.json), the browse snapshot (browse.json) and uploads pending ebook
+//     positions.
+// Other processes (the Android UI process) construct their core with `singleWriter = Enforce` and, when the writer lock is
+// held elsewhere, get a read-only core: isWriter() is false, audio progress is dropped before it reaches the server,
+// authToken() is empty, and nothing is written to disk. By default (desktop) the rule is not enforced across
+// processes and the core is always the writer, as before.
+#pragma once
+#include "api/abs_client.h"
+#include "api/browse_snapshot.h"
+#include "api/cover_cache.h"
+#include "api/ebook_pending.h"
+#include "api/library_catalog.h"
+#include "api/library_model.h"
+#include "api/token_store.h"
+#include "app_session.h"
+#include "audio/playercontroller.h"
+#include "downloads/abs_item_source.h"
+#include "downloads/download_manager.h"
+#include "downloads_controller.h"
+#include "offline_backend.h"
+#include <memory>
+#include <QObject>
+#include <QSettings>
+#include <QTimer>
+
+class QLockFile;
+
+namespace abp {
+
+class MediaSessionBridge;
+
+struct CoreOptions {
+    enum class WriterMode {
+        Always,     // desktop: no cross-process lock, this core writes (default)
+        Enforce     // take the writer lock in the data dir; when it is held by another process the core is read-only
+    };
+    IAudioOutput *output = nullptr;          // null: QtAudioOutput (owned by the player)
+    ITokenStore *tokenStore = nullptr;       // null: OS keychain (Session creates it)
+    QSettings *settings = nullptr;           // app state ("player/", "library/", "cache/", "offline/"); null: the default store
+    QSettings *sessionSettings = nullptr;    // server url and user name; null: Session's own
+    QString downloadsDir;                    // empty: DownloadManager::defaultRootDir()
+    QString coversDir;                       // empty: CoverCache default
+    QString dataDir;                         // catalog.json, browse.json, writer lock; empty: downloadsDir when set, else the app data dir
+    IDownloadSource *downloadSource = nullptr;   // null: AbsItemSource against the signed-in server
+    PlayerController::Options player;
+    bool mediaSession = true;                // publish to MPRIS / Now Playing / SMTC
+    bool persistCatalog = true;              // keep the merged library on disk (catalog.json) and load it at start
+    bool browseSnapshot = false;             // write browse.json (Android Auto tree); the Android service turns this on
+    WriterMode writerMode = WriterMode::Always;
+};
+
+class OrielCore : public QObject {
+    Q_OBJECT
+public:
+    explicit OrielCore(const CoreOptions &opts = {}, QObject *parent = nullptr);
+    ~OrielCore() override;
+
+    AbsClient *client() const { return m_client; }
+    AppSession *session() const { return m_session; }
+    LibraryModel *library() const { return m_library; }
+    LibraryCatalog *catalog() const { return m_catalog; }
+    CoverCache *covers() const { return m_covers; }
+    DownloadManager *downloadManager() const { return m_dlManager; }
+    DownloadsController *downloads() const { return m_downloads; }
+    OfflineBackend *backend() const { return m_backend; }
+    PlayerController *player() const { return m_player; }
+    EbookPendingStore *ebookPositions() const { return m_pending; }
+    QSettings *settings() const { return m_settings; }
+    QString dataDir() const { return m_dataDir; }
+    QString catalogPath() const;
+    QString snapshotPath() const;
+
+    // --- single writer (see the top of this file) ---
+    bool isWriter() const { return m_writer; }
+    // The token a UI client may use: the core's own while it is the writer, else empty. The UI never refreshes it.
+    QString authToken() const { return m_writer ? m_client->token() : QString(); }
+    // True when `what` may be written by this core; a read-only core logs once per call site and returns false.
+    // Q_ASSERTs in debug builds when a write is attempted by a core that is not the writer.
+    bool mayWrite(const char *what) const;
+
+    // Uploads reading positions that could not be sent yet (also runs on sign-in and once a minute).
+    void syncPendingEbookPositions();
+    // Builds the browse snapshot from the catalog, download list and server progress.
+    Snapshot buildBrowseSnapshot() const;
+    // Writes browse.json now (atomic). Also runs, debounced, after a catalog load, a download change and progress
+    // changes that move an item across a list boundary. False when disabled, read-only or on failure.
+    bool writeBrowseSnapshot();
+    // Final sync and session close; call before the event loop ends.
+    void shutdown();
+
+signals:
+    void snapshotWritten();
+
+private:
+    void onSessionChanged();
+    void setupMediaSession();
+    void scheduleSnapshot();
+    class WriterGuard;                       // IPlaybackBackend that drops progress for a read-only core
+
+    CoreOptions m_opts;
+    AbsClient *m_client;
+    QSettings *m_settings;
+    LibraryModel *m_library;
+    LibraryCatalog *m_catalog;
+    AppSession *m_session;
+    CoverCache *m_covers;
+    IDownloadSource *m_source;
+    AbsItemSource *m_itemSource = nullptr;    // set when m_source is ours
+    DownloadManager *m_dlManager;
+    DownloadsController *m_downloads;
+    OfflineBackend *m_backend;
+    IPlaybackBackend *m_playBackend;          // m_backend for the writer, a guard around it otherwise
+    PlayerController *m_player;
+    EbookPendingStore *m_pending = nullptr;
+    QTimer m_pendingTimer;
+    QTimer m_snapshotTimer;
+    QString m_dataDir;
+    QByteArray m_lastSnapshotKey;
+    qint64 m_lastSnapshotWrite = 0;
+    std::unique_ptr<QLockFile> m_lock;
+    bool m_writer = true;
+    MediaSessionBridge *m_bridge = nullptr;
+    bool m_wasLoggedIn = false;
+};
+
+} // namespace abp
