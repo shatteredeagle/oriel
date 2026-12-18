@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+#include "jni_bridge.h"
+
+#include <QCoreApplication>
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QtCore/qnativeinterface.h>
+#include <QDebug>
+#include <atomic>
+#include <jni.h>
+
+namespace abp::android::detail {
+
+static std::atomic<Relay *> g_relay{nullptr};
+
+static QString toQString(JNIEnv *env, jstring s)
+{
+    if (!s) return {};
+    const jchar *c = env->GetStringChars(s, nullptr);
+    const QString out = QString(reinterpret_cast<const QChar *>(c), env->GetStringLength(s));
+    env->ReleaseStringChars(s, c);
+    return out;
+}
+
+static void nPosition(JNIEnv *, jclass, jlong ms)
+{
+    if (Relay *r = g_relay.load()) emit r->position(qint64(ms));
+}
+static void nFinished(JNIEnv *, jclass)
+{
+    if (Relay *r = g_relay.load()) emit r->finished();
+}
+static void nBuffering(JNIEnv *, jclass, jboolean b)
+{
+    if (Relay *r = g_relay.load()) emit r->buffering(b == JNI_TRUE);
+}
+static void nError(JNIEnv *env, jclass, jstring m)
+{
+    const QString msg = toQString(env, m);
+    if (Relay *r = g_relay.load()) emit r->error(msg);
+}
+static void nSystemPause(JNIEnv *, jclass, jint reason)
+{
+    if (Relay *r = g_relay.load()) emit r->systemPause(int(reason));
+}
+static void nCommand(JNIEnv *, jclass, jint cmd, jdouble arg)
+{
+    if (Relay *r = g_relay.load()) emit r->command(int(cmd), double(arg));
+}
+
+Relay *relay()
+{
+    if (Relay *r = g_relay.load()) return r;
+    auto *r = new Relay;   // lives for the process; its thread is the thread of the first caller (the core)
+    r->moveToThread(QCoreApplication::instance() ? QCoreApplication::instance()->thread() : r->thread());
+    g_relay.store(r);
+
+    static const JNINativeMethod methods[] = {
+        {"nativePosition", "(J)V", reinterpret_cast<void *>(nPosition)},
+        {"nativeFinished", "()V", reinterpret_cast<void *>(nFinished)},
+        {"nativeBuffering", "(Z)V", reinterpret_cast<void *>(nBuffering)},
+        {"nativeError", "(Ljava/lang/String;)V", reinterpret_cast<void *>(nError)},
+        {"nativeSystemPause", "(I)V", reinterpret_cast<void *>(nSystemPause)},
+        {"nativeCommand", "(ID)V", reinterpret_cast<void *>(nCommand)},
+    };
+    QJniEnvironment env;
+    if (!env.registerNativeMethods("org/oriel/NativeBridge", methods, int(sizeof(methods) / sizeof(methods[0]))))
+        qWarning("android audio: registering the NativeBridge natives failed");
+    attachContext();
+    QJniObject::callStaticMethod<void>("org/oriel/NativeBridge", "markReady", "()V");
+    return r;
+}
+
+void attachContext()
+{
+    const QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+    if (!ctx.isValid()) {
+        qWarning("android audio: no Android context to attach");
+        return;
+    }
+    QJniObject::callStaticMethod<void>("org/oriel/PlayerBridge", "attach", "(Landroid/content/Context;)V", ctx.object<jobject>());
+}
+
+} // namespace abp::android::detail

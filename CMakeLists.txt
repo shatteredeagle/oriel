@@ -133,7 +133,11 @@ if(ANDROID)
     else()
         message(WARNING "ABP_ANDROID_OPENSSL_DIR not set: https will not work in this APK")
     endif()
-    set_target_properties(oriel PROPERTIES QT_ANDROID_MIN_SDK_VERSION 28 QT_ANDROID_TARGET_SDK_VERSION 36)
+    # Java (Media3 service, ExoPlayer bridge), manifest, gradle and resources: packaging/android (docs/mobile/android-design.md 11).
+    set_target_properties(oriel PROPERTIES
+        QT_ANDROID_MIN_SDK_VERSION 28 QT_ANDROID_TARGET_SDK_VERSION 36
+        QT_ANDROID_PACKAGE_NAME org.oriel.client
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android")
 endif()
 
 qt_add_resources(oriel abp_icons PREFIX /icons BASE packaging/icons FILES packaging/icons/oriel.svg)

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+package org.oriel;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import androidx.annotation.Nullable;
+import androidx.media3.session.DefaultMediaNotificationProvider;
+import androidx.media3.session.MediaLibraryService;
+import androidx.media3.session.MediaSession;
+
+/**
+ * The Media3 service (design 5.2, 5.5): owns the notification, the foreground state and the
+ * MediaLibrarySession. It runs in the ":core" process together with the headless Qt core (A0 finding:
+ * the service and the core must share a process). ExoPlayer lives in PlayerBridge, the session wraps BookPlayer.
+ */
+public class PlaybackService extends MediaLibraryService {
+    private static final String TAG = "OrielService";
+    static final int NOTIFICATION_ID = DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID;
+    static final String CHANNEL_ID = "oriel_playback";
+    private static final long IDLE_GRACE_MS = 15_000;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private MediaLibrarySession session;
+    private BookPlayer book;
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            // Started (by a button, a car, the core) but nothing came to play: do not sit in the foreground.
+            if (!book.hasBookLoaded()) {
+                Log.i(TAG, "idle after start, stopping");
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+            }
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        createChannel();
+        PlayerBridge.create(this);
+        book = new BookPlayer(Looper.getMainLooper());
+        DefaultMediaNotificationProvider provider = new DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationId(NOTIFICATION_ID).setChannelId(CHANNEL_ID).setChannelName(res("string", "oriel_playback_channel")).build();
+        provider.setSmallIcon(res("drawable", "ic_oriel_notification"));
+        setMediaNotificationProvider(provider);
+        MediaLibrarySession.Builder sb = new MediaLibrarySession.Builder(this, book, new LibraryCallback());
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null)
+            sb.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        session = sb.build();
+        Log.i(TAG, "onCreate pid=" + android.os.Process.myPid());
+    }
+
+    // Resources are looked up by name: the application id (and with it the R class) is not fixed yet (design 11).
+    private int res(String type, String name) { return getResources().getIdentifier(name, type, getPackageName()); }
+
+    private void createChannel() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL_ID, getString(res("string", "oriel_playback_channel")), NotificationManager.IMPORTANCE_LOW));
+    }
+
+    /**
+     * A0 finding: Media3 does not promote a service that was started with startForegroundService() and has no
+     * connected controller. So every start path promotes it here, at once, with a notification that has the id
+     * Media3 uses, so its own notification replaces this one when the first state arrives.
+     */
+    @Override public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        int r = super.onStartCommand(intent, flags, startId);
+        Notification n = new Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(res("drawable", "ic_oriel_notification"))
+            .setContentTitle(getString(res("string", "oriel_app_name")))
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setOngoing(true).build();
+        try {
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "startForeground failed: " + e);
+        }
+        handler.removeCallbacks(idleCheck);
+        handler.postDelayed(idleCheck, IDLE_GRACE_MS);
+        return r;
+    }
+
+    @Override public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controllerInfo) { return session; }
+
+    // Swiping the Activity away must not stop playback (design 5.6): the default would stop a paused service.
+    @Override public void onTaskRemoved(@Nullable Intent rootIntent) { Log.i(TAG, "onTaskRemoved playing=" + book.isPlayingNow()); }
+
+    @Override public void onDestroy() {
+        Log.i(TAG, "onDestroy");
+        handler.removeCallbacks(idleCheck);
+        session.release();
+        book.release2();
+        PlayerBridge.destroy();
+        super.onDestroy();
+    }
+}
