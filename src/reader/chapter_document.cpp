@@ -126,6 +126,23 @@ private:
         if (n == QLatin1String("svg") || n == QLatin1String("math")) { walkChildren(el, f); return; }
         if (n == QLatin1String("hr")) { closeBlock(); startBlock(f, css, n); insertInline(QStringLiteral("* * *"), f); closeBlock(); return; }
 
+        if (n == QLatin1String("a") && !el->attr(QStringLiteral("href")).trimmed().isEmpty()) {
+            const QString savedHref = m_linkHref;
+            const bool savedNote = m_linkNote;
+            const int savedSerial = m_linkSerial;
+            m_linkHref = el->attr(QStringLiteral("href")).trimmed();
+            const QString type = (el->attr(QStringLiteral("epub:type")) + QLatin1Char(' ') + el->attr(QStringLiteral("type")) + QLatin1Char(' ') + el->attr(QStringLiteral("role"))).toLower();
+            m_linkNote = type.contains(QLatin1String("noteref")) || type.contains(QLatin1String("footnote")) || classes.contains(QLatin1String("noteref"));
+            m_linkSerial = ++m_serialCounter;
+            Fmt lf = f;
+            lf.underline = true;
+            walkChildren(el, lf);
+            m_linkHref = savedHref;
+            m_linkNote = savedNote;
+            m_linkSerial = savedSerial;
+            return;
+        }
+
         if (isBlock(n)) {
             closeBlock();
             Fmt bf = f;
@@ -139,6 +156,7 @@ private:
             m_havePending = true;
             if (n == QLatin1String("li")) { startBlock(bf, css, n); insertInline(QStringLiteral("• "), bf); m_prevSpace = true; }
             walkChildren(el, bf);
+            if (n.size() == 2 && n[0] == QLatin1Char('h') && m_inBlock) m_out.m_headingBlocks.insert(m_cursor.block().position());
             closeBlock();
             return;
         }
@@ -243,12 +261,23 @@ private:
             base = m_cursor.position();
             m_cursor.insertText(run, charFormat(f));
             m_prevSpace = prev;
+            if (!m_linkHref.isEmpty()) addLink(base, base + run.size());
         }
         if (mapped) {
             QVector<int> map(raw.size() + 1);
             for (int i = 0; i <= raw.size(); ++i) map[i] = base + rel[i];
             m_out.m_textMaps.insert(pathKey(m_path), map);
         }
+    }
+
+    void addLink(int start, int end)
+    {
+        if (end <= start) return;
+        auto &v = m_out.m_links;
+        if (!v.isEmpty() && v.last().serial == m_linkSerial && v.last().end == start) { v.last().end = end; return; }
+        ChapterDocument::Link l;
+        l.start = start; l.end = end; l.href = m_linkHref; l.noteref = m_linkNote; l.serial = m_linkSerial;
+        v << l;
     }
 
     void emitImage(const DomNode *el)
@@ -294,6 +323,9 @@ private:
     CssStyle m_pendingCss;
     QString m_pendingName;
     QStringList m_pendingAnchors;
+    QString m_linkHref;
+    bool m_linkNote = false;
+    int m_linkSerial = 0, m_serialCounter = 0;
 };
 
 std::unique_ptr<ChapterDocument> ChapterDocument::build(const EpubBook &book, int spineIndex, const RenderOptions &opts)
@@ -306,6 +338,18 @@ std::unique_ptr<ChapterDocument> ChapterDocument::build(const EpubBook &book, in
     if (spineIndex >= 0 && spineIndex < book.spine().size()) ChapterBuilder(book, spineIndex, opts, *cd).run();
     cd->m_plain = cd->m_doc->toPlainText();
     return cd;
+}
+
+int ChapterDocument::linkAt(int pos) const
+{
+    for (int i = 0; i < m_links.size(); ++i)    // links are in document order; a page holds a handful
+        if (pos >= m_links[i].start && pos < m_links[i].end) return i;
+    return -1;
+}
+
+bool ChapterDocument::isHeadingAt(int pos) const
+{
+    return m_headingBlocks.contains(m_doc->findBlock(qBound(0, pos, qMax(0, m_doc->characterCount() - 1))).position());
 }
 
 bool ChapterDocument::parseCfi(const QString &cfi, QVector<int> *steps, int *offset)

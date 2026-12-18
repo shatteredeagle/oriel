@@ -838,6 +838,203 @@ TestCase {
         compare(String(a.player.bookId), id)
     }
 
+    // ---- reader features: search, selection, links, bookmarks (mock reader; the engine has its own C++ tests)
+    function readerView(a) {
+        var v = null
+        walk(a.contentItem, function (it) { if (!v && it.objectName === "readerView") v = it })
+        verify(v, "reader view")
+        return v
+    }
+    function openReader(a) {
+        a.reader.available = true
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        return readerView(a)
+    }
+    // like walk(), but also enters popups (they live in the overlay, not in children)
+    function walkAll(item, fn, seen) {
+        seen = seen || []
+        if (seen.indexOf(item) >= 0) return
+        seen.push(item)
+        fn(item)
+        var kids = item.data || []
+        for (var i = 0; i < kids.length; ++i) if (kids[i]) walkAll(kids[i], fn, seen)
+        if (item.contentItem) walkAll(item.contentItem, fn, seen)
+    }
+    function btn(root, text) {
+        var r = null
+        walkAll(root, function (it) { if (!r && it.text === text && it.clicked !== undefined && it.visible) r = it })
+        return r
+    }
+    function findByName(root, name, visibleOnly) {
+        var r = null
+        walkAll(root, function (it) { if (!r && it.children !== undefined && it.Accessible && it.Accessible.name === name && (!visibleOnly || it.visible)) r = it })
+        return r
+    }
+    function findAllByPrefix(root, prefix) {
+        var out = []
+        walkAll(root, function (it) { if (it.children !== undefined && it.Accessible && it.Accessible.name.indexOf(prefix) === 0 && it.visible && it.clicked !== undefined) out.push(it) })
+        return out
+    }
+
+    function test_reader_search_flow() {
+        var a = app()
+        var v = openReader(a)
+        verify(!findByName(v, "Next match", true), "no search bar yet")
+        btn(v, "Search").clicked()
+        compare(v.searchOpen, true)
+        var field = findByName(v, "Search text", true)
+        verify(field && field.placeholderText !== undefined, "search field shows")
+        field.text = "d"                                  // too short: nothing is searched
+        wait(350)
+        compare(a.reader.searchCount, 0)
+        field.text = "DOOR"                               // case-insensitive in the engine; the mock matches lower-cased text
+        field.text = "door"
+        tryCompare(a.reader, "searchCount", 6)
+        var rows = findAllByPrefix(v, "Go to match in")
+        compare(rows.length > 0, true)
+        rows[2].clicked()                                 // a click on a result jumps there
+        compare(a.reader.searchCurrent, 2)
+        compare(a.reader.chapterSpine, 1)
+        compare(a.reader.page, 2)
+        findByName(v, "Next match", true).clicked()
+        compare(a.reader.searchCurrent, 3)
+        compare(a.reader.chapterSpine, 2)
+        findByName(v, "Previous match", true).clicked()
+        findByName(v, "Previous match", true).clicked()
+        compare(a.reader.searchCurrent, 1)
+        findByName(v, "Close search", true).clicked()
+        compare(v.searchOpen, false)
+        compare(a.reader.searchCount, 0)                  // closing clears the marks
+        v.openSearch()                                    // Ctrl+F does the same as the button
+        compare(v.searchOpen, true)
+        v.closeSearch()
+    }
+
+    function test_reader_selection_and_copy() {
+        var a = app()
+        var v = openReader(a)
+        v.pageTapped(100, 100, 2)                         // double click: a word
+        compare(a.reader.hasSelection, true)
+        compare(a.reader.selectedText, "door")
+        var copy = btn(v, "Copy")
+        verify(copy && copy.visible, "the action bar shows")
+        v.pageTapped(100, 100, 3)                         // triple click: the sentence
+        compare(a.reader.selectedText, "Mr. Alder opened the door.")
+        copy.clicked()
+        compare(a.reader.copied, "Mr. Alder opened the door.")
+        compare(a.reader.hasSelection, false)
+        v.pageTapped(100, 100, 2)
+        btn(v, "Highlight").clicked()
+        compare(a.reader.highlights.length, 1)
+        compare(a.reader.highlights[0].text, "door")
+        compare(a.reader.hasSelection, false)
+        // add a note: the note popup saves the highlight with its text
+        v.pageTapped(100, 100, 2)
+        btn(v, "Add note").clicked()
+        var nf = findByName(v, "Note for the highlight", true)
+        verify(nf, "note field")
+        nf.text = "check this"
+        btn(v, "Save").clicked()
+        compare(a.reader.highlights.length, 2)
+        compare(a.reader.highlights[1].note, "check this")
+    }
+
+    function test_reader_mouse_drag_selects_and_tap_turns_page() {
+        var a = app()
+        var v = openReader(a)
+        var st = v.stage
+        a.reader.selectionLog = []
+        tryVerify(function () { return st.height > 100 })
+        mouseDrag(st, 20, 30, 120, 0)                     // a drag with the mouse selects
+        verify(a.reader.selectionLog.indexOf("begin") >= 0, "begin: " + a.reader.selectionLog)
+        verify(a.reader.selectionLog.indexOf("extend") >= 0)
+        compare(a.reader.hasSelection, true)
+        compare(a.reader.page, 0)                         // and does not turn the page
+        v.pageTapped(400, 30, 1)                          // the next tap only clears the selection
+        compare(a.reader.hasSelection, false)
+        compare(a.reader.page, 0)
+        v.pageTapped(400, 30, 1)                          // then a tap on the right turns the page after the double-click wait
+        compare(a.reader.page, 0)
+        tryCompare(a.reader, "page", 1)
+        v.pageTapped(5, 30, 1)                            // left edge goes back
+        tryCompare(a.reader, "page", 0)
+        v.pageTapped(400, 30, 1); v.pageTapped(400, 30, 2)   // a double click does not turn it
+        wait(400)
+        compare(a.reader.page, 0)
+        compare(a.reader.selectedText, "door")
+    }
+
+    function test_reader_links_footnotes_and_back() {
+        var a = app()
+        var v = openReader(a)
+        a.reader.tapHandled = true                        // the engine found a link: the page must not turn
+        v.pageTapped(200, 30, 1)
+        wait(350)
+        compare(a.reader.page, 0)
+        compare(a.reader.taps.length, 1)
+        a.reader.tapHandled = false
+        // footnote popup
+        a.reader.footnoteRequested("1. A short note about the lantern.")
+        var go = btn(v, "Go to note")
+        verify(go && go.visible, "the footnote popup is up")
+        verify(findByName(v, "Footnote: 1. A short note about the lantern.", true))
+        go.clicked()
+        compare(a.reader.footnoteJumps, 1)
+        var back = btn(v, "Back")
+        verify(back && back.visible, "Back shows after a jump")
+        back.clicked()
+        compare(a.reader.backs, 1)
+        verify(!btn(v, "Back"), "and goes away when there is nowhere to return to")
+        // external link: asks first, only opens on Open
+        a.reader.externalLinkRequested("https://example.com/x")
+        var open = btn(v, "Open")
+        verify(open && open.visible, "confirmation shows")
+        compare(a.reader.openedExternal.length, 0)
+        btn(v, "Cancel").clicked()
+        compare(a.reader.openedExternal.length, 0)
+        a.reader.externalLinkRequested("https://example.com/x")
+        btn(v, "Open").clicked()
+        compare(a.reader.openedExternal.length, 1)
+        compare(a.reader.openedExternal[0], "https://example.com/x")
+    }
+
+    function test_reader_bookmarks_and_highlight_lists() {
+        var a = app()
+        var v = openReader(a)
+        var bm = btn(v, "Bookmark")
+        verify(bm, "bookmark button")
+        bm.clicked()
+        compare(a.reader.bookmarks.length, 1)
+        compare(a.reader.pageBookmarked, true)
+        verify(btn(v, "Bookmarked"), "button shows the state")
+        a.reader.nextPage()
+        compare(a.reader.pageBookmarked, false)
+        btn(v, "Bookmark").clicked()
+        compare(a.reader.bookmarks.length, 2)
+        btn(v, "Bookmarked").clicked()   // toggles off
+        compare(a.reader.bookmarks.length, 1)
+        btn(v, "Contents").clicked()
+        var tab = findByName(v, "Bookmarks tab", true)
+        verify(tab, "bookmarks tab")
+        tab.click()
+        var rows = findAllByPrefix(v, "Go to bookmark")
+        compare(rows.length, 1)
+        rows[0].clicked()
+        compare(a.reader.bookmarkJumps, 1)
+        compare(a.reader.page, 0)
+        v.pageTapped(100, 100, 2)
+        btn(v, "Highlight").clicked()
+        btn(v, "Contents").clicked()
+        findByName(v, "Highlights tab", true).click()
+        compare(findAllByPrefix(v, "Go to highlight").length, 1)
+        findByName(v, "Remove this highlight", true).clicked()
+        compare(a.reader.highlights.length, 0)
+        findByName(v, "Bookmarks tab", true).click()
+        findByName(v, "Remove this bookmark", true).clicked()
+        compare(a.reader.bookmarks.length, 0)
+    }
+
     function test_reader_viewport_and_keys() {
         var a = app()
         a.reader.available = true

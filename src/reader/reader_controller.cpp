@@ -17,13 +17,13 @@ constexpr int kLastPage = -2;
 constexpr qint64 kManifestTtlMs = 10 * 60 * 1000;
 const char *kAccountPrefix = "bookbridge:";
 
-struct Colors { QColor page, text, mark; };
+struct Colors { QColor page, text, mark, user, find, findCur, sel; };
 Colors colorsFor(const QString &theme, bool systemDark)
 {
     const QString t = theme == QLatin1String("auto") ? (systemDark ? QStringLiteral("dark") : QStringLiteral("light")) : theme;
-    if (t == QLatin1String("dark")) return {QColor("#1d1e20"), QColor("#d9d9d6"), QColor("#5b5120")};
-    if (t == QLatin1String("sepia")) return {QColor("#f3ead7"), QColor("#4a3b2a"), QColor("#e6cf86")};
-    return {QColor("#fdfdfc"), QColor("#1c1c1c"), QColor("#ffe98a")};
+    if (t == QLatin1String("dark")) return {QColor("#1d1e20"), QColor("#d9d9d6"), QColor("#5b5120"), QColor("#3f5f3a"), QColor("#4d4a2c"), QColor("#9a7b1c"), QColor("#2f5d8c")};
+    if (t == QLatin1String("sepia")) return {QColor("#f3ead7"), QColor("#4a3b2a"), QColor("#e6cf86"), QColor("#b8d8a0"), QColor("#ecdca0"), QColor("#e8a951"), QColor("#9cc3e6")};
+    return {QColor("#fdfdfc"), QColor("#1c1c1c"), QColor("#ffe98a"), QColor("#bfe8b0"), QColor("#fff0a8"), QColor("#ffb347"), QColor("#a8cdf2")};
 }
 } // namespace
 
@@ -73,6 +73,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_save.setSingleShot(true);
     m_save.setInterval(2500);
     connect(&m_save, &QTimer::timeout, this, &ReaderController::flushProgress);
+    initFeatures(o.annotationsPath);
     loadServerSettings();
 }
 
@@ -181,6 +182,7 @@ void ReaderController::reset()
     m_sentenceRange = {};
     m_audioPos = {};
     m_toc.clear();
+    resetFeatures();
     m_following = true;
     if (!m_warning.isEmpty()) { m_warning.clear(); emit warningChanged(); }
     setAvailable(false);
@@ -443,9 +445,13 @@ bool ReaderController::showChapter(int spine, int anchor)
     m_pager.layout(m_cur->document(), textSize());
     m_sentences = SentenceIndex::build(m_cur->plainText());
     m_sentenceRange = {};
+    m_selAnchor = m_selFocus = -1;
+    rebuildAnnotationCache();
+    emit selectionChanged();
     emit chapterChanged();
     m_page = anchor == kLastPage ? m_pager.pageCount() - 1 : m_pager.pageForOffset(qMax(0, anchor));
     emit pageChanged();
+    emit annotationsChanged();
     updateHighlight();
     bump();
     scheduleSave();
@@ -491,7 +497,9 @@ void ReaderController::setPage(int p, bool byUser)
     p = qBound(0, p, qMax(0, m_pager.pageCount() - 1));
     if (p == m_page) return;
     m_page = p;
+    if (m_selAnchor >= 0) { m_selAnchor = m_selFocus = -1; emit selectionChanged(); }
     emit pageChanged();
+    emit annotationsChanged();
     bump();
     scheduleSave();
     if (byUser) userMoved();
@@ -705,6 +713,25 @@ QImage ReaderController::renderPage()
     QAbstractTextDocumentLayout::PaintContext ctx;
     ctx.clip = clip;
     ctx.palette.setColor(QPalette::Text, c.text);
+    const int pgStart = m_pager.pageStart(m_page), pgEnd = m_pager.pageEnd(m_page);
+    auto addSel = [&](int a, int b, const QColor &col) {
+        if (b <= a || b <= pgStart || a >= pgEnd) return;
+        QTextCursor cur(m_cur->document());
+        cur.setPosition(a);
+        cur.setPosition(b, QTextCursor::KeepAnchor);
+        QAbstractTextDocumentLayout::Selection sel;
+        sel.cursor = cur;
+        sel.format.setBackground(col);
+        ctx.selections.append(sel);
+    };
+    for (const HlRange &h : m_hlRanges) addSel(h.start, h.end, c.user);
+    if (m_search->query().size() >= 2 || !m_search->hits().isEmpty()) {
+        const auto &hits = m_search->hits();
+        for (int i = 0; i < hits.size(); ++i) {
+            if (hits[i].spine != m_curSpine) continue;
+            addSel(hits[i].offset, hits[i].offset + hits[i].length, i == m_matchCur ? c.findCur : c.find);
+        }
+    }
     if (m_sentenceRange.valid() && m_highlight) {
         QTextCursor cur(m_cur->document());
         cur.setPosition(m_sentenceRange.start);
@@ -714,6 +741,7 @@ QImage ReaderController::renderPage()
         sel.format.setBackground(c.mark);
         ctx.selections.append(sel);
     }
+    if (hasSelection()) { const TextRange r = selectionRange(); addSel(r.start, r.end, c.sel); }
     m_cur->document()->documentLayout()->draw(&p, ctx);
     return img;
 }

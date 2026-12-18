@@ -19,6 +19,44 @@ Rectangle {
     readonly property bool ebookOnly: reader !== null && reader.ebookOnly === true     // no audio: a plain ebook
     // lets the render harness and tests read what the page area measures
     readonly property alias stage: stage
+    objectName: "readerView"
+    property bool searchOpen: false
+    property real pendingTapX: 0
+    property string externalUrl: ""
+    property string footnoteText: ""
+    property string editingHighlight: ""
+
+    function openSearch() {
+        searchOpen = true
+        searchField.forceActiveFocus()
+        searchField.selectAll()
+    }
+    function closeSearch() {
+        searchOpen = false
+        searchTimer.stop()
+        resultsPopup.close()
+        if (reader) reader.clearSearch()
+        searchField.text = ""
+    }
+    function runSearch() {
+        searchTimer.stop()
+        if (!reader) return
+        reader.search(searchField.text)
+        if (searchField.text.trim().length >= 2) resultsPopup.open()
+    }
+    // One click or tap on the page. A single click opens a link or a highlight, otherwise it turns the page after a short
+    // wait that a double or triple click uses to select a word or a sentence instead.
+    function pageTapped(x, y, count) {
+        if (!reader || !ready) return
+        tapTimer.stop()
+        if (count >= 3) { reader.selectSentenceAt(x, y); return }
+        if (count === 2) { reader.selectWordAt(x, y); return }
+        if (reader.hasSelection) { reader.clearSelection(); return }
+        if (reader.tapAt(x, y)) return
+        pendingTapX = x
+        tapTimer.restart()
+    }
+    function saveHighlight(note) { if (reader) reader.addHighlight(note) }
 
     function syncViewport() {
         if (reader && stage.width > 0 && stage.height > 0)
@@ -55,6 +93,32 @@ Rectangle {
                 Accessible.role: Accessible.Heading
             }
             Button {
+                id: backBtn
+                text: qsTr("Back")
+                flat: true
+                visible: root.ready && root.reader.canGoBack
+                onClicked: root.reader.goBack()
+                Accessible.name: qsTr("Go back to where you were")
+            }
+            Button {
+                id: searchBtn
+                text: qsTr("Search")
+                flat: true
+                enabled: root.ready
+                highlighted: root.searchOpen
+                onClicked: root.searchOpen ? root.closeSearch() : root.openSearch()
+                Accessible.name: qsTr("Search in the book")
+            }
+            Button {
+                id: bookmarkBtn
+                text: root.ready && root.reader.pageBookmarked ? qsTr("Bookmarked") : qsTr("Bookmark")
+                flat: true
+                enabled: root.ready && root.reader.canAnnotate
+                highlighted: root.ready && root.reader.pageBookmarked
+                onClicked: root.reader.toggleBookmark()
+                Accessible.name: root.ready && root.reader.pageBookmarked ? qsTr("Remove the bookmark from this page") : qsTr("Bookmark this page")
+            }
+            Button {
                 id: tocBtn
                 text: qsTr("Contents")
                 flat: true
@@ -72,6 +136,71 @@ Rectangle {
             }
         }
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.separator }
+
+        // ---- search bar (Ctrl+F)
+        RowLayout {
+            id: searchRow
+            Layout.fillWidth: true
+            Layout.preferredHeight: root.searchOpen ? 40 : 0
+            Layout.leftMargin: 8; Layout.rightMargin: 8
+            visible: root.searchOpen
+            spacing: 6
+            TextField {
+                id: searchField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search in the book")
+                selectByMouse: true
+                onTextChanged: { if (root.searchOpen) searchTimer.restart() }
+                onAccepted: {
+                    if (searchTimer.running || root.reader.searchQuery !== text) root.runSearch()
+                    else if (root.reader.searchCount > 0) root.reader.nextMatch()
+                }
+                Keys.onPressed: event => {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ShiftModifier)) {
+                        root.reader.prevMatch(); event.accepted = true
+                    }
+                }
+                Accessible.name: qsTr("Search text")
+            }
+            Label {
+                text: !root.reader ? "" : root.reader.searchRunning ? qsTr("Searching…")
+                    : root.reader.searchQuery.length < 2 ? ""
+                    : root.reader.searchCount === 0 ? qsTr("No matches")
+                    : root.reader.searchCurrent >= 0 ? qsTr("%1 of %2").arg(root.reader.searchCurrent + 1).arg(root.reader.searchCount)
+                    : root.reader.searchTruncated ? qsTr("%1+ matches").arg(root.reader.searchCount) : qsTr("%1 matches").arg(root.reader.searchCount)
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+                font.features: { "tnum": 1 }
+            }
+            Button {
+                text: qsTr("List")
+                flat: true
+                enabled: root.reader !== null && root.reader.searchCount > 0
+                onClicked: resultsPopup.opened ? resultsPopup.close() : resultsPopup.open()
+                Accessible.name: qsTr("Show all matches")
+            }
+            Button {
+                text: qsTr("Previous")
+                flat: true
+                enabled: root.reader !== null && root.reader.searchCount > 0
+                onClicked: root.reader.prevMatch()
+                Accessible.name: qsTr("Previous match")
+            }
+            Button {
+                text: qsTr("Next")
+                flat: true
+                enabled: root.reader !== null && root.reader.searchCount > 0
+                onClicked: root.reader.nextMatch()
+                Accessible.name: qsTr("Next match")
+            }
+            Button {
+                text: qsTr("Close")
+                flat: true
+                onClicked: root.closeSearch()
+                Accessible.name: qsTr("Close search")
+            }
+        }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: root.searchOpen ? 1 : 0; visible: root.searchOpen; color: Theme.separator }
 
         // ---- page
         Rectangle {
@@ -117,13 +246,27 @@ Rectangle {
                 }
 
                 TapHandler {
+                    id: tap
                     enabled: root.ready
-                    onTapped: point => { if (point.position.x < stage.width * 0.3) root.reader.prevPage(); else root.reader.nextPage() }
+                    acceptedButtons: Qt.LeftButton
+                    onTapped: point => root.pageTapped(point.position.x, point.position.y, tap.tapCount)
+                    onLongPressed: { if (root.ready) { tapTimer.stop(); root.reader.selectWordAt(tap.point.position.x, tap.point.position.y) } }
+                }
+                // a mouse drag selects text; a touch swipe turns the page
+                DragHandler {
+                    id: selectDrag
+                    enabled: root.ready
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
+                    acceptedButtons: Qt.LeftButton
+                    onActiveChanged: { if (active) { tapTimer.stop(); root.reader.beginSelection(centroid.pressPosition.x, centroid.pressPosition.y) } }
+                    onCentroidChanged: { if (active) root.reader.extendSelection(centroid.position.x, centroid.position.y) }
                 }
                 DragHandler {
                     id: swipe
                     enabled: root.ready
                     target: null
+                    acceptedDevices: PointerDevice.TouchScreen
                     xAxis.enabled: true
                     yAxis.enabled: false
                     onActiveChanged: {
@@ -131,6 +274,11 @@ Rectangle {
                         if (swipe.translation.x < -50) root.reader.nextPage()
                         else if (swipe.translation.x > 50) root.reader.prevPage()
                     }
+                }
+                Timer {
+                    id: tapTimer
+                    interval: 220
+                    onTriggered: { if (root.pendingTapX < stage.width * 0.3) root.reader.prevPage(); else root.reader.nextPage() }
                 }
                 WheelHandler {
                     id: wheel
@@ -141,6 +289,34 @@ Rectangle {
                         if (acc <= -120) { acc = 0; root.reader.nextPage() }
                         else if (acc >= 120) { acc = 0; root.reader.prevPage() }
                     }
+                }
+            }
+
+            // what you can do with the selected text
+            Row {
+                id: selectionBar
+                visible: root.ready && root.reader.hasSelection && !selectDrag.active
+                spacing: 4
+                readonly property rect sr: root.reader ? root.reader.selectionRect : Qt.rect(0, 0, 0, 0)
+                x: Math.max(4, Math.min(pageBg.width - width - 4, stage.x + sr.x))
+                y: sr.y + stage.y - height - 6 < 4 ? sr.y + sr.height + stage.y + 6 : sr.y + stage.y - height - 6
+                z: 5
+                Button {
+                    text: qsTr("Copy")
+                    onClicked: { root.reader.copySelection(); root.reader.clearSelection() }
+                    Accessible.name: qsTr("Copy the selected text")
+                }
+                Button {
+                    text: qsTr("Highlight")
+                    enabled: root.reader && root.reader.canAnnotate
+                    onClicked: root.saveHighlight("")
+                    Accessible.name: qsTr("Highlight the selected text")
+                }
+                Button {
+                    text: qsTr("Add note")
+                    enabled: root.reader && root.reader.canAnnotate
+                    onClicked: { noteField.text = ""; notePopup.open() }
+                    Accessible.name: qsTr("Highlight the selected text and add a note")
                 }
             }
 
@@ -219,44 +395,375 @@ Rectangle {
     Shortcut { sequences: ["Right", "PgDown"]; enabled: root.visible && root.ready; onActivated: root.reader.nextPage() }
     Shortcut { sequences: ["Ctrl+="]; enabled: root.visible && root.reader !== null; onActivated: root.reader.stepFont(1) }
     Shortcut { sequences: ["Ctrl+-"]; enabled: root.visible && root.reader !== null; onActivated: root.reader.stepFont(-1) }
-    Shortcut { sequences: ["Escape"]; enabled: root.visible; onActivated: root.closeRequested() }
+    Shortcut { sequences: [StandardKey.Find]; enabled: root.visible && root.ready; onActivated: root.openSearch() }
+    Shortcut { sequences: ["F3", "Ctrl+G"]; enabled: root.visible && root.ready && root.reader.searchCount > 0; onActivated: root.reader.nextMatch() }
+    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; enabled: root.visible && root.ready && root.reader.searchCount > 0; onActivated: root.reader.prevMatch() }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: root.visible && root.ready && root.reader.hasSelection && !searchField.activeFocus; onActivated: { root.reader.copySelection() } }
+    Shortcut { sequences: ["Alt+Left"]; enabled: root.visible && root.ready && root.reader.canGoBack; onActivated: root.reader.goBack() }
+    Shortcut { sequences: ["Ctrl+B"]; enabled: root.visible && root.ready && root.reader.canAnnotate; onActivated: root.reader.toggleBookmark() }
+    Shortcut {
+        sequences: ["Escape"]
+        enabled: root.visible
+        onActivated: {
+            if (root.searchOpen) root.closeSearch()
+            else if (root.reader && root.reader.hasSelection) root.reader.clearSelection()
+            else root.closeRequested()
+        }
+    }
+    Connections {
+        target: root.reader
+        ignoreUnknownSignals: true
+        function onExternalLinkRequested(url) { root.externalUrl = url; linkPopup.open() }
+        function onFootnoteRequested(text) { root.footnoteText = text; notePreview.open() }
+        function onHighlightActivated(id) { root.editingHighlight = id; hlPopup.open() }
+    }
+    Timer { id: searchTimer; interval: 280; onTriggered: root.runSearch() }
 
     Popup {
         id: tocPopup
         parent: Overlay.overlay
         x: Math.max(8, root.mapToItem(null, root.width - width - 8, 0).x)
         y: root.mapToItem(null, 0, 46).y
-        width: Math.min(360, root.width - 16)
-        height: Math.min(440, root.height - 60)
+        width: Math.min(380, root.width - 16)
+        height: Math.min(480, root.height - 60)
         padding: 4
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        function showTab(i) { tabs.currentIndex = i; open() }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 4
+            TabBar {
+                id: tabs
+                Layout.fillWidth: true
+                TabButton {
+                    text: qsTr("Chapters")
+                    Accessible.name: qsTr("Chapters tab")
+                }
+                TabButton {
+                    text: qsTr("Bookmarks")
+                    Accessible.name: qsTr("Bookmarks tab")
+                }
+                TabButton {
+                    text: qsTr("Highlights")
+                    Accessible.name: qsTr("Highlights tab")
+                }
+            }
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: tabs.currentIndex
+                ListView {
+                    id: tocList
+                    clip: true
+                    model: root.reader ? root.reader.toc : []
+                    ScrollBar.vertical: ScrollBar {}
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("Chapters")
+                    onVisibleChanged: if (visible) {
+                        for (var i = 0; i < count; ++i)
+                            if (root.reader.toc[i].spine === root.reader.chapterSpine) { positionViewAtIndex(i, ListView.Center); break }
+                    }
+                    delegate: ItemDelegate {
+                        id: row
+                        required property int index
+                        required property var modelData
+                        readonly property bool current: modelData.spine === root.reader.chapterSpine
+                        width: tocList.width
+                        height: 34
+                        leftPadding: 10 + 14 * Math.min(2, modelData.level)
+                        text: modelData.title
+                        font.bold: current
+                        highlighted: current
+                        Accessible.name: qsTr("Go to %1").arg(modelData.title)
+                        onClicked: { root.reader.goToToc(index); tocPopup.close() }
+                    }
+                }
+                ListView {
+                    id: bookmarkList
+                    clip: true
+                    model: root.reader ? root.reader.bookmarks : []
+                    ScrollBar.vertical: ScrollBar {}
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("Bookmarks")
+                    Label {
+                        anchors.centerIn: parent
+                        width: parent.width - 32
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        visible: bookmarkList.count === 0
+                        text: qsTr("No bookmarks yet. Use Bookmark in the toolbar (Ctrl+B) to mark a page.")
+                        color: Theme.secondaryText
+                    }
+                    delegate: ItemDelegate {
+                        id: bmRow
+                        required property var modelData
+                        width: bookmarkList.width
+                        height: 54
+                        Accessible.name: qsTr("Go to bookmark in %1: %2").arg(modelData.chapter).arg(modelData.snippet)
+                        onClicked: { root.reader.goToBookmark(modelData.id); tocPopup.close() }
+                        contentItem: Column {
+                            spacing: 2
+                            Label { width: bmRow.width - 90; text: bmRow.modelData.chapter; font.bold: true; elide: Text.ElideRight }
+                            Label { width: bmRow.width - 90; text: bmRow.modelData.snippet; color: Theme.secondaryText; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
+                        }
+                        Button {
+                            anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Remove"); flat: true
+                            onClicked: root.reader.removeBookmark(bmRow.modelData.id)
+                            Accessible.name: qsTr("Remove this bookmark")
+                        }
+                    }
+                }
+                ListView {
+                    id: highlightList
+                    clip: true
+                    model: root.reader ? root.reader.highlights : []
+                    ScrollBar.vertical: ScrollBar {}
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("Highlights")
+                    Label {
+                        anchors.centerIn: parent
+                        width: parent.width - 32
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        visible: highlightList.count === 0
+                        text: qsTr("No highlights yet. Select text on the page and choose Highlight.")
+                        color: Theme.secondaryText
+                    }
+                    delegate: ItemDelegate {
+                        id: hlRow
+                        required property var modelData
+                        width: highlightList.width
+                        height: 72
+                        Accessible.name: qsTr("Go to highlight in %1: %2").arg(modelData.chapter).arg(modelData.text)
+                        onClicked: { root.reader.goToHighlight(modelData.id); tocPopup.close() }
+                        contentItem: Column {
+                            spacing: 2
+                            Label { width: hlRow.width - 90; text: hlRow.modelData.chapter; font.bold: true; elide: Text.ElideRight }
+                            Label { width: hlRow.width - 90; text: hlRow.modelData.text; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; font.pointSize: Theme.smallPt }
+                            Label { width: hlRow.width - 90; visible: hlRow.modelData.note.length > 0; text: hlRow.modelData.note; color: Theme.secondaryText; font.italic: true; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
+                        }
+                        Button {
+                            anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Remove"); flat: true
+                            onClicked: root.reader.removeHighlight(hlRow.modelData.id)
+                            Accessible.name: qsTr("Remove this highlight")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // all search matches: chapter and a snippet; a click jumps to the match
+    Popup {
+        id: resultsPopup
+        parent: Overlay.overlay
+        x: Math.max(8, root.mapToItem(null, 8, 0).x)
+        y: root.mapToItem(null, 0, 88).y
+        width: Math.min(480, root.width - 16)
+        height: Math.min(420, root.height - 110)
+        padding: 4
+        modal: false
+        focus: false
+        closePolicy: Popup.CloseOnEscape
         ListView {
-            id: tocList
+            id: resultList
             anchors.fill: parent
             clip: true
-            model: root.reader ? root.reader.toc : []
+            model: root.reader ? root.reader.searchResults : []
             ScrollBar.vertical: ScrollBar {}
             Accessible.role: Accessible.List
-            Accessible.name: qsTr("Chapters")
-            onVisibleChanged: if (visible) {
-                for (var i = 0; i < count; ++i)
-                    if (root.reader.toc[i].spine === root.reader.chapterSpine) { positionViewAtIndex(i, ListView.Center); break }
-            }
+            Accessible.name: qsTr("Search results")
             delegate: ItemDelegate {
-                id: row
-                required property int index
+                id: resRow
                 required property var modelData
-                readonly property bool current: modelData.spine === root.reader.chapterSpine
-                width: tocList.width
-                height: 34
-                leftPadding: 10 + 14 * Math.min(2, modelData.level)
-                text: modelData.title
-                font.bold: current
-                highlighted: current
-                Accessible.name: qsTr("Go to %1").arg(modelData.title)
-                onClicked: { root.reader.goToToc(index); tocPopup.close() }
+                width: resultList.width
+                height: 54
+                highlighted: root.reader && root.reader.searchCurrent === modelData.index
+                Accessible.name: qsTr("Go to match in %1").arg(modelData.chapter)
+                onClicked: { root.reader.goToMatch(modelData.index); resultsPopup.close() }
+                contentItem: Column {
+                    spacing: 2
+                    Label { width: resRow.width - 24; text: resRow.modelData.chapter; font.bold: true; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
+                    Label { width: resRow.width - 24; text: resRow.modelData.html; textFormat: Text.StyledText; elide: Text.ElideRight; maximumLineCount: 1 }
+                }
+            }
+        }
+    }
+
+    // a footnote shows where it is, without leaving the page
+    Popup {
+        id: notePreview
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(420, root.width - 32)
+        padding: 14
+        modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                text: root.footnoteText
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Footnote: %1").arg(root.footnoteText)
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Go to note")
+                    onClicked: { notePreview.close(); root.reader.jumpToFootnote() }
+                    Accessible.name: qsTr("Go to where the note is in the book")
+                }
+                Button {
+                    text: qsTr("Close")
+                    highlighted: true
+                    onClicked: notePreview.close()
+                    Accessible.name: qsTr("Close the footnote")
+                }
+            }
+        }
+    }
+
+    // external links open in the system browser only after this question
+    Popup {
+        id: linkPopup
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(440, root.width - 32)
+        padding: 14
+        modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+            Label { Layout.fillWidth: true; text: qsTr("Open this link in your web browser?"); font.bold: true; wrapMode: Text.Wrap }
+            Label {
+                Layout.fillWidth: true
+                text: root.externalUrl
+                wrapMode: Text.WrapAnywhere
+                color: Theme.secondaryText
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Address: %1").arg(root.externalUrl)
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Cancel")
+                    onClicked: linkPopup.close()
+                    Accessible.name: qsTr("Do not open the link")
+                }
+                Button {
+                    text: qsTr("Open")
+                    highlighted: true
+                    onClicked: { var u = root.externalUrl; linkPopup.close(); root.reader.openExternal(u) }
+                    Accessible.name: qsTr("Open the link in the web browser")
+                }
+            }
+        }
+    }
+
+    // note for a new highlight
+    Popup {
+        id: notePopup
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(420, root.width - 32)
+        padding: 14
+        modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: noteField.forceActiveFocus()
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+            Label { Layout.fillWidth: true; text: qsTr("Note for this highlight"); font.bold: true }
+            TextField {
+                id: noteField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Your note (optional)")
+                onAccepted: saveNote.clicked()
+                Accessible.name: qsTr("Note for the highlight")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Cancel")
+                    onClicked: notePopup.close()
+                    Accessible.name: qsTr("Cancel, do not highlight")
+                }
+                Button {
+                    id: saveNote
+                    text: qsTr("Save")
+                    highlighted: true
+                    onClicked: { var t = noteField.text; notePopup.close(); root.saveHighlight(t) }
+                    Accessible.name: qsTr("Save the highlight with this note")
+                }
+            }
+        }
+    }
+
+    // a tap on an existing highlight: see and edit its note, or remove it
+    Popup {
+        id: hlPopup
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(420, root.width - 32)
+        padding: 14
+        modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        readonly property var entry: {
+            var l = root.reader ? root.reader.highlights : []
+            for (var i = 0; i < l.length; ++i) if (l[i].id === root.editingHighlight) return l[i]
+            return null
+        }
+        onAboutToShow: hlNote.text = entry ? entry.note : ""
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                text: hlPopup.entry ? hlPopup.entry.text : ""
+                wrapMode: Text.Wrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Highlighted text: %1").arg(text)
+            }
+            TextField {
+                id: hlNote
+                Layout.fillWidth: true
+                placeholderText: qsTr("Note")
+                onAccepted: saveHl.clicked()
+                Accessible.name: qsTr("Note on this highlight")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    text: qsTr("Remove")
+                    onClicked: { var id = root.editingHighlight; hlPopup.close(); root.reader.removeHighlight(id) }
+                    Accessible.name: qsTr("Remove this highlight")
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Close")
+                    onClicked: hlPopup.close()
+                    Accessible.name: qsTr("Close without saving the note")
+                }
+                Button {
+                    id: saveHl
+                    text: qsTr("Save note")
+                    highlighted: true
+                    onClicked: { root.reader.setHighlightNote(root.editingHighlight, hlNote.text); hlPopup.close() }
+                    Accessible.name: qsTr("Save the note")
+                }
             }
         }
     }
@@ -276,14 +783,22 @@ Rectangle {
             spacing: 12
             RowLayout {
                 spacing: 8
-                Button { text: qsTr("A−"); onClicked: root.reader.stepFont(-1); Accessible.name: qsTr("Smaller text") }
+                Button {
+                    text: qsTr("A−")
+                    onClicked: root.reader.stepFont(-1)
+                    Accessible.name: qsTr("Smaller text")
+                }
                 Label {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("%1 pt").arg(root.reader ? Math.round(root.reader.fontSize) : 0)
                     font.features: { "tnum": 1 }
                 }
-                Button { text: qsTr("A+"); onClicked: root.reader.stepFont(1); Accessible.name: qsTr("Larger text") }
+                Button {
+                    text: qsTr("A+")
+                    onClicked: root.reader.stepFont(1)
+                    Accessible.name: qsTr("Larger text")
+                }
             }
             RowLayout {
                 spacing: 0

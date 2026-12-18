@@ -12,6 +12,8 @@
 #include "alignment.h"
 #include "cfi.h"
 #include "api/token_store.h"
+#include "annotation_store.h"
+#include "book_search.h"
 #include "bookbridge_client.h"
 #include "chapter_document.h"
 #include "chapter_fallback.h"
@@ -21,9 +23,11 @@
 #include <QColor>
 #include <QImage>
 #include <QObject>
+#include <QRectF>
 #include <QSettings>
 #include <QTimer>
 #include <QVariantList>
+#include <functional>
 #include <memory>
 
 namespace abp {
@@ -58,6 +62,24 @@ class ReaderController : public QObject {
     Q_PROPERTY(bool nativePage READ nativePage CONSTANT)                     // true: show image://reader/page
     Q_PROPERTY(bool ebookOnly READ ebookOnly NOTIFY ebookOnlyChanged)        // an ebook item without audio: no follow, no word map
     Q_PROPERTY(double readProgress READ readProgress NOTIFY pageChanged)     // 0..1 of the whole book
+    // search in the book
+    Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY searchChanged)
+    Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY searchChanged)   // {index, spine, chapter, offset, html}
+    Q_PROPERTY(bool searchRunning READ searchRunning NOTIFY searchChanged)
+    Q_PROPERTY(int searchCount READ searchCount NOTIFY searchChanged)
+    Q_PROPERTY(int searchCurrent READ searchCurrent NOTIFY searchChanged)           // index of the match on show, -1 none
+    Q_PROPERTY(bool searchTruncated READ searchTruncated NOTIFY searchChanged)
+    // text selection
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedText READ selectedText NOTIFY selectionChanged)
+    Q_PROPERTY(QRectF selectionRect READ selectionRect NOTIFY selectionChanged)     // page coordinates (the stage item)
+    // links and footnotes
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY historyChanged)
+    // bookmarks and highlights (local, keyed by library item id)
+    Q_PROPERTY(bool canAnnotate READ canAnnotate NOTIFY annotationsChanged)
+    Q_PROPERTY(bool pageBookmarked READ pageBookmarked NOTIFY annotationsChanged)
+    Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY annotationsChanged)    // {id, chapter, snippet, spine, off}
+    Q_PROPERTY(QVariantList highlights READ highlights NOTIFY annotationsChanged)  // {id, chapter, text, note, spine, off}
 
 public:
     struct Options {
@@ -65,6 +87,7 @@ public:
         ITokenStore *tokenStore = nullptr;      // null: OS keychain
         QNetworkAccessManager *nam = nullptr;
         QString cacheDir;                       // empty: <cache>/oriel/reader
+        QString annotationsPath;                // empty: <app data>/reader/annotations.json
     };
     explicit ReaderController(QObject *parent = nullptr);
     explicit ReaderController(const Options &opts, QObject *parent = nullptr);
@@ -117,6 +140,56 @@ public:
     double readProgress() const;
     Q_INVOKABLE void openEbookItem(const QString &id, const QString &format = QStringLiteral("epub"));
 
+    // ---- search (Ctrl+F). Runs in short slices; results arrive while it runs. Case-insensitive, at least two characters.
+    QString searchQuery() const { return m_search->query(); }
+    QVariantList searchResults() const { return m_searchList; }
+    bool searchRunning() const { return m_search->running(); }
+    int searchCount() const { return m_search->hits().size(); }
+    int searchCurrent() const { return m_matchCur; }
+    bool searchTruncated() const { return m_search->truncated(); }
+    Q_INVOKABLE void search(const QString &query);
+    Q_INVOKABLE void clearSearch();
+    Q_INVOKABLE void goToMatch(int index);
+    Q_INVOKABLE void nextMatch();
+    Q_INVOKABLE void prevMatch();
+
+    // ---- selection. Coordinates are in the page image (the QML stage item), y from the top of the page.
+    bool hasSelection() const { return m_selAnchor >= 0 && m_selAnchor != m_selFocus; }
+    QString selectedText() const;
+    QRectF selectionRect() const;
+    Q_INVOKABLE void beginSelection(double x, double y);
+    Q_INVOKABLE void extendSelection(double x, double y);
+    Q_INVOKABLE void selectWordAt(double x, double y);
+    Q_INVOKABLE void selectSentenceAt(double x, double y);
+    Q_INVOKABLE void clearSelection();
+    Q_INVOKABLE bool copySelection();
+    Q_INVOKABLE QRectF offsetRect(int docPos) const;     // where a document position is on the current page (empty when off it)
+    TextRange selectionRange() const;
+    TextRange highlightRange(const QString &id) const;    // where a saved highlight is in the current chapter (test hook)
+
+    // ---- links and footnotes
+    bool canGoBack() const { return !m_history.isEmpty(); }
+    // A tap on the page: opens a link or a highlight under the point. False when there was nothing there (turn the page).
+    Q_INVOKABLE bool tapAt(double x, double y);
+    Q_INVOKABLE void goBack();
+    Q_INVOKABLE void jumpToFootnote();                  // from the footnote popup: go to where the note lives
+    Q_INVOKABLE bool openExternal(const QString &url);  // only http(s); QML asks the user first (externalLinkRequested)
+    static void setUrlOpener(std::function<bool(const QUrl &)> f);
+
+    // ---- bookmarks and highlights
+    bool canAnnotate() const { return m_open && m_cur && !bookKey().isEmpty(); }
+    bool pageBookmarked() const;
+    QVariantList bookmarks() const;
+    QVariantList highlights() const;
+    Q_INVOKABLE void toggleBookmark();
+    Q_INVOKABLE void goToBookmark(const QString &id);
+    Q_INVOKABLE void removeBookmark(const QString &id);
+    Q_INVOKABLE QString addHighlight(const QString &note = QString());   // from the selection; "" when none
+    Q_INVOKABLE void removeHighlight(const QString &id);
+    Q_INVOKABLE void setHighlightNote(const QString &id, const QString &note);
+    Q_INVOKABLE void goToHighlight(const QString &id);
+    QString bookKey() const { return m_ebookOnly ? m_ebookId : m_absId; }
+
     // ---- display
     bool highlight() const { return m_highlight; }
     void setHighlight(bool on);
@@ -161,6 +234,13 @@ signals:
     void ebookOnlyChanged();
     void ebookRequested(const QString &id);
     void progressChanged(const QString &id, const QString &cfi, double fraction, bool finished);
+    void searchChanged();
+    void selectionChanged();
+    void historyChanged();
+    void annotationsChanged();
+    void externalLinkRequested(const QString &url);
+    void footnoteRequested(const QString &text);
+    void highlightActivated(const QString &id);
 
 private:
     void setStatus(const QString &text, bool busy);
@@ -188,6 +268,23 @@ private:
     QFont baseFont() const;
     void scheduleSave();
     void flushProgress();
+    // features (reader_features.cpp)
+    void initFeatures(const QString &annotationsPath);
+    void resetFeatures();
+    QString plainFor(int spine);
+    void onSearchHits();
+    int hitTest(double x, double y, bool exact) const;
+    QRectF charRect(int pos) const;
+    void setSelection(int a, int b);
+    bool activateLink(const QString &href, bool noteref);
+    void jumpTo(int spine, int offset, bool remember);
+    void rememberPlace();
+    int resolveOffset(int spine, const QString &cfi, int hint);
+    void rebuildAnnotationCache();
+    QString snippetAt(int spine, int off);
+
+    struct Place { int spine = 0, offset = 0; };
+    struct HlRange { QString id; int start = 0, end = 0; };
 
     QSettings *m_settings;
     ITokenStore *m_store;
@@ -217,6 +314,18 @@ private:
     QList<std::shared_ptr<ChapterDocument>> m_lru;
     QVariantList m_toc;
     QVector<int> m_tocFragmentSpine;
+
+    BookSearch *m_search = nullptr;
+    QVariantList m_searchList;
+    int m_matchCur = -1;
+    QHash<int, QString> m_plainCache;
+    int m_selAnchor = -1, m_selFocus = -1;
+    QVector<Place> m_history;
+    Place m_footTarget;
+    bool m_footValid = false;
+    std::unique_ptr<AnnotationStore> m_annots;
+    QVector<HlRange> m_hlRanges;
+    QVector<int> m_bookmarkOffsets;      // offsets of this chapter's bookmarks
 
     double m_audioSec = -1;
     TextPosition m_audioPos;

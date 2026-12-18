@@ -12,6 +12,8 @@
 #include "epub_book.h"
 #include <QFont>
 #include <QHash>
+#include <QSet>
+#include <QVector>
 #include <QSizeF>
 #include <QTextDocument>
 #include <memory>
@@ -46,6 +48,14 @@ public:
     // Position of the element with this id attribute, or -1.
     int anchorOffset(const QString &id) const { return m_anchors.value(id, -1); }
 
+    // Hyperlinks (<a href>): the document range they cover and the href exactly as written (relative to this file).
+    struct Link { int start = 0, end = 0; QString href; bool noteref = false; int serial = 0; };
+    const QVector<Link> &links() const { return m_links; }
+    // Index into links() of the link covering this document position, or -1.
+    int linkAt(int pos) const;
+    // True when the block containing pos is a heading (h1..h6).
+    bool isHeadingAt(int pos) const;
+
 private:
     friend class ChapterBuilder;
     std::unique_ptr<QTextDocument> m_doc;
@@ -53,6 +63,8 @@ private:
     int m_spine = -1;
     QHash<QString, QVector<int>> m_textMaps;   // "4/2/4/1" -> doc position per raw character (size len+1)
     QHash<QString, int> m_anchors;
+    QVector<Link> m_links;
+    QSet<int> m_headingBlocks;   // QTextBlock::position() of heading blocks
 };
 
 } // namespace abp
