@@ -14,6 +14,7 @@ add_library(abp_api STATIC
     group_model.h group_model.cpp
     bookmark_model.h bookmark_model.cpp
     library_catalog.h library_catalog.cpp
+    book_merge.h book_merge.cpp
     cover_cache.h cover_cache.cpp
     ebook_pending.h ebook_pending.cpp
 )

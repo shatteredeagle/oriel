@@ -35,6 +35,7 @@ struct BookSummary {
     QString ebookFormat;        // "epub", "pdf", ... when ABS has an ebook file for the item, else empty
     double ebookProgress = 0;   // 0..1 reading progress (shown as `progress` when there is no audio)
     QString ebookLocation;      // EPUB CFI of the reading position, "" when never opened
+    QString ebookItemId;        // ABS item that holds the ebook: the companion's id, or bookId when this item has the ebook itself
 };
 
 struct PlaybackSession {
