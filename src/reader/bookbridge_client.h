@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+// Client for BookBridge's KOSync-style "device sync" endpoints (the ebook side of an Audiobookshelf library).
+// Base URL is the user's own server (Settings -> Ebook sync server); authentication is the KOSync scheme:
+// headers x-auth-user and x-auth-key (MD5 hex of the password). The key is never logged.
+//   GET  <base>/device-sync/manifest                       books that have an EPUB: abs_id, title, size, content_hash, download_path
+//   GET  <origin>/<download_path>                          the EPUB bytes
+//   GET  <base>/device-sync/books/<abs_id>/word-map        200 ready, 202 still building, 409 no ebook; ETag supported
+//   POST <base>/device-sync/books/<abs_id>/sync-now        202; asks BookBridge to propagate the reading position
+// Files are cached under cacheDir (epubs by content hash, word maps by abs id with their ETag and map_version).
+#pragma once
+#include <QHash>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QUrl>
+
+namespace abp {
+
+struct BookBridgeBook {
+    QString absId, title, filename, contentHash, downloadPath;
+    qint64 size = 0;
+};
+
+class BookBridgeClient : public QObject {
+    Q_OBJECT
+public:
+    explicit BookBridgeClient(QObject *parent = nullptr, QNetworkAccessManager *nam = nullptr);
+
+    // baseUrl like "http://host:5758/koreader". Empty or invalid disables the client.
+    void configure(const QUrl &baseUrl, const QString &user, const QString &password);
+    bool isConfigured() const { return m_base.isValid() && !m_base.host().isEmpty() && !m_user.isEmpty() && !m_key.isEmpty(); }
+    void setCacheDir(const QString &dir) { m_cacheDir = dir; }
+    QString cacheDir() const { return m_cacheDir; }
+    // Retry delays for a 202 word map: first, then doubling up to maxMs. Tests shrink them.
+    void setRetry(int firstMs, int maxMs, int attempts) { m_retryFirst = firstMs; m_retryMax = maxMs; m_retryAttempts = attempts; }
+
+    void fetchManifest();                          // -> manifestReady / failed("manifest")
+    bool hasBook(const QString &absId) const { return m_books.contains(absId); }
+    BookBridgeBook book(const QString &absId) const { return m_books.value(absId); }
+    void fetchEpub(const QString &absId);          // -> epubReady (from cache when the content hash matches)
+    void fetchWordMap(const QString &absId);       // -> wordMapReady / wordMapPending / noEbook / failed("wordmap")
+    void syncNow(const QString &absId);            // fire and forget
+
+    static QString md5Hex(const QString &password);
+
+signals:
+    void manifestReady();
+    void epubReady(const QString &absId, const QByteArray &epub);
+    void wordMapReady(const QString &absId, const QByteArray &json);
+    void wordMapPending(const QString &absId, int attempt);
+    void noEbook(const QString &absId);
+    // op: "manifest", "epub", "wordmap". authFailed = 401/403.
+    void failed(const QString &op, const QString &absId, const QString &error, bool authFailed);
+
+private:
+    QNetworkReply *get(const QUrl &url, const QByteArray &etag = {});
+    QUrl endpoint(const QString &path) const;
+    QString wordMapPath(const QString &absId) const;
+    void fetchWordMapAttempt(const QString &absId, int attempt);
+    QString errorText(QNetworkReply *r) const;
+
+    QNetworkAccessManager *m_nam;
+    QUrl m_base;
+    QString m_user, m_key, m_cacheDir;
+    QHash<QString, BookBridgeBook> m_books;
+    int m_retryFirst = 3000, m_retryMax = 30000, m_retryAttempts = 8;
+};
+
+} // namespace abp

@@ -3,7 +3,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 enable_testing()
 
-foreach(t epub layout)
+foreach(t epub layout alignment real)
     add_executable(tst_reader_${t} tst_${t}.cpp)
     set_target_properties(tst_reader_${t} PROPERTIES AUTOMOC ON)
     target_link_libraries(tst_reader_${t} PRIVATE abp_reader Qt6::Test)
