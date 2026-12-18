@@ -61,7 +61,7 @@ void AppContext::setupReader(const AppOptions &o)
     });
     connect(client(), &AbsClient::ebookReady, m_reader, [this](const QString &id, const QByteArray &epub) {
         const BookProgress bp = client()->progressFor(id);
-        m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(ebookPositions()->get(id), bp.ebookLocation, bp.lastUpdate, true));
+        m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(ebookPositions()->get(id), bp.ebookLocation, bp.lastUpdate, true, client()->skewMs()));
     });
     connect(client(), &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool) {
         if (op == QLatin1String("ebook")) m_reader->onEbookFailed(m_reader->currentEbookId(), err);
@@ -75,6 +75,7 @@ void AppContext::setupReader(const AppOptions &o)
         else library()->updateEbookProgress(id, fraction);
     });
     connect(client(), &AbsClient::ebookProgressDelivered, ebookPositions(), &EbookPendingStore::markSynced);
+    connect(client(), &AbsClient::ebookBaseline, ebookPositions(), &EbookPendingStore::setBaseline);
     connect(client(), &AbsClient::ebookPositionSuperseded, ebookPositions(), [this](const QString &id) {
         const BookProgress bp = client()->progressFor(id);
         EbookPosition p = ebookPositions()->get(id);                       // the newer position from the other device is the truth now
@@ -90,7 +91,7 @@ void AppContext::openLocalEbook(const QString &id, bool serverAnswered)
     if (!f.open(QIODevice::ReadOnly)) { client()->fetchEbook(id); return; }   // the file vanished: fall back to the server
     const QByteArray epub = f.readAll();
     const BookProgress bp = client()->progressFor(id);
-    m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(ebookPositions()->get(id), bp.ebookLocation, bp.lastUpdate, serverAnswered));
+    m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(ebookPositions()->get(id), bp.ebookLocation, bp.lastUpdate, serverAnswered, client()->skewMs()));
 }
 
 } // namespace abp
