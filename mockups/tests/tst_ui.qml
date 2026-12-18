@@ -640,6 +640,96 @@ TestCase {
         compare(a.reader.closes, 1)
     }
 
+    // ---- Listen to any ebook (text to speech); the mock's tts stands in for abp::TtsReader
+    function listenPopup(btn) {
+        for (var i = 0; i < btn.data.length; ++i) if (btn.data[i].opened !== undefined && btn.data[i].contentItem) return btn.data[i]
+        return null
+    }
+    function openEbookInReader(a) {
+        var id = a.library.get(0).bookId
+        a.library.ebookOnlyIds = [id]
+        a.openBook(id)
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.ebookOnly, true)
+    }
+
+    function test_listen_button_only_for_plain_ebooks() {
+        var a = app()
+        a.reader.available = true                    // audio follow mode
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        verify(!findButton(a.contentItem, "Listen"), "no Listen while following audio")
+        a.page = "library"
+        openEbookInReader(a)
+        verify(findButton(a.contentItem, "Listen"), "Listen for a plain ebook")
+        a.reader.tts.available = false               // build without a speech engine
+        verify(!findButton(a.contentItem, "Listen"), "no Listen without an engine")
+    }
+
+    function test_listen_popup_start_pause_stop() {
+        var a = app()
+        a.requestActivate()
+        openEbookInReader(a)
+        var btn = findButton(a.contentItem, "Listen"), tts = a.reader.tts
+        btn.clicked()                                // (a synthetic mouse click does not reach the button in this harness)
+        var pop = listenPopup(btn)
+        tryVerify(function () { return pop.opened })
+        var start = null, stop = null, slider = null, combo = null, check = null
+        walk(pop.contentItem, function (it) {
+            if (it.clicked !== undefined && it.text === "Read from this page") start = it
+            if (it.clicked !== undefined && it.text === "Stop") stop = it
+            if (it.orientation !== undefined && it.stepSize !== undefined) slider = it
+            if (it.model !== undefined && it.currentText !== undefined) combo = it
+            if (it.checked !== undefined && it.toggled !== undefined && it.text.indexOf("chapter") >= 0) check = it
+        })
+        verify(start && stop && slider && combo && check, "all controls in the popup")
+        verify(!stop.enabled)
+        start.clicked()
+        compare(tts.state, "speaking")
+        compare(btn.text, "Listening")
+        var pause = findButton(pop.contentItem, "Pause")
+        verify(pause, "the start button became Pause")
+        pause.clicked()
+        compare(tts.state, "paused")
+        compare(btn.text, "Paused")
+        verify(findButton(pop.contentItem, "Resume"))
+        findButton(pop.contentItem, "Resume").clicked()
+        compare(tts.state, "speaking")
+        verify(stop.enabled)
+        stop.clicked()
+        compare(tts.state, "stopped")
+        // settings
+        slider.value = 0.6; slider.moved()
+        compare(tts.rate, 0.6)
+        combo.currentIndex = 1; combo.activated(1)
+        compare(tts.voice, "Grace")
+        check.toggle(); check.toggled()
+        compare(tts.stopAtChapterEnd, true)
+        // every control has a name for a screen reader
+        verify(start.Accessible.name.length > 0 && stop.Accessible.name.length > 0 && slider.Accessible.name.length > 0
+               && combo.Accessible.name.length > 0 && check.Accessible.name.length > 0 && btn.Accessible.name.length > 0)
+    }
+
+    function test_listen_space_pauses_and_manual_turn_stops() {
+        var a = app()
+        a.requestActivate(); a.contentItem.forceActiveFocus()
+        openEbookInReader(a)
+        wait(100)
+        var tts = a.reader.tts
+        tts.start()
+        compare(tts.state, "speaking")
+        keyClick(Qt.Key_Space)
+        compare(tts.state, "paused")
+        keyClick(Qt.Key_Space)
+        compare(tts.state, "speaking")
+        a.reader.nextPage()                          // a manual page turn ends the speech
+        compare(tts.state, "stopped")
+        tts.start()
+        a.reader.closeReader()
+        tts.stop()
+        compare(tts.state, "stopped")
+    }
+
     function test_ebook_only_stays_open_when_player_empties() {
         var a = app()
         var id = a.library.get(0).bookId

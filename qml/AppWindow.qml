@@ -169,7 +169,9 @@ ApplicationWindow {
     // ---------------------------------------------------------- shortcuts
     // Plain keys are ignored while a text field has focus (it claims them first).
     // Space is also left alone when a button or combo box is focused, so it can press it.
+    // The reader owns Space while it is reading a book aloud (ReaderListen.qml).
     readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
+                                      && !(reader && reader.tts && reader.tts.active)
     // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
     readonly property bool arrowsSkip: page === "nowplaying"
     readonly property bool live: loggedIn && player && player.hasBook
