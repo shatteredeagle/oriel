@@ -134,8 +134,12 @@ bool MacMediaSession::start()
     };
     auto add = [&](MPRemoteCommand *cmd, std::function<void(MacMediaSession *)> f) {
         cmd.enabled = YES;
+        // The block must own its copy of `post`: inside this [&] lambda `post` is a reference to start()'s stack slot,
+        // and a block that names it stores that pointer, which dangles once start() returns (crash on the first
+        // media key / Now Playing command, intermittent depending on what reused the stack).
+        const auto postCopy = post;
         id t = [cmd addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *) {
-            post(f);
+            postCopy(f);
             return MPRemoteCommandHandlerStatusSuccess;
         }];
         d->targets.push_back(t);
