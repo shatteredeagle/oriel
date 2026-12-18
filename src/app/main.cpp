@@ -18,6 +18,7 @@
 #include <QtQml>
 
 #include "app_context.h"
+#include "reader/reader_image_provider.h"
 
 namespace {
 
@@ -186,6 +187,7 @@ int main(int argc, char *argv[])
     abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
     QQmlApplicationEngine engine;
     ctx.publish(engine.rootContext());
+    engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Player", ctx.player());

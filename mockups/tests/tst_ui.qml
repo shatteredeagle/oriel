@@ -550,6 +550,117 @@ TestCase {
         a.toggleNowPlaying();  compare(a.page, "authors")
     }
 
+    // ---- ebook reader (mock reader: pages are canned, the logic under test is the UI's)
+    function findButton(root, text) {
+        var r = null
+        walk(root, function (it) { if (!r && it.text === text && it.clicked !== undefined && it.visible) r = it })
+        return r
+    }
+
+    function test_reader_button_only_when_book_has_wordmap() {
+        var a = app()
+        a.navigate("nowplaying")
+        a.reader.available = false
+        verify(!findButton(a.contentItem, "Read Along"), "no button without a word map")
+        a.reader.available = true
+        var b = findButton(a.contentItem, "Read Along")
+        verify(b, "button when the word map is ready")
+        b.clicked()
+        compare(a.page, "reader")
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.opens, 1)
+    }
+
+    function test_reader_follow_pause_and_jump() {
+        var a = app()
+        a.reader.available = true
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.following, true)
+        verify(!findButton(a.contentItem, "Jump to audio"), "no jump button while following")
+        a.reader.audioAt(1, 1)                       // audio reaches page two: the reader follows
+        compare(a.reader.page, 1)
+        a.reader.nextPage()                         // user turns away
+        compare(a.reader.following, false)
+        var j = findButton(a.contentItem, "Jump to audio")
+        verify(j, "jump button once follow mode is paused")
+        a.reader.audioAt(1, 0)                       // audio moves on; the user's page stays
+        compare(a.reader.page, 2)
+        compare(a.reader.following, false)
+        a.reader.prevPage(); a.reader.prevPage()     // back on the audio's page: follow mode picks itself up again
+        compare(a.reader.following, true)
+        a.reader.nextPage()
+        compare(a.reader.following, false)
+        a.reader.audioAt(2, 0)
+        compare(a.reader.chapterSpine, 1)            // not followed
+        j = findButton(a.contentItem, "Jump to audio")
+        verify(j); j.clicked()
+        compare(a.reader.following, true)
+        compare(a.reader.chapterSpine, 2)
+        compare(a.reader.page, 0)
+    }
+
+    function test_reader_play_from_here_and_leave() {
+        var a = app()
+        a.reader.available = true
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        a.reader.nextPage(); a.reader.nextPage()
+        var p = findButton(a.contentItem, "Play from here")
+        verify(p && p.enabled)
+        p.clicked()
+        compare(a.reader.requestedSeeks.length, 1)
+        compare(a.reader.following, true)
+        a.page = "nowplaying"
+        compare(a.reader.closes, 1)                  // leaving the reader tells it to close (BookBridge sync-now)
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        a.reader.available = false                   // another book: the reader page is no longer valid
+        compare(a.page, "nowplaying")
+    }
+
+    function test_reader_viewport_and_keys() {
+        var a = app()
+        a.reader.available = true
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        tryVerify(function () { return a.reader.viewport[0] > 100 && a.reader.viewport[1] > 100 })
+        verify(a.reader.viewport[0] <= 720)          // a readable column, not the full window
+        a.reader.stepFont(1); compare(a.reader.fontSize, 14)
+        a.reader.stepFont(-30); compare(a.reader.fontSize, 8)
+    }
+
+    function test_reader_settings_form_saves_server() {
+        var a = app()
+        a.navigate("settings")
+        var fields = []
+        walk(a.contentItem, function (it) { if (it.placeholderText !== undefined && it.echoMode !== undefined) fields.push(it) })
+        var url = null, user = null, pass = null
+        for (var i = 0; i < fields.length; ++i) {
+            if (fields[i].placeholderText.indexOf("5758") >= 0) url = fields[i]
+        }
+        verify(url, "server address field")
+        var save = findButton(a.contentItem, "Save")
+        verify(save)
+        compare(a.reader.configured, false)
+        url.text = "http://bb.example:5758/koreader"
+        // the user and password fields follow the address field in the form
+        var all = []
+        walk(a.contentItem, function (it) { if (it.echoMode !== undefined && it.selectByMouse !== undefined) all.push(it) })
+        var idx = all.indexOf(url)
+        all[idx + 1].text = "alice"
+        all[idx + 2].text = "secret"
+        save.clicked()
+        compare(a.reader.serverUrl, "http://bb.example:5758/koreader")
+        compare(a.reader.user, "alice")
+        compare(a.reader.configured, true)
+        compare(all[idx + 2].text, "")               // the password field is cleared after saving
+        var rm = findButton(a.contentItem, "Remove")
+        verify(rm && rm.enabled)
+        rm.clicked()
+        compare(a.reader.configured, false)
+    }
+
     function test_login_validation_and_errors() {
         var a = app(), l, s = a.session
         s.loggedIn = false

@@ -37,6 +37,7 @@ AppContext::AppContext(const AppOptions &o, QObject *parent) : QObject(parent)
     m_player->setBookmarkClient(m_client);
     m_player->setSettings(m_settings);
 
+    setupReader(o);
     connect(m_session, &Session::changed, this, &AppContext::onSessionChanged);
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
     if (o.mediaSession) setupMediaSession();
@@ -47,6 +48,7 @@ AppContext::~AppContext() { shutdown(); }
 void AppContext::shutdown()
 {
     if (!m_player) return;
+    if (m_reader) m_reader->closeReader();
     m_player->shutdown();
     // The final sync is an HTTP request: give it a moment to leave before the event loop ends.
     if (m_backend->pendingCloses() > 0) {
@@ -65,6 +67,7 @@ void AppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("library"), m_library);
     ctx->setContextProperty(QStringLiteral("player"), m_player);
     ctx->setContextProperty(QStringLiteral("downloads"), m_downloads);
+    ctx->setContextProperty(QStringLiteral("reader"), m_reader);
 }
 
 void AppContext::onSessionChanged()
@@ -82,6 +85,26 @@ void AppContext::onSessionChanged()
         if (m_itemSource) m_itemSource->setToken({});
     }
     m_wasLoggedIn = in;
+}
+
+// The ebook reader follows the audiobook: it learns the loaded book, the position and the audio chapters from the
+// player, and asks the player to seek when the user chooses "Play from here". It never touches ABS progress itself.
+void AppContext::setupReader(const AppOptions &o)
+{
+    ReaderController::Options ro;
+    ro.settings = m_settings;
+    ro.tokenStore = o.tokenStore;
+    m_reader = new ReaderController(ro, this);
+    connect(m_player, &PlayerController::bookIdChanged, m_reader, [this] { m_reader->probe(m_player->bookId()); });
+    connect(m_player, &PlayerController::chaptersChanged, m_reader, [this] {
+        QVector<AudioChapter> chs;
+        const auto *cm = qobject_cast<ChapterModel *>(m_player->chapters());
+        if (cm)
+            for (const Chapter &c : cm->chapters()) chs.push_back({c.title, c.startSec});
+        m_reader->setAudioChapters(chs);
+    });
+    connect(m_player, &PlayerController::positionChanged, m_reader, [this] { m_reader->onAudioPosition(m_player->positionSec()); });
+    connect(m_reader, &ReaderController::seekRequested, m_player, &PlayerController::seek);
 }
 
 void AppContext::setupMediaSession()

@@ -18,6 +18,7 @@ ApplicationWindow {
     property QtObject player
     property QtObject session
     property QtObject downloads            // contract request; null in builds that lack it
+    property QtObject reader               // ebook reader (abp::ReaderController); null when absent
     readonly property alias prefs: prefsObj
     readonly property alias sidebar: sidebarBox      // for tests
 
@@ -78,7 +79,7 @@ ApplicationWindow {
 
     // ------------------------------------------------------------ actions
     function navigate(key) {
-        if (key !== "nowplaying") lastPage = key
+        if (key !== "nowplaying" && key !== "reader") lastPage = key
         page = key
         clearFilter()
         drawerOpen = false
@@ -136,6 +137,7 @@ ApplicationWindow {
         case "downloads": return qsTr("Downloads")
         case "settings": return qsTr("Settings")
         case "nowplaying": return qsTr("Now Playing")
+        case "reader": return qsTr("Reader")
         }
         return ""
     }
@@ -326,7 +328,7 @@ ApplicationWindow {
     }
 
     component AppSidebar: Sidebar {
-        current: win.page === "nowplaying" ? win.lastPage : win.page
+        current: (win.page === "nowplaying" || win.page === "reader") ? win.lastPage : win.page
         bookCount: win.bookCount
         continueCount: win.continueCount
         downloadCount: win.downloads ? win.downloads.count : -1
@@ -358,7 +360,7 @@ ApplicationWindow {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: ({ library: 0, "continue": 0, authors: 1, series: 2, downloads: 3, settings: 4, nowplaying: 5 })[win.page]
+                currentIndex: ({ library: 0, "continue": 0, authors: 1, series: 2, downloads: 3, settings: 4, nowplaying: 5, reader: 6 })[win.page]
 
                 LibraryView {
                     id: libView
@@ -396,8 +398,9 @@ ApplicationWindow {
                     onOpenBook: id => win.openBook(id)
                     onBrowse: win.navigate("library")
                 }
-                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads }
-                NowPlayingView { player: win.player; downloads: win.downloads }
+                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader }
+                NowPlayingView { player: win.player; downloads: win.downloads; reader: win.reader; onReadRequested: win.page = "reader" }
+                ReaderView { id: readerView; reader: win.reader; onCloseRequested: win.page = "nowplaying" }
             }
         }
 
@@ -412,6 +415,13 @@ ApplicationWindow {
             rates: prefs.rates
             onOpenNowPlaying: win.toggleNowPlaying()
         }
+    }
+
+    // the reader page needs a book with an ebook: leave it when that stops being true
+    Connections {
+        target: win.reader
+        ignoreUnknownSignals: true
+        function onAvailableChanged() { if (win.reader && !win.reader.available && win.page === "reader") win.page = "nowplaying" }
     }
 
     // view currently feeding the toolbar count

@@ -13,11 +13,13 @@ QtObject {
     readonly property QtObject ses: session
     // not published by main.cpp yet (docs/contract-requests.md): the UI copes with null
     readonly property QtObject dls: typeof downloads !== "undefined" ? downloads : null
+    readonly property QtObject rdr: typeof reader !== "undefined" ? reader : null
 
     property AppWindow window: AppWindow {
         library: root.lib
         player: root.ply
         session: root.ses
         downloads: root.dls
+        reader: root.rdr
     }
 }

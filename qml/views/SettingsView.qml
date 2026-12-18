@@ -13,6 +13,7 @@ Rectangle {
     property QtObject player
     property QtObject prefs
     property QtObject downloads
+    property QtObject reader               // ebook reader controller; null hides its settings
     color: Theme.base
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Settings")
@@ -165,6 +166,89 @@ Rectangle {
             FormRow {
                 label: qsTr("Progress")
                 Note { Layout.topMargin: 6; text: qsTr("Synced to your server every 15 seconds while playing, and on pause and seek.") }
+            }
+
+            // ------------------------------------------------------ ebook sync
+            Section { title: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }
+            FormRow {
+                visible: root.reader !== null
+                label: qsTr("Server address")
+                TextField {
+                    id: bbUrl
+                    Layout.fillWidth: true
+                    text: root.reader ? root.reader.serverUrl : ""
+                    placeholderText: qsTr("http://host:5758/koreader")
+                    selectByMouse: true
+                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
+                    Accessible.name: qsTr("Ebook sync server address")
+                }
+                Note { text: qsTr("Leave empty to keep the reader off. When set, Now Playing shows Read Along for books that have an ebook.") }
+            }
+            FormRow {
+                visible: root.reader !== null
+                label: qsTr("User name")
+                TextField {
+                    id: bbUser
+                    Layout.fillWidth: true
+                    text: root.reader ? root.reader.user : ""
+                    selectByMouse: true
+                    Accessible.name: qsTr("Ebook sync user name")
+                }
+            }
+            FormRow {
+                visible: root.reader !== null
+                label: qsTr("Password")
+                TextField {
+                    id: bbPass
+                    Layout.fillWidth: true
+                    echoMode: TextInput.Password
+                    placeholderText: root.reader && root.reader.configured ? qsTr("Unchanged") : ""
+                    selectByMouse: true
+                    Accessible.name: qsTr("Ebook sync password")
+                }
+                Note { text: qsTr("Kept in the system keychain, never in a settings file.") }
+            }
+            FormRow {
+                visible: root.reader !== null
+                label: ""
+                RowLayout {
+                    spacing: 8
+                    Button {
+                        text: qsTr("Save")
+                        onClicked: { root.reader.saveServer(bbUrl.text, bbUser.text, bbPass.text); bbPass.text = "" }
+                        Accessible.name: qsTr("Save ebook sync settings")
+                    }
+                    Button {
+                        text: qsTr("Test Connection")
+                        enabled: root.reader !== null && root.reader.configured
+                        onClicked: root.reader.testConnection()
+                        Accessible.name: qsTr("Test the ebook sync connection")
+                    }
+                    Button {
+                        text: qsTr("Remove")
+                        enabled: root.reader !== null && root.reader.configured
+                        onClicked: { root.reader.clearServer(); bbUrl.text = ""; bbUser.text = ""; bbPass.text = "" }
+                        Accessible.name: qsTr("Remove the ebook sync server")
+                    }
+                }
+                Label {
+                    visible: text.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: root.reader ? root.reader.connectionStatus : ""
+                    color: Theme.secondaryText
+                    font.pointSize: Theme.smallPt
+                }
+            }
+            FormRow {
+                visible: root.reader !== null
+                label: qsTr("Highlight")
+                CheckBox {
+                    text: qsTr("Highlight the sentence being read")
+                    checked: root.reader && root.reader.highlight
+                    onToggled: root.reader.highlight = checked
+                    Accessible.name: qsTr("Highlight the sentence being read")
+                }
             }
 
             // ------------------------------------------------------ storage

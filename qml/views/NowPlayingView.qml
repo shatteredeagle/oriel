@@ -11,6 +11,8 @@ Rectangle {
     id: root
     property QtObject player
     property QtObject downloads            // may be null
+    property QtObject reader               // may be null; the Read button needs reader.available
+    signal readRequested()
     readonly property string dlState: { var r = downloads ? downloads.revision : 0; return downloads && player.bookId ? downloads.stateOf(player.bookId) : "" }
     readonly property bool compact: width < 820
     readonly property bool hasBookmarks: player.bookmarks !== undefined && player.addBookmark !== undefined
@@ -52,6 +54,23 @@ Rectangle {
             maximumLineCount: 2
             elide: Text.ElideRight
             font.pointSize: Theme.smallPt
+        }
+        Button {
+            id: readBtn
+            visible: root.reader !== null && root.reader.available
+            Layout.topMargin: 10
+            text: qsTr("Read Along")
+            onClicked: root.readRequested()
+            Accessible.name: qsTr("Open the ebook and follow the audio")
+        }
+        Label {
+            visible: root.reader !== null && !root.reader.available && root.reader.status.length > 0
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            text: root.reader ? root.reader.status : ""
+            color: Theme.secondaryText
+            font.pointSize: Theme.smallPt
+            wrapMode: Text.Wrap
         }
         ThinProgress {
             Layout.fillWidth: true

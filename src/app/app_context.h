@@ -14,6 +14,7 @@
 #include "downloads/download_manager.h"
 #include "downloads_controller.h"
 #include "offline_backend.h"
+#include "reader/reader_controller.h"
 #include <QObject>
 #include <QSettings>
 
@@ -49,8 +50,9 @@ public:
     DownloadManager *downloadManager() const { return m_dlManager; }
     DownloadsController *downloads() const { return m_downloads; }
     PlayerController *player() const { return m_player; }
+    ReaderController *reader() const { return m_reader; }
 
-    // Context properties: session, library, player, downloads.
+    // Context properties: session, library, player, downloads, reader.
     void publish(QQmlContext *ctx);
     // Final sync and session close; call before the event loop ends.
     void shutdown();
@@ -58,6 +60,7 @@ public:
 private:
     void onSessionChanged();
     void setupMediaSession();
+    void setupReader(const AppOptions &o);
 
     AbsClient *m_client;
     QSettings *m_settings;
@@ -71,6 +74,7 @@ private:
     DownloadsController *m_downloads;
     OfflineBackend *m_backend;
     PlayerController *m_player;
+    ReaderController *m_reader;
     MediaSessionBridge *m_bridge = nullptr;
     bool m_wasLoggedIn = false;
 };

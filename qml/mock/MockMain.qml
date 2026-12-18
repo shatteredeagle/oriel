@@ -10,6 +10,7 @@ AppWindow {
     library: MockLibrary { id: lib; libraryId: win.session.currentLibraryId }
     session: MockSession {}
     downloads: MockDownloads { id: dl; library: lib }
+    reader: MockReader {}
     // Back to the demo state: used at start-up and by the render harness between scenes.
     function resetDemo() {
         closeMenus()
