@@ -4,7 +4,9 @@
 #include "abs_client.h"
 #include "library_model.h"
 #include <QAbstractListModel>
+#include <QHash>
 #include <QPointer>
+#include <QSet>
 
 namespace abp {
 
@@ -33,7 +35,9 @@ class LibraryCatalog : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString preferredLibraryId READ preferredLibraryId WRITE setPreferredLibraryId NOTIFY preferredChanged)
 public:
-    // `books` receives the items of the selected library (setBooks). Both pointers must outlive the catalog.
+    // Pseudo library id: the items of every book library, merged into one entry per title (shown when there are 2+).
+    static const QString AllLibrariesId;
+    // `books` receives the items of the selected library, or of all of them (setBooks). Both pointers must outlive the catalog.
     LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *parent = nullptr);
 
     LibraryListModel *libraries() { return &m_list; }
@@ -58,6 +62,8 @@ signals:
     void itemsLoaded(const QString &libraryId, int count);
 
 private:
+    void fetchCurrent();                 // one fetch per library in scope; results are merged as they arrive
+    void publish();
     void setLoading(bool l);
     void setError(const QString &e);
 
@@ -66,6 +72,9 @@ private:
     LibraryListModel m_list;
     QString m_current, m_preferred, m_error;
     bool m_loading = false;
+    QStringList m_real;                          // ids of the real book libraries (not the "all" entry)
+    QSet<QString> m_waiting;                     // libraries whose items are still in flight
+    QHash<QString, QVector<BookSummary>> m_got;  // libraries already received for this load
 };
 
 } // namespace abp

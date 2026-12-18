@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "library_catalog.h"
+#include "book_merge.h"
 
 namespace abp {
+
+const QString LibraryCatalog::AllLibrariesId = QStringLiteral("all");
 
 QVariant LibraryListModel::data(const QModelIndex &index, int role) const
 {
@@ -45,6 +48,11 @@ LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *
         for (const LibraryInfo &l : all)
             if (l.mediaType == QLatin1String("book"))
                 libs.push_back(l);
+        m_real.clear();
+        for (const LibraryInfo &l : libs)
+            m_real << l.id;
+        if (libs.size() > 1)             // with several libraries the default is the whole collection
+            libs.prepend({AllLibrariesId, tr("All libraries"), QStringLiteral("book")});
         m_list.setLibraries(libs);
         const QString before = m_current;
         if (m_list.indexOfId(m_current) < 0)
@@ -57,22 +65,48 @@ LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *
             m_books->setBooks({});
             return;
         }
-        m_client->fetchItems(m_current);
+        fetchCurrent();
     });
     connect(client, &AbsClient::itemsReady, this, [this](const QString &id, const QVector<BookSummary> &books) {
-        if (id != m_current)
+        if (!m_waiting.contains(id))
             return;                       // a slower response for a library we already left
-        m_books->setBooks(books);
+        m_waiting.remove(id);
+        m_got.insert(id, books);
+        publish();                        // partial results show as soon as a library arrives
+        if (!m_waiting.isEmpty())
+            return;
         setLoading(false);
         setError({});
-        emit itemsLoaded(id, books.size());
+        emit itemsLoaded(m_current, m_books ? m_books->totalCount() : 0);
     });
     connect(client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &err, bool) {
         if (m_loading && (op == QLatin1String("libraries") || op == QLatin1String("items"))) {
+            m_waiting.clear();
             setLoading(false);
             setError(err);
         }
     });
+}
+
+void LibraryCatalog::fetchCurrent()
+{
+    m_got.clear();
+    m_waiting.clear();
+    const QStringList ids = m_current == AllLibrariesId ? m_real : QStringList{m_current};
+    for (const QString &id : ids)
+        m_waiting.insert(id);
+    for (const QString &id : ids)
+        m_client->fetchItems(id);
+}
+
+// Libraries in server order, so the merge input (and with it the pairing) does not depend on which answered first.
+void LibraryCatalog::publish()
+{
+    QVector<BookSummary> all;
+    const QStringList ids = m_current == AllLibrariesId ? m_real : QStringList{m_current};
+    for (const QString &id : ids)
+        all += m_got.value(id);
+    m_books->setBooks(mergeEditions(all));
 }
 
 QString LibraryCatalog::currentLibraryName() const
@@ -123,7 +157,7 @@ void LibraryCatalog::reloadItems()
         return refresh();
     setLoading(true);
     setError({});
-    m_client->fetchItems(m_current);
+    fetchCurrent();
 }
 
 void LibraryCatalog::setLoading(bool l)

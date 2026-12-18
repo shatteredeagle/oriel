@@ -186,7 +186,6 @@ private slots:
         QVERIFY(!m.isEbookOnly("missing"));
         QVERIFY(m.hasEbook("e") && m.hasEbook("b"));       // ebook-only and audio+ebook both have one
         QVERIFY(!m.hasEbook("a") && !m.hasEbook("missing"));
-        QVERIFY(m.hasBothKinds());
         QVERIFY(m.roleNames().values().contains("hasEbook"));
         QVERIFY(m.data(m.index(m.indexOfBook("b")), LibraryModel::HasEbookRole).toBool());
         QCOMPARE(m.ebookFormat("e"), QStringLiteral("epub"));
@@ -283,19 +282,45 @@ private slots:
         QVERIFY(cat.loading());
         QTRY_COMPARE(loaded.count(), 1);
         QVERIFY(!cat.loading());
-        QCOMPARE(cat.libraries()->rowCount(), 2);                 // podcast library hidden
-        QCOMPARE(cat.currentLibraryId(), QString("lib"));
-        QCOMPARE(cat.currentLibraryName(), QString("Audiobooks"));
+        QCOMPARE(cat.libraries()->rowCount(), 3);                 // "All libraries" + 2 book libraries; podcasts hidden
+        QCOMPARE(cat.currentLibraryId(), LibraryCatalog::AllLibrariesId);
+        QCOMPARE(cat.currentLibraryName(), QString("All libraries"));
+        QCOMPARE(books.totalCount(), 69);                         // both libraries, merged (no title pairs here)
+        cat.selectLibrary("lib");
+        QCOMPARE(books.totalCount(), 0);
+        QTRY_COMPARE(loaded.count(), 2);
         QCOMPARE(books.totalCount(), 67);
         cat.selectLibrary("lib2");
         QCOMPARE(books.totalCount(), 0);                          // cleared while loading
-        QTRY_COMPARE(loaded.count(), 2);
-        QCOMPARE(cat.currentIndex(), 1);
+        QTRY_COMPARE(loaded.count(), 3);
+        QCOMPARE(cat.currentIndex(), 2);
         QCOMPARE(books.totalCount(), 2);
         QCOMPARE(cat.preferredLibraryId(), QString("lib2"));
         cat.selectLibrary("nope");                                // unknown id ignored
         QCOMPARE(cat.currentLibraryId(), QString("lib2"));
         QVERIFY(cat.libraries()->roleNames().values().contains("libraryId"));
+    }
+    void modelEbookCompanionAndFormatTokens()
+    {
+        BookSummary a = bk("a", "Emma", "Jane Austen", "", 100);
+        a.ebookFormat = "epub"; a.ebookItemId = "e"; a.ebookProgress = 0.25;
+        BookSummary plain = bk("p", "Plain", "Someone", "", 100);
+        BookSummary eo = bk("o", "Only", "Else", "", 0);
+        eo.hasAudio = false; eo.ebookFormat = "epub"; eo.ebookItemId = "o";
+        LibraryModel m;
+        m.setBooks({a, plain, eo});
+        QCOMPARE(m.ebookItemIdOf("a"), QString("e"));
+        QCOMPARE(m.ebookItemIdOf("p"), QString("p"));
+        QCOMPARE(m.ebookItemIdOf("unknown"), QString("unknown"));    // passes an ebook item id through
+        QVERIFY(m.roleNames().values().contains("ebookItemId") && m.roleNames().values().contains("ebookProgress"));
+        m.updateEbookProgress("e", 0.5);                             // keyed by the ebook item's id
+        QCOMPARE(m.data(m.index(m.indexOfBook("a")), LibraryModel::EbookProgressRole).toDouble(), 0.5);
+        m.setSearchText("format:ebook");
+        QCOMPARE(m.rowCount(), 2);
+        m.setSearchText("format:audio");
+        QCOMPARE(m.rowCount(), 2);
+        m.setSearchText("format:ebook emma");
+        QCOMPARE(m.rowCount(), 1);
     }
     void catalogHonoursPreferredAndReportsErrors()
     {

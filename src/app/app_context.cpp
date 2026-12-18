@@ -135,7 +135,9 @@ void AppContext::setupReader(const AppOptions &o)
         // Kept on disk first: if the server cannot be reached the position still survives and is uploaded later.
         m_pending->put({id, cfi, fraction, finished ? 1 : -1, QDateTime::currentMSecsSinceEpoch(), true});
         m_client->saveEbookProgress(id, cfi, fraction, finished ? 1 : -1);
-        if (m_library->isEbookOnly(id)) m_library->updateProgress(id, fraction, finished);   // audio items show audio progress
+        // ebook-only entries show reading progress as their progress; entries with audio keep it next to the audio's
+        if (m_library->isEbookOnly(id)) m_library->updateProgress(id, fraction, finished);
+        else m_library->updateEbookProgress(id, fraction);
     });
     connect(m_client, &AbsClient::ebookProgressDelivered, m_pending, &EbookPendingStore::markSynced);
     connect(m_client, &AbsClient::ebookPositionSuperseded, m_pending, [this](const QString &id) {

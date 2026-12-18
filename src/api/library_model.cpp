@@ -81,6 +81,8 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
     case HasAudioRole: return b.hasAudio;
     case EbookFormatRole: return b.ebookFormat;
     case HasEbookRole: return !b.ebookFormat.isEmpty();
+    case EbookProgressRole: return b.ebookProgress;
+    case EbookItemIdRole: return b.ebookItemId.isEmpty() ? b.bookId : b.ebookItemId;
     }
     return {};
 }
@@ -90,7 +92,8 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
     return {{BookIdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {NarratorRole, "narrator"},
             {SeriesRole, "series"}, {DurationSecRole, "durationSec"}, {CoverUrlRole, "coverUrl"},
             {ProgressRole, "progress"}, {IsFinishedRole, "isFinished"}, {AddedAtRole, "addedAt"},
-            {HasAudioRole, "hasAudio"}, {EbookFormatRole, "ebookFormat"}, {HasEbookRole, "hasEbook"}};
+            {HasAudioRole, "hasAudio"}, {EbookFormatRole, "ebookFormat"}, {HasEbookRole, "hasEbook"},
+            {EbookProgressRole, "ebookProgress"}, {EbookItemIdRole, "ebookItemId"}};
 }
 
 void LibraryModel::setBooks(const QVector<BookSummary> &books)
@@ -136,16 +139,25 @@ bool LibraryModel::hasEbook(const QString &bookId) const
     return false;
 }
 
-bool LibraryModel::hasBothKinds() const
+QString LibraryModel::ebookItemIdOf(const QString &bookId) const
 {
-    bool ebook = false, audio = false;
-    for (const BookSummary &b : m_all) {
-        ebook = ebook || !b.ebookFormat.isEmpty();
-        audio = audio || b.hasAudio;
-        if (ebook && audio)
-            return true;
+    for (const BookSummary &b : m_all)
+        if (b.bookId == bookId)
+            return b.ebookItemId.isEmpty() ? b.bookId : b.ebookItemId;
+    return bookId;
+}
+
+void LibraryModel::updateEbookProgress(const QString &ebookItemId, double progress)
+{
+    for (int i = 0; i < m_all.size(); ++i) {
+        if (m_all[i].ebookItemId.isEmpty() ? m_all[i].bookId != ebookItemId : m_all[i].ebookItemId != ebookItemId)
+            continue;
+        m_all[i].ebookProgress = std::clamp(progress, 0.0, 1.0);
+        const int row = m_view.indexOf(i);
+        if (row >= 0)
+            emit dataChanged(index(row), index(row), {EbookProgressRole});
+        return;
     }
-    return false;
 }
 
 bool LibraryModel::isEbookOnly(const QString &bookId) const
@@ -168,8 +180,8 @@ bool LibraryModel::accepts(const BookSummary &b) const
 {
     switch (m_filter) {
     case FilterAll: break;
-    case FilterInProgress: if (b.isFinished || b.progress <= 0) return false; break;
-    case FilterNotStarted: if (b.isFinished || b.progress > 0) return false; break;
+    case FilterInProgress: if (b.isFinished || (b.progress <= 0 && b.ebookProgress <= 0)) return false; break;
+    case FilterNotStarted: if (b.isFinished || b.progress > 0 || b.ebookProgress > 0) return false; break;
     case FilterFinished: if (!b.isFinished) return false; break;
     }
     if (!m_seriesFilter.isEmpty() && !seriesNames(b.series).contains(m_seriesFilter))
@@ -180,10 +192,18 @@ bool LibraryModel::accepts(const BookSummary &b) const
     if (q.isEmpty())
         return true;
     // every word must appear in title, author or series
-    for (const QString &w : q.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+    // "format:ebook" / "format:audio" narrow to entries that can be read / listened to
+    for (const QString &w : q.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (w.startsWith(QLatin1String("format:"), Qt::CaseInsensitive)) {
+            const QString f = w.mid(7).toLower();
+            if ((f == QLatin1String("ebook") || f == QLatin1String("ebooks")) && b.ebookFormat.isEmpty()) return false;
+            if (f == QLatin1String("audio") && !b.hasAudio) return false;
+            if (f == QLatin1String("ebook") || f == QLatin1String("ebooks") || f == QLatin1String("audio") || f.isEmpty()) continue;
+        }
         if (!b.title.contains(w, Qt::CaseInsensitive) && !b.author.contains(w, Qt::CaseInsensitive)
             && !b.series.contains(w, Qt::CaseInsensitive))
             return false;
+    }
     return true;
 }
 
