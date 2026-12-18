@@ -26,6 +26,12 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | QtKeychain | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
 | Libraries that Qt itself bundles or depends on (ICU, HarfBuzz, FreeType, libpng, PCRE2, zlib, double-conversion, md4c and others) | mixed permissive and LGPL; see Qt's list | Shipped with the Qt libraries | https://doc.qt.io/qt-6/licenses-used-in-qt.html |
 
+The EPUB reader (`src/reader`) adds **no third-party code or library**. EPUBs are zip files and Qt only offers
+its zip reader as private API, so `src/reader/inflate.cpp` is a small DEFLATE decoder written for Oriel from RFC 1951
+(the canonical-Huffman decoding idea is the one described in zlib's `contrib/puff`, no code was copied) and
+`src/reader/zip_reader.cpp` reads the zip directory. Both are MIT like the rest of Oriel. Book text is laid out with
+Qt's own rich text (`QTextDocument`); there is no web engine.
+
 Qt version these notes were checked against: **Qt 6.12.1** (the version the development builds use).
 Release builds state their exact Qt version in the release notes.
 

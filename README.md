@@ -27,6 +27,7 @@ The full list of unverified behaviour and known limits is in [docs/known-gaps.md
 - Keyboard shortcuts for playback and navigation (listed in Settings), OS media keys and now-playing info (MPRIS on Linux, Now Playing on macOS).
 - Sync listening progress to the server every 15 seconds and on pause, seek and quit, and resume where the server says you left off.
 - Download books for offline playback. This has only been tested against a mock file server, not a real Audiobookshelf server.
+- Read along (optional): with a [BookBridge](docs/ebook-reader.md) server configured in Settings, books that have an EPUB get an in-app reader that turns the page and highlights the sentence as the audiobook plays. Native Qt rich text, no web view. Untested with real audio on a device so far.
 - Portable mode: put a file named `oriel.portable` next to the executable and settings stay in `oriel-data/` beside it.
 
 Not in scope for now: managing the server (users, libraries, metadata editing), podcasts.
