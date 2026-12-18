@@ -14,11 +14,15 @@
 
 namespace abp {
 
+// An audio stretch with no map point for longer than this (seconds) is a gap: the reader holds its place there.
+constexpr double kGapSeconds = 20.0;
+
 struct TextPosition {
     enum Kind { Exact, BeforeStart, AfterEnd, Unavailable };
     int mapChapter = -1;     // index into the word map's chapters
     int spineIndex = -1;     // spine item of that chapter in the EPUB
     int offset = 0;          // document offset inside the chapter
+    int point = -1;          // index of the word map point this position comes from (-1 before the first)
     Kind kind = Unavailable;
     bool valid() const { return kind != Unavailable && spineIndex >= 0; }
 };
@@ -57,6 +61,10 @@ public:
     int mapChapterOfSpine(int spineIndex) const;     // -1 when the map does not cover it
 
     TextPosition locate(double sec);                 // audio seconds -> text
+    // True when sec lies in a gap of the map (no point for more than gapSeconds() after the last one, a later one exists).
+    bool inGap(double sec) const { return isValid() && m_map->inGap(sec, m_gapSeconds); }
+    double gapSeconds() const { return m_gapSeconds; }
+    void setGapSeconds(double s) { m_gapSeconds = s; }
     // Text -> audio seconds; -1 when the chapter is not covered by the map.
     double secondsFor(int spineIndex, int offset);
     // First audio second of a spine chapter (its first point), -1 when not covered.
@@ -71,6 +79,7 @@ private:
     QVector<int> m_spine;
     QHash<int, std::shared_ptr<AlignmentTable>> m_tables;
     int m_dropped = 0;
+    double m_gapSeconds = kGapSeconds;
 };
 
 } // namespace abp

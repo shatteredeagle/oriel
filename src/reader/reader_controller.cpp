@@ -41,6 +41,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_theme = (th == QLatin1String("light") || th == QLatin1String("dark") || th == QLatin1String("sepia")) ? th : QStringLiteral("auto");
     m_highlight = m_settings->value(QStringLiteral("reader/highlight"), true).toBool();
 
+    connect(this, &ReaderController::followingChanged, this, &ReaderController::updateGapState);
     m_tts = new TtsReader(this, m_settings, std::unique_ptr<TtsEngine>(o.ttsEngine));   // BEGIN/END tts: one line, the rest is in tts_reader.cpp
 
     connect(m_client, &BookBridgeClient::manifestReady, this, [this] {
@@ -184,6 +185,10 @@ void ReaderController::reset()
     m_sentenceRange = {};
     m_spokenRange = {};
     m_audioPos = {};
+    m_gapNow = false;
+    m_guardAfterGap = false;
+    m_pendingBack = {};
+    updateGapState();
     m_toc.clear();
     resetFeatures();
     m_following = true;
@@ -302,6 +307,9 @@ void ReaderController::finishOpen()
     if (spine < 0) { setStatus(tr("This book has no readable chapters."), false); return; }
     m_following = true;
     m_open = true;
+    m_gapNow = m_audioSec >= 0 && m_align->inGap(m_audioSec);
+    m_guardAfterGap = false;
+    m_pendingBack = {};
     showChapter(spine, spine == m_curSpine && m_audioPos.spineIndex != spine ? 0 : anchor);
     emit followingChanged();
     emit openChanged();
@@ -313,6 +321,7 @@ void ReaderController::closeReader()
     if (m_ebookOnly) flushProgress();
     m_open = false;
     m_wantOpen = false;
+    updateGapState();
     if (!m_ebookOnly) m_client->syncNow(m_absId);
     emit openChanged();
     // Plain reading of the book that is playing: Read Along (word map) was dropped to open it, so restore it.
@@ -605,10 +614,58 @@ void ReaderController::onAudioPosition(double sec)
     applyAudio(false);
 }
 
+// Drift guard: how far behind the held position (characters, same chapter) a point after a gap may be and still count as
+// in-flow. Further back, it is believed only when the next point agrees (one stray alignment point must not yank the page).
+static constexpr int kBackToleranceChars = 200;
+
+void ReaderController::updateGapState()
+{
+    const bool shown = m_gapNow && m_following && m_open && m_align;
+    if (shown == m_inGapShown) return;
+    m_inGapShown = shown;
+    emit audioInGapChanged();
+}
+
+// True when np may replace the held position. Only called for the first points after a gap.
+bool ReaderController::acceptAfterGap(const TextPosition &np)
+{
+    const TextPosition &held = m_audioPos;
+    const bool behind = np.spineIndex < held.spineIndex
+        || (np.spineIndex == held.spineIndex && np.offset < held.offset - kBackToleranceChars);
+    if (!behind) { m_guardAfterGap = false; m_pendingBack = {}; return true; }   // forward (any distance) or close: take it
+    const TextPosition &p = m_pendingBack;
+    if (p.valid() && np.point != p.point && np.spineIndex == p.spineIndex && qAbs(np.offset - p.offset) <= kBackToleranceChars) {
+        m_guardAfterGap = false;       // two different points agree: the text really is further back
+        m_pendingBack = {};
+        return true;
+    }
+    if (!p.valid() || np.point != p.point) m_pendingBack = np;   // a new candidate replaces a disagreeing one
+    return false;
+}
+
 void ReaderController::applyAudio(bool force)
 {
     if (!m_open || !m_align || m_audioSec < 0) return;
-    m_audioPos = m_align->locate(m_audioSec);
+    const bool gap = m_align->inGap(m_audioSec);
+    const bool gapEnded = m_gapNow && !gap;
+    m_gapNow = gap;
+    updateGapState();
+    if (gap && m_audioPos.valid()) {      // hold: no page turn, no highlight advance, no extrapolation, never backwards
+        if (force) {
+            if (m_audioPos.spineIndex != m_curSpine) showChapter(m_audioPos.spineIndex, m_audioPos.offset);
+            else setPage(m_pager.pageForOffset(m_audioPos.offset), false);
+        }
+        updateHighlight();
+        return;
+    }
+    if (gapEnded) m_guardAfterGap = true;
+    const TextPosition np = m_align->locate(m_audioSec);
+    if (force) { m_guardAfterGap = false; m_pendingBack = {}; }
+    else if (m_guardAfterGap && np.valid() && m_audioPos.valid() && !acceptAfterGap(np)) {
+        updateHighlight();                // outlier: keep the held position
+        return;
+    }
+    m_audioPos = np;
     if (m_audioPos.valid()) {
         if (m_following || force) {
             if (m_audioPos.spineIndex != m_curSpine) showChapter(m_audioPos.spineIndex, m_audioPos.offset);

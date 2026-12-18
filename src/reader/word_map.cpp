@@ -54,6 +54,13 @@ int WordMap::pointForSeconds(double sec) const
     return int(it - m_secs.begin()) - 1;
 }
 
+bool WordMap::inGap(double sec, double margin) const
+{
+    const int i = pointForSeconds(sec);
+    if (i < 0 || i >= m_secs.size() - 1) return false;
+    return sec > m_secs[i] + margin;       // the next point is after sec by construction of pointForSeconds
+}
+
 void WordMap::chapterRange(int chapter, int *first, int *last) const
 {
     auto lo = std::lower_bound(m_chapter.begin(), m_chapter.end(), chapter);

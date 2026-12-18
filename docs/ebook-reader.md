@@ -136,6 +136,22 @@ supported). Checked against a real 12.7 hour book (107 237 points, `align_method
 `status` is not `ready`. Disk cache: the body and ETag are kept per book; the server answers 304 while the map is current,
 so the cached copy always matches `map_version`.
 
+### Gaps and the drift guard
+
+A real map has stretches with no points at all (45 to 223 s in the 12.7 h test book; one hour of it has eight): the audio
+there is not 1:1 with the text (narrator's notes, music, text the map could not align). `Alignment::inGap(sec)` reports
+a gap when the previous point is more than `kGapSeconds` (20 s) behind and a later point exists. Before the first point
+and after the last one there is no gap (the end is `AfterEnd`, after 5 s).
+
+- **Hold.** In follow mode, inside a gap the reader keeps the last position: no page turn, no highlight advance, no
+  extrapolation, never backwards. `ReaderController.audioInGap` is true while that holds (and only in follow mode with a
+  map), so the UI can say so. "Jump to audio" in a gap goes to the held position.
+- **Drift guard.** The first point after a gap is checked against the held position. Forward of it (any distance, also
+  into another chapter) is taken at once, as one page change (one chapter change when it crosses chapters). Behind it by
+  more than `kBackToleranceChars` (200 characters, or an earlier chapter) it is held back until a second, different point
+  agrees with it (within the same tolerance); a single bad point cannot pull the reader backwards. Outside this
+  situation (no gap just ended) nothing is guarded: a seek back inside the flow follows at once.
+
 ## How it fits together (`src/reader`, target `abp_reader`)
 
 | Piece | Job |
@@ -158,6 +174,8 @@ changes.
 - `tests/reader`: zip and deflate against Qt's zlib output, EPUB parsing, DOM-to-document offsets, pagination, sentence
   splitting on dialogue-heavy text, word-map parsing and edge cases, alignment, the client against a local mock server (202
   retry, 409, 304, auth headers), and the controller (follow, manual turns, play from here, highlight, themes).
+  `tst_gap.cpp` builds a map with two gaps from the fixture and tests detection boundaries, hold, jump after a gap,
+  outlier rejection and the `audioInGap` signals.
   Fixture book: `fixtures/tiny.epub` and `fixtures/tiny-wordmap.json`, generated with original text by
   `fixtures/make_epub.py`.
 - `tests/api` (`tst_pending`, `tst_extras`), `tests/downloads`, `tests/e2e` (`offlineEbookReading`): positions on disk, the newer-position rule, ebook download and local open with the server down.
@@ -169,6 +187,10 @@ changes.
   in 250 ms ticks; timing) and prints the sentence at several timestamps. No book is stored in the repository.
 
 ## Limits
+
+- Gaps: the hold is by time (20 s), not by content; a map gap shorter than that still freezes the highlight on the last
+  point as before. After a gap, a seek far back is believed only once a second point agrees, so with the audio paused the
+  reader waits until it plays on. Not tried with real audio, only with a gappy map built in `tests/reader/tst_gap.cpp`.
 
 - Highlight accuracy was checked by offsets and by reading the sentence text at sampled times, **not by listening**. The map
   quality is whatever BookBridge's aligner produced (`quality_score`).

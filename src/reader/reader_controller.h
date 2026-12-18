@@ -52,6 +52,8 @@ class ReaderController : public QObject {
     Q_PROPERTY(int page READ page NOTIFY pageChanged)                        // 0-based, within the chapter
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pageChanged)
     Q_PROPERTY(bool following READ following NOTIFY followingChanged)
+    // Follow mode, and the audio is in a stretch the word map has no points for (> kGapSeconds): the reader holds its place.
+    Q_PROPERTY(bool audioInGap READ audioInGap NOTIFY audioInGapChanged)
     Q_PROPERTY(bool canPlayFromHere READ canPlayFromHere NOTIFY pageChanged)
     Q_PROPERTY(bool highlight READ highlight WRITE setHighlight NOTIFY displayChanged)
     Q_PROPERTY(double fontSize READ fontSize WRITE setFontSize NOTIFY displayChanged)   // points, 8..40
@@ -125,6 +127,7 @@ public:
     int page() const { return m_page; }
     int pageCount() const { return m_pager.pageCount(); }
     bool following() const { return m_following; }
+    bool audioInGap() const { return m_inGapShown; }
     bool canPlayFromHere() const;
     Q_INVOKABLE void openReader();     // downloads the EPUB when needed, then shows the page of the audio position
     Q_INVOKABLE void closeReader();    // pokes BookBridge sync-now
@@ -243,6 +246,7 @@ signals:
     void chapterChanged();
     void pageChanged();
     void followingChanged();
+    void audioInGapChanged();
     void displayChanged();
     void revisionChanged();
     void seekRequested(double sec);
@@ -275,6 +279,8 @@ private:
     void relayout();
     void userMoved();
     void applyAudio(bool force);
+    void updateGapState();
+    bool acceptAfterGap(const TextPosition &np);
     void finishOpen();
     bool audioOnCurrentPage() const;
     void bump();
@@ -344,7 +350,11 @@ private:
     QVector<int> m_bookmarkOffsets;      // offsets of this chapter's bookmarks
 
     double m_audioSec = -1;
-    TextPosition m_audioPos;
+    TextPosition m_audioPos;                // the position the reader shows; held, not extrapolated, inside a gap
+    bool m_gapNow = false;                  // the audio is in a map gap (regardless of follow mode)
+    bool m_inGapShown = false;              // audioInGap: gap and follow mode and a map
+    bool m_guardAfterGap = false;           // a gap just ended: the first point(s) are checked against the held position
+    TextPosition m_pendingBack;             // a point behind the held position, waiting for a second one to agree
     TextRange m_sentenceRange;
     TextRange m_spokenRange;                // sentence being read aloud by TtsReader (wins over the audio's)
     TtsReader *m_tts = nullptr;

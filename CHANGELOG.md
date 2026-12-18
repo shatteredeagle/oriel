@@ -14,6 +14,7 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 
 ### Added
 
+- Read Along holds its place in gaps. Where the word map has no points for more than 20 s (the audiobook is not 1:1 with the text) the page and highlight stay put instead of freezing and then jumping, and `ReaderController.audioInGap` tells the UI. After a gap, a jump forward is one page change; a point far behind the held place is believed only when a second point agrees.
 - One library entry per title. An audiobook and the ebook-only item of the same title (same normalized title and primary author, usually in a separate Ebooks library) show as one entry with headphones and book glyphs, Listen / Read / Read Along in the menu, and "Listened 40% · Read 12%" as status. The library switcher gains "All libraries" (the default with two or more libraries). Type `format:ebook` or `format:audio` in the search box to see one format only. Ebook downloads, reading and progress use the ebook item's id.
 - Listen to any ebook: a Listen button in the reader (plain ebooks only) reads the book aloud with the system speech engine (Qt TextToSpeech, optional at build time: `ABP_TTS`). It speaks sentence by sentence from the top of the page, highlights the sentence, turns pages and chapters, pauses and resumes with Space, and offers speed, voice and "stop at the end of the chapter". Turning a page by hand stops it.
 - Native Qt 6 / QML desktop client for Audiobookshelf servers (unofficial, MIT).

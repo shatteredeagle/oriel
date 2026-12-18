@@ -35,6 +35,9 @@ public:
 
     // Index of the last point with time <= sec; -1 when sec is before the first point (or the map is empty).
     int pointForSeconds(double sec) const;
+    // True when no point lies within `margin` seconds before sec although a later point exists: the audio is not 1:1
+    // with the text here (narration the book does not contain). False before the first point and after the last.
+    bool inGap(double sec, double margin) const;
     // Half-open point range [first, last) of a map chapter (empty when it has no points).
     void chapterRange(int chapter, int *first, int *last) const;
     // Map chapter that contains the audio position; before the first point it is the first chapter, after the last the last.

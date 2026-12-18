@@ -85,6 +85,7 @@ TextPosition Alignment::locate(double sec)
     const AlignmentTable *t = table(p.mapChapter);
     if (!t || t->isEmpty()) return p;
     p.offset = t->offsetAt(sec);
+    p.point = pt;
     const bool pastEnd = pt == m_map->pointCount() - 1 && sec > t->lastSeconds() + 5;   // credits after the last word
     p.kind = pt < 0 ? TextPosition::BeforeStart : pastEnd ? TextPosition::AfterEnd : TextPosition::Exact;
     return p;

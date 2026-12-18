@@ -3,7 +3,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Test Quick QuickControls2)
 enable_testing()
 
-foreach(t epub layout alignment controller real ui_page ebook ebook_live features tts)
+foreach(t epub layout alignment controller real ui_page ebook ebook_live features tts gap)
     add_executable(tst_reader_${t} tst_${t}.cpp)
     set_target_properties(tst_reader_${t} PROPERTIES AUTOMOC ON)
     target_link_libraries(tst_reader_${t} PRIVATE abp_reader Qt6::Test Qt6::Quick Qt6::QuickControls2)
