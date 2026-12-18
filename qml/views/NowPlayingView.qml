@@ -55,14 +55,6 @@ Rectangle {
             elide: Text.ElideRight
             font.pointSize: Theme.smallPt
         }
-        Button {
-            id: readBtn
-            visible: root.reader !== null && root.reader.available
-            Layout.topMargin: 10
-            text: qsTr("Read Along")
-            onClicked: root.readRequested()
-            Accessible.name: qsTr("Open the ebook and follow the audio")
-        }
         Label {
             visible: root.reader !== null && !root.reader.available && root.reader.status.length > 0
             Layout.fillWidth: true

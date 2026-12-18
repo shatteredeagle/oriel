@@ -4,10 +4,12 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "Fmt.js" as Fmt
 
-// Speed, sleep timer, volume, chapter menu.
+// Speed, sleep timer, read along, volume, chapter menu.
 RowLayout {
     id: root
     property QtObject player
+    property QtObject reader              // ReaderController or null
+    signal readRequested()
     property int sleepDefault: 30         // minutes, 0 = end of chapter
     property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     spacing: 2
@@ -82,6 +84,15 @@ RowLayout {
                 onTriggered: root.player.cancelSleep()
             }
         }
+    }
+    GlyphButton {
+        id: readBtn
+        visible: root.reader !== null && root.reader.available
+        glyph: "readalong"; glyphSize: 18
+        tip: qsTr("Read Along")
+        Accessible.description: qsTr("Open the ebook and follow the audio")
+        ToolTip.text: qsTr("Read Along: open the ebook and follow the audio")
+        onClicked: root.readRequested()
     }
     GlyphButton {
         id: volumeBtn

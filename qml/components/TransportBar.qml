@@ -7,12 +7,14 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     property QtObject player
+    property QtObject reader
     property int skipBack: 30
     property int skipForward: 30
     property int sleepDefault: 30
     property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     readonly property bool compact: width < 760
     signal openNowPlaying()
+    signal readRequested()
     // The layout in use shows one of the two TransportExtras; the volume popup belongs to it.
     readonly property var extras: compact ? narrowExtras : wideExtras
     function openVolume() { extras.volumePopup.open() }
@@ -43,7 +45,7 @@ Rectangle {
             TransportControls { Layout.alignment: Qt.AlignHCenter; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
             Scrubber { Layout.fillWidth: true; Layout.maximumWidth: 720; Layout.alignment: Qt.AlignHCenter; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
         }
-        TransportExtras { id: wideExtras; Layout.preferredWidth: implicitWidth; player: root.player; sleepDefault: root.sleepDefault; rates: root.rates }
+        TransportExtras { id: wideExtras; Layout.preferredWidth: implicitWidth; player: root.player; reader: root.reader; onReadRequested: root.readRequested(); sleepDefault: root.sleepDefault; rates: root.rates }
     }
 
     ColumnLayout {
@@ -64,7 +66,7 @@ Rectangle {
             Layout.fillWidth: true
             TransportControls { player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
             Item { Layout.fillWidth: true }
-            TransportExtras { id: narrowExtras; player: root.player; sleepDefault: root.sleepDefault; rates: root.rates }
+            TransportExtras { id: narrowExtras; player: root.player; reader: root.reader; onReadRequested: root.readRequested(); sleepDefault: root.sleepDefault; rates: root.rates }
         }
     }
 }

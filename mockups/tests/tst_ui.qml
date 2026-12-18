@@ -553,7 +553,7 @@ TestCase {
     // ---- ebook reader (mock reader: pages are canned, the logic under test is the UI's)
     function findButton(root, text) {
         var r = null
-        walk(root, function (it) { if (!r && it.text === text && it.clicked !== undefined && it.visible) r = it })
+        walk(root, function (it) { if (!r && (it.text === text || it.tip === text) && it.clicked !== undefined && it.visible) r = it })
         return r
     }
 

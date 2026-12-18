@@ -413,7 +413,9 @@ ApplicationWindow {
             skipForward: prefs.skipForward
             sleepDefault: prefs.sleepMinutes
             rates: prefs.rates
+            reader: win.reader
             onOpenNowPlaying: win.toggleNowPlaying()
+            onReadRequested: win.page = "reader"
         }
     }
 
