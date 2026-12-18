@@ -13,7 +13,7 @@ class ChapterBuilder {
 public:
     ChapterBuilder(const EpubBook &b, int spine, const RenderOptions &o, ChapterDocument &out)
         : m_book(b), m_spine(spine), m_opt(o), m_out(out), m_cursor(out.m_doc.get()),
-          m_em(QFontMetricsF(o.font).height()) {}
+          m_px(o.font.pixelSize() > 0 ? o.font.pixelSize() : qMax(6.0, o.font.pointSizeF() * 96 / 72)), m_em(m_px) {}
 
     struct Fmt {
         bool bold = false, italic = false, underline = false, smallCaps = false, pre = false, mono = false;
@@ -160,7 +160,7 @@ private:
         font.setUnderline(f.underline);
         if (f.smallCaps) font.setCapitalization(QFont::SmallCaps);
         if (f.mono) font.setFamilies({QStringLiteral("monospace")});
-        font.setPointSizeF(m_opt.font.pointSizeF() * f.scale);
+        font.setPixelSize(qMax(6, qRound(m_px * f.scale)));
         cf.setFont(font);
         if (f.vertical == 1) cf.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
         if (f.vertical == -1) cf.setVerticalAlignment(QTextCharFormat::AlignSubScript);
@@ -284,6 +284,7 @@ private:
     RenderOptions m_opt;
     ChapterDocument &m_out;
     QTextCursor m_cursor;
+    double m_px;
     double m_em;
     StyleSheet m_sheet;
     QVector<int> m_path;

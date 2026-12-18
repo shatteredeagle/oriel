@@ -14,6 +14,9 @@ add_library(abp_reader STATIC
     alignment.h alignment.cpp
     bookbridge_client.h bookbridge_client.cpp
     paginator.h paginator.cpp
+    chapter_fallback.h chapter_fallback.cpp
+    reader_controller.h reader_controller.cpp
+    reader_image_provider.h
     sentence_index.h sentence_index.cpp
 )
 set_target_properties(abp_reader PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)

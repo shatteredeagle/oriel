@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: MIT
+#include "reader_controller.h"
+#include <QAbstractTextDocumentLayout>
+#include <QDateTime>
+#include <QDir>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QStandardPaths>
+#include <QTextCursor>
+#include <QTimer>
+#include <climits>
+
+namespace abp {
+namespace {
+constexpr int kLastPage = -2;
+constexpr qint64 kManifestTtlMs = 10 * 60 * 1000;
+const char *kAccountPrefix = "bookbridge:";
+
+struct Colors { QColor page, text, mark; };
+Colors colorsFor(const QString &theme, bool systemDark)
+{
+    const QString t = theme == QLatin1String("auto") ? (systemDark ? QStringLiteral("dark") : QStringLiteral("light")) : theme;
+    if (t == QLatin1String("dark")) return {QColor("#1d1e20"), QColor("#d9d9d6"), QColor("#5b5120")};
+    if (t == QLatin1String("sepia")) return {QColor("#f3ead7"), QColor("#4a3b2a"), QColor("#e6cf86")};
+    return {QColor("#fdfdfc"), QColor("#1c1c1c"), QColor("#ffe98a")};
+}
+} // namespace
+
+ReaderController::ReaderController(QObject *parent) : ReaderController(Options(), parent) {}
+
+ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(parent)
+{
+    m_settings = o.settings ? o.settings : new QSettings(this);
+    m_store = o.tokenStore ? o.tokenStore : new KeychainTokenStore(this);
+    m_client = new BookBridgeClient(this, o.nam);
+    m_client->setCacheDir(o.cacheDir.isEmpty() ? QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("reader")) : o.cacheDir);
+    m_fontPt = qBound(8.0, m_settings->value(QStringLiteral("reader/fontPt"), 13.0).toDouble(), 40.0);
+    m_family = m_settings->value(QStringLiteral("reader/family"), QStringLiteral("serif")).toString() == QLatin1String("sans") ? QStringLiteral("sans") : QStringLiteral("serif");
+    const QString th = m_settings->value(QStringLiteral("reader/theme"), QStringLiteral("auto")).toString();
+    m_theme = (th == QLatin1String("light") || th == QLatin1String("dark") || th == QLatin1String("sepia")) ? th : QStringLiteral("auto");
+    m_highlight = m_settings->value(QStringLiteral("reader/highlight"), true).toBool();
+
+    connect(m_client, &BookBridgeClient::manifestReady, this, [this] {
+        m_manifestAt = QDateTime::currentMSecsSinceEpoch();
+        if (!m_testing.isEmpty()) {
+            m_connection = tr("Connected. %n book(s) have an ebook.", nullptr, m_client->bookCount());
+            m_testing.clear();
+            emit connectionStatusChanged();
+        }
+        if (m_probing) {
+            m_probing = false;
+            if (m_client->hasBook(m_absId)) { setStatus(tr("Preparing the text alignment…"), true); m_client->fetchWordMap(m_absId); }
+            else setStatus({}, false);
+        }
+    });
+    connect(m_client, &BookBridgeClient::wordMapPending, this, [this](const QString &id, int) { if (id == m_absId) setStatus(tr("The server is aligning this book. Trying again shortly…"), true); });
+    connect(m_client, &BookBridgeClient::wordMapReady, this, &ReaderController::onWordMap);
+    connect(m_client, &BookBridgeClient::epubReady, this, &ReaderController::onEpub);
+    connect(m_client, &BookBridgeClient::noEbook, this, [this](const QString &id) { if (id == m_absId) { setStatus({}, false); setAvailable(false); } });
+    connect(m_client, &BookBridgeClient::failed, this, [this](const QString &op, const QString &id, const QString &err, bool auth) {
+        if (!m_testing.isEmpty() && op == QLatin1String("manifest")) {
+            m_connection = auth ? tr("The server rejected the user name or password.") : err;
+            m_testing.clear();
+            emit connectionStatusChanged();
+        }
+        if (op == QLatin1String("manifest") && m_probing) { m_probing = false; setStatus(auth ? tr("Ebook sync: the server rejected the user name or password.") : tr("Ebook sync: %1").arg(err), false); }
+        if ((op == QLatin1String("wordmap") || op == QLatin1String("epub")) && id == m_absId) { m_wantOpen = false; setStatus(tr("Ebook sync: %1").arg(err), false); }
+    });
+    m_relayout.setSingleShot(true);
+    m_relayout.setInterval(80);
+    connect(&m_relayout, &QTimer::timeout, this, &ReaderController::relayout);
+    loadServerSettings();
+}
+
+ReaderController::~ReaderController() = default;
+
+// ------------------------------------------------------------------ server settings
+
+void ReaderController::loadServerSettings()
+{
+    m_url = m_settings->value(QStringLiteral("bookbridge/url")).toString();
+    m_user = m_settings->value(QStringLiteral("bookbridge/user")).toString();
+    if (m_url.isEmpty() || m_user.isEmpty()) return;
+    const QString user = m_user;
+    m_store->read(QString::fromLatin1(kAccountPrefix) + user, [this, user](const QString &pw, const QString &) {
+        if (user == m_user && !pw.isEmpty()) applyConfig(pw);
+    });
+}
+
+void ReaderController::applyConfig(const QString &password)
+{
+    m_client->configure(QUrl(m_url), m_user, password);
+    m_manifestAt = 0;
+    emit serverChanged();
+    if (!m_absId.isEmpty() && !m_available && !m_probing) startProbe();
+}
+
+void ReaderController::saveServer(const QString &url, const QString &user, const QString &password)
+{
+    const QString u = url.trimmed(), name = user.trimmed();
+    if (u.isEmpty() || name.isEmpty()) { clearServer(); return; }
+    m_url = u;
+    m_user = name;
+    m_settings->setValue(QStringLiteral("bookbridge/url"), m_url);
+    m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
+    m_connection.clear();
+    emit connectionStatusChanged();
+    const QString account = QString::fromLatin1(kAccountPrefix) + name;
+    if (!password.isEmpty()) {
+        m_store->write(account, password, [](const QString &) {});
+        applyConfig(password);
+    } else {   // keep the stored password
+        m_store->read(account, [this, name](const QString &pw, const QString &) { if (name == m_user && !pw.isEmpty()) applyConfig(pw); });
+    }
+}
+
+void ReaderController::clearServer()
+{
+    if (!m_user.isEmpty()) m_store->remove(QString::fromLatin1(kAccountPrefix) + m_user, [](const QString &) {});
+    m_settings->remove(QStringLiteral("bookbridge/url"));
+    m_settings->remove(QStringLiteral("bookbridge/user"));
+    m_url.clear();
+    m_user.clear();
+    m_connection.clear();
+    m_client->configure(QUrl(), QString(), QString());
+    reset();
+    emit serverChanged();
+    emit connectionStatusChanged();
+}
+
+void ReaderController::testConnection()
+{
+    if (!configured()) { m_connection = tr("Enter the server address, user name and password first."); emit connectionStatusChanged(); return; }
+    m_testing = QStringLiteral("1");
+    m_connection = tr("Connecting…");
+    emit connectionStatusChanged();
+    m_client->fetchManifest();
+}
+
+// ------------------------------------------------------------------ book availability
+
+void ReaderController::setStatus(const QString &text, bool busy)
+{
+    if (text == m_status && busy == m_busy) return;
+    m_status = text;
+    m_busy = busy;
+    emit statusChanged();
+}
+
+void ReaderController::setAvailable(bool a)
+{
+    if (a == m_available) return;
+    m_available = a;
+    emit availableChanged();
+}
+
+void ReaderController::reset()
+{
+    if (m_open) { m_open = false; emit openChanged(); }
+    m_wantOpen = false;
+    m_probing = false;
+    m_absId.clear();
+    m_book.reset();
+    m_wordMap.reset();
+    m_align.reset();
+    m_cur.reset();
+    m_lru.clear();
+    m_curSpine = -1;
+    m_page = 0;
+    m_sentences = SentenceIndex();
+    m_sentenceRange = {};
+    m_audioPos = {};
+    m_toc.clear();
+    m_following = true;
+    setAvailable(false);
+    setStatus({}, false);
+    emit chapterChanged();
+    emit pageChanged();
+    emit followingChanged();
+    bump();
+}
+
+void ReaderController::probe(const QString &absId)
+{
+    if (absId == m_absId && !absId.isEmpty()) return;
+    reset();
+    m_absId = absId;
+    if (absId.isEmpty() || !configured()) return;
+    startProbe();
+}
+
+void ReaderController::startProbe()
+{
+    if (m_absId.isEmpty() || !configured()) return;
+    m_probing = true;
+    setStatus(tr("Checking for an ebook…"), true);
+    if (QDateTime::currentMSecsSinceEpoch() - m_manifestAt < kManifestTtlMs && m_manifestAt > 0) {
+        m_probing = false;
+        if (m_client->hasBook(m_absId)) { setStatus(tr("Preparing the text alignment…"), true); m_client->fetchWordMap(m_absId); }
+        else setStatus({}, false);
+        return;
+    }
+    m_client->fetchManifest();
+}
+
+void ReaderController::onWordMap(const QString &absId, const QByteArray &json)
+{
+    if (absId != m_absId) return;
+    QString err;
+    auto map = std::make_shared<WordMap>(WordMap::parse(json, &err));
+    if (!map->isValid()) { setStatus(tr("Ebook sync: %1").arg(err), false); return; }
+    m_wordMap = map;
+    setStatus({}, false);
+    setAvailable(true);
+    if (m_wantOpen) openReader();
+}
+
+void ReaderController::setAudioChapters(const QVector<AudioChapter> &chapters)
+{
+    m_audioChapters = chapters;
+    m_fallback = ChapterFallback(m_audioChapters, m_book.get());
+}
+
+// ------------------------------------------------------------------ opening
+
+void ReaderController::openReader()
+{
+    if (!m_available || m_absId.isEmpty()) return;
+    m_wantOpen = true;
+    if (m_book) { finishOpen(); return; }
+    setStatus(tr("Downloading the book…"), true);
+    m_client->fetchEpub(m_absId);
+}
+
+void ReaderController::onEpub(const QString &absId, const QByteArray &epub)
+{
+    if (absId != m_absId || !m_wordMap) return;
+    QString err;
+    auto book = EpubBook::open(epub, &err);
+    if (!book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(err), false); return; }
+    m_book = std::move(book);
+    m_align = std::make_unique<Alignment>(m_wordMap, m_book.get(), [this](int spine) { return docFor(spine); });
+    m_fallback = ChapterFallback(m_audioChapters, m_book.get());
+    buildToc();
+    setStatus({}, false);
+    if (m_wantOpen) finishOpen();
+}
+
+void ReaderController::finishOpen()
+{
+    int spine = -1, anchor = 0;
+    if (m_audioSec >= 0) {
+        m_audioPos = m_align->locate(m_audioSec);
+        if (m_audioPos.valid()) { spine = m_audioPos.spineIndex; anchor = m_audioPos.offset; }
+        else if (int fb = m_fallback.spineForSeconds(m_audioSec); fb >= 0) spine = fb;
+    }
+    if (spine < 0) spine = m_curSpine >= 0 ? m_curSpine : adjacentSpine(-1, 1);
+    if (spine < 0) { setStatus(tr("This book has no readable chapters."), false); return; }
+    m_following = true;
+    m_open = true;
+    showChapter(spine, spine == m_curSpine && m_audioPos.spineIndex != spine ? 0 : anchor);
+    emit followingChanged();
+    emit openChanged();
+}
+
+void ReaderController::closeReader()
+{
+    if (!m_open && !m_wantOpen) return;
+    m_open = false;
+    m_wantOpen = false;
+    m_client->syncNow(m_absId);
+    emit openChanged();
+}
+
+// ------------------------------------------------------------------ layout and navigation
+
+QFont ReaderController::baseFont() const
+{
+    QFont f = QGuiApplication::font();
+    if (m_family == QLatin1String("serif")) {
+        f.setFamilies({QStringLiteral("Charter"), QStringLiteral("Iowan Old Style"), QStringLiteral("Georgia"), QStringLiteral("Noto Serif"),
+                       QStringLiteral("DejaVu Serif"), QStringLiteral("Times New Roman")});
+        f.setStyleHint(QFont::Serif);
+    }
+    f.setBold(false);
+    f.setItalic(false);
+    f.setPixelSize(qRound(m_fontPt * 96.0 / 72.0));
+    return f;
+}
+
+RenderOptions ReaderController::renderOptions() const
+{
+    RenderOptions o;
+    o.font = baseFont();
+    o.viewport = textSize();
+    return o;
+}
+
+const ChapterDocument *ReaderController::docFor(int spine)
+{
+    if (!m_book) return nullptr;
+    if (spine == m_curSpine && m_cur) return m_cur.get();
+    for (const auto &d : m_lru)
+        if (d->spineIndex() == spine) return d.get();
+    std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*m_book, spine, renderOptions());
+    m_lru.prepend(d);
+    while (m_lru.size() > 3) m_lru.removeLast();
+    return d.get();
+}
+
+bool ReaderController::showChapter(int spine, int anchor)
+{
+    if (!m_book || spine < 0 || spine >= m_book->spine().size()) return false;
+    std::shared_ptr<ChapterDocument> doc;
+    for (int i = 0; i < m_lru.size(); ++i)
+        if (m_lru[i]->spineIndex() == spine) { doc = m_lru.takeAt(i); break; }
+    if (!doc) doc = ChapterDocument::build(*m_book, spine, renderOptions());
+    if (m_cur && m_curSpine != spine) { m_lru.prepend(m_cur); while (m_lru.size() > 3) m_lru.removeLast(); }
+    m_cur = doc;
+    m_curSpine = spine;
+    m_pager.layout(m_cur->document(), textSize());
+    m_sentences = SentenceIndex::build(m_cur->plainText());
+    m_sentenceRange = {};
+    emit chapterChanged();
+    m_page = anchor == kLastPage ? m_pager.pageCount() - 1 : m_pager.pageForOffset(qMax(0, anchor));
+    emit pageChanged();
+    updateHighlight();
+    bump();
+    return true;
+}
+
+int ReaderController::adjacentSpine(int from, int dir) const
+{
+    if (!m_book) return -1;
+    for (int i = from + dir; i >= 0 && i < m_book->spine().size(); i += dir)
+        if (m_book->spine()[i].linear) return i;
+    return -1;
+}
+
+void ReaderController::setViewport(double w, double h, double dpr)
+{
+    const QSizeF s(qMax(40.0, w), qMax(40.0, h));
+    const bool sizeChanged = qAbs(s.width() - m_viewport.width()) > 0.5 || qAbs(s.height() - m_viewport.height()) > 0.5;
+    const bool dprChanged = qAbs(dpr - m_dpr) > 0.01 && dpr > 0;
+    m_viewport = s;
+    if (dprChanged) m_dpr = dpr;
+    if (sizeChanged && m_cur) m_relayout.start();
+    else if (dprChanged) bump();
+}
+
+void ReaderController::relayout()
+{
+    if (!m_cur) return;
+    // keep the reader's place: the audio position while following, else the first character of the page
+    int anchor = m_pager.pageStart(m_page);
+    if (m_following && m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine) anchor = m_audioPos.offset;
+    m_lru.clear();
+    const int spine = m_curSpine;
+    m_cur.reset();
+    m_curSpine = -1;
+    const bool follow = m_following;
+    showChapter(spine, anchor);
+    m_following = follow;
+}
+
+void ReaderController::setPage(int p, bool byUser)
+{
+    p = qBound(0, p, qMax(0, m_pager.pageCount() - 1));
+    if (p == m_page) return;
+    m_page = p;
+    emit pageChanged();
+    bump();
+    if (byUser) userMoved();
+}
+
+bool ReaderController::audioOnCurrentPage() const
+{
+    return m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine && m_pager.pageForOffset(m_audioPos.offset) == m_page;
+}
+
+void ReaderController::userMoved()
+{
+    const bool was = m_following;
+    m_following = audioOnCurrentPage();   // landing on the audio's page picks follow mode up again
+    if (was != m_following) emit followingChanged();
+}
+
+void ReaderController::nextPage()
+{
+    if (!m_open) return;
+    if (m_page + 1 < m_pager.pageCount()) { setPage(m_page + 1, true); return; }
+    const int s = adjacentSpine(m_curSpine, 1);
+    if (s >= 0) { showChapter(s, 0); userMoved(); }
+}
+
+void ReaderController::prevPage()
+{
+    if (!m_open) return;
+    if (m_page > 0) { setPage(m_page - 1, true); return; }
+    const int s = adjacentSpine(m_curSpine, -1);
+    if (s >= 0) { showChapter(s, kLastPage); userMoved(); }
+}
+
+void ReaderController::buildToc()
+{
+    m_toc.clear();
+    if (!m_book) return;
+    for (const TocEntry &e : m_book->toc())
+        if (e.spineIndex >= 0)
+            m_toc << QVariantMap{{QStringLiteral("title"), e.title}, {QStringLiteral("level"), e.level}, {QStringLiteral("spine"), e.spineIndex}, {QStringLiteral("fragment"), e.fragment}};
+    if (m_toc.isEmpty()) {
+        int n = 0;
+        for (int i = 0; i < m_book->spine().size(); ++i)
+            if (m_book->spine()[i].linear)
+                m_toc << QVariantMap{{QStringLiteral("title"), tr("Section %1").arg(++n)}, {QStringLiteral("level"), 0}, {QStringLiteral("spine"), i}, {QStringLiteral("fragment"), QString()}};
+    }
+}
+
+void ReaderController::goToToc(int index)
+{
+    if (!m_open || index < 0 || index >= m_toc.size()) return;
+    const QVariantMap e = m_toc[index].toMap();
+    const int spine = e.value(QStringLiteral("spine")).toInt();
+    const QString frag = e.value(QStringLiteral("fragment")).toString();
+    int anchor = 0;
+    if (!frag.isEmpty()) {
+        if (const ChapterDocument *d = docFor(spine)) anchor = qMax(0, d->anchorOffset(frag));
+    }
+    showChapter(spine, anchor);
+    userMoved();
+}
+
+void ReaderController::jumpToAudio()
+{
+    if (!m_open) return;
+    m_following = true;
+    emit followingChanged();
+    applyAudio(true);
+}
+
+bool ReaderController::canPlayFromHere() const
+{
+    return m_open && m_align && m_curSpine >= 0;
+}
+
+void ReaderController::playFromHere()
+{
+    if (!canPlayFromHere()) return;
+    int off = m_pager.pageStart(m_page);
+    const QString &t = m_cur->plainText();
+    while (off < t.size() && t[off].isSpace()) ++off;
+    double sec = m_align->secondsFor(m_curSpine, off);
+    if (sec < 0) sec = m_fallback.secondsForSpine(m_curSpine);
+    if (sec < 0) { setStatus(tr("This part of the book is not covered by the audio alignment."), false); return; }
+    m_following = true;
+    emit followingChanged();
+    emit seekRequested(sec);
+}
+
+// ------------------------------------------------------------------ audio follow and highlight
+
+void ReaderController::onAudioPosition(double sec)
+{
+    m_audioSec = sec;
+    if (!m_open || !m_align) return;
+    applyAudio(false);
+}
+
+void ReaderController::applyAudio(bool force)
+{
+    if (!m_open || !m_align || m_audioSec < 0) return;
+    m_audioPos = m_align->locate(m_audioSec);
+    if (m_audioPos.valid()) {
+        if (m_following || force) {
+            if (m_audioPos.spineIndex != m_curSpine) showChapter(m_audioPos.spineIndex, m_audioPos.offset);
+            else setPage(m_pager.pageForOffset(m_audioPos.offset), false);
+        }
+    } else if (m_following || force) {   // not covered by the word map: chapter-level fallback by title
+        const int fb = m_fallback.spineForSeconds(m_audioSec);
+        if (fb >= 0 && fb != m_curSpine) showChapter(fb, 0);
+    }
+    updateHighlight();
+}
+
+void ReaderController::updateHighlight()
+{
+    TextRange r;
+    if (m_highlight && m_audioPos.kind == TextPosition::Exact && m_audioPos.spineIndex == m_curSpine && m_cur)
+        r = m_sentences.rangeAt(m_audioPos.offset);
+    if (r.start == m_sentenceRange.start && r.end == m_sentenceRange.end) return;
+    m_sentenceRange = r;
+    bump();
+}
+
+QString ReaderController::currentSentence() const
+{
+    return m_cur && m_sentenceRange.valid() ? m_cur->plainText().mid(m_sentenceRange.start, m_sentenceRange.end - m_sentenceRange.start) : QString();
+}
+
+// ------------------------------------------------------------------ display
+
+void ReaderController::bump()
+{
+    ++m_revision;
+    emit revisionChanged();
+}
+
+void ReaderController::setHighlight(bool on)
+{
+    if (on == m_highlight) return;
+    m_highlight = on;
+    m_settings->setValue(QStringLiteral("reader/highlight"), on);
+    emit displayChanged();
+    updateHighlight();
+    bump();
+}
+
+void ReaderController::setFontSize(double pt)
+{
+    pt = qBound(8.0, pt, 40.0);
+    if (qAbs(pt - m_fontPt) < 0.01) return;
+    m_fontPt = pt;
+    m_settings->setValue(QStringLiteral("reader/fontPt"), pt);
+    emit displayChanged();
+    if (m_cur) relayout();
+}
+
+void ReaderController::setFontFamily(const QString &f)
+{
+    const QString v = f == QLatin1String("sans") ? QStringLiteral("sans") : QStringLiteral("serif");
+    if (v == m_family) return;
+    m_family = v;
+    m_settings->setValue(QStringLiteral("reader/family"), v);
+    emit displayChanged();
+    if (m_cur) relayout();
+}
+
+void ReaderController::setTheme(const QString &t)
+{
+    const QString v = (t == QLatin1String("light") || t == QLatin1String("dark") || t == QLatin1String("sepia")) ? t : QStringLiteral("auto");
+    if (v == m_theme) return;
+    m_theme = v;
+    m_settings->setValue(QStringLiteral("reader/theme"), v);
+    emit displayChanged();
+    bump();
+}
+
+void ReaderController::setSystemDark(bool d)
+{
+    if (d == m_systemDark) return;
+    m_systemDark = d;
+    emit displayChanged();
+    bump();
+}
+
+QColor ReaderController::pageColor() const { return colorsFor(m_theme, m_systemDark).page; }
+QColor ReaderController::textColor() const { return colorsFor(m_theme, m_systemDark).text; }
+
+QString ReaderController::bookTitle() const { return m_book ? m_book->title() : QString(); }
+
+QString ReaderController::chapterTitle() const
+{
+    if (!m_book || m_curSpine < 0) return {};
+    const QString t = m_book->chapterTitle(m_curSpine);
+    return t.isEmpty() ? m_book->title() : t;
+}
+
+QImage ReaderController::renderPage()
+{
+    const Colors c = colorsFor(m_theme, m_systemDark);
+    QImage img(QSize(qRound(m_viewport.width() * m_dpr), qRound(m_viewport.height() * m_dpr)), QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(m_dpr);
+    img.fill(c.page);
+    if (!m_cur) return img;
+    QPainter p(&img);
+    p.setRenderHints(QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    const qreal top = m_pager.pageTop(m_page);
+    const QRectF clip(0, top, m_viewport.width(), m_viewport.height());
+    p.translate(0, -top);
+    p.setClipRect(clip);
+    QAbstractTextDocumentLayout::PaintContext ctx;
+    ctx.clip = clip;
+    ctx.palette.setColor(QPalette::Text, c.text);
+    if (m_sentenceRange.valid() && m_highlight) {
+        QTextCursor cur(m_cur->document());
+        cur.setPosition(m_sentenceRange.start);
+        cur.setPosition(m_sentenceRange.end, QTextCursor::KeepAnchor);
+        QAbstractTextDocumentLayout::Selection sel;
+        sel.cursor = cur;
+        sel.format.setBackground(c.mark);
+        ctx.selections.append(sel);
+    }
+    m_cur->document()->documentLayout()->draw(&p, ctx);
+    return img;
+}
+
+} // namespace abp

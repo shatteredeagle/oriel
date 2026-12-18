@@ -35,6 +35,7 @@ public:
 
     void fetchManifest();                          // -> manifestReady / failed("manifest")
     bool hasBook(const QString &absId) const { return m_books.contains(absId); }
+    int bookCount() const { return m_books.size(); }
     BookBridgeBook book(const QString &absId) const { return m_books.value(absId); }
     void fetchEpub(const QString &absId);          // -> epubReady (from cache when the content hash matches)
     void fetchWordMap(const QString &absId);       // -> wordMapReady / wordMapPending / noEbook / failed("wordmap")
