@@ -571,6 +571,37 @@ TestCase {
         compare(a.reader.opens, 1)
     }
 
+    function test_reader_audio_gap_note() {
+        var a = app()
+        a.reader.available = true
+        a.page = "reader"
+        tryVerify(function () { return a.reader.isOpen })
+        var name = "Audio not in text here, holding your place"
+        compare(a.reader.following, true)
+        verify(!findByName(a.contentItem, name, true), "hidden by default")
+        a.reader.audioInGap = true
+        tryVerify(function () { return !!findByName(a.contentItem, name, true) })
+        a.reader.audioInGap = false
+        tryVerify(function () { return !findByName(a.contentItem, name, true) })
+        a.reader.audioInGap = true
+        tryVerify(function () { return !!findByName(a.contentItem, name, true) })
+        a.reader.following = false                   // paused follow mode: no note
+        tryVerify(function () { return !findByName(a.contentItem, name, true) })
+    }
+
+    function test_reader_audio_gap_note_hidden_for_ebook() {
+        var a = app()
+        var id = a.library.get(0).bookId
+        a.library.ebookOnlyIds = [id]
+        a.navigate("library")
+        a.openBook(id)
+        tryVerify(function () { return a.reader.isOpen })
+        compare(a.reader.ebookOnly, true)
+        a.reader.audioInGap = true
+        wait(300)
+        verify(!findByName(a.contentItem, "Audio not in text here, holding your place", true), "no note for a plain ebook")
+    }
+
     function test_reader_follow_pause_and_jump() {
         var a = app()
         a.reader.available = true
