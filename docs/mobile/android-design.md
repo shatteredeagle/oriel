@@ -1,42 +1,44 @@
 # Oriel for Android: design
 
-Status: design only, written 2026-12-18. No app code was written or built for it. It builds on `docs/mobile-plan.md` (research, licensing, market) and replaces that plan's engine recommendation and phase list. Effort is in focused-agent-days (one agent, one full day, not waiting on hardware), judged, not measured. Not legal advice.
+Status: design only, written 2026-12-18, revised the same day for two maintainer decisions: a headless Media3 player service from the start, and Android Auto as a required v1 feature. No app code was written or built for it. It builds on `docs/mobile-plan.md` (research, licensing, market) and replaces that plan's engine recommendation and phase list. Effort is in focused-agent-days (one agent, one full day, not waiting on hardware), judged, not measured. Not legal advice.
 
 ## Summary
 
-1. Ship Android first, as the same Qt 6 / QML app with a new phone shell in `qml/mobile/` and a small Java layer. No second codebase.
-2. Audio on Android goes through Media3 (ExoPlayer inside a `MediaLibraryService`), wired in as a second `IAudioOutput`. Qt Multimedia is not used for playback on Android. Reason: Qt has no background-playback, media-session or audio-focus API (QTBUG-134659 is open and says so), and Android 17 silences background audio that is not tied to a foreground service.
-3. `PlayerController` stays the only brain: position model, chapters, sync cadence, sleep timer and bookmarks are the desktop code, unchanged. Java makes sound and talks to the OS, nothing else.
-4. One process in v1. Swiping the app away stops playback after a final sync. Android Auto is not in v1, because it needs the player to start without the activity.
-5. Sync gets fixed in shared code before any phone UI: offline listening positions are uploaded, conflicts are decided against a baseline instead of clocks, expired sessions reopen. Desktop gets the same fixes.
-6. Phone UI: bottom tabs (Home, Library, Downloads, Settings), a mini player, a full-screen Now Playing sheet, a title page with Listen / Read / Read Along, and the existing reader page inside new touch chrome.
-7. Token storage: a small Android Keystore store behind the existing `ITokenStore`. QtKeychain is not cross-built.
-8. Distribution: signed APK from releases first (Obtainium, own F-Droid-style repo), Play closed test in parallel. Qt stays dynamically linked, as on desktop.
-9. Requires Qt 6.12 on mobile (the repo's CMake floor is 6.5; dev builds use 6.12.1). Android 9 (API 28) to Android 17 (API 37), arm64 for release, x86_64 for the emulator.
-10. About 40 to 63 days to a public v1 (milestones A0 to A6). The first usable build on the maintainer's phone comes after A2 (16 to 25 days).
+1. Android first, same Qt 6 / QML app, new phone shell in `qml/mobile/`, a small Java layer. No second codebase.
+2. Audio is Media3 (ExoPlayer inside a `MediaLibraryService`), not Qt Multimedia. The service is headless: it owns the player, queue, sync timers and the Audiobookshelf session, so playback survives swiping the app away and Android Auto can start it with no Activity.
+3. Recommended split (section 15): the existing C++ core (`PlayerController`, `AbsClient`, pending store, downloads, catalog) runs headless inside the service process; Java is only the Media3 shell around it; the Qt UI becomes a client of that core. No Kotlin port of the ABS client, so the sync and offline-queue rules exist once. A0 decides between this and a Java port of the core, which is the fallback.
+4. Android Auto is required in v1 (section 16): a four-tab browse tree (Continue Listening, Recently Added, Library, Downloads) served from a disk snapshot so it works offline and cold, voice "play X" through Assistant, custom actions (speed, sleep timer, bookmark, 30 s skips), audiobook only (no reader, no TTS in the car).
+5. Auto needs Play distribution for most users (sideloaded builds work only with Android Auto's developer "unknown sources" option) and passes an extra manual Play review. Updates to the app are held until the car review passes, so Auto is a release gate, not a feature flag.
+6. `PlayerController` stays the only brain. Sync is fixed in shared code first: offline positions upload, conflicts are decided against a baseline, expired sessions reopen.
+7. Phone UI: bottom tabs, mini player, Now Playing sheet, title page, reader inside touch chrome. Token in an Android Keystore store behind `ITokenStore`.
+8. Distribution: signed APK on the release page plus a Play closed test, one signing key. Qt stays dynamically linked.
+9. Qt 6.12 on mobile; Android 9 (API 28) to 17 (API 37); arm64 release.
+10. About 62 to 97 days to a public v1 (A0 to A7), up from 40 to 63. Daily-usable on the phone after A2 (28 to 43 days); usable in the car after A3 (35 to 54 days). Android Auto is a stated non-goal on Android Automotive OS.
 
 ## Milestones
 
 | # | Milestone | Days | Exit criterion |
 |---|---|---|---|
-| A0 | Toolchain and spike | 3-5 | Existing app runs on the phone; an ExoPlayer service plays one server track for 30 min with the screen off; the six spike questions (section 14) are answered |
-| A1 | Shared groundwork and sync fixes | 5-8 | Desktop builds and tests unchanged; offline audio positions upload; conflict and session-reopen tests pass on desktop |
-| A2 | Playback core on Android | 8-12 | Hours of screen-off playback, call interruption, Bluetooth buttons, lock-screen controls, sleep timer; UI is still the desktop compact shell |
-| A3 | Phone UI | 10-16 | All phone screens with real data; mock renders at three sizes in light and dark; TalkBack pass |
-| A4 | Downloads and offline | 4-7 | Download with the screen off, aeroplane-mode playback, positions reach the server afterwards |
-| A5 | Reader on phones | 6-9 | Read, Read Along and Listen (TTS) usable one-handed on a 6 inch phone |
-| A6 | Release | 4-6 (+14 calendar days for the Play closed test) | Signed APK on the release page, AAB in Play closed testing, notices and build docs complete |
-| later | Android Auto, background TTS, widgets, SD card, two-page tablets | 12-20 | separate decision |
+| A0 | Toolchain and spike | 4-6 | Existing app runs on the phone; a throwaway Media3 service plays a server track 30 min screen-off; the eight spike questions (section 14) are answered, including headless Qt in a service and swipe-away. Decides core option Q or K (section 15) |
+| A1 | Shared groundwork, sync fixes, headless-capable core | 8-13 | Desktop tests unchanged; offline positions upload; conflict and session-reopen tests pass; `AppContext` splits into a UI-free `OrielCore` plus UI glue; browse snapshot writer exists and is tested on desktop |
+| A2 | Headless playback service (**daily-usable on the phone**) | 16-24 | Core runs in the service with no Activity; swipe-away keeps playing; UI is a client over IPC (desktop compact shell as temporary UI); hours of screen-off playback, calls, Bluetooth, lock screen, sleep timer |
+| A3 | Android Auto (**usable in the car**) | 7-11 | Passes the Desktop Head Unit and Media Controller Test checks in section 16, cold start with no Activity, offline root works, voice "play X" works; internal-track build tried in a real car |
+| A4 | Phone UI | 11-17 | All phone screens with real data over the IPC client; mock renders at three sizes in light and dark; TalkBack pass |
+| A5 | Downloads and offline | 5-8 | Download with the screen off, aeroplane-mode playback on the phone and in the car, positions reach the server afterwards |
+| A6 | Reader on phones | 6-10 | Read, Read Along and Listen (TTS) usable one-handed on a 6 inch phone; ebook position written by the UI process and audio by the service without clashing |
+| A7 | Release | 5-8 (+14 calendar days Play closed test, plus the car review wait) | Signed APK on the release page, AAB in Play closed testing with Android Auto declared and car review passed, notices and build docs complete |
+| later | Background TTS, widgets, SD card, two-page tablets | 8-14 | separate decision |
 
-Total A0 to A6: 40 to 63 days. `docs/mobile-plan.md` estimated 29 to 50 for Android; the difference is the sync work (A1), the title page and the reader chrome, which that plan did not count.
+Total A0 to A7: 62 to 97 days (the previous plan, one process and no Auto, was 40 to 63; the earlier estimate of +8 to 14 for headless alone was too low because it did not count the UI client layer). Android Automotive OS is not part of this plan.
 
 ## 1. Product scope
 
-### v1 (A0 to A6)
+### v1 (A0 to A7)
 
 - Sign in to one server (address, user, password), token in the Android Keystore.
 - One entry per title, as on desktop (`LibraryCatalog`, `mergeEditions`): Listen, Read, Read Along on one title page.
-- Streaming and downloaded playback in the background, with lock-screen, notification, headset and car Bluetooth controls.
+- Streaming and downloaded playback from a headless service: it keeps playing after the app is swiped away, with lock-screen, notification, headset and car Bluetooth controls.
+- Android Auto: browse, search by voice, play, and control the book from the car screen (section 16). Audiobooks only.
 - Chapters, speed (pitch kept), skip, sleep timer (minutes or end of chapter, with fade), server bookmarks.
 - Progress sync that is correct across devices and across offline periods.
 - Downloads of audio and EPUB to app-private storage, Wi-Fi only by default.
@@ -47,7 +49,6 @@ Total A0 to A6: 40 to 63 days. `docs/mobile-plan.md` estimated 29 to 50 for Andr
 
 ### Later, in rough order
 
-- Android Auto browse and play (needs the headless player, section 5.6, and Play distribution).
 - Listen (TTS) in the background with its own media session.
 - Home-screen widget, quick-settings tile, notification bookmark action.
 - Downloads to an SD card; user-initiated data transfer jobs instead of a foreground service.
@@ -57,7 +58,7 @@ Total A0 to A6: 40 to 63 days. `docs/mobile-plan.md` estimated 29 to 50 for Andr
 
 ### Not planned
 
-Podcasts (not in `SPEC.md`), Chromecast (needs Google Play Services, which would close the F-Droid route), Wear OS, PDF.
+Podcasts (not in `SPEC.md`), Android Automotive OS (section 16.10), Chromecast (needs Google Play Services, which would close the F-Droid route), Wear OS, PDF, the ebook reader or TTS in the car.
 
 ## 2. What is shared and what is new
 
@@ -65,7 +66,7 @@ Sizes are from the repo today (`wc -l`).
 
 ### Shared unchanged (C++)
 
-`src/api/**` (client, models, catalog, merge, cover cache, ebook pending store), `src/downloads/**`, `src/reader/**` (EPUB, paginator, CFI, word map, alignment, gap hold, search, annotations, `TtsReader`), `src/app/app_context.*`, `offline_backend.*`, `downloads_controller.*`, and `src/audio/playercontroller.*`. That is roughly 9,000 of the 9,600 lines of C++. `AppOptions` already takes an injected `IAudioOutput` and `ITokenStore`, so Android plugs in without touching `AppContext`.
+`src/api/**` (client, models, catalog, merge, cover cache, ebook pending store), `src/downloads/**`, `src/reader/**` (EPUB, paginator, CFI, word map, alignment, gap hold, search, annotations, `TtsReader`), `src/app/app_context.*`, `offline_backend.*`, `downloads_controller.*`, and `src/audio/playercontroller.*`. That is roughly 9,000 of the 9,600 lines of C++. `AppOptions` already takes an injected `IAudioOutput` and `ITokenStore`, so Android plugs in without touching the audio and token side of `AppContext`. The headless service does need `AppContext` split in two (A1): a UI-free `OrielCore` that the service hosts, and the QML-facing glue (section 15).
 
 ### Changed in shared code (A1)
 
@@ -78,7 +79,9 @@ Sizes are from the repo today (`wc -l`).
 | `src/audio/playercontroller.*` | `syncIntervalMs` adjustable at run time; per-book rate (fixes the known gap where `openBook` reapplies the default speed) |
 | `src/audio/CMakeLists.txt` | `if(UNIX AND NOT APPLE AND NOT ANDROID AND TARGET Qt6::DBus)`; `qtaudiooutput.*` and `Qt6::Multimedia` only when `NOT ANDROID`; new `ANDROID` branch |
 | `src/api/CMakeLists.txt` | `find_package(Qt6Keychain)` only when `NOT ANDROID` |
-| `src/app/main.cpp` | Mobile branch: style `Basic`, no portable mode, no dev screenshot driver, picks the mobile shell |
+| `src/app/main.cpp` | Mobile branch: style `Basic`, no portable mode, no dev screenshot driver, picks the mobile shell; a second entry point (`core_main`) for the headless service |
+| `src/app/app_context.*` | Split into `OrielCore` (client, catalog, player, downloads, pending stores, no QML) and UI glue; the core also writes the browse snapshot (section 16.3) |
+| `src/api/library_catalog.*` | Persist the merged catalog to disk (needed for cold-start browse and offline Auto); expose a `search(query)` that resolves a spoken title, author or series |
 | `CMakeLists.txt` | QML file lists split into shared, desktop and mobile; `if(ANDROID)` packaging block; `ABP_BUILD_TESTS` default off on Android |
 
 ### New for Android
@@ -89,11 +92,12 @@ Sizes are from the repo today (`wc -l`).
 | `AndroidMediaSession` (`IPlatformMediaSession` over JNI) | `src/audio/platform/android/mediasession_android.{h,cpp}` | 250 lines C++ |
 | `AndroidTokenStore` (`ITokenStore`) | `src/api/platform/android/token_store_android.cpp` | 120 lines C++ |
 | `PlatformServices` (keep screen on, metered network, safe areas, share, open settings) | `src/app/platform_services.{h,cpp}` plus per-OS files | 250 lines C++ |
-| `PlaybackService`, `BookPlayer`, `PlayerBridge`, `TokenVault`, `DownloadService`, `OrielActivity` | `packaging/android/src/org/.../*.java` | 1,200 to 1,800 lines Java |
+| `PlaybackService` (`MediaLibraryService`), `LibraryCallback` (browse, search, resumption), `BookPlayer`, `PlayerBridge`, `CoverProvider`, `TokenVault`, `DownloadService`, `OrielActivity`, `CoreHost` (starts the headless Qt core) | `packaging/android/src/org/.../*.java` | 2,200 to 3,000 lines Java |
+| `CoreClient` (UI-side proxies for `player`, `library`, `session`, `downloads`) and the IPC protocol | `src/app/remote/` | 1,500 to 2,500 lines C++ |
 | Manifest, Gradle file, resources, icons | `packaging/android/` | small |
 | Phone shell | `qml/mobile/**` | 3,000 to 4,000 lines QML |
 
-Java, not Kotlin: Media3 is a Java API, Qt's Gradle template compiles Java out of the box, and the layer is small. Kotlin would add a toolchain and a runtime for no gain here.
+Java, not Kotlin: Media3 is a Java API, Qt's Gradle template compiles Java out of the box, and the layer stays thin because the logic is in C++. Android's Auto samples are Kotlin, but they translate line for line. If option K (section 15) is chosen, the larger Java layer would justify switching to Kotlin; decide then.
 
 ### QML: reuse, adapt, replace
 
@@ -231,7 +235,7 @@ Confidence: high that Qt offers none of the above (Qt docs and the open ticket, 
 ### 5.2 Pieces
 
 ```
-Qt thread (C++)                          Android main thread (Java)
+Core thread (C++, in the service process)  Android main thread (Java, same process)
 ----------------                         --------------------------
 PlayerController                         PlaybackService : MediaLibraryService
    |  IAudioOutput                          |  owns
@@ -248,12 +252,14 @@ AndroidMediaSession -- metadata, state --> BookPlayer state
    +----- playRequested, seekByRequested ... <----+
 ```
 
-- `PlaybackService` (Java) extends `MediaLibraryService`, declared with `foregroundServiceType="mediaPlayback"` and the `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permissions. Same process as the activity, so its Java can call native methods of the loaded Qt library (Qt's Android services page confirms this for same-process services).
+- `PlaybackService` (Java) extends `MediaLibraryService`, declared `exported="true"` with both intent filters (`androidx.media3.session.MediaLibraryService` and `android.media.browse.MediaBrowserService`), `foregroundServiceType="mediaPlayback"` and the `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permissions. It lives in its own process (`android:process=":player"`) and hosts the headless C++ core (section 15). Whether the service can instead share the Activity's process and Qt instance is spike question 7; the diagram below holds either way, the arrow between UI and core is just IPC or a function call.
 - `ExoPlayer` holds the book's files as a playlist. `IAudioOutput::setSource(url, startMs)` becomes "make this item current at this position"; `preload(url)` becomes "append this item", which gives a real gapless transition instead of the two-player swap. `finished()` is emitted only when the playlist has no next item prepared, which is what `PlayerController::onOutputFinished` expects.
 - `BookPlayer` (Java, a `SimpleBasePlayer`) is what the `MediaSession` wraps. It is not ExoPlayer. It presents the current chapter as the timeline (duration is the chapter length, position is the position inside the chapter), with the chapter title as title, the author as artist and the book title as album. Its command handlers do not touch ExoPlayer; they forward to C++ as the `IPlatformMediaSession` signals (`playRequested`, `pauseRequested`, `seekRequested`, `seekByRequested`, `nextRequested`, `previousRequested`). `PlayerController` then acts through `IAudioOutput` as usual. One brain, one path.
 - `AndroidMediaSession` (C++) implements `IPlatformMediaSession`: `updateMetadata`, `updatePlayback`, `updatePosition` push state into `BookPlayer`. Cover art comes from `CoverCache` as a file, never a tokenised URL (`MediaSessionBridge::isSafeArtUrl` already enforces this).
+- In the headless design `PlayerController` and the rest of the core run in the service process; the UI process holds proxy objects only (section 15). The `Media3AudioOutput` and `AndroidMediaSession` code above is unchanged by that.
 - Threading: ExoPlayer is used from the Android main thread only. C++ to Java calls post to the main looper; Java to C++ callbacks are delivered with `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` onto the Qt thread. No shared mutable state.
-- Position updates: Java reports the position every 250 ms while the activity is visible and every 1,000 ms otherwise.
+- Position updates: Java reports the position every 250 ms while a UI client is connected and visible and every 1,000 ms otherwise.
+- `BookPlayer` presents the book's chapters as the playlist (one window per chapter, current chapter's duration and position), so the car's queue view and Now Playing icon work (section 16.5). Next and previous map to seconds or chapters per the Settings option.
 
 ### 5.3 Interruptions, mapped onto what `PlayerController` already has
 
@@ -270,7 +276,7 @@ So the interface needs no interruption signals; the existing ones carry it.
 
 ### 5.4 The Qt event loop in the background
 
-Qt for Android blocks its event loops when the app is suspended unless the manifest sets `android.app.background_running` to `true` (equivalent to `QT_BLOCK_EVENT_LOOPS_WHEN_SUSPENDED=0`; Qt 6.12 manifest docs). Oriel must set it: the 15 second sync, the sleep timer, chapter tracking and `QNetworkAccessManager` all run on that loop. Qt's warning is that the app may crash if it draws after `ApplicationSuspended`. Mitigation: `MobileWindow` stops animations and timers that drive visuals when `Qt.application.state` is not active, and the reader does not render pages while hidden. This is spike question 2.
+In the headless design the sync, sleep timer and chapter tracking run in a service process that has no window, so the suspend rule that matters is the Activity's, not the core's. A service-hosted Qt instance has no `ApplicationSuspended` for the UI to trip over, which removes risk R1 for the core. Whether that holds is spike questions 2 and 7. The UI process still sets `android.app.background_running` to `true` if it keeps any timers (the reader's Read Along follow), and `MobileWindow` stops animations when `Qt.application.state` is not active.
 
 While playing, the service holds the wake lock through ExoPlayer, so the Qt thread keeps running with the screen off. While paused there is no wake lock and no foreground service after a few minutes; every pause therefore syncs immediately (it already does) and writes the pending store first.
 
@@ -281,18 +287,17 @@ Follow Android's rules for the hardening change, which Media3 mostly does for us
 - The service starts when the user presses play in the app (activity visible), so it has while-in-use capability.
 - It stays in the foreground through transient interruptions and buffering.
 - On pause it leaves the foreground after Media3's default delay, keeping the notification so play still works from it. A play from the notification, a headset button or the lock screen is an explicit user action and may restart it.
-- Playback resumption after a reboot or process death (`onPlaybackResumption`) is off in v1: it would need the player without the activity (section 5.6).
+- Playback resumption after a reboot or process death (`onPlaybackResumption`) is on: a media button press, or the car asking to resume, restores the last book and position from the pending store without any Activity. It never autoplays on its own (section 16.7).
 - Target API 36 for v1 (Play's requirement for new apps since 2026-08-31). API 37 adds the while-in-use requirement for background audio; the design already meets it, so moving up is a manifest change plus a test pass with `adb shell cmd audio set-enable-hardening throw`.
 
 ### 5.6 Process model, swipe-away and Android Auto
 
-v1 is one process: `OrielActivity` (extends `QtActivity`) loads Qt and runs `main()`; `PlaybackService` lives beside it.
+Decided: the service is headless from the start. The playback service process owns the player, the queue (chapters), the sync and sleep timers, the pending store and the Audiobookshelf session. The Activity and the Qt UI are optional clients.
 
-Consequence 1, swipe-away. When the user removes the task, the activity is destroyed and, as far as I know, Qt ends the process (from memory of `QtActivity`'s destroy path; spike question 1). Design: `PlaybackService.onTaskRemoved` asks C++ for `PlayerController::stop()` (pause, final sync, close session), waits up to 2 seconds, then stops itself. So swiping Oriel away means "stop", with the position saved. This is a product choice as much as a technical one; some users expect audio to continue. It is listed as an open decision.
-
-Consequence 2, Android Auto. The car connects to the `MediaLibraryService` when the app may not be running, and asks for a browse tree and playback. With the brain in C++ that requires starting Qt without an activity, in practice a headless `QCoreApplication` in the service (Qt supports a service running its own Qt library, by default in a separate process) and the UI talking to it over IPC. That is a real restructuring: `player`, its chapter and bookmark models and the reader's position feed become remote objects. It is deliberately a later milestone, and it is also what would make playback survive swipe-away. Android Auto also only lists apps installed from Play unless the user enables unknown sources in Android Auto's developer settings (from memory, not re-verified), so it depends on the Play decision too.
-
-What v1 still gives in a car: Bluetooth (AVRCP) play, pause, next, previous, title, chapter and position through the media session. That covers most cars.
+- Swipe-away: the Activity is destroyed, the service and its foreground notification stay, playback continues, syncs continue. Stopping is done from the notification, the lock screen, the car, a headset or by opening the app. This replaces the earlier "swipe-away means stop" design and its `onTaskRemoved` hack.
+- Cold start by Android Auto, a headset button or the assistant: the system binds `PlaybackService`. Java answers browse requests at once from the disk snapshot while the Qt core boots behind it (section 16.3); a play request waits for the core, typically a second or two.
+- The UI reconnects to the live core when the app is opened, shows the current book and position at once, and can close again without affecting playback.
+- Full design, the options considered and the cost are in section 15; the Android Auto details are section 16.
 
 ### 5.7 Headset, Bluetooth and car buttons
 
@@ -309,7 +314,7 @@ ABS direct-play files (mp3, m4b/m4a AAC, opus, flac, ogg) are within ExoPlayer's
 
 - Location: `QStandardPaths::AppDataLocation` (app-private internal storage). No storage permission, encrypted at rest with the device, removed on uninstall. `DownloadManager::defaultRootDir()` already resolves this. SD card is later.
 - Engine: `DownloadManager` unchanged (Range resume, `.part` files, size check, index). It dies with the process and already resumes on the next start.
-- Keeping it alive: `DownloadService`, a small Java foreground service of type `dataSync` with a progress notification, started when a download is enqueued while the app is visible and stopped when the queue is empty. It does no I/O itself; it keeps the process in the foreground so the C++ manager keeps running. Android 15 limits `dataSync` services to about 6 hours per 24 hours for apps targeting 35 or higher (from memory); when the system times it out the downloads pause and resume on the next launch. User-initiated data transfer jobs are the long-term replacement.
+- Keeping it alive: `DownloadService`, a small Java foreground service of type `dataSync` with a progress notification, started when a download is enqueued while the app is visible and stopped when the queue is empty. It does no I/O itself; it keeps the process in the foreground so the C++ manager keeps running. In the headless design `DownloadManager` runs in the service process, which is already foreground while playing; the separate `dataSync` service is still needed when downloads run with nothing playing. Android 15 limits `dataSync` services to about 6 hours per 24 hours for apps targeting 35 or higher (from memory); when the system times it out the downloads pause and resume on the next launch. User-initiated data transfer jobs are the long-term replacement.
 - Notification permission (Android 13+): requested the first time a download starts, with one sentence of explanation. Media-session notifications do not need it (from memory; confirm in A2).
 - Network: Wi-Fi only by default, using `QNetworkInformation::isMetered()`; a per-download "Download now on mobile data" override.
 - Space: existing free-space check with `setMinFreeBytes`; raise the floor to 500 MB on phones and show the reason.
@@ -531,7 +536,7 @@ The emulator does not prove Bluetooth, real audio focus between apps, OEM batter
 11. Walk from Wi-Fi to mobile data mid-stream.
 12. Listen offline for an hour, reconnect: server shows the position; listen on desktop in between and check the conflict line.
 13. Download a large book with the screen off; kill the app mid-download and relaunch.
-14. Swipe the app away while playing: stops, position saved.
+14. Swipe the app away while playing: playback continues and syncs; reopen the app and the UI shows the live position; stop from the notification and check the position on the server.
 15. Phone with aggressive battery management (if one is available): does playback survive 30 minutes.
 16. Reader: page turns by tap and swipe, font sizes, dark and sepia, rotation, search, highlight, footnote, external link.
 17. Read Along: highlight keeps up by ear for 10 minutes, including one gap.
@@ -543,8 +548,8 @@ The emulator does not prove Bluetooth, real audio focus between apps, OEM batter
 
 | # | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|---|
-| R1 | Qt event loop in the background (`background_running`) crashes or stalls on some devices | Medium | High | Spike question 2 in A0; stop all visual timers when not active; fallback is moving sync and timers into the service process (the headless design) |
-| R2 | Swipe-away kills playback in a way users dislike, or the final sync does not get out in time | Medium | Medium | Pending store is written before every sync, so the position is never lost, only delayed; headless player later |
+| R1 | A headless Qt instance in a service process does not start or stay alive reliably without an Activity (no precedent found for a Qt Quick app's core in a `QtService`) | Medium | High | Spike questions 1, 2 and 7 in A0 are the gate; fallback is option K (Java port of the core, section 15), about 8 to 12 days more |
+| R2 | Swipe-away or process death between syncs loses listened time | Low | Medium | Pending store is written before every sync, so the position is never lost, only delayed; the service keeps running after swipe-away |
 | R3 | JNI bridge bugs: threading, lifetime after activity recreation, double sessions | Medium | High | One-directional queues, no shared state, contract test on device, "Don't keep activities" in the emulator script |
 | R4 | OEM battery managers kill the foreground service | Medium | Medium | Correct service type and notification; Battery help page; nothing more is possible from an app |
 | R5 | Server auth model changed (refresh tokens) and long-lived phone sessions break | Medium | High | Verify in A1; add refresh; 401 path keeps offline playback working |
@@ -555,59 +560,268 @@ The emulator does not prove Bluetooth, real audio focus between apps, OEM batter
 | R10 | Qt upgrade breaks the copied Gradle template or NDK pin | Low | Low | Pin Qt per release; refresh step documented |
 | R11 | Reader rendering too slow or memory-heavy on mid-range phones | Low | Medium | Measure in A5; pre-render one page only; worker thread for parsing |
 | R12 | Desktop work keeps changing `PlayerController` and `AppWindow` under the mobile branch | Medium | Medium | A1 lands the shared changes on master first; mobile QML lives in its own directory |
+| R13 | IPC between the UI client and the core is a new surface: state drift, reconnection after process death, two writers | Medium | High | Single-writer rule (the service writes audio progress, the UI only asks); one versioned protocol with a contract test; UI treats the core as remote even on desktop mock runs |
+| R14 | Car cold-start budget (10 s to launch and to load content, 2 s for buttons) missed because Qt boots slowly | Medium | Medium | Browse answered from a Java-readable snapshot; core boots in parallel; measure on a mid-range phone in A3 |
+| R15 | Play's car review rejects or delays the app, and Play holds all updates until approved | Medium | High | Run the quality checklist (section 16.9) on the DHU first; use the internal test track, never the production listing, to prototype; keep the APK channel independent |
+| R16 | Android Auto behaviour differs from the docs (limits on items, custom action count, artwork loading) | Medium | Medium | Verify the items in section 16.11 on the DHU and in a real car early in A3 |
+| R17 | Two Qt instances (UI and core) cost memory and battery on low-end phones | Medium | Low | Core is `QCoreApplication` without QML; UI process can exit freely; measure in A2 |
 
 ## 14. Milestones in detail
 
-### A0. Toolchain and spike (3-5 days)
+### A0. Toolchain and spike (4-6 days)
 
-Install the kits, NDK and OpenSSL on the Linux build machine. Build the unchanged app (desktop compact shell, `QtAudioOutput`) to an APK just to prove the pipeline. Write a throwaway `PlaybackService` with ExoPlayer and one JNI call each way. Answer:
+Install the kits, NDK and OpenSSL on the Linux build machine. Build the unchanged app (desktop compact shell, `QtAudioOutput`) to an APK just to prove the pipeline. Write a throwaway `PlaybackService` (a `MediaLibraryService` with ExoPlayer) with one JNI call each way, plus a second throwaway that boots a `QCoreApplication` in the service process. Answer:
 
-1. What happens to the process when the task is swiped away while the service is in the foreground? Can `onTaskRemoved` get a final sync out?
-2. With `android.app.background_running` true, do timers and `QNetworkAccessManager` keep running for 30 minutes with the screen off, and does anything draw or crash?
+1. What happens to the Activity's process when the task is swiped away while a foreground service is running? Does Qt end the process?
+2. With the core in a service process, do timers and `QNetworkAccessManager` keep running for 30 minutes with the screen off?
 3. Does `SystemPalette` with the `Basic` style follow Android light and dark, or does `Theme` need its own token sets?
 4. Does the system font scale reach `Qt.application.font`?
 5. APK size with and without Qt TextToSpeech and Qt Multimedia.
 6. Does https work with the bundled OpenSSL, and are user-installed CAs trusted?
+7. Can a Qt core start without any Activity (service started cold by `adb shell am startservice` and by a media button), how long does it take on the phone, and how much memory does a second Qt instance add? Can the service and the Activity share one process and one Qt instance, or must they be separate?
+8. Which IPC works for the UI-to-core link on Android: Qt Remote Objects (does it build for Android in 6.12?), or `QLocalSocket` with a small JSON protocol?
 
-Exit: the table at the top. If question 2 fails badly, stop and switch to the headless-player design before A2.
+Exit: the table at the top, with the answers recorded here. Decision gate: if 1, 2 or 7 fail badly, switch to option K (Java core) before A1 and re-cost A1 and A2.
 
-### A1. Shared groundwork and sync fixes (5-8 days)
+### A1. Shared groundwork, sync fixes and headless-capable core (8-13 days)
 
-Everything in "Changed in shared code" (section 2) and all of section 8, on master, with tests, verified against the live test server where the design depends on an endpoint. Desktop benefits immediately: offline positions upload, expired sessions reopen.
+Everything in "Changed in shared code" (section 2) and all of section 8, on master, with tests, verified against the live test server where the design depends on an endpoint. In addition: split `AppContext` into `OrielCore` and UI glue, persist the catalog, add `LibraryCatalog::search`, add the browse snapshot writer, define the single-writer rule (section 15). Desktop keeps working and benefits immediately: offline positions upload, expired sessions reopen.
 
-### A2. Playback core (8-12 days)
+### A2. Headless playback service (16-24 days)
 
-`PlaybackService`, `PlayerBridge`, `BookPlayer`, `Media3AudioOutput`, `AndroidMediaSession`, `AndroidTokenStore`, manifest and Gradle. UI is the existing desktop shell in its compact mode: ugly on a phone but complete, so audio can be used daily while the phone UI is built. Exit: device checklist items 1 to 11 and 14.
+`PlaybackService`, `CoreHost`, `PlayerBridge`, `BookPlayer`, `Media3AudioOutput`, `AndroidMediaSession`, `AndroidTokenStore`, manifest and Gradle; the IPC protocol, `CoreClient` proxies and reconnection; `OrielActivity` as a client. UI is the existing desktop shell in its compact mode: ugly on a phone but complete, so audio can be used daily while the rest is built. Exit: device checklist items 1 to 11 and 14, plus: kill the UI process mid-book and reopen, reboot and resume from the lock screen. **This is the daily-usable point for the phone.**
 
-### A3. Phone UI (10-16 days)
+### A3. Android Auto (7-11 days)
 
-`qml/mobile/**`, the component adaptations, mock scenes and tests, safe areas, back handling, tablets by size class. Exit: all screens with real data, renders reviewed, TalkBack items of the checklist.
+`LibraryCallback` (root hints, browse tree, search, `onSetMediaItems`, resumption), content styles and progress extras, `CoverProvider`, media button preferences and custom commands, error mapping, package validation, manifest and `automotive_app_desc.xml`, quality checklist, DHU and Media Controller Test runs, one real-car trip on an internal-track build. Exit: section 16.9 all green. **This is the usable-in-the-car point.**
 
-### A4. Downloads and offline (4-7 days)
+### A4. Phone UI (11-17 days)
 
-`DownloadService`, notification permission flow, Wi-Fi only, storage bar, chapters stored at download time, covers through the cache. Exit: checklist items 12 and 13.
+`qml/mobile/**`, the component adaptations, mock scenes and tests, safe areas, back handling, tablets by size class, all bound to the `CoreClient` proxies. Exit: all screens with real data, renders reviewed, TalkBack items of the checklist.
 
-### A5. Reader (6-9 days)
+### A5. Downloads and offline (5-8 days)
 
-`components/ReaderStage.qml` extraction, `mobile/ReaderPage.qml`, sheets, tap zones, `pageText`, Read Along transport, Listen with the screen on, performance measurements. Exit: checklist items 16 to 19.
+`DownloadService`, notification permission flow, Wi-Fi only, storage bar, chapters stored at download time, covers through the cache, download status feeding the car's Downloads tab. Exit: checklist items 12 and 13, and an aeroplane-mode drive on the DHU with `restrict all`.
 
-### A6. Release (4-6 days, plus the Play test period)
+### A6. Reader (6-10 days)
 
-Adaptive icon (the current icon is placeholder artwork, a release blocker already listed in `docs/known-gaps.md`), signing, AAB, Play listing and closed test, release APK, `docs/build-android.md`, notices, changelog section.
+`components/ReaderStage.qml` extraction, `mobile/ReaderPage.qml`, sheets, tap zones, `pageText`, Read Along transport (talks to the core over IPC for the audio position), Listen with the screen on, performance measurements. The ebook pending store stays UI-owned, the audio one core-owned; both obey the baseline rule. Exit: checklist items 16 to 19.
 
-### Later: headless player and Android Auto (8-14 days)
+### A7. Release (5-8 days, plus the Play test period and car review)
 
-Player, client and sync in a service process that starts without the activity; UI as a client of it; browse tree (Continue, Downloaded, Library by author and series) for `MediaLibrarySession`; playback resumption. Then Android Auto's manifest entries and car quality checks.
+Adaptive icon (the current icon is placeholder artwork, a release blocker already listed in `docs/known-gaps.md`), monochrome attribution icon, signing, AAB, Play listing with Android for Cars declared and the closed test, release APK, `docs/build-android.md`, notices, changelog section.
 
-## 15. Assumptions and unverified points
+### Later (8-14 days)
 
-- Qt ends the process when the activity is destroyed (memory of Qt's Android activity code; spike question 1).
+Background TTS with its own session, widgets, SD card, two-page tablets, and, if wanted, a separate Android Automotive OS build (section 16.10).
+
+## 15. Headless core: what lives where
+
+### 15.1 What must work with no Activity and no Qt UI
+
+Swipe-away keeps playing. Android Auto, a Bluetooth button or the assistant cold-starts the service and gets: a browse tree, search, play at the saved position, pause, seek, chapter navigation, speed, sleep timer, bookmark, and correct progress sync with offline queueing and session reopen. Everything on that list is logic Oriel already has in C++ (`PlayerController`, `AbsClient`, the pending store, `OfflineBackend`, `LibraryCatalog`). The design question is whether the service reuses it or reimplements it.
+
+### 15.2 Options
+
+| | Q: Qt core headless in the service, UI is a client | S: one process, one Qt instance | K: Java port of the core in the service | Qt-free C++ sync core via JNI |
+|---|---|---|---|---|
+| Idea | Service process runs a `QCoreApplication` hosting `OrielCore`; the UI process holds proxies | Activity and service share the process; Qt keeps running after the Activity is gone | Reimplement ABS client, session, sync, pending store, `PlayerController` logic in Java | Rewrite `AbsClient` and the sync rules without `QNetworkAccessManager` so Java can call it |
+| Code written twice | None | None | ABS API, auth, session, sync and baseline rule, offline queue, chapter and sleep logic, search; the UI process still needs its own `AbsClient` for catalog, downloads and ebooks, so the API layer exists twice in one app | Network layer twice (desktop keeps Qt) |
+| Extra effort over a plain one-process design | 16 to 24 days in A2 plus 3 to 5 in A1 | 0 to 4 if it works; unknown if it does not | About 14 to 20 days for the port, plus 4 to 6 for the UI to drive a Java core, minus about 5 for the IPC it replaces: roughly 7 to 10 days more than Q up front | 10 to 15 days, and the result is still not shared with the Qt UI |
+| Cold start (Auto, headset) | Java answers browse from a snapshot; play waits for Qt to boot, about 1 to 2 s (estimate, spike question 7) | Same, or none if the process is warm | Under 300 ms, no Qt | Under 300 ms |
+| Memory | Second Qt instance without QML, estimate 30 to 60 MB | One instance | Small | Small |
+| Main risk | Qt in a service without an Activity is unproven for this kind of app (R1) | Qt ending the process with the Activity (spike question 1); probably unsupported | Drift between two implementations of the sync rules, which are the hardest part to get right | Same duplication, more cost |
+| Desktop tests cover it | Yes, the same code | Yes | No, needs JVM tests | Partly |
+
+### 15.3 Recommendation
+
+Option Q, gated by the A0 spike, and take option S for free if the spike shows it works (then IPC and the second Qt instance disappear and about 8 to 12 days come back). Reasons:
+
+1. Sync correctness is the part most likely to be wrong (section 8), it is already written and tested in C++, and it changes with the server. Two copies is the expensive kind of duplication.
+2. The service needs most of what `PlayerController` does anyway (chapter tracking, listened-time accounting, sleep fade, bookmarks), because once the service owns playback the UI cannot be the brain.
+3. Desktop `ctest` keeps covering the logic that the car runs.
+
+Fallback: option K if A0 questions 1, 2 or 7 fail. Its numbers are in the table; the extra cost is real but it removes the Qt-in-a-service risk entirely and gives the fastest Auto cold start. The sync rules would then be specified in section 8 once and implemented twice, with a shared test vector file used by both test suites. The Qt-free C++ core is not recommended.
+
+### 15.4 The split under option Q
+
+| Layer | Contents |
+|---|---|
+| Java, service process | `PlaybackService` and the Media3 session; ExoPlayer, audio focus, notification, wake lock; `BookPlayer`; `LibraryCallback` (browse, search, resumption, package validation, root hints); `CoverProvider`; `TokenVault`; media button preferences and custom commands; the browse snapshot reader; the `CarConnection` check; `CoreHost` that boots the core and relays calls and callbacks on one queue |
+| C++ core, service process (`OrielCore`) | `PlayerController` (position, chapters, accounting, sleep timer, bookmarks, speed), `AbsClient`, sessions, sync and pending stores, `OfflineBackend`, `DownloadManager`, `LibraryCatalog` with persistence and `search()`, browse snapshot writer, `Media3AudioOutput`, `AndroidMediaSession` |
+| C++ UI process | `CoreClient` proxies: `player`, `library`, `session`, `downloads` with the same QML-visible properties and invokables as today, plus `ReaderController` (reader stays local, it only needs the audio position over IPC for Read Along), `ReaderListen`/TTS, QML |
+
+Rules:
+
+- Single writer. Only the service writes audio progress and uploads it. The UI sends commands (play this book, seek, set speed, add bookmark) and receives state. Ebook positions are written by the UI process, in their own pending file, with the baseline rule per kind (section 8). Auth tokens are held by the core; the UI asks for the current token and reports a 401 back instead of refreshing on its own.
+- State flows one way as property change notifications. Position is pushed at 4 Hz while a UI client is connected and visible, otherwise not at all.
+- IPC is chosen in A0 (question 8): Qt Remote Objects if it builds for Android in 6.12 (not checked), otherwise `QLocalSocket` with versioned JSON messages. The protocol has a contract test that also runs on desktop with the core in a thread, so the mock harness exercises the same path.
+- The core never touches QML or `QGuiApplication`. The UI process may be absent for days.
+- The persisted catalog and the snapshot are written by the core only; the UI reads through the proxy.
+
+### 15.5 What this costs, summed
+
+| Item | Days |
+|---|---|
+| `AppContext` split, catalog persistence, `search()`, snapshot writer (A1) | 3 to 5 |
+| Service-hosted core boot, `CoreHost`, lifecycle (A2) | 4 to 6 |
+| IPC protocol, proxies, reconnection, contract test (A2) | 6 to 9 |
+| Media3 service and bridge, same as the one-process plan (A2) | 8 to 12 |
+| Android Auto (A3) | 7 to 11 |
+| Total added over the previous 40 to 63 day plan | 22 to 34 |
+
+## 16. Android Auto
+
+Android Auto is a required v1 feature. Everything on the car screen is rendered by Android Auto from data the service publishes, so no QML and no Qt rendering are involved; the work is in the Media3 service and the core behind it.
+
+### 16.1 Scope
+
+In: audiobook browse, search, play, pause, seek, chapter navigation, skip back and forward, speed, sleep timer, bookmark, resume where the user left off, offline playback of downloaded books, voice "play X". Out: the ebook reader, Read Along, text-to-speech, any text entry, any settings. The car shows audiobooks only; titles that are ebook-only are not listed.
+
+### 16.2 Manifest and packaging
+
+Verified against developer.android.com on 2026-12-18:
+
+- `<meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>` inside `<application>`, and `res/xml/automotive_app_desc.xml` containing `<automotiveApp><uses name="media"/></automotiveApp>`.
+- The service is `exported="true"` with intent filters for `androidx.media3.session.MediaLibraryService` and `android.media.browse.MediaBrowserService`, `foregroundServiceType="mediaPlayback"` and the two foreground-service permissions (the Media3 guide recommends both actions). The lint warning about an exported service without a permission is expected; access control is done in `onGetLibraryRoot` by package validation.
+- Required icons: a launcher icon (the app icon, or `android:icon` on the service) and a monochrome attribution icon via `<meta-data android:name="androidx.car.app.TintableAttributionIcon" android:resource="@drawable/...">`. Optional: `android:label` on the service for the car name, and a `com.google.android.gms.car.application.theme` meta-data pointing to a style with `colorAccent` for the accent colour. The tab icons must be monochrome, preferably white vectors, with short labels.
+- Package validation: return a root quickly for Android Auto, system callers, Google Assistant and the Media Controller Test, and `null` for others. The allow-list uses the same logic as the Universal Music Player sample (`PackageValidator`): system UID, platform signature, a list of package names with certificate checks. Do not do sign-in checks or any slow work in `onGetLibraryRoot`; do them in `onGetChildren`. The Assistant package names differ between phone and AAOS and must be taken from the sample at implementation time.
+- Is Auto a separate build? No. Same APK or AAB. Play handles it through the manifest entry and the car review (section 16.9).
+
+### 16.3 Browse tree and the snapshot
+
+Root children are tabs. Android Auto sends a root hint with the limit on root children (expect 4) and the allowed flags (browsable only); read it with a default of 4. Oriel uses exactly four:
+
+| Tab | Content | Item type | Style |
+|---|---|---|---|
+| Continue Listening | In-progress audiobooks, most recently listened first, up to 20 | playable books | list |
+| Recently Added | Newest audiobooks, up to 30 | playable books | grid (covers matter here) |
+| Library | Series, Authors | browsable folders, then playable books (series in volume order; authors by name; a letter-range bucket level appears above 100 entries) | list for folders, grid for books |
+| Downloads | Downloaded audiobooks, all of them | playable books | list |
+
+Rules:
+
+- A book is a playable leaf, not a browsable item. Chapters are not in the tree; they are the queue (section 16.5).
+- Media ids are opaque strings (`book:<itemId>`, `series:<id>`, `author:<id>`, `tab:continue`). Playing `book:<id>` always means "resume at the saved position", never from the start.
+- Android Auto and AAOS do not paginate and the docs say limits per level are strict (the numbers are not in the page I read; see 16.11). Lists are capped and ordered so that the first screen is the useful one. Anything deeper is reachable by voice.
+- The tree is served from a disk snapshot, not from a live call. The core writes `browse.json` (the four tabs fully expanded for the capped lists, plus per-item completion and download state) after every catalog refresh and every progress change that moves an item across a list boundary. `LibraryCallback` reads it in Java on the service thread, so the car gets its first answer in tens of milliseconds even when Qt is still booting or the network is down. When the core is up it refreshes and calls `notifyChildrenChanged`. If there is no snapshot yet (first run, signed out) the callback returns an error result with a message (section 16.7), not an empty list.
+- Root hints `EXTRA_OFFLINE`, `EXTRA_RECENT` and `EXTRA_SUGGESTED` are honoured when their value is true (read the value, not the presence of the key, as the docs warn): offline returns Downloads only, recent returns the Continue Listening head, suggested returns the same.
+
+Per-item extras (verified names): download status (`EXTRA_DOWNLOAD_STATUS` with `STATUS_DOWNLOADED`, `STATUS_DOWNLOADING`, `STATUS_NOT_DOWNLOADED`), completion status (`NOT_PLAYED`, `PARTIALLY_PLAYED`, `FULLY_PLAYED`) and completion percentage (0.0 to 1.0) for the progress bar in the browse view. For the bar to follow live playback the playing item's metadata must carry the same media id and the playback state must carry `PLAYBACK_STATE_EXTRAS_KEY_MEDIA_ID`; whether Media3's legacy bridge sets the second one automatically is unchecked (16.11). Completion indicators do not show in the playback view.
+
+### 16.4 Voice search ("play X")
+
+Android Auto and the assistant deliver a request as a play-from-search with a query string and optional structured extras (album, artist, genre, playlist, title); Media3 surfaces it as a `MediaItem` whose `requestMetadata.searchQuery` is set, for the session callback to turn into real items (`onSetMediaItems`/`onAddMediaItems`). The docs require an empty query to be handled ("play some music").
+
+- Empty query: resume the last book at its position; if none, the head of Continue Listening; if none, an error message.
+- Query: `LibraryCatalog::search` returns a ranked item. Order: exact title, then series (play the first unfinished volume), then author (the unfinished title with the latest progress, else the first), then fuzzy title. Structured extras (title, artist as author, album or playlist as series) bias the match.
+- Never block the callback. Return a future, report buffering while the core resolves, and send a non-fatal error ("No audiobook called X") when nothing matches. The docs set a Tier 2 requirement that voice commands work (VC-1).
+- Generic commands ("pause", "next chapter", "skip forward 30 seconds") arrive as ordinary session commands and need no extra code, as long as the matching commands are advertised.
+- Browsable search results (a search button in the car with results on screen) are optional; implement `onGetSearchResult` with the same ranking in the second pass if time allows. Not required for v1 exit.
+
+### 16.5 Playback state, chapters and custom actions
+
+- Metadata: title is the chapter title, artist the author, album the book title, artwork the cover (16.6), duration the chapter's. The seek bar therefore reads chapter-relative time, as in the phone Now Playing sheet. The book's total progress is not shown in the car.
+- Queue: `BookPlayer` exposes the chapters as the playlist, so the car's queue view lists them and the playing chapter gets the now-playing indicator. The queue is capped around the current chapter (for example 50 chapters either side) because the queue size limit is not verified.
+- Standard actions advertised: play, pause, stop, play from media id, play from search, skip to next and previous (chapter in the car), seek, skip to queue item.
+- Custom actions (media button preferences; Media3 mirrors them to the platform session's custom actions for older controllers): skip back and skip forward by the configured seconds (30 by default) in the backward and forward slots, and in the overflow: speed (taps cycle 1.0, 1.25, 1.5, 1.75, 2.0 and back; the label shows the current value), sleep timer (cycles 15, 30, 60 minutes, end of chapter, off; the label shows what is set), bookmark (adds a server bookmark; the label changes to "Bookmarked" for three seconds as the only confirmation, since the car has no toast). Icons are vector drawables, mapped to `CommandButton.ICON_*` constants where one fits, with separate icons for on and off states. These are new behaviours, not replacements for standard controls, as the docs require. Only the buttons the controller can show are sent; the car decides how many fit and moves the rest into the overflow in the order given.
+- Previous and next chapter use the reserved slots: the session extras `SESSION_EXTRAS_KEY_SLOT_RESERVATION_SKIP_TO_NEXT` and `..._PREV` keep the layout stable when a book has a single chapter.
+- Initial state: paused or idle at the last position, never playing. `STATE_NONE` only when there is nothing to play, because it disables the playback UI.
+- Errors: map the core's states onto Media3 errors. Signed out or 401 becomes a non-fatal `ERROR_SESSION_AUTHENTICATION_EXPIRED` with the message "Sign in to Oriel on your phone. Only look at your phone when it is safe to do so." (quality item VI-1); network failure on a streamed book becomes a readable playback error and, if the book is downloaded, never happens.
+
+### 16.6 Artwork and styles
+
+- Cover art is served by `CoverProvider`, a small exported `ContentProvider` that streams files from `CoverCache` (fetched with header auth by the core). Items carry `content://` artwork URIs. No tokenised http URLs, so Auto never sees the token (the same rule as the media session in section 5.2). Covers are downscaled to about 512 px on the long edge before serving; large bitmaps over Binder are avoided by using URIs. Whether Auto reads the provider without extra grants is unverified (16.11).
+- Content styles are set through root extras: browsable items as list, playable items as grid for Recently Added and Library books and as list for Continue Listening and Downloads (per-item overrides on the folder items). Group titles (`CONTENT_STYLE_GROUP_TITLE`) can split the Library tab into "Series" and "Authors".
+- Tab and folder icons: white vector drawables the system can tint (VD-2); tab labels one or two short words.
+- No animated graphics, no auto-scrolling text (SA-1, ST-1); titles are plain strings.
+
+### 16.7 Offline-first, startup and autoplay
+
+- Startup scenarios the docs say must work: the service starts before any Activity exists, starts when no Activity can be shown, and starts when the user is not signed in. Tested after a force stop and after clearing app data.
+- Network state decides content, not errors: offline, the Continue and Recent lists are filtered to downloaded books (or items carry `STATUS_NOT_DOWNLOADED` and are not offered as playable), the Downloads tab is complete, and nothing shows a spinner waiting for the network. Progress made offline goes to the pending store and uploads later, exactly as on the phone.
+- No autoplay (quality item MA-1): connecting to the car never starts audio. Only an explicit play, a media id selection, a search, or a car resume request starts playback. `onPlaybackResumption` restores the last book and position and prepares it paused unless the request is an explicit play.
+- Delayed response: buttons within 2 s, launch within 10 s, content load within 10 s (DR-1 to DR-3). The snapshot and a warm-up call from `onGetLibraryRoot` that starts the core boot are how these are met; measure on the slowest phone available in A3.
+- Interruptions: navigation prompts, calls and other apps work through audio focus as on the phone (section 5.3). A speech content type makes the system pause rather than duck for a navigation prompt, which is right for spoken books.
+
+### 16.8 Driver distraction
+
+- Audiobook only. The reader, Read Along and Listen (TTS) do not exist in the car, and while the phone is projecting (`CarConnection` type is projection) the app disables starting Listen (TTS), because the docs say in-app media playback while driving is allowed only for media apps through the browser service and session, and the phone-side TTS player is not one. This is my reading of that rule, not a stated TTS rule; confirm with the Play review.
+- The app has no alarms, so the alarm rule (no audio from an alarm while projecting) is trivially met; the sleep timer only stops playback.
+- No media ads, so the advertisement metadata key is not used.
+- Everything the driver can touch is system UI. Our text is short: titles and chapter names as given by the server, no custom text on the car screen.
+- If the user must act on the phone (signing in again, a permission), the message tells them to look only when it is safe.
+
+### 16.9 Play requirements, quality checklist and testing
+
+Play (verified on 2026-12-18):
+
+- Apps for cars get an additional manual review beyond normal Play review. Failures arrive by email to the Play Console account.
+- After submission, updates to the app are not distributed on any device until the car review passes. Do not prototype Android Auto on the production listing; use Internal App Sharing or the internal test track. This is why Auto is a release gate (risk R15) and why the first Play upload should come after the DHU checklist is green.
+- In a real car the app must come from a trusted source such as Play, except that Android Auto's developer mode has an "Allow unknown sources" option that lets media apps installed from an APK run. Users who install the release APK must therefore enable Android Auto developer mode first; the README and `docs/build-android.md` must say so.
+- Media apps used while driving must meet every applicable Tier 2 ("car optimized") item to be accepted. The ones that bite: MA-1 no autoplay; VC-1 Gemini and Google Assistant voice commands; DR-1/2/3 response, launch and load times; SA-1 no animation; ST-1 no auto-scrolling text; AD-1 and NA-1 no text ads or notification ads; IN-1 only relevant notifications; VD-1 to VD-3 contrast, white icon sets and system-optimisable colours; GB-1 disabled elements are non-functional; VI-1 a message when the user must go to the phone; EP-1 and EP-2 the app works as listed and restores state on relaunch.
+
+Checklist for A3 exit:
+
+1. DHU, touch and rotary (`-i rotary`) input; 800x480, 1280x720 and 1920x1080; day and night.
+2. Tabs: four, labelled, icons tinted; each loads inside 10 s from a cold service, with the phone offline and with it online.
+3. Play from each tab; the book resumes at the saved position, not at 0.
+4. Voice with the DHU microphone: an exact title, a series name, an author, an empty "play an audiobook", a misspelt title, and a title that does not exist (gets an error, no crash). `mic play` with prerecorded files, and live `mic begin`.
+5. Controls: play, pause, previous and next chapter, skip back and forward, speed, sleep timer, bookmark; state labels update; seek bar is chapter-relative; queue lists chapters.
+6. `restrict all` in the DHU (driving restrictions): nothing else is reachable; `focus audio off` and on.
+7. Cold start: force stop the app, clear data, signed-out state, service before any Activity; each shows a sensible message or tree, never a crash.
+8. Offline: aeroplane mode with a downloaded book, Downloads tab and Continue filtered; positions upload after reconnecting.
+9. No autoplay on connect and on reconnect; sleep timer end stops audio.
+10. Media Controller Test (below) all verification tests pass.
+11. Internal-track build in a real car, one drive, on the maintainer's car.
+
+Tools:
+
+- Desktop Head Unit: installed from Android Studio's SDK Manager (SDK Tools, Android Auto Desktop Head Unit Emulator) to `SDK_LOCATION/extras/google/auto/`. The phone needs developer mode, Android 10 or later signed in to Play with Android Auto updated, and Android Auto's own developer mode (tap the version 10 times). Connect with `./desktop-head-unit --usb` (accessory mode, recommended for DHU 2.x) or start the head-unit server in Android Auto's developer menu, `adb forward tcp:5277 tcp:5277` and run `./desktop-head-unit`. On Linux it needs glibc 2.32 or later and the libc++ and libc++abi libraries. Useful commands: `keycode media_play_pause`, `mic play file.wav`, `night`, `restrict all`, `focus audio off`, `screenshot`, and `sleep`; the console reads a script from stdin, so a smoke run can be scripted. `playbackstatus = true` in the config opens a window with the session's playback status. The phone has to be attached to the machine that runs the DHU, which also needs a display.
+- Media Controller Test (from the `android-media-controller` repository): needs the Notification Listener permission, and the app must allow it in `onGetLibraryRoot`. It shows playback state and metadata, can call play, play from search, play from media id, pause, skip, seek, audio focus, walk the browse tree and search, and runs one-click verification tests for those actions. Add its package to the validation allow-list for debug builds.
+- `adb shell dumpsys media_session` for state; JVM unit tests for `LibraryCallback` with a fake core (tree shape, caps, root hints, offline filter, snapshot parsing, search ranking, media id round trips).
+
+### 16.10 Android Automotive OS: not a goal
+
+AAOS is the car's own operating system, installed apps run on the car, not projected from a phone. It needs a separate automotive build and listing (the app must be a standalone, car-optimised APK declared with the automotive feature, with its own review and screenshots, quality item EP-4), and Qt for Android is not something I found any AAOS statement for. Oriel does not target it in v1 or "later". The Media3 service and browse tree are the same code a future AAOS build would use, so nothing here prevents it.
+
+### 16.11 Confidence and what to verify
+
+High, read on developer.android.com on 2026-12-18: the manifest entries and `automotive_app_desc.xml`; the two intent filters; the root hints (limit of four, browsable only); content-style, completion and download-status extras; `onPlayFromSearch` semantics including the empty query; the required standard actions and the reserved slots; custom actions needing vector icons; no-autoplay rule and initial states; DHU installation, connection modes, commands and Linux requirements; the Media Controller Test's features; Play's manual car review, update holding, unknown-sources option and the quality item list.
+
+Medium: the Media3 names for the service callbacks (`onGetLibraryRoot`, `onGetChildren`, `onGetSearchResult`, `onSetMediaItems`, `onAddMediaItems`, media button preferences and slots are in the current Media3 pages; `onPlaybackResumption` was not on the pages I read); that Media3 mirrors media button preferences to custom actions Android Auto shows; the effort numbers.
+
+Unverified, check on the DHU or in the docs before building on them:
+
+- The per-level item limit and the number of custom actions Auto shows before the overflow (the pages link to design pages with the numbers; not read).
+- Whether the live browse progress bar needs `PLAYBACK_STATE_EXTRAS_KEY_MEDIA_ID` set by us under Media3.
+- Whether Auto loads artwork through an exported `ContentProvider` without grants, and what size it accepts.
+- The queue size limit and how Auto behaves with a 100-chapter queue.
+- `CommandButton.ICON_*` constants for 30 second skips (a 15 second one exists; the 30 second one was not seen), else `setCustomIconResId`.
+- That `CarConnection` can be read without adding the Car App Library (the class lives in `androidx.car.app`; the dependency and its footprint were not checked, and F-Droid-style distribution wants no Google libraries).
+- Gemini and Google Assistant package names for validation.
+- Android Auto's behaviour with the sideloaded APK and the unknown-sources option on the maintainer's car and phone.
+- Qt specifics in section 15 (spike questions 1, 2, 7, 8).
+
+### 16.12 Sources (checked 2026-12-18)
+
+- developer.android.com/training/cars/media (overview, MediaLibraryService support), `/configure-manifest`, `/auto`, `/create-media-browser/content-hierarchy`, `/content-styles`, `/enable-playback`, `/voice-actions`, `/distraction-safeguards`
+- developer.android.com/training/cars/testing (developer mode, unknown sources, startup scenarios) and `/testing/dhu`
+- developer.android.com/docs/quality-guidelines/car-app-quality (tiers, media items, FAQ on Play review)
+- developer.android.com/media/media3/session/serve-content and `/control-playback` (MediaLibraryService, media button preferences, custom commands, errors)
+- developer.android.com/media/optimize/mct (Media Controller Test)
+- Not fetched, referred to by those pages: Android for Cars design pages for browsing limits, the Universal Music Player sample.
+
+## 17. Assumptions and unverified points
+
+- Qt ends the process, or the Qt app, when the activity is destroyed (memory of Qt's Android activity code; spike question 1). A Qt core can run headless in a service process without an Activity (Qt's Android services page describes services with their own Qt instance; not tried for a networked, timer-driven core; spike questions 7 and 8). Qt Remote Objects building for Android is not checked.
 - Qt's own networking is not subject to Android's cleartext policy (inferred from how Qt networking works; the manifest flag is set anyway for ExoPlayer).
-- Media-session notifications are exempt from the Android 13 notification permission; `dataSync` services are limited to about 6 hours a day on Android 15 and later; Android Auto lists only Play-installed apps by default. All from memory.
+- Media-session notifications are exempt from the Android 13 notification permission; `dataSync` services are limited to about 6 hours a day on Android 15 and later; All from memory. (Android Auto's source rule is no longer from memory: it was read in section 16.9, and the Play-installed default plus the unknown-sources option are confirmed.)
 - Media3 class and method names are from memory of the library's reference, not re-fetched; Media3 1.10 as the current version is from a March 2026 announcement.
 - `SafeArea` (Qt 6.9) and the `Accessible` announce call (Qt 6.8) exist as described.
 - Audiobookshelf's refresh-token auth and local-session sync endpoint (memory; verify in A1).
-- Size and effort numbers are estimates.
+- Size and effort numbers are estimates; the 62 to 97 day total is judged, with the headless and Auto parts the least certain.
+- Section 16.11 lists what was verified for Android Auto and what was not.
 - The maintainer has an Android phone on Android 9 or later for the device checklist (stated in `docs/mobile-plan.md`).
 
-Sources checked on 2026-12-18: Qt 6.12 pages for Android (`doc.qt.io/qt-6/android.html`), Android services, the Android manifest configuration, Qt Multimedia overview, `QMediaPlayer`, Qt TextToSpeech engines; QTBUG-134659 (search summary of the ticket); Android's "Background audio hardening" page for Android 17; Android for Cars media pages; Play's target API requirement page (search summary); the Media3 1.10 announcement (search summary).
+Sources checked on 2026-12-18 (Android Auto sources are listed in section 16.12): Qt 6.12 pages for Android (`doc.qt.io/qt-6/android.html`), Android services, the Android manifest configuration, Qt Multimedia overview, `QMediaPlayer`, Qt TextToSpeech engines; QTBUG-134659 (search summary of the ticket); Android's "Background audio hardening" page for Android 17; Android for Cars media pages; Play's target API requirement page (search summary); the Media3 1.10 announcement (search summary).
