@@ -1,5 +1,10 @@
 # Mobile plan: Android and iOS
 
+> Design documents now live in [docs/mobile/](mobile/README.md) (written 2026-12-18). This file stays as the research, licensing and market background. Where the two differ, `docs/mobile/` wins:
+> - Section 4 and decision 2 recommended spiking `QtAudioOutput` on Android first. The design recommends Media3 (ExoPlayer in a `MediaLibraryService`) from the start; see `mobile/android-design.md` section 5.
+> - Section 5 planned to cross-build QtKeychain. The design uses small Keystore and Keychain stores behind `ITokenStore` instead.
+> - Section 10's phases and estimates are replaced by milestones A0 to A6 and I0 to I4.
+
 Status: plan only, written 2026-12-17. Nothing in the repo was built or changed to produce it. Effort numbers are the author's judgement in focused-agent-days (one agent working a full day, no waiting on hardware), not measured. Anything not confirmed from a source is marked UNVERIFIED. This is not legal advice.
 
 ## 1. Recommendation
