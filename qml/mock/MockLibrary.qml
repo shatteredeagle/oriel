@@ -17,9 +17,11 @@ ListModel {
     property var ebookOnlyIds: []            // books that have no audio, only an ebook
     property var withEbookIds: []            // audiobooks that also have an ebook
     function isEbookOnly(id) { return ebookOnlyIds.indexOf(id) >= 0 }
-    function hasEbook(id) { return ebookOnlyIds.indexOf(id) >= 0 || withEbookIds.indexOf(id) >= 0 }
-    readonly property bool hasBothKinds: ebookOnlyIds.length + withEbookIds.length > 0
-    function ebookFormat(id) { return withEbookIds.indexOf(id) >= 0 ? "epub" : ebookOnlyIds.indexOf(id) >= 0 ? (id === ebookOnlyIds[ebookOnlyIds.length - 1] && ebookOnlyIds.length > 1 ? "pdf" : "epub") : "" }
+    function hasEbook(id) { return ebookOnlyIds.indexOf(id) >= 0 || withEbookIds.indexOf(id) >= 0 || companionIds[id] !== undefined }
+    property var companionIds: ({})          // audiobook id -> id of the separate ebook item that was merged into it
+    property var ebookProgressById: ({})     // ebook item id (or entry id) -> reading progress 0..1
+    function ebookItemIdOf(id) { return companionIds[id] !== undefined ? companionIds[id] : id }
+    function ebookFormat(id) { return withEbookIds.indexOf(id) >= 0 || companionIds[id] !== undefined ? "epub" : ebookOnlyIds.indexOf(id) >= 0 ? (id === ebookOnlyIds[ebookOnlyIds.length - 1] && ebookOnlyIds.length > 1 ? "pdf" : "epub") : "" }
 
     function _title(b) { return b.title.toLowerCase().replace(/^(the|a|an)\s+/, "") }
     function _seq(b) { var i = Fmt.seriesIndex(b.series); return i.length ? parseFloat(i) : 0 }
@@ -49,7 +51,8 @@ ListModel {
                 durationSec: b.durationSec,
                 coverUrl: b.hasCover ? Qt.resolvedUrl("../../mockups/covers/" + b.bookId + ".jpg").toString() : "",
                 progress: b.progress, isFinished: b.isFinished, addedAt: b.addedAt,
-                hasAudio: ebookOnlyIds.indexOf(b.bookId) < 0, hasEbook: hasEbook(b.bookId)
+                hasAudio: ebookOnlyIds.indexOf(b.bookId) < 0, hasEbook: hasEbook(b.bookId),
+                ebookItemId: ebookItemIdOf(b.bookId), ebookProgress: ebookProgressById[ebookItemIdOf(b.bookId)] || 0
             })
         }
         rows.sort(_cmp)
@@ -61,6 +64,8 @@ ListModel {
     onLibraryIdChanged: rebuild()
     onEbookOnlyIdsChanged: rebuild()
     onWithEbookIdsChanged: rebuild()
+    onCompanionIdsChanged: rebuild()
+    onEbookProgressByIdChanged: rebuild()
     Component.onCompleted: rebuild()
 
     function indexOfBook(id) {

@@ -20,9 +20,9 @@ Rectangle {
     property string kind: "all"         // "all" | "continue" | "author" | "series"
     property string kindValue: ""
     readonly property int shownCount: mode === "grid" ? gridModel.shownCount : listModel.shownCount
-    property string contentKind: "all"  // "all" | "ebooks" | "audio": only when the library holds both
     signal openBook(string bookId)
-    signal readBook(string bookId)      // an audiobook that also has an ebook: read it without audio
+    signal readBook(string bookId)      // read the entry's ebook without audio
+    signal readAlong(string bookId)     // listen and follow along in the reader
     signal showFiltered(string kind, string value)
     signal sortBy(int key)
 
@@ -37,10 +37,11 @@ Rectangle {
     }
     function ebookOnlyBook(id) { return library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id) }
     function hasEbookBook(id) { return library && typeof library.hasEbook === "function" && library.hasEbook(id) }
+    function ebookItemOf(id) { return library && typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id }
     function popupFor(item, row) {
         menu.ebookOnly = ebookOnlyBook(row.bookId)
         menu.hasEbook = hasEbookBook(row.bookId)
-        menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series }
+        menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series, ebookItemId: ebookItemOf(row.bookId) }
         menu.popup()
     }
     readonly property alias bookMenu: menu          // test hook
@@ -49,7 +50,7 @@ Rectangle {
         var m = library.get(i)
         menu.ebookOnly = ebookOnlyBook(m.bookId)
         menu.hasEbook = hasEbookBook(m.bookId)
-        menu.book = { bookId: m.bookId, title: m.title, author: m.author, series: m.series }
+        menu.book = { bookId: m.bookId, title: m.title, author: m.author, series: m.series, ebookItemId: ebookItemOf(m.bookId) }
         menu.popup(root, x, y)
     }
     BookMenu {
@@ -57,6 +58,7 @@ Rectangle {
         downloads: root.downloads
         onPlay: id => root.openBook(id)
         onRead: id => root.readBook(id)
+        onReadAlong: id => root.readAlong(id)
         onShowFiltered: (kind, value) => root.showFiltered(kind, value)
     }
 
@@ -65,29 +67,55 @@ Rectangle {
     Accessible.name: qsTr("Books")
 
     function matches(m) {
-        if (contentKind === "ebooks" && m.hasEbook !== true) return false
-        if (contentKind === "audio" && m.hasAudio === false) return false
-        if (kind === "continue" && !(m.progress > 0 && !m.isFinished)) return false
+        if (kind === "continue" && !((m.progress > 0 || m.ebookProgress > 0) && !m.isFinished)) return false
         if (kind === "author" && Fmt.authors(m.author).indexOf(kindValue) < 0) return false
         if (kind === "series" && Fmt.seriesName(m.series) !== kindValue) return false
         var words = query.toLowerCase().split(/\s+/)
         var hay = (m.title + " " + m.author + " " + m.narrator + " " + m.series).toLowerCase()
-        for (var i = 0; i < words.length; ++i)
-            if (words[i].length && hay.indexOf(words[i]) < 0) return false
+        for (var i = 0; i < words.length; ++i) {
+            var w = words[i]
+            if (!w.length) continue
+            if (w.indexOf("format:") === 0) {          // format:ebook / format:audio narrow to one format
+                var f = w.slice(7)
+                if ((f === "ebook" || f === "ebooks") && m.hasEbook !== true) return false
+                if (f === "audio" && m.hasAudio === false) return false
+                if (f === "ebook" || f === "ebooks" || f === "audio" || f === "") continue
+            }
+            if (hay.indexOf(w) < 0) return false
+        }
         return true
     }
     function refreshAll() { gridModel.refresh(); listModel.refresh() }
     onQueryChanged: refreshAll()
     onKindChanged: refreshAll()
-    onContentKindChanged: refreshAll()
     onKindValueChanged: refreshAll()
 
-    function status(progress, finished, durationSec) {
+    function status(progress, finished, durationSec, ebookProgress, hasEbook) {
         if (finished) return qsTr("Finished")
+        if (durationSec > 0 && hasEbook === true) {    // both formats: show where each stands
+            var parts = []
+            if (progress > 0) parts.push(qsTr("Listened %1%").arg(Math.round(progress * 100)))
+            if (ebookProgress > 0) parts.push(qsTr("Read %1%").arg(Math.round(ebookProgress * 100)))
+            return parts.length ? parts.join(" · ") : Fmt.duration(durationSec)
+        }
         if (durationSec <= 0)     // no audio: an ebook, whose progress is how much has been read
             return progress > 0 ? qsTr("Ebook · %1% read").arg(Math.round(progress * 100)) : qsTr("Ebook")
         if (progress > 0) return qsTr("%1% · %2 left").arg(Math.round(progress * 100)).arg(Fmt.duration(durationSec * (1 - progress)))
         return Fmt.duration(durationSec)
+    }
+
+    function formatName(audio, ebook) {
+        return audio && ebook ? qsTr("audiobook and ebook") : ebook ? qsTr("ebook") : qsTr("audiobook")
+    }
+    // small format glyphs: headphones (audio), book (ebook) or both
+    component FormatGlyphs: Row {
+        property bool audio: true
+        property bool ebook: false
+        property color glyphColor: Theme.secondaryText
+        property int size: 14
+        spacing: 3
+        Glyph { visible: parent.audio; width: parent.size; height: parent.size; name: "headphones"; stroke: 2; color: parent.glyphColor }
+        Glyph { visible: parent.ebook; width: parent.size; height: parent.size; name: "ebook"; stroke: 2; color: parent.glyphColor }
     }
 
     FilteredModel {
@@ -140,6 +168,8 @@ Rectangle {
             required property double progress
             required property bool isFinished
             required property bool hasEbook
+            required property bool hasAudio
+            required property double ebookProgress
             readonly property bool current: GridView.isCurrentItem
             readonly property string dl: root.dlStateOfItem(bookId)
             readonly property bool playing: root.playingId === bookId
@@ -147,7 +177,7 @@ Rectangle {
             height: grid.cellHeight
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
-                             .arg(root.status(progress, isFinished, durationSec)) + (hasEbook ? qsTr(", has an ebook") : "") + (dl === "done" ? qsTr(", downloaded") : "")
+                             .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "")
             Accessible.selected: current
             Accessible.onPressAction: root.openBook(bookId)
 
@@ -176,17 +206,18 @@ Rectangle {
                         color: Qt.alpha("black", 0.45)
                         Rectangle { width: parent.width * cell.progress; height: parent.height; radius: 1.5; color: Theme.highlight }
                     }
-                    // ebook badge: this item can be read
+                    // format badge: headphones, book, or both
                     Rectangle {
-                        visible: cell.hasEbook
                         x: parent.width - width - 6; y: 6
-                        width: 22; height: 22; radius: 11
+                        width: badge.width + 10; height: 22; radius: 11
                         color: Qt.alpha("black", 0.6)
-                        Glyph {
+                        FormatGlyphs {
+                            id: badge
                             anchors.centerIn: parent
-                            width: 14; height: 14
-                            name: "ebook"; stroke: 2; color: "white"
-                            Accessible.name: qsTr("Has an ebook")
+                            audio: cell.hasAudio; ebook: cell.hasEbook
+                            glyphColor: "white"
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: root.formatName(cell.hasAudio, cell.hasEbook)
                         }
                     }
                     // selection ring
@@ -219,7 +250,7 @@ Rectangle {
                     spacing: 4
                     Label {
                         Layout.fillWidth: true
-                        text: cell.playing ? qsTr("Now playing") : root.status(cell.progress, cell.isFinished, cell.durationSec)
+                        text: cell.playing ? qsTr("Now playing") : root.status(cell.progress, cell.isFinished, cell.durationSec, cell.ebookProgress, cell.hasEbook)
                         elide: Text.ElideRight
                         color: cell.playing ? Theme.highlight : Theme.secondaryText
                         font.pointSize: Theme.smallPt * 0.95
@@ -298,7 +329,7 @@ Rectangle {
         readonly property int pad: 16
         readonly property bool showNarrator: width >= 900
         readonly property bool showProgress: width >= 620
-        readonly property int wDur: 84
+        readonly property int wDur: 112
         readonly property int wProg: 150
         readonly property int wAuthor: width < 620 ? 112 : Math.max(140, Math.min(220, width * 0.2))
         readonly property int wNarr: showNarrator ? Math.max(140, Math.min(200, width * 0.17)) : 0
@@ -335,6 +366,9 @@ Rectangle {
             required property url coverUrl
             required property double progress
             required property bool isFinished
+            required property bool hasEbook
+            required property bool hasAudio
+            required property double ebookProgress
             readonly property bool current: ListView.isCurrentItem
             readonly property bool playing: root.playingId === bookId
             readonly property string dl: root.dlStateOfItem(bookId)
@@ -343,7 +377,7 @@ Rectangle {
             leftPadding: table.pad; rightPadding: table.pad
             topPadding: 0; bottomPadding: 0
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
-                             .arg(root.status(progress, isFinished, durationSec)) + (dl === "done" ? qsTr(", downloaded") : "")
+                             .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "")
             onClicked: { table.currentIndex = index; table.forceActiveFocus() }
             onDoubleClicked: root.openBook(bookId)
             TapHandler {
@@ -406,6 +440,13 @@ Rectangle {
                     Layout.preferredWidth: table.wDur
                     Layout.fillWidth: false
                     spacing: 5
+                    FormatGlyphs {
+                        audio: row.hasAudio; ebook: row.hasEbook
+                        size: 13
+                        glyphColor: parent.parent.fg2
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: root.formatName(row.hasAudio, row.hasEbook)
+                    }
                     Glyph {
                         visible: row.dl === "done"
                         Layout.preferredWidth: 13; Layout.preferredHeight: 13
@@ -424,16 +465,26 @@ Rectangle {
                     visible: table.showProgress
                     Layout.preferredWidth: table.wProg
                     Layout.preferredHeight: 20
+                    readonly property bool dual: row.hasAudio && row.hasEbook && !row.isFinished && (row.progress > 0 || row.ebookProgress > 0)
+                    Label {      // both formats: "Listened 40% · Read 12%"
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        visible: parent.dual
+                        text: root.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook)
+                        elide: Text.ElideRight
+                        color: row.current && table.activeFocus ? Qt.alpha(Theme.highlightedText, 0.8) : Theme.secondaryText
+                        font.pointSize: Theme.smallPt
+                    }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: row.isFinished || row.progress <= 0
+                        visible: !parent.dual && (row.isFinished || row.progress <= 0)
                         text: row.isFinished ? qsTr("Finished") : qsTr("Not started")
                         color: row.current && table.activeFocus ? Qt.alpha(Theme.highlightedText, 0.8) : Theme.secondaryText
                         font.pointSize: Theme.smallPt
                     }
                     RowLayout {
                         anchors.fill: parent
-                        visible: !row.isFinished && row.progress > 0
+                        visible: !parent.dual && !row.isFinished && row.progress > 0
                         spacing: 8
                         ThinProgress {
                             Layout.fillWidth: true

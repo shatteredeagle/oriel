@@ -83,7 +83,14 @@ A plain ebook (an ebook item without audio) can be read aloud with the system sp
 
 ## Library
 
-A switch in the toolbar (All / Audiobooks / Ebooks) appears when the loaded library has both kinds (`LibraryModel::hasBothKinds`). Ebooks lists every item that has an ebook, including audiobooks with one; Audiobooks lists items with audio. Grid covers of items that have an ebook carry a small book badge (`hasEbook` role).
+One entry per title. ABS usually keeps the audiobook and the ebook as two items, often in two libraries ("Audiobooks" and "Ebooks"). The catalog (`LibraryCatalog`) loads every book library by default (the "All libraries" entry of the sidebar switcher, shown when there are two or more; picking one library scopes the list to it and is remembered) and `mergeEditions` (`src/api/book_merge.*`) folds each ebook-only item into the audio item of the same title:
+
+- Match: normalized title (lowercase, accents and punctuation dropped, leading article and "(Unabridged)" removed) and primary author (first name of the author field). If no exact match is found, titles are compared again without their subtitle (text after `:` or ` - `). Items without an author never merge. Several editions: the smallest item id pairs first, so the result does not depend on load order; a spare edition stays its own row.
+- The audio item stays the entry (`bookId`). It gains `ebookItemId` (the companion's id, or its own id when one item holds both), `ebookFormat`, `ebookProgress` and `ebookLocation`. Unmatched items stay as they are.
+- Everything on the ebook side uses `ebookItemId`: the reader (`AppWindow.readBook` resolves it with `LibraryModel::ebookItemIdOf`), the ebook download key (`ebook:<ebookItemId>`), `fetchEbook`, and the progress PATCH, which goes to the ebook item. Audio, Read Along and audio downloads keep using `bookId`.
+- Covers and rows show format glyphs: headphones, book, or both. The context menu offers Listen, Read and Read Along; an entry with one format shows only that one. A merged entry's status reads "Listened 40% · Read 12%".
+- To list only one format, type `format:ebook` or `format:audio` into the search box (it combines with other words).
+
 ## Search, selection, links, bookmarks and highlights
 
 These work for every book the reader opens (ebook-only items and audio-follow mode alike).

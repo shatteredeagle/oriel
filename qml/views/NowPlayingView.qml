@@ -17,7 +17,9 @@ Rectangle {
     signal ebookReadRequested(string bookId)   // read the ebook of the loaded book, without following the audio
     readonly property bool hasEbook: library !== null && typeof library.hasEbook === "function" && player.bookId !== undefined
                                      && player.bookId !== "" && library.hasEbook(String(player.bookId))
-    readonly property string ebookDlKey: hasEbook && downloads && downloads.ebookKey ? downloads.ebookKey(String(player.bookId)) : ""
+    // the ebook may be a companion item of its own: downloads and reading use its id
+    readonly property string ebookItemId: hasEbook ? (typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(String(player.bookId)) : String(player.bookId)) : ""
+    readonly property string ebookDlKey: hasEbook && downloads && downloads.ebookKey ? downloads.ebookKey(ebookItemId) : ""
     readonly property string ebookDlState: { var r = downloads ? downloads.revision : 0; return ebookDlKey && downloads ? downloads.stateOf(ebookDlKey) : "" }
     readonly property string dlState: { var r = downloads ? downloads.revision : 0; return downloads && player.bookId ? downloads.stateOf(player.bookId) : "" }
     readonly property bool compact: width < 820
@@ -100,7 +102,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
             Button {
                 text: qsTr("Read")
-                onClicked: root.ebookReadRequested(String(root.player.bookId))
+                onClicked: root.ebookReadRequested(root.ebookItemId)
                 Accessible.name: qsTr("Read the ebook of this book, without audio")
                 ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Read the ebook; the audio does not move the page")
             }

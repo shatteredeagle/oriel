@@ -8,29 +8,43 @@ import "Fmt.js" as Fmt
 Menu {
     id: menu
     width: 290
-    property var book: ({ bookId: "", title: "", author: "", series: "" })
+    // ebookItemId: the ABS item holding the ebook (a companion item, or the same one); empty means bookId
+    property var book: ({ bookId: "", title: "", author: "", series: "", ebookItemId: "" })
     property QtObject downloads         // may be null: download entries disappear
     property bool ebookOnly: false      // no audio: "Read" instead of "Play"; downloads are the ebook file
-    property bool hasEbook: false       // an audiobook with an ebook as well: adds "Read" (plain ebook, no audio follow)
+    property bool hasEbook: false       // the entry has an ebook as well: adds "Read" (plain ebook, no audio follow) and "Read Along"
     property int revision: downloads && downloads.revision !== undefined ? downloads.revision : 0
     // An ebook-only item downloads its ebook; an audiobook downloads its audio, and its ebook has its own entries below.
-    readonly property string dlKey: ebookOnly ? ebookKeyOf(book.bookId) : book.bookId
-    readonly property string ebookDlKey: hasEbook && !ebookOnly ? ebookKeyOf(book.bookId) : ""
+    readonly property string ebookItem: book.ebookItemId ? book.ebookItemId : book.bookId
+    readonly property string dlKey: ebookOnly ? ebookKeyOf(ebookItem) : book.bookId
+    readonly property string ebookDlKey: hasEbook && !ebookOnly ? ebookKeyOf(ebookItem) : ""
     function ebookKeyOf(id) { return downloads && downloads.ebookKey ? downloads.ebookKey(id) : "" }
     readonly property string dlState: { revision; return downloads && dlKey ? downloads.stateOf(dlKey) : "" }
     readonly property string ebookDlState: { revision; return downloads && ebookDlKey ? downloads.stateOf(ebookDlKey) : "" }
     readonly property var authorNames: Fmt.authors(book.author)
     readonly property string seriesLabel: Fmt.seriesName(book.series)
-    signal play(string bookId)
-    signal read(string bookId)          // open the ebook of an audiobook in the reader
+    signal play(string bookId)          // Listen
+    signal read(string bookId)          // open the ebook in the reader
+    signal readAlong(string bookId)     // play the audio and follow it in the reader
     signal showFiltered(string kind, string value)
 
-    MenuItem { text: menu.ebookOnly ? qsTr("Read") : qsTr("Play"); onTriggered: menu.play(menu.book.bookId) }
     MenuItem {
-        visible: menu.hasEbook && !menu.ebookOnly
+        visible: !menu.ebookOnly
+        height: visible ? implicitHeight : 0
+        text: qsTr("Listen")
+        onTriggered: menu.play(menu.book.bookId)
+    }
+    MenuItem {
+        visible: menu.ebookOnly || menu.hasEbook
         height: visible ? implicitHeight : 0
         text: qsTr("Read")
         onTriggered: menu.read(menu.book.bookId)
+    }
+    MenuItem {
+        visible: menu.hasEbook && !menu.ebookOnly
+        height: visible ? implicitHeight : 0
+        text: qsTr("Read Along")
+        onTriggered: menu.readAlong(menu.book.bookId)
     }
     MenuSeparator { visible: menu.downloads !== null; height: visible ? implicitHeight : 0 }
     // the item's main download: audio, or the ebook file for an ebook-only item

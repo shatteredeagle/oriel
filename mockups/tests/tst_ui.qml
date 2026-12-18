@@ -775,7 +775,7 @@ TestCase {
         a.navigate("library")
         a.openMenu("book")
         var t = menuTexts(a.view.bookMenu)
-        verify(t.indexOf("Play") >= 0 && t.indexOf("Read") >= 0, "Play and Read: " + t)
+        verify(t.indexOf("Listen") >= 0 && t.indexOf("Read") >= 0 && t.indexOf("Read Along") >= 0, "Listen, Read, Read Along: " + t)
         verify(t.indexOf("Download") >= 0 && t.indexOf("Download Ebook") >= 0, "both downloads: " + t)
         var read = menuItem(a.view.bookMenu, "Read")
         read.triggered()
@@ -792,7 +792,7 @@ TestCase {
         a.navigate("library")
         a.openMenu("book")
         var t = menuTexts(a.view.bookMenu)
-        verify(t.indexOf("Play") >= 0 && t.indexOf("Read") < 0, "plain audiobook: " + t)
+        verify(t.indexOf("Listen") >= 0 && t.indexOf("Read") < 0 && t.indexOf("Read Along") < 0, "plain audiobook: " + t)
         verify(t.indexOf("Download Ebook") < 0, "no ebook download: " + t)
     }
 
@@ -803,7 +803,7 @@ TestCase {
         a.navigate("library")
         a.openMenu("book")
         var t = menuTexts(a.view.bookMenu)
-        verify(t.indexOf("Read") >= 0 && t.indexOf("Play") < 0, "ebook-only: " + t)
+        verify(t.indexOf("Read") >= 0 && t.indexOf("Listen") < 0 && t.indexOf("Read Along") < 0, "ebook-only shows Read only: " + t)
         verify(t.indexOf("Download") >= 0, "ebook can be downloaded: " + t)
         menuItem(a.view.bookMenu, "Download").triggered()
         compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "queued")
@@ -887,37 +887,90 @@ TestCase {
         compare(String(a.player.bookId) === id, false)
     }
 
-    function test_kind_filter_only_with_both_kinds() {
-        var a = app()
-        a.navigate("library")
-        verify(!findButton(a.header, "Ebooks"), "an audio-only library has no kind switch")
-        var ids = [a.library.get(0).bookId, a.library.get(1).bookId, a.library.get(3).bookId]
-        a.library.withEbookIds = [ids[0], ids[1]]
-        a.library.ebookOnlyIds = [ids[2]]
-        var all = a.library.count
-        tryVerify(function () { return findButton(a.header, "Ebooks") !== null })
-        findButton(a.header, "Ebooks").clicked()
-        tryCompare(a.view, "shownCount", 3)
-        findButton(a.header, "Audiobooks").clicked()
-        tryCompare(a.view, "shownCount", all - 1)           // the ebook-only item has no audio
-        findButton(a.header, "All").clicked()
-        tryCompare(a.view, "shownCount", all)
-        a.navigate("settings")
-        verify(!findButton(a.header, "Ebooks"), "the switch belongs to the library")
+    function countGlyphs(a, name, size) {
+        var n = 0
+        walk(a.contentItem, function (it) { if (it.name === name && it.visible && it.width === size) n++ })
+        return n
     }
 
-    function test_grid_cover_ebook_badge() {
+    function test_no_kind_switch_in_toolbar() {
+        var a = app()
+        a.library.withEbookIds = [a.library.get(0).bookId]
+        a.library.ebookOnlyIds = [a.library.get(1).bookId]
+        a.navigate("library")
+        verify(!findButton(a.header, "Ebooks") && !findButton(a.header, "Audiobooks"), "one entry per title: no All/Audiobooks/Ebooks switch")
+        compare(a.view.shownCount, a.library.count)
+    }
+
+    function test_format_tokens_in_search() {
+        var a = app()
+        var all = a.library.count
+        a.library.withEbookIds = [a.library.get(0).bookId, a.library.get(1).bookId]
+        a.library.ebookOnlyIds = [a.library.get(3).bookId]
+        a.navigate("library")
+        a.searchText = "format:ebook"
+        tryCompare(a.view, "shownCount", 3)
+        a.searchText = "format:audio"
+        tryCompare(a.view, "shownCount", all - 1)
+        a.searchText = ""
+        tryCompare(a.view, "shownCount", all)
+    }
+
+    function test_merged_row_shows_both_glyphs_and_menu_has_listen_and_read() {
         var a = app()
         a.viewMode = "grid"
         a.navigate("library")
-        function badges() {
-            var n = 0
-            walk(a.contentItem, function (it) { if (it.name === "ebook" && it.visible && it.width === 14) n++ })
-            return n
-        }
-        compare(badges(), 0)
-        a.library.withEbookIds = [a.library.get(0).bookId, a.library.get(1).bookId]
-        tryVerify(function () { return badges() >= 1 })
+        var id = a.library.get(2).bookId
+        compare(countGlyphs(a, "ebook", 14), 0)
+        a.library.companionIds = ({ [id]: "ebk-" + id })       // the ebook is a separate item merged into this entry
+        a.library.ebookProgressById = ({ ["ebk-" + id]: 0.12 })
+        tryVerify(function () { return countGlyphs(a, "ebook", 14) === 1 })
+        verify(countGlyphs(a, "headphones", 14) >= 1, "audio glyph too")
+        a.openMenu("book")
+        var t = menuTexts(a.view.bookMenu)
+        verify(t.indexOf("Listen") >= 0 && t.indexOf("Read") >= 0, "Listen and Read: " + t)
+        // the ebook side (reading, downloading) uses the companion's id
+        menuItem(a.view.bookMenu, "Download Ebook").triggered()
+        compare(a.downloads.stateOf(a.downloads.ebookKey("ebk-" + id)), "queued")
+        compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "")
+        a.closeMenus()
+        a.openMenu("book")
+        menuItem(a.view.bookMenu, "Read").triggered()
+        compare(a.page, "reader")
+        compare(a.reader.openedItems[a.reader.openedItems.length - 1], "ebk-" + id + ":epub")
+    }
+
+    function test_merged_row_status_shows_both_progress() {
+        var a = app()
+        a.viewMode = "list"
+        a.navigate("library")
+        var v = a.view
+        compare(v.status(0.4, false, 3600, 0.12, true), "Listened 40% · Read 12%")
+        compare(v.status(0, false, 3600, 0.12, true), "Read 12%")
+        compare(v.status(0.4, false, 3600, 0, false).indexOf("40%") >= 0, true, "audio-only keeps its own status")
+        compare(v.status(0.3, false, 0, 0, true), "Ebook · 30% read")
+        compare(v.status(0.4, true, 3600, 0.12, true), "Finished")
+    }
+
+    function test_ebook_only_row_has_book_glyph_only() {
+        var a = app()
+        a.viewMode = "grid"
+        a.navigate("library")
+        var n = a.library.count
+        a.library.ebookOnlyIds = [a.library.get(0).bookId]
+        tryVerify(function () { return countGlyphs(a, "ebook", 14) === 1 })
+        verify(countGlyphs(a, "headphones", 14) < a.view.shownCount, "the ebook-only cover has no headphones")
+    }
+
+    function test_now_playing_read_uses_ebook_item_id() {
+        var a = app()
+        var id = String(a.player.bookId)
+        a.library.companionIds = ({ [id]: "ebk-" + id })
+        a.navigate("nowplaying")
+        var b = findButton(a.contentItem, "Read")
+        verify(b, "Read for a merged entry")
+        b.clicked()
+        compare(a.reader.openedItems[a.reader.openedItems.length - 1], "ebk-" + id + ":epub")
     }
 
     function test_audio_book_still_plays() {

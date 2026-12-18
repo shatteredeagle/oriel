@@ -25,6 +25,8 @@ QtObject {
         var isEbook = id.indexOf("ebook:") === 0
         var itemId = isEbook ? id.substring(6) : id
         var li = library.indexOfBook(itemId)
+        for (var k = 0; li < 0 && isEbook && k < library.count; ++k)     // a companion ebook item merged into an entry
+            if (library.ebookItemIdOf(library.get(k).bookId) === itemId) li = k
         if (li < 0) return
         var b = library.get(li)
         var row = { bookId: id, title: b.title, author: b.author, coverUrl: b.coverUrl.toString(),

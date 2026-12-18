@@ -28,8 +28,6 @@ ApplicationWindow {
     property string viewMode: "grid"     // grid | list
     property string searchText: ""
     property string filterKind: ""       // "" | author | series
-    property string contentKind: "all"   // "all" | "ebooks" | "audio": the Ebooks / Audiobooks switch in the toolbar
-    readonly property bool kindSwitchVisible: loggedIn && (page === "library" || page === "continue") && library && library.hasBothKinds === true
     property string filterValue: ""
     property bool drawerOpen: false
     // sort: 0 title, 1 author, 2 series, 3 added, 4 progress, 5 duration (LibraryModel.SortKey)
@@ -101,10 +99,17 @@ ApplicationWindow {
         if (page === "nowplaying") page = lastPage
         else { lastPage = page; page = "nowplaying" }
     }
-    // Plain reading: opens the ebook in the reader, never plays and never follows audio.
+    // Plain reading: opens the ebook in the reader, never plays and never follows audio. `id` is the entry's id (or
+    // an ebook item id); the ebook itself, its position and its downloads belong to the entry's ebookItemId.
     function readBook(id, format) {
         if (!reader) return
-        reader.openEbookItem(id, format || (library && typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
+        var eid = library && typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id
+        reader.openEbookItem(eid, format || (library && typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
+        if (page !== "reader") { if (page !== "nowplaying") lastPage = page; page = "reader" }
+    }
+    // Listen and follow along: plays the audio and shows the reader, which follows the narration.
+    function readAlong(id) {
+        openBook(id)
         if (page !== "reader") { if (page !== "nowplaying") lastPage = page; page = "reader" }
     }
     function openBook(id) {
@@ -307,28 +312,6 @@ ApplicationWindow {
                 }
             }
 
-            // Everything / Audiobooks / Ebooks, only when the library has both kinds
-            Row {
-                visible: win.kindSwitchVisible
-                spacing: 0
-                ButtonGroup { id: kindGroup }
-                Repeater {
-                    model: [{ key: "all", label: qsTr("All"), tip: qsTr("Show all books") },
-                            { key: "audio", label: qsTr("Audiobooks"), tip: qsTr("Show audiobooks only") },
-                            { key: "ebooks", label: qsTr("Ebooks"), tip: qsTr("Show ebooks only") }]
-                    ToolButton {
-                        required property var modelData
-                        text: modelData.label
-                        checkable: true
-                        checked: win.contentKind === modelData.key
-                        ButtonGroup.group: kindGroup
-                        onClicked: win.contentKind = modelData.key
-                        Accessible.name: modelData.tip
-                        ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: modelData.tip
-                    }
-                }
-            }
-
             // grid / list switch, one checked at a time
             Row {
                 visible: win.sortable
@@ -407,12 +390,12 @@ ApplicationWindow {
                     mode: win.viewMode
                     query: win.searchText
                     kind: win.filterKind.length ? win.filterKind : (win.page === "continue" ? "continue" : "all")
-                    contentKind: win.kindSwitchVisible || win.contentKind === "all" ? win.contentKind : "all"
                     kindValue: win.filterValue
                     sortKey: win.canSort ? win.sortKey : -1
                     sortDescending: win.sortDescending
                     onOpenBook: id => win.openBook(id)
                     onReadBook: id => win.readBook(id)
+                    onReadAlong: id => win.readAlong(id)
                     onShowFiltered: (kind, value) => win.showFiltered(kind, value)
                     onSortBy: key => win.sortByColumn(key)
                 }
