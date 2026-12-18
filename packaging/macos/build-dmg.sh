@@ -41,6 +41,12 @@ find "$contents/PlugIns" "$contents/Resources/qml" -name '*.dylib' 2>/dev/null |
     fi
   done
 done
+# Read aloud ("Listen" in the reader) is optional: when the build linked QtTextToSpeech, macdeployqt must have copied the
+# framework and the texttospeech plugin (AVFoundation speech). A missing plugin only hides the feature at run time, so warn.
+if otool -L "$contents/MacOS/oriel" | grep -q QtTextToSpeech; then
+  [[ -e "$contents/Frameworks/QtTextToSpeech.framework" ]] || { echo "ERROR: QtTextToSpeech linked but not bundled" >&2; exit 1; }
+  ls "$contents"/PlugIns/texttospeech/*.dylib >/dev/null 2>&1 || echo "WARNING: no PlugIns/texttospeech/*.dylib in the bundle; the Listen button will not appear" >&2
+fi
 # Licence texts come from CMake (Resources/licenses); refuse a GPL/nonfree FFmpeg (Homebrew's is --enable-gpl).
 for f in LICENSE THIRD-PARTY-NOTICES.md LICENSES; do
   [[ -e "$contents/Resources/licenses/$f" ]] || { echo "ERROR: $f missing from Resources/licenses" >&2; exit 1; }

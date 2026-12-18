@@ -23,6 +23,7 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | Qt DBus (Linux only: MPRIS / media keys) | LGPL-3.0-only | Shared library, unmodified | https://code.qt.io/cgit/qt/qtbase.git/ |
 | FFmpeg (libavcodec, libavformat, libavutil, libswresample, libswscale), loaded by the Qt Multimedia FFmpeg backend | LGPL-2.1-or-later in Qt's official builds (no GPL or non-free parts) | Shared libraries, unmodified, decode audio | https://ffmpeg.org/legal.html and https://doc.qt.io/qt-6/qtmultimedia-attribution-ffmpeg.html |
 | Third-party code inside Qt Multimedia: dr_libs (Unlicense or MIT-0), Signalsmith Stretch (MIT) | permissive | Part of the Qt Multimedia library | https://doc.qt.io/qt-6/qtmultimedia-index.html |
+| Qt TextToSpeech (optional, "Listen" in the ebook reader; speech engines are the OS's, or speechd/flite plugins on Linux) | LGPL-3.0-only (same options as above) | Shared library plus plugins, unmodified | https://code.qt.io/cgit/qt/qtspeech.git/ |
 | QtKeychain | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
 | Libraries that Qt itself bundles or depends on (ICU, HarfBuzz, FreeType, libpng, PCRE2, zlib, double-conversion, md4c and others) | mixed permissive and LGPL; see Qt's list | Shipped with the Qt libraries | https://doc.qt.io/qt-6/licenses-used-in-qt.html |
 

@@ -29,6 +29,8 @@ export APPIMAGE_EXTRACT_AND_RUN=1     # no FUSE needed on build hosts
 export QML_SOURCES_PATHS="$root/qml"
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
 export EXTRA_QT_PLUGINS="multimedia"  # FFmpeg/GStreamer backend plugins for audio
+# Read-aloud engine plugins (speechd/flite), only when the build found Qt TextToSpeech (ABP_TTS, optional).
+if ldd "$root/build/release/oriel" 2>/dev/null | grep -q libQt6TextToSpeech; then EXTRA_QT_PLUGINS="$EXTRA_QT_PLUGINS;texttospeech"; fi
 
 mkdir -p dist; rm -f dist/*.AppImage
 # 1. populate AppDir (copies Qt, FFmpeg and their dependencies in), 2. refuse to ship a GPL/nonfree FFmpeg,
