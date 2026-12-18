@@ -119,6 +119,23 @@ else()
     message(WARNING "qml/ has no .qml files yet: the app will start without a UI")
 endif()
 
+# Android (A0 spike): OpenSSL 3 for Qt's TLS backend. Qt ships the openssl backend plugin but not libssl/libcrypto;
+# point ABP_ANDROID_OPENSSL_DIR at a folder with <abi>/libssl_3.so and libcrypto_3.so (docs/mobile/a0-setup.md).
+if(ANDROID)
+    if(QT_KNOWN_POLICY_QTP0002)
+        qt_policy(SET QTP0002 NEW)
+    endif()
+    set(ABP_ANDROID_OPENSSL_DIR "" CACHE PATH "Folder with <abi>/libssl_3.so and libcrypto_3.so (OpenSSL 3 for Android)")
+    if(ABP_ANDROID_OPENSSL_DIR)
+        set_property(TARGET oriel APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+            "${ABP_ANDROID_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libssl_3.so"
+            "${ABP_ANDROID_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libcrypto_3.so")
+    else()
+        message(WARNING "ABP_ANDROID_OPENSSL_DIR not set: https will not work in this APK")
+    endif()
+    set_target_properties(oriel PROPERTIES QT_ANDROID_MIN_SDK_VERSION 28 QT_ANDROID_TARGET_SDK_VERSION 36)
+endif()
+
 qt_add_resources(oriel abp_icons PREFIX /icons BASE packaging/icons FILES packaging/icons/oriel.svg)
 # Settings -> About -> Licences shows this file (qrc:/legal/THIRD-PARTY-NOTICES.md).
 qt_add_resources(oriel abp_legal PREFIX /legal BASE "${CMAKE_CURRENT_SOURCE_DIR}"

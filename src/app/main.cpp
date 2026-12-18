@@ -153,6 +153,8 @@ int main(int argc, char *argv[])
             "macOS"
 #elif defined(Q_OS_WIN)
             "Windows"
+#elif defined(Q_OS_ANDROID)
+            "Basic"
 #else
             "Fusion"
 #endif
