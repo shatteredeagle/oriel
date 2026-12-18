@@ -41,6 +41,8 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_theme = (th == QLatin1String("light") || th == QLatin1String("dark") || th == QLatin1String("sepia")) ? th : QStringLiteral("auto");
     m_highlight = m_settings->value(QStringLiteral("reader/highlight"), true).toBool();
 
+    m_tts = new TtsReader(this, m_settings, std::unique_ptr<TtsEngine>(o.ttsEngine));   // BEGIN/END tts: one line, the rest is in tts_reader.cpp
+
     connect(m_client, &BookBridgeClient::manifestReady, this, [this] {
         m_manifestAt = QDateTime::currentMSecsSinceEpoch();
         if (!m_testing.isEmpty()) {
@@ -179,6 +181,7 @@ void ReaderController::reset()
     m_page = 0;
     m_sentences = SentenceIndex();
     m_sentenceRange = {};
+    m_spokenRange = {};
     m_audioPos = {};
     m_toc.clear();
     m_following = true;
@@ -443,6 +446,7 @@ bool ReaderController::showChapter(int spine, int anchor)
     m_pager.layout(m_cur->document(), textSize());
     m_sentences = SentenceIndex::build(m_cur->plainText());
     m_sentenceRange = {};
+    m_spokenRange = {};
     emit chapterChanged();
     m_page = anchor == kLastPage ? m_pager.pageCount() - 1 : m_pager.pageForOffset(qMax(0, anchor));
     emit pageChanged();
@@ -482,7 +486,9 @@ void ReaderController::relayout()
     m_cur.reset();
     m_curSpine = -1;
     const bool follow = m_following;
+    const TextRange spoken = m_spokenRange;
     showChapter(spine, anchor);
+    if (spoken.valid()) { m_spokenRange = spoken; updateHighlight(); }   // reading aloud goes on across a resize
     m_following = follow;
 }
 
@@ -504,6 +510,7 @@ bool ReaderController::audioOnCurrentPage() const
 
 void ReaderController::userMoved()
 {
+    emit userNavigated();
     const bool was = m_following;
     m_following = audioOnCurrentPage();   // landing on the audio's page picks follow mode up again
     if (was != m_following) emit followingChanged();
@@ -609,12 +616,37 @@ void ReaderController::applyAudio(bool force)
 void ReaderController::updateHighlight()
 {
     TextRange r;
-    if (m_highlight && m_audioPos.kind == TextPosition::Exact && m_audioPos.spineIndex == m_curSpine && m_cur)
+    if (m_highlight && m_spokenRange.valid()) r = m_spokenRange;
+    else if (m_highlight && m_audioPos.kind == TextPosition::Exact && m_audioPos.spineIndex == m_curSpine && m_cur)
         r = m_sentences.rangeAt(m_audioPos.offset);
     if (r.start == m_sentenceRange.start && r.end == m_sentenceRange.end) return;
     m_sentenceRange = r;
     bump();
 }
+
+// ---- BEGIN text-to-speech support
+void ReaderController::speakAt(TextRange r)
+{
+    if (!m_open || !m_cur) return;
+    m_spokenRange = r;
+    setPage(m_pager.pageForOffset(r.start), false);   // the debounced position save follows the page
+    updateHighlight();
+}
+
+void ReaderController::clearSpoken()
+{
+    if (!m_spokenRange.valid()) return;
+    m_spokenRange = {};
+    updateHighlight();
+}
+
+bool ReaderController::advanceChapterForSpeech()
+{
+    const int s = adjacentSpine(m_curSpine, 1);
+    if (!m_open || s < 0) return false;
+    return showChapter(s, 0);
+}
+// ---- END text-to-speech support
 
 QString ReaderController::currentSentence() const
 {

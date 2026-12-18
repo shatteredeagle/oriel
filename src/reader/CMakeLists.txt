@@ -19,6 +19,8 @@ add_library(abp_reader STATIC
     reader_controller.h reader_controller.cpp
     reader_image_provider.h
     sentence_index.h sentence_index.cpp
+    tts_engine.h system_tts_engine.cpp
+    tts_reader.h tts_reader.cpp
 )
 set_target_properties(abp_reader PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_reader PUBLIC cxx_std_17)
@@ -26,4 +28,10 @@ target_include_directories(abp_reader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE
 target_link_libraries(abp_reader PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick)
 if(TARGET abp_api)
     target_link_libraries(abp_reader PUBLIC abp_api)
+endif()
+
+# Optional text-to-speech ("Listen to any ebook"): see ABP_TTS in the top-level CMakeLists.txt.
+if(TARGET Qt6::TextToSpeech)
+    target_link_libraries(abp_reader PUBLIC Qt6::TextToSpeech)
+    target_compile_definitions(abp_reader PUBLIC ABP_HAVE_TTS=1)
 endif()

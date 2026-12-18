@@ -18,6 +18,8 @@
 #include "epub_book.h"
 #include "paginator.h"
 #include "sentence_index.h"
+#include "tts_engine.h"
+#include "tts_reader.h"
 #include <QColor>
 #include <QImage>
 #include <QObject>
@@ -58,6 +60,7 @@ class ReaderController : public QObject {
     Q_PROPERTY(bool nativePage READ nativePage CONSTANT)                     // true: show image://reader/page
     Q_PROPERTY(bool ebookOnly READ ebookOnly NOTIFY ebookOnlyChanged)        // an ebook item without audio: no follow, no word map
     Q_PROPERTY(double readProgress READ readProgress NOTIFY pageChanged)     // 0..1 of the whole book
+    Q_PROPERTY(QObject *tts READ ttsObject CONSTANT)                         // TtsReader: "Listen to any ebook"
 
 public:
     struct Options {
@@ -65,6 +68,7 @@ public:
         ITokenStore *tokenStore = nullptr;      // null: OS keychain
         QNetworkAccessManager *nam = nullptr;
         QString cacheDir;                       // empty: <cache>/oriel/reader
+        TtsEngine *ttsEngine = nullptr;          // tests: a fake speech engine (the reader takes it); null: the system engine, created on first use
     };
     explicit ReaderController(QObject *parent = nullptr);
     explicit ReaderController(const Options &opts, QObject *parent = nullptr);
@@ -135,6 +139,17 @@ public:
     bool nativePage() const { return true; }
     QImage renderPage();          // the current page at viewport size * dpr
 
+    // ---- BEGIN text-to-speech support (used by TtsReader; see tts_reader.h)
+    TtsReader *tts() const { return m_tts; }
+    QObject *ttsObject() const { return m_tts; }
+    const QString &chapterText() const { static const QString none; return m_cur ? m_cur->plainText() : none; }
+    const SentenceIndex &sentenceIndex() const { return m_sentences; }
+    int pageStartOffset() const { return m_pager.pageStart(m_page); }
+    void speakAt(TextRange r);              // highlight r and turn to the page it starts on (not a user move)
+    void clearSpoken();                     // drop the spoken highlight
+    bool advanceChapterForSpeech();         // show the next chapter's first page (not a user move); false at the end
+    // ---- END text-to-speech support
+
     // ---- test hooks
     QString currentSentence() const;    // text of the highlighted sentence ("" when none)
     TextRange currentSentenceRange() const { return m_sentenceRange; }
@@ -159,6 +174,7 @@ signals:
     void revisionChanged();
     void seekRequested(double sec);
     void ebookOnlyChanged();
+    void userNavigated();                   // the user turned the page or jumped (not the audio, not speech)
     void ebookRequested(const QString &id);
     void progressChanged(const QString &id, const QString &cfi, double fraction, bool finished);
 
@@ -221,6 +237,8 @@ private:
     double m_audioSec = -1;
     TextPosition m_audioPos;
     TextRange m_sentenceRange;
+    TextRange m_spokenRange;                // sentence being read aloud by TtsReader (wins over the audio's)
+    TtsReader *m_tts = nullptr;
     bool m_following = true;
 
     bool m_highlight = true;
