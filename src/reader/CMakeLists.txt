@@ -10,6 +10,8 @@ add_library(abp_reader STATIC
     css.h css.cpp
     epub_book.h epub_book.cpp
     chapter_document.h chapter_document.cpp
+    paginator.h paginator.cpp
+    sentence_index.h sentence_index.cpp
 )
 set_target_properties(abp_reader PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_reader PUBLIC cxx_std_17)
