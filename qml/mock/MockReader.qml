@@ -42,6 +42,80 @@ QtObject {
     property int closes: 0
     property var viewport: [0, 0, 1]
     signal seekRequested(double sec)
+    signal externalLinkRequested(string url)
+    signal footnoteRequested(string text)
+    signal highlightActivated(string id)
+
+    // ---- search: every page of the canned book says "door"
+    property string searchQuery: ""
+    property var searchResults: []
+    property bool searchRunning: false
+    property int searchCount: searchResults.length
+    property int searchCurrent: -1
+    property bool searchTruncated: false
+    function search(q) {
+        searchQuery = q; searchCurrent = -1
+        var out = []
+        if (q.trim().toLowerCase() === "door")
+            for (var c = 1; c <= 2; ++c) for (var p = 0; p < 3; ++p)
+                out.push({ index: out.length, spine: c, chapter: toc[c - 1].title, offset: p, html: "Mr. Alder opened the <b>door</b>. “Is anyone here?”" })
+        searchResults = out
+    }
+    function clearSearch() { searchQuery = ""; searchResults = []; searchCurrent = -1 }
+    function goToMatch(i) {
+        if (i < 0 || i >= searchResults.length) return
+        searchCurrent = i; chapterSpine = searchResults[i].spine; page = searchResults[i].offset; userMoved()
+    }
+    function nextMatch() { if (searchCount) goToMatch((searchCurrent + 1) % searchCount) }
+    function prevMatch() { if (searchCount) goToMatch((searchCurrent - 1 + searchCount) % searchCount) }
+
+    // ---- selection
+    property bool hasSelection: false
+    property string selectedText: ""
+    property rect selectionRect: Qt.rect(30, 60, 90, 20)
+    property var selectionLog: []
+    property string copied: ""
+    function beginSelection(x, y) { selectionLog = selectionLog.concat(["begin"]); hasSelection = false }
+    function extendSelection(x, y) { selectionLog = selectionLog.concat(["extend"]); hasSelection = true; selectedText = "opened the door" }
+    function selectWordAt(x, y) { selectionLog = selectionLog.concat(["word"]); hasSelection = true; selectedText = "door" }
+    function selectSentenceAt(x, y) { selectionLog = selectionLog.concat(["sentence"]); hasSelection = true; selectedText = "Mr. Alder opened the door." }
+    function clearSelection() { hasSelection = false; selectedText = "" }
+    function copySelection() { if (!hasSelection) return false; copied = selectedText; return true }
+
+    // ---- links
+    property bool canGoBack: false
+    property int backs: 0
+    property int footnoteJumps: 0
+    property var openedExternal: []
+    property bool tapHandled: false
+    property var taps: []
+    function tapAt(x, y) { taps = taps.concat([[x, y]]); return tapHandled }
+    function goBack() { ++backs; canGoBack = false }
+    function jumpToFootnote() { ++footnoteJumps; canGoBack = true }
+    function openExternal(url) { if (url.indexOf("http") !== 0) return false; openedExternal = openedExternal.concat([url]); return true }
+
+    // ---- bookmarks and highlights
+    property bool canAnnotate: isOpen
+    property var bookmarks: []
+    property var highlights: []
+    property bool pageBookmarked: { for (var i = 0; i < bookmarks.length; ++i) if (bookmarks[i].spine === chapterSpine && bookmarks[i].off === page) return true; return false }
+    property int bookmarkJumps: 0
+    function toggleBookmark() {
+        if (pageBookmarked) { bookmarks = bookmarks.filter(function (b) { return !(b.spine === chapterSpine && b.off === page) }); return }
+        bookmarks = bookmarks.concat([{ id: "b" + bookmarks.length, chapter: chapterTitle, snippet: pageText.substring(0, 40), spine: chapterSpine, off: page }])
+    }
+    function goToBookmark(id) { for (var i = 0; i < bookmarks.length; ++i) if (bookmarks[i].id === id) { chapterSpine = bookmarks[i].spine; page = bookmarks[i].off; ++bookmarkJumps; canGoBack = true } }
+    function removeBookmark(id) { bookmarks = bookmarks.filter(function (b) { return b.id !== id }) }
+    function addHighlight(note) {
+        if (!hasSelection) return ""
+        var id = "h" + highlights.length
+        highlights = highlights.concat([{ id: id, chapter: chapterTitle, text: selectedText, note: note || "", spine: chapterSpine, off: page }])
+        clearSelection()
+        return id
+    }
+    function removeHighlight(id) { highlights = highlights.filter(function (h) { return h.id !== id }) }
+    function setHighlightNote(id, note) { highlights = highlights.map(function (h) { if (h.id === id) h.note = note; return h }) }
+    function goToHighlight(id) { for (var i = 0; i < highlights.length; ++i) if (highlights[i].id === id) { chapterSpine = highlights[i].spine; page = highlights[i].off } }
 
     function probe(id) { if (ebookOnly && id.length === 0) return; ebookOnly = false; available = id.length > 0 && id !== "none" }
     function openEbookItem(id, format) {

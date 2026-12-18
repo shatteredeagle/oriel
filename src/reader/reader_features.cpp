@@ -398,9 +398,9 @@ void ReaderController::rebuildAnnotationCache()
     m_bookmarkOffsets.clear();
     if (!m_cur || bookKey().isEmpty() || !m_annots) return;
     const QString key = bookKey();
-    for (const Bookmark &b : m_annots->bookmarks(key))
+    for (const EbookBookmark &b : m_annots->bookmarks(key))
         if (b.spine == m_curSpine) m_bookmarkOffsets << resolveOffset(m_curSpine, b.cfi, b.off);
-    for (const Highlight &h : m_annots->highlights(key)) {
+    for (const EbookHighlight &h : m_annots->highlights(key)) {
         if (h.spine != m_curSpine) continue;
         HlRange r;
         r.id = h.id;
@@ -428,7 +428,7 @@ void ReaderController::toggleBookmark()
     const QString key = bookKey();
     const int a = m_pager.pageStart(m_page), b = m_pager.pageEnd(m_page);
     bool removed = false;
-    for (const Bookmark &bm : m_annots->bookmarks(key)) {
+    for (const EbookBookmark &bm : m_annots->bookmarks(key)) {
         if (bm.spine != m_curSpine) continue;
         const int o = resolveOffset(m_curSpine, bm.cfi, bm.off);
         if (o >= a && o < b) { m_annots->removeBookmark(key, bm.id); removed = true; }
@@ -438,7 +438,7 @@ void ReaderController::toggleBookmark()
         const QString &t = m_cur->plainText();
         while (off < t.size() && (t[off].isSpace() || t[off] == QChar(0xFFFC)) && off < b) ++off;
         if (off >= t.size()) off = a;
-        Bookmark bm;
+        EbookBookmark bm;
         bm.cfi = cfi::make(m_curSpine, m_cur->pathAt(off));
         bm.spine = m_curSpine;
         bm.off = off;
@@ -454,9 +454,9 @@ QVariantList ReaderController::bookmarks() const
 {
     QVariantList out;
     if (!m_annots || bookKey().isEmpty()) return out;
-    QVector<Bookmark> v = m_annots->bookmarks(bookKey());
-    std::sort(v.begin(), v.end(), [](const Bookmark &x, const Bookmark &y) { return x.spine != y.spine ? x.spine < y.spine : x.off < y.off; });
-    for (const Bookmark &b : v)
+    QVector<EbookBookmark> v = m_annots->bookmarks(bookKey());
+    std::sort(v.begin(), v.end(), [](const EbookBookmark &x, const EbookBookmark &y) { return x.spine != y.spine ? x.spine < y.spine : x.off < y.off; });
+    for (const EbookBookmark &b : v)
         out << QVariantMap{{QStringLiteral("id"), b.id}, {QStringLiteral("chapter"), b.chapter}, {QStringLiteral("snippet"), b.snippet},
                            {QStringLiteral("spine"), b.spine}, {QStringLiteral("off"), b.off}};
     return out;
@@ -466,9 +466,9 @@ QVariantList ReaderController::highlights() const
 {
     QVariantList out;
     if (!m_annots || bookKey().isEmpty()) return out;
-    QVector<Highlight> v = m_annots->highlights(bookKey());
-    std::sort(v.begin(), v.end(), [](const Highlight &x, const Highlight &y) { return x.spine != y.spine ? x.spine < y.spine : x.off < y.off; });
-    for (const Highlight &h : v)
+    QVector<EbookHighlight> v = m_annots->highlights(bookKey());
+    std::sort(v.begin(), v.end(), [](const EbookHighlight &x, const EbookHighlight &y) { return x.spine != y.spine ? x.spine < y.spine : x.off < y.off; });
+    for (const EbookHighlight &h : v)
         out << QVariantMap{{QStringLiteral("id"), h.id}, {QStringLiteral("chapter"), h.chapter}, {QStringLiteral("text"), h.text},
                            {QStringLiteral("note"), h.note}, {QStringLiteral("spine"), h.spine}, {QStringLiteral("off"), h.off}};
     return out;
@@ -477,7 +477,7 @@ QVariantList ReaderController::highlights() const
 void ReaderController::goToBookmark(const QString &id)
 {
     if (!m_open || bookKey().isEmpty()) return;
-    for (const Bookmark &b : m_annots->bookmarks(bookKey()))
+    for (const EbookBookmark &b : m_annots->bookmarks(bookKey()))
         if (b.id == id) { jumpTo(b.spine, resolveOffset(b.spine, b.cfi, b.off), true); return; }
 }
 
@@ -496,7 +496,7 @@ QString ReaderController::addHighlight(const QString &note)
     while (r.start < r.end && (t[r.start].isSpace() || t[r.start] == QChar(0xFFFC))) ++r.start;
     while (r.end > r.start && (t[r.end - 1].isSpace() || t[r.end - 1] == QChar(0xFFFC))) --r.end;
     if (r.end <= r.start) return {};
-    Highlight h;
+    EbookHighlight h;
     h.cfi = cfi::make(m_curSpine, m_cur->pathAt(r.start));
     h.endCfi = cfi::make(m_curSpine, m_cur->pathAt(r.end - 1));
     h.spine = m_curSpine;
@@ -530,7 +530,7 @@ void ReaderController::setHighlightNote(const QString &id, const QString &note)
 void ReaderController::goToHighlight(const QString &id)
 {
     if (!m_open || bookKey().isEmpty()) return;
-    for (const Highlight &h : m_annots->highlights(bookKey()))
+    for (const EbookHighlight &h : m_annots->highlights(bookKey()))
         if (h.id == id) { jumpTo(h.spine, resolveOffset(h.spine, h.cfi, h.off), true); return; }
 }
 

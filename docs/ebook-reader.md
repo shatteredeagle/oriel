@@ -52,6 +52,25 @@ An Audiobookshelf library can hold ebooks next to audiobooks (a book library who
 - Progress for the whole book is estimated from the uncompressed size of the chapters, not from page counts (which depend on the window).
 - Only EPUB opens. PDF and other formats show a message.
 
+## Search, selection, links, bookmarks and highlights
+
+These work for every book the reader opens (ebook-only items and audio-follow mode alike).
+
+**Search.** `Ctrl+F` (or Search in the toolbar) opens a field under the toolbar. Typing searches after a short pause, Enter goes to the next match, Shift+Enter to the previous one, `F3` / `Shift+F3` also work, and List shows every match as chapter plus snippet. A click jumps to the match, and the matches on the page are painted (the current one stronger). The search is case-insensitive, needs two characters, covers all linear spine items and stops at 1000 matches. It runs in slices of about 10 ms on the GUI thread (`BookSearch`, `src/reader/book_search.*`) so a large book never blocks the window; hits are offsets in the chapter's plain text, which do not change with font or window size. Escape or Close clears the marks.
+
+**Selection.** The page is an image, so the pointer is mapped to a document position through the text layout (`QAbstractTextDocumentLayout::hitTest`). A mouse drag selects, double click takes the word, triple click the sentence (`SentenceIndex`), a touch long press the word; a touch swipe still turns the page. The selection is painted on the page, is limited to the current page and is dropped when the page changes. `Ctrl+C` or Copy puts the text on the clipboard. Because a double click must not also turn the page, a plain click on the page waits 220 ms before turning (keys, wheel and swipes are immediate).
+
+**Links.** `ChapterDocument` records every `<a href>` (range and href). A tap on a link: an `http(s)` address asks "Open this link in your web browser?" and only opens on Open (`ReaderController::openExternal` accepts nothing but http and https); `mailto:` and other schemes are ignored. A link into the book resolves against the spine. If it names a fragment whose block is a short (up to 600 characters) non-heading paragraph, such as a footnote, the text shows in a popup with Go to note; anything else jumps. A jump keeps a history of up to 50 places, Back in the toolbar or `Alt+Left` returns to the page you left. The history holds chapter and text offsets, never page numbers.
+
+**Bookmarks and highlights.** Audiobookshelf has no ebook bookmark API, so both are local: `<app data>/reader/annotations.json` (`AnnotationStore`), keyed by library item id:
+
+```
+{"version":1,"books":{"<itemId>":{"bookmarks":[{"id","cfi","spine","off","chapter","snippet","created"}],
+  "highlights":[{"id","cfi","endCfi","spine","off","end","chapter","text","note","created"}]}}}
+```
+
+Positions are EPUB CFIs made with `cfi::make(spine, ChapterDocument::pathAt(offset))` and read back with `docOffsetNear`; `off`/`end` (plain-text offsets, independent of layout) are a fallback and the sort key. The end of a highlight is the CFI of its last character. A page is bookmarked when a bookmark falls inside it, so changing font size or window size keeps the mark on whichever page now holds that text. Bookmark button or `Ctrl+B` toggles; Contents has Chapters, Bookmarks and Highlights tabs. Selecting text offers Copy, Highlight and Add note; tapping a highlight opens its note for editing or removal. Nothing is sent to the server.
+
 ## The word map, as verified
 
 `GET <base>/device-sync/books/<abs_id>/word-map` (200 ready, 202 still building, 409 no ebook, `ETag`/`If-None-Match`
@@ -102,7 +121,8 @@ changes.
   retry, 409, 304, auth headers), and the controller (follow, manual turns, play from here, highlight, themes).
   Fixture book: `fixtures/tiny.epub` and `fixtures/tiny-wordmap.json`, generated with original text by
   `fixtures/make_epub.py`.
-- `mockups/tests/tst_ui.qml`: the reader button only with a word map, follow pause and jump, play from here, settings form.
+- `tests/reader/tst_features.cpp` (fixture `fixtures/links.epub`, made by `fixtures/make_links_epub.py`): search (case, short queries, 1 ms slices keep the event loop alive, next/prev/wrap, survives re-layout, painted), selection by drag/word/sentence and copy, link recording, internal jumps and Back, same-file links, footnote popup, external links asking first, bookmarks and highlights surviving font and window changes and a restart, the JSON file format.
+- `mockups/tests/tst_ui.qml`: the reader button only with a word map, follow pause and jump, play from here, settings form, and (mock reader) the search bar, selection and copy bar, mouse drag, link/footnote/external popups with Back, bookmark and highlight lists.
 - Optional, never in CI: `ABP_EPUB_FILE=book.epub ABP_WORDMAP_FILE=map.json ctest -R reader_real -V` checks a real book
   against its real map (every point resolves and is monotonic; the sentence never steps backwards when the audio is walked
   in 250 ms ticks; timing) and prints the sentence at several timestamps. No book is stored in the repository.
@@ -112,7 +132,7 @@ changes.
 - Highlight accuracy was checked by offsets and by reading the sentence text at sampled times, **not by listening**. The map
   quality is whatever BookBridge's aligner produced (`quality_score`).
 - The word map and the EPUB are parsed on the GUI thread (a few hundred ms for a long book).
-- Basic CSS only; tables are flattened; no footnote popups, no text selection, no search, no bookmarks in the reader.
+- Basic CSS only; tables are flattened. Selection cannot span pages; highlights and bookmarks stay on this device (no sync); search is literal text (no regular expressions, no whole-word option); a footnote that spans several paragraphs shows only the first one.
 - Cover and illustration pages render as images; very large images are scaled to the page.
 - If BookBridge's EPUB differs from the one the word map was built for (`epub.sha256`), positions drift; the reader shows a
   warning in its footer in that case but still opens the book.

@@ -11,7 +11,7 @@
 
 namespace abp {
 
-struct Bookmark {
+struct EbookBookmark {
     QString id;
     QString cfi;        // epubcfi(...) of the first text on the page when it was made
     int spine = 0;
@@ -21,7 +21,7 @@ struct Bookmark {
     qint64 created = 0; // ms since epoch
 };
 
-struct Highlight {
+struct EbookHighlight {
     QString id;
     QString cfi;        // start
     QString endCfi;     // the last selected character (inclusive)
@@ -40,11 +40,11 @@ public:
     static QString defaultPath();
     QString path() const { return m_path; }
 
-    QVector<Bookmark> bookmarks(const QString &book) const { return m_books.value(book).bookmarks; }
-    QVector<Highlight> highlights(const QString &book) const { return m_books.value(book).highlights; }
-    QString addBookmark(const QString &book, Bookmark b);        // returns the new id
+    QVector<EbookBookmark> bookmarks(const QString &book) const { return m_books.value(book).bookmarks; }
+    QVector<EbookHighlight> highlights(const QString &book) const { return m_books.value(book).highlights; }
+    QString addBookmark(const QString &book, EbookBookmark b);        // returns the new id
     bool removeBookmark(const QString &book, const QString &id);
-    QString addHighlight(const QString &book, Highlight h);
+    QString addHighlight(const QString &book, EbookHighlight h);
     bool removeHighlight(const QString &book, const QString &id);
     bool setNote(const QString &book, const QString &id, const QString &note);
 
@@ -53,7 +53,7 @@ public:
     static QString newId();
 
 private:
-    struct Book { QVector<Bookmark> bookmarks; QVector<Highlight> highlights; };
+    struct Book { QVector<EbookBookmark> bookmarks; QVector<EbookHighlight> highlights; };
     QString m_path;
     QHash<QString, Book> m_books;
 };

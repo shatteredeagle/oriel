@@ -629,14 +629,14 @@ void TstFeatures::storeFileFormat()
     const QString file = m_dir.filePath(QStringLiteral("fmt.json"));
     {
         AnnotationStore s(file);
-        Bookmark b;
+        EbookBookmark b;
         b.cfi = cfi::make(2, QStringLiteral("/4/10/1:5"));
         b.spine = 2;
         b.off = 40;
         b.chapter = QStringLiteral("Two");
         b.snippet = QStringLiteral("hello");
         s.addBookmark(QStringLiteral("lib-item-1"), b);
-        Highlight h;
+        EbookHighlight h;
         h.cfi = cfi::make(1, QStringLiteral("/4/2/1:0"));
         h.endCfi = cfi::make(1, QStringLiteral("/4/2/1:9"));
         h.text = QStringLiteral("some text");

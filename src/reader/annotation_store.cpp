@@ -21,7 +21,7 @@ QString AnnotationStore::defaultPath()
 
 QString AnnotationStore::newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces).left(12); }
 
-QString AnnotationStore::addBookmark(const QString &book, Bookmark b)
+QString AnnotationStore::addBookmark(const QString &book, EbookBookmark b)
 {
     if (b.id.isEmpty()) b.id = newId();
     if (!b.created) b.created = QDateTime::currentMSecsSinceEpoch();
@@ -39,7 +39,7 @@ bool AnnotationStore::removeBookmark(const QString &book, const QString &id)
     return false;
 }
 
-QString AnnotationStore::addHighlight(const QString &book, Highlight h)
+QString AnnotationStore::addHighlight(const QString &book, EbookHighlight h)
 {
     if (h.id.isEmpty()) h.id = newId();
     if (!h.created) h.created = QDateTime::currentMSecsSinceEpoch();
@@ -61,7 +61,7 @@ bool AnnotationStore::setNote(const QString &book, const QString &id, const QStr
 {
     auto it = m_books.find(book);
     if (it == m_books.end()) return false;
-    for (Highlight &h : it->highlights)
+    for (EbookHighlight &h : it->highlights)
         if (h.id == id) { h.note = note; save(); return true; }
     return false;
 }
@@ -72,9 +72,9 @@ bool AnnotationStore::save() const
     for (auto it = m_books.constBegin(); it != m_books.constEnd(); ++it) {
         if (it->bookmarks.isEmpty() && it->highlights.isEmpty()) continue;
         QJsonArray bm, hl;
-        for (const Bookmark &b : it->bookmarks)
+        for (const EbookBookmark &b : it->bookmarks)
             bm << QJsonObject{{"id", b.id}, {"cfi", b.cfi}, {"spine", b.spine}, {"off", b.off}, {"chapter", b.chapter}, {"snippet", b.snippet}, {"created", double(b.created)}};
-        for (const Highlight &h : it->highlights)
+        for (const EbookHighlight &h : it->highlights)
             hl << QJsonObject{{"id", h.id}, {"cfi", h.cfi}, {"endCfi", h.endCfi}, {"spine", h.spine}, {"off", h.off}, {"end", h.end}, {"chapter", h.chapter},
                               {"text", h.text}, {"note", h.note}, {"created", double(h.created)}};
         books.insert(it.key(), QJsonObject{{"bookmarks", bm}, {"highlights", hl}});
@@ -99,14 +99,14 @@ bool AnnotationStore::load()
         Book b;
         for (const QJsonValue &v : o.value(QStringLiteral("bookmarks")).toArray()) {
             const QJsonObject j = v.toObject();
-            Bookmark m;
+            EbookBookmark m;
             m.id = j.value("id").toString(); m.cfi = j.value("cfi").toString(); m.spine = j.value("spine").toInt(); m.off = j.value("off").toInt();
             m.chapter = j.value("chapter").toString(); m.snippet = j.value("snippet").toString(); m.created = qint64(j.value("created").toDouble());
             if (!m.id.isEmpty()) b.bookmarks << m;
         }
         for (const QJsonValue &v : o.value(QStringLiteral("highlights")).toArray()) {
             const QJsonObject j = v.toObject();
-            Highlight h;
+            EbookHighlight h;
             h.id = j.value("id").toString(); h.cfi = j.value("cfi").toString(); h.endCfi = j.value("endCfi").toString(); h.spine = j.value("spine").toInt();
             h.off = j.value("off").toInt(); h.end = j.value("end").toInt(); h.chapter = j.value("chapter").toString(); h.text = j.value("text").toString();
             h.note = j.value("note").toString(); h.created = qint64(j.value("created").toDouble());
