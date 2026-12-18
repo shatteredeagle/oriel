@@ -48,6 +48,12 @@ public:
     // `location` is an EPUB CFI, `fraction` 0..1 of the whole book. finished: -1 leave the flag alone, 0 clear, 1 set.
     void fetchEbook(const QString &bookId);                                      // -> ebookReady
     void saveEbookProgress(const QString &bookId, const QString &location, double fraction, int finished = -1);
+    // Reads the saved position alone (offline-first reading: the file is already on disk). Always answers with
+    // ebookPositionFetched(id, ok); on success progressFor(id) is current, including lastUpdate. `timeoutMs` > 0 shortens the wait.
+    void fetchEbookPosition(const QString &bookId, int timeoutMs = 4000);
+    // Uploads a position that was saved while the server was out of reach. `localTimeMs` is when the reader stopped there.
+    // If the server's lastUpdate is newer (another device read on) the upload is skipped and ebookPositionSuperseded fires.
+    void syncEbookProgress(const QString &bookId, const QString &location, double fraction, int finished, qint64 localTimeMs);
     BookProgress progressFor(const QString &bookId) const { return m_progress.value(bookId); }
     // Raw cover bytes (token sent as header). width 0 = server default size.
     void fetchCover(const QString &bookId, int width = 0);
@@ -74,6 +80,10 @@ signals:
     void bookmarksReady(const QString &bookId, const QVector<abp::Bookmark> &bookmarks);   // sorted by time
     void ebookReady(const QString &bookId, const QByteArray &epub);
     void ebookProgressSaved(const QString &bookId);
+    void ebookProgressDelivered(const QString &bookId, const QString &location);   // PATCH accepted (also after a sync)
+    void ebookProgressFailed(const QString &bookId, const QString &location);      // PATCH or the check before it failed: keep it
+    void ebookPositionFetched(const QString &bookId, bool ok);                      // ok false: server unreachable or auth failed
+    void ebookPositionSuperseded(const QString &bookId);                           // the server holds a newer position
     void coverFetched(const QString &bookId, int width, const QByteArray &data, const QString &mime);
     void sessionSynced(const QString &sessionId);
     void sessionClosed(const QString &sessionId);
@@ -96,7 +106,7 @@ private:
         QString mime;
     };
     using Callback = std::function<void(const Result &)>;
-    void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true);
+    void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true, int timeoutMs = 0);
     QUrl endpoint(const QString &path) const;
     void failOp(const QString &op, const Result &r);
 
@@ -107,6 +117,8 @@ private:
     QHash<QString, BookProgress> m_progress;
     QHash<QString, QVector<Bookmark>> m_bookmarks;
     void setBookmarks(const QVector<Bookmark> &all);
+    void patchEbookProgress(const QString &bookId, const QString &location, double fraction, int finished);
+    static void readProgress(BookProgress &bp, const QJsonObject &o);
     void bookmarkWrite(const QByteArray &verb, const QString &bookId, double key, const QString &title);
     QHash<QString, double> m_sessionDuration;   // sessionId -> book duration, sent with sync
     QHash<QString, double> m_unsentListened;    // sessionId -> listened seconds a failed sync did not deliver

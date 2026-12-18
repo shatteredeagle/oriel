@@ -195,6 +195,7 @@ private:
     QString m_url, m_user, m_connection;
 
     QString m_absId, m_testing;
+    QString m_playerBook;                   // what the player has loaded, kept while a plain ebook is open
     bool m_ebookOnly = false;
     QString m_ebookId, m_startCfi, m_lastSavedCfi;
     QTimer m_save;

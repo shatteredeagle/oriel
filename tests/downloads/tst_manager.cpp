@@ -504,6 +504,67 @@ private slots:
         QVERIFY(AbsItemSource::parseItem(QJsonDocument::fromJson("{\"id\":\"x\",\"media\":{}}").object(), QUrl("https://h"), &err).tracks.isEmpty());
         QVERIFY(!err.isEmpty());
     }
+
+    // ---- ebooks: the epub of an item downloads under its own key, next to the item's audio
+    void ebookItemParses()
+    {
+        const QByteArray js = R"({"id":"e1","media":{"metadata":{"title":"T","authorName":"A"},"ebookFormat":"epub",
+          "ebookFile":{"ino":"77","metadata":{"filename":"x.epub","ext":".epub","size":4321}}}})";
+        QString err;
+        const DownloadPlan p = AbsItemSource::parseEbookItem(QJsonDocument::fromJson(js).object(), QUrl("https://h.example/abs"), &err);
+        QCOMPARE(p.bookId, ebookKey("e1"));
+        QCOMPARE(p.tracks.size(), 1);
+        QCOMPARE(p.tracks[0].sizeBytes, qint64(4321));
+        QCOMPARE(p.tracks[0].track.url.toString(), QString("https://h.example/abs/api/items/e1/ebook"));
+        QVERIFY(!p.tracks[0].track.url.hasQuery());
+        QCOMPARE(ebookItemId(p.bookId), QString("e1"));
+        // a PDF is not downloadable, an item without an ebook neither
+        const QByteArray pdf = R"({"id":"e2","media":{"ebookFile":{"metadata":{"ext":".pdf","size":9}}}})";
+        QVERIFY(AbsItemSource::parseEbookItem(QJsonDocument::fromJson(pdf).object(), QUrl("https://h"), &err).tracks.isEmpty());
+        QVERIFY(err.contains("EPUB"));
+        QVERIFY(AbsItemSource::parseEbookItem(QJsonDocument::fromJson("{\"id\":\"x\",\"media\":{}}").object(), QUrl("https://h"), &err).tracks.isEmpty());
+    }
+    void ebookDownloadsAndIsFoundByItemId()
+    {
+        const QByteArray epub = MockHttp::pattern(50 * 1024, 7);
+        const QString item = "item" + QString::number(++seq), key = ebookKey(item);
+        http->routes[("/" + item + "/ebook").toLatin1()].body = epub;
+        http->routes[("/" + item + "/cover").toLatin1()].body = cover;
+        DownloadPlan p;
+        p.bookId = key; p.title = "Ebook T"; p.author = "Ebook A";
+        p.coverUrl = QUrl(http->base() + "/" + item + "/cover");
+        PlanTrack t;
+        t.track.index = 1;
+        t.track.url = QUrl(http->base() + "/" + item + "/ebook");
+        t.sizeBytes = epub.size();
+        t.fileName = "whatever name.epub";
+        p.tracks.push_back(t);
+        src->plans[key] = p;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        QVERIFY(m->ebookPath(item).isEmpty());
+        m->enqueue(key);
+        QVERIFY(waitState(*m, key, DownloadInfo::Done));
+        const QString path = m->ebookPath(item);
+        QVERIFY(!path.isEmpty());
+        QVERIFY(path.endsWith(".epub"));
+        QCOMPARE(slurp(path), epub);
+        for (const auto &g : http->seen) QCOMPARE(g.auth, "Bearer " + kSecret);
+        // the item's audio has its own key and is not affected
+        QVERIFY(!m->isDownloaded(item));
+        QVERIFY(m->offlineSession(item).bookId.isEmpty());
+        // survives a restart
+        auto again = mgr();
+        QCOMPARE(again->ebookPath(item), path);
+        // a damaged file is not served
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate)); f.write("short"); f.close();
+        QVERIFY(again->ebookPath(item).isEmpty());
+        // removing deletes the file
+        again->remove(key);
+        QVERIFY(again->ebookPath(item).isEmpty());
+        QVERIFY(!QFileInfo::exists(path));
+    }
 };
 
 QTEST_MAIN(TstManager)

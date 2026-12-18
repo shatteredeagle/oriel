@@ -25,10 +25,23 @@ struct MemoryStore : ITokenStore {
 struct FakeSource : IDownloadSource {
     QString base;
     QVector<int> sizes{4096, 3000, 2048};
+    qint64 ebookSize = 0;
     void requestPlan(const QString &id) override
     {
         QTimer::singleShot(0, this, [this, id] {
             DownloadPlan p;
+            if (isEbookKey(id)) {                      // an ebook download: one epub file
+                p.bookId = id;
+                p.title = QStringLiteral("The Fixture Ebook");
+                PlanTrack t;
+                t.track.index = 1;
+                t.track.url = QUrl(base + QStringLiteral("/ebook.epub"));
+                t.sizeBytes = ebookSize;
+                t.fileName = QStringLiteral("book.epub");
+                p.tracks.append(t);
+                emit planReady(p);
+                return;
+            }
             p.bookId = id;
             p.title = QStringLiteral("The Fixture Book");
             p.author = QStringLiteral("Ada Example");
@@ -364,6 +377,93 @@ private slots:
         d->remove(kBook);
         QCOMPARE(d->count(), 0);
         QCOMPARE(d->stateOf(kBook), QString());
+    }
+
+    // An ebook is downloaded, read from disk with the server down, and the position is uploaded later
+    // unless another device has read on in the meantime.
+    void offlineEbookReading()
+    {
+        QFile ef(QStringLiteral(ABP_EPUB_FIXTURE));
+        QVERIFY(ef.open(QIODevice::ReadOnly));
+        const QByteArray epub = ef.readAll();
+        build(true);
+        MockHttp files;
+        source->base = files.base();
+        source->ebookSize = epub.size();
+        files.routes.insert("/ebook.epub", MockHttp::Route{epub});
+        signIn();
+        auto *d = app->downloads();
+        auto *r = app->reader();
+        r->setViewport(260, 120, 1);
+
+        const QString key = d->ebookKey("e1");
+        QCOMPARE(key, QStringLiteral("ebook:e1"));
+        d->download(key);
+        QTRY_COMPARE_WITH_TIMEOUT(d->stateOf(key), QStringLiteral("done"), 10000);
+        QCOMPARE(d->stateOf("e1"), QString());                      // the audio of the item is untouched
+        const auto names = d->model()->roleNames();
+        const QModelIndex row = d->model()->index(0, 0);
+        QCOMPARE(d->model()->data(row, names.key("isEbook")).toBool(), true);
+        QCOMPARE(d->model()->data(row, names.key("itemId")).toString(), QStringLiteral("e1"));
+        QCOMPARE(d->model()->data(row, names.key("bookId")).toString(), key);
+        QVERIFY(!app->downloadManager()->ebookPath("e1").isEmpty());
+
+        // online, from disk: the file is not fetched again, the server's saved position is asked for
+        mock->ebookProgress = QJsonObject{{"id", "p1"}, {"ebookLocation", "epubcfi(/6/4!/4/1:0)"}, {"ebookProgress", 0.2}, {"lastUpdate", 1000.0}};
+        const int fetchesBefore = mock->count("GET", "/api/items/e1/ebook");
+        r->openEbookItem("e1", "epub");
+        QTRY_VERIFY(r->isOpen());
+        QCOMPARE(mock->count("GET", "/api/items/e1/ebook"), fetchesBefore);
+        QVERIFY(mock->count("GET", "/api/me/progress/e1") >= 1);
+        r->closeReader();
+        r->probe("another-book");                                   // put the book away
+
+        // server unreachable: still opens, position survives locally, nothing lost
+        mock->forceStatus = 503;
+        r->openEbookItem("e1", "epub");
+        QTRY_VERIFY(r->isOpen());
+        r->nextPage(); r->nextPage();
+        r->closeReader();
+        auto *pos = app->ebookPositions();
+        QTRY_COMPARE(pos->dirtyIds(), QStringList{"e1"});
+        const QString offlineCfi = pos->get("e1").cfi;
+        QVERIFY(offlineCfi.startsWith("epubcfi("));
+        r->probe("another-book");
+        r->openEbookItem("e1", "epub");                             // restart-like: reopens at the local position
+        QTRY_VERIFY(r->isOpen());
+        r->closeReader();
+        QCOMPARE(pos->get("e1").cfi, offlineCfi);
+        r->probe("another-book");
+
+        QTest::qWait(300);                                          // let the offline attempts finish arriving
+        // back online, but another device has read on since: its position is kept, ours is not uploaded
+        mock->forceStatus = 0;
+        mock->ebookProgress = QJsonObject{{"id", "p1"}, {"ebookLocation", "epubcfi(/6/2!/4/1:0)"}, {"ebookProgress", 0.9},
+                                          {"lastUpdate", double(QDateTime::currentMSecsSinceEpoch() + 60000)}};
+        const int patchesBefore = mock->count("PATCH", "/api/me/progress/e1");
+        app->syncPendingEbookPositions();
+        QTRY_COMPARE(pos->dirtyIds().size(), 0);
+        QCOMPARE(mock->count("PATCH", "/api/me/progress/e1"), patchesBefore);
+        QCOMPARE(mock->ebookProgress.value("ebookLocation").toString(), QStringLiteral("epubcfi(/6/2!/4/1:0)"));
+        QCOMPARE(pos->get("e1").cfi, QStringLiteral("epubcfi(/6/2!/4/1:0)"));
+
+        // read offline again, nobody else moved: the position is uploaded when the server is back
+        mock->forceStatus = 503;
+        r->openEbookItem("e1", "epub");
+        QTRY_VERIFY(r->isOpen());
+        r->nextPage(); r->nextPage(); r->nextPage();
+        r->closeReader();
+        QTRY_COMPARE(pos->dirtyIds(), QStringList{"e1"});
+        const QString laterCfi = pos->get("e1").cfi;
+        QTest::qWait(300);
+        mock->forceStatus = 0;
+        mock->ebookProgress = QJsonObject{{"id", "p1"}, {"ebookLocation", "epubcfi(/6/2!/4/1:0)"}, {"ebookProgress", 0.9}, {"lastUpdate", 1000.0}};
+        app->syncPendingEbookPositions();
+        QTRY_COMPARE(pos->dirtyIds().size(), 0);
+        QCOMPARE(mock->ebookProgress.value("ebookLocation").toString(), laterCfi);
+
+        d->remove(key);
+        QVERIFY(app->downloadManager()->ebookPath("e1").isEmpty());
     }
 };
 

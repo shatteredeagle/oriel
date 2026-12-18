@@ -61,6 +61,8 @@ private slots:
     void autosavesAfterAPause();
     void finishedAtTheLastPage();
     void audioPlayerEmptyingDoesNotCloseTheBook();
+    void plainReadWhileAudioPlaysDoesNotFollow();
+    void closingPlainReadRestoresReadAlong();
     void nonEpubIsExplained();
     void failureIsShown();
 };
@@ -238,6 +240,44 @@ void TstEbook::audioPlayerEmptyingDoesNotCloseTheBook()
     QVERIFY(!m_r->ebookOnly());
     QVERIFY(!m_r->isOpen());
     QVERIFY(saved.size() >= 1);
+}
+
+void TstEbook::plainReadWhileAudioPlaysDoesNotFollow()
+{
+    makeReader();
+    m_r->probe(QStringLiteral("item-1"));            // the audiobook is loaded in the player
+    openItem();                                      // "Read": plain ebook mode for the same item
+    QVERIFY(m_r->ebookOnly());
+    QVERIFY(!m_r->following());
+    m_r->nextPage();
+    const int page = m_r->page(), spine = m_r->chapterSpine();
+    const int rev = m_r->revision();
+    for (double s = 0; s < 600; s += 7.5) m_r->onAudioPosition(s);   // the narrator keeps going
+    QCOMPARE(m_r->page(), page);
+    QCOMPARE(m_r->chapterSpine(), spine);
+    QCOMPARE(m_r->revision(), rev);
+    QVERIFY(m_r->currentSentence().isEmpty());       // no audio highlight in plain mode
+    QVERIFY(m_r->isOpen());
+}
+
+void TstEbook::closingPlainReadRestoresReadAlong()
+{
+    makeReader();
+    m_r->probe(QStringLiteral("item-1"));
+    openItem();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    m_r->nextPage();
+    m_r->closeReader();
+    QVERIFY(saved.size() >= 1);                      // the position was handed out
+    QVERIFY(!m_r->isOpen());
+    QVERIFY(!m_r->ebookOnly());                      // back to the audiobook's own state (Read Along probes again)
+    // reading some other item does not get re-probed over
+    m_r->probe(QStringLiteral("item-2"));
+    m_r->openEbookItem(QStringLiteral("item-1"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-1"), fixture("tiny.epub"), {});
+    m_r->openReader();
+    m_r->closeReader();
+    QVERIFY(m_r->ebookOnly());                       // the player holds item-2, so item-1 stays as it was
 }
 
 void TstEbook::nonEpubIsExplained()

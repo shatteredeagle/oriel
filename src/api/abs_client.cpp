@@ -85,12 +85,12 @@ QString AbsClient::scrub(QString text) const
     return text;
 }
 
-void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth, bool json)
+void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth, bool json, int timeoutMs)
 {
     QNetworkRequest req(endpoint(path));
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("oriel"));
     req.setRawHeader("Accept", "application/json");
-    req.setTransferTimeout(m_timeoutMs);
+    req.setTransferTimeout(timeoutMs > 0 ? timeoutMs : m_timeoutMs);
     prepareRedirects(req);
     if (auth && !m_token.isEmpty())
         req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
@@ -305,18 +305,21 @@ void AbsClient::resetProgress(const QString &bookId)
     });
 }
 
+void AbsClient::readProgress(BookProgress &bp, const QJsonObject &o)
+{
+    bp.ebookLocation = o.value("ebookLocation").toString();
+    bp.ebookProgress = std::clamp(o.value("ebookProgress").toDouble(), 0.0, 1.0);
+    bp.isFinished = o.value("isFinished").toBool();
+    bp.id = o.value("id").toString();
+    bp.lastUpdate = static_cast<qint64>(o.value("lastUpdate").toDouble());
+}
+
 void AbsClient::fetchEbook(const QString &bookId)
 {
     // The saved position first, so another device's progress wins over what was cached at login. 404 = never opened: fine.
     send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [this, bookId](const Result &p) {
-        if (p.error.isEmpty()) {
-            const QJsonObject o = p.doc.object();
-            BookProgress &bp = m_progress[bookId];
-            bp.ebookLocation = o.value("ebookLocation").toString();
-            bp.ebookProgress = std::clamp(o.value("ebookProgress").toDouble(), 0.0, 1.0);
-            bp.isFinished = o.value("isFinished").toBool();
-            bp.id = o.value("id").toString();
-        }
+        if (p.error.isEmpty())
+            readProgress(m_progress[bookId], p.doc.object());
         send("GET", QStringLiteral("/api/items/%1/ebook").arg(bookId), nullptr, [this, bookId](const Result &r) {
             if (!r.error.isEmpty())
                 return failOp("ebook", r);
@@ -325,21 +328,67 @@ void AbsClient::fetchEbook(const QString &bookId)
     });
 }
 
-void AbsClient::saveEbookProgress(const QString &bookId, const QString &location, double fraction, int finished)
+void AbsClient::fetchEbookPosition(const QString &bookId, int timeoutMs)
 {
-    fraction = std::clamp(fraction, 0.0, 1.0);
+    send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [this, bookId](const Result &p) {
+        if (p.error.isEmpty())
+            readProgress(m_progress[bookId], p.doc.object());
+        emit ebookPositionFetched(bookId, p.error.isEmpty() || p.status == 404);   // 404: never opened, the server answered
+    }, true, true, timeoutMs);
+}
+
+void AbsClient::patchEbookProgress(const QString &bookId, const QString &location, double fraction, int finished)
+{
     QJsonObject body{{"ebookLocation", location}, {"ebookProgress", fraction}};
     if (finished >= 0)
         body.insert("isFinished", finished > 0);
+    send("PATCH", QStringLiteral("/api/me/progress/%1").arg(bookId), &body, [this, bookId, location](const Result &r) {
+        if (!r.error.isEmpty()) {
+            emit ebookProgressFailed(bookId, location);
+            return failOp("progress", r);
+        }
+        emit ebookProgressSaved(bookId);
+        emit ebookProgressDelivered(bookId, location);
+    });
+}
+
+void AbsClient::saveEbookProgress(const QString &bookId, const QString &location, double fraction, int finished)
+{
+    fraction = std::clamp(fraction, 0.0, 1.0);
     BookProgress &p = m_progress[bookId];          // keep the cache current so a re-open starts where we left off
     p.ebookLocation = location;
     p.ebookProgress = fraction;
     if (finished >= 0)
         p.isFinished = finished > 0;
-    send("PATCH", QStringLiteral("/api/me/progress/%1").arg(bookId), &body, [this, bookId](const Result &r) {
-        if (!r.error.isEmpty())
-            return failOp("progress", r);
-        emit ebookProgressSaved(bookId);
+    patchEbookProgress(bookId, location, fraction, finished);
+}
+
+void AbsClient::syncEbookProgress(const QString &bookId, const QString &location, double fraction, int finished, qint64 localTimeMs)
+{
+    fraction = std::clamp(fraction, 0.0, 1.0);
+    send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [=](const Result &p) {
+        if (!p.error.isEmpty() && p.status != 404) {
+            emit ebookProgressFailed(bookId, location);
+            return;
+        }
+        if (p.error.isEmpty()) {
+            BookProgress remote;
+            readProgress(remote, p.doc.object());
+            if (remote.lastUpdate > localTimeMs && remote.ebookLocation != location) {   // read on elsewhere since: that wins
+                BookProgress &bp = m_progress[bookId];
+                bp.ebookLocation = remote.ebookLocation;
+                bp.ebookProgress = remote.ebookProgress;
+                bp.lastUpdate = remote.lastUpdate;
+                emit ebookPositionSuperseded(bookId);
+                return;
+            }
+        }
+        BookProgress &bp = m_progress[bookId];
+        bp.ebookLocation = location;
+        bp.ebookProgress = fraction;
+        if (finished >= 0)
+            bp.isFinished = finished > 0;
+        patchEbookProgress(bookId, location, fraction, finished);
     });
 }
 

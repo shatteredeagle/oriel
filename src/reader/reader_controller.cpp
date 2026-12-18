@@ -194,6 +194,7 @@ void ReaderController::reset()
 void ReaderController::probe(const QString &absId)
 {
     if (absId == m_absId && !absId.isEmpty()) return;
+    m_playerBook = absId;
     if (m_ebookOnly && absId.isEmpty()) return;     // the player emptying out must not close the ebook being read
     reset();
     m_absId = absId;
@@ -309,6 +310,12 @@ void ReaderController::closeReader()
     m_wantOpen = false;
     if (!m_ebookOnly) m_client->syncNow(m_absId);
     emit openChanged();
+    // Plain reading of the book that is playing: Read Along (word map) was dropped to open it, so restore it.
+    if (m_ebookOnly && !m_playerBook.isEmpty() && m_playerBook == m_ebookId) {
+        const QString id = m_playerBook;
+        reset();
+        probe(id);
+    }
 }
 
 // ------------------------------------------------------------------ ebook items

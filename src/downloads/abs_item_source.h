@@ -17,6 +17,7 @@ public:
     void requestPlan(const QString &bookId) override;
     void authorize(QNetworkRequest &req) const override;
 
+    static DownloadPlan parseEbookItem(const QJsonObject &item, const QUrl &base, QString *error);   // plan keyed ebookKey(id)
     static DownloadPlan parseItem(const QJsonObject &item, const QUrl &base, QString *error);
 
 private:

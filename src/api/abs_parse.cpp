@@ -67,6 +67,7 @@ QHash<QString, BookProgress> mediaProgress(const QJsonArray &arr)
         p.id = o.value("id").toString();
         p.ebookProgress = std::clamp(o.value("ebookProgress").toDouble(), 0.0, 1.0);
         p.ebookLocation = o.value("ebookLocation").toString();
+        p.lastUpdate = static_cast<qint64>(o.value("lastUpdate").toDouble());
         const QString id = o.value("libraryItemId").toString();
         if (!id.isEmpty())
             out.insert(id, p);

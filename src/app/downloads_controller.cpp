@@ -42,7 +42,8 @@ QString DownloadsListModel::statusName(DownloadInfo::State s)
 QHash<int, QByteArray> DownloadsListModel::roleNames() const
 {
     return {{BookIdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {CoverUrlRole, "coverUrl"},
-            {SizeBytesRole, "sizeBytes"}, {ProgressRole, "progress"}, {StatusRole, "status"}};
+            {SizeBytesRole, "sizeBytes"}, {ProgressRole, "progress"}, {StatusRole, "status"},
+            {ItemIdRole, "itemId"}, {IsEbookRole, "isEbook"}};
 }
 
 QVariant DownloadsListModel::data(const QModelIndex &index, int role) const
@@ -57,11 +58,13 @@ QVariant DownloadsListModel::data(const QModelIndex &index, int role) const
     case AuthorRole: return i.author;
     case CoverUrlRole: {
         const QUrl local = m_mgr->localCoverUrl(id);
-        return local.isValid() ? local : (m_client ? m_client->coverUrl(id, 240) : QUrl());
+        return local.isValid() ? local : (m_client ? m_client->coverUrl(ebookItemId(id), 240) : QUrl());
     }
     case SizeBytesRole: return double(i.bytesTotal > 0 ? i.bytesTotal : i.bytesDone);
     case ProgressRole: return i.progress;
     case StatusRole: return statusName(i.state);
+    case ItemIdRole: return ebookItemId(id);
+    case IsEbookRole: return isEbookKey(id);
     }
     return {};
 }

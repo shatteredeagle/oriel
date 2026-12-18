@@ -80,6 +80,7 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
     case AddedAtRole: return b.addedAt;
     case HasAudioRole: return b.hasAudio;
     case EbookFormatRole: return b.ebookFormat;
+    case HasEbookRole: return !b.ebookFormat.isEmpty();
     }
     return {};
 }
@@ -89,7 +90,7 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
     return {{BookIdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {NarratorRole, "narrator"},
             {SeriesRole, "series"}, {DurationSecRole, "durationSec"}, {CoverUrlRole, "coverUrl"},
             {ProgressRole, "progress"}, {IsFinishedRole, "isFinished"}, {AddedAtRole, "addedAt"},
-            {HasAudioRole, "hasAudio"}, {EbookFormatRole, "ebookFormat"}};
+            {HasAudioRole, "hasAudio"}, {EbookFormatRole, "ebookFormat"}, {HasEbookRole, "hasEbook"}};
 }
 
 void LibraryModel::setBooks(const QVector<BookSummary> &books)
@@ -125,6 +126,26 @@ QString LibraryModel::ebookFormat(const QString &bookId) const
         if (b.bookId == bookId)
             return b.ebookFormat;
     return {};
+}
+
+bool LibraryModel::hasEbook(const QString &bookId) const
+{
+    for (const BookSummary &b : m_all)
+        if (b.bookId == bookId)
+            return !b.ebookFormat.isEmpty();
+    return false;
+}
+
+bool LibraryModel::hasBothKinds() const
+{
+    bool ebook = false, audio = false;
+    for (const BookSummary &b : m_all) {
+        ebook = ebook || !b.ebookFormat.isEmpty();
+        audio = audio || b.hasAudio;
+        if (ebook && audio)
+            return true;
+    }
+    return false;
 }
 
 bool LibraryModel::isEbookOnly(const QString &bookId) const

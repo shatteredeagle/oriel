@@ -300,7 +300,7 @@ void DownloadManager::onPlan(const DownloadPlan &plan)
 {
     Book *b = find(plan.bookId);
     if (!b || !b->planPending) return;
-    if (plan.tracks.isEmpty()) { onPlanFailed(plan.bookId, QStringLiteral("No audio files to download")); return; }
+    if (plan.tracks.isEmpty()) { onPlanFailed(plan.bookId, isEbookKey(plan.bookId) ? QStringLiteral("No ebook file to download") : QStringLiteral("No audio files to download")); return; }
     b->title = plan.title; b->author = plan.author; b->narrator = plan.narrator;
     b->coverUrl = stripCredentials(plan.coverUrl);
     b->tracks.clear();
@@ -314,7 +314,7 @@ void DownloadManager::onPlan(const DownloadPlan &plan)
         t.url = stripCredentials(pt.track.url);
         t.sizeBytes = pt.sizeBytes;
         if (m_cap > 0 && (t.sizeBytes == 0 || t.sizeBytes > m_cap)) t.sizeBytes = m_cap;
-        QString ext = QFileInfo(pt.fileName).suffix().toLower();
+        QString ext = isEbookKey(plan.bookId) ? QStringLiteral("epub") : QFileInfo(pt.fileName).suffix().toLower();
         static const QRegularExpression okExt("^[a-z0-9]{1,5}$");
         if (!okExt.match(ext).hasMatch()) ext = QStringLiteral("audio");
         t.fileName = QStringLiteral("track-%1-%2.%3").arg(n, 3, 10, QChar('0')).arg(t.index).arg(ext);
@@ -651,6 +651,16 @@ QUrl DownloadManager::localCoverUrl(const QString &id) const
     if (!b || b->coverFile.isEmpty()) return {};
     const QString p = QDir(bookDir(id)).filePath(b->coverFile);
     return QFileInfo::exists(p) ? QUrl::fromLocalFile(p) : QUrl();
+}
+
+QString DownloadManager::ebookPath(const QString &itemId) const
+{
+    const Book *b = find(ebookKey(itemId));
+    if (!b || b->state != S::Done || b->tracks.size() != 1) return {};
+    const QString p = trackPath(*b, b->tracks.first());
+    const QFileInfo fi(p);
+    if (!fi.exists() || (b->tracks.first().sizeBytes > 0 && fi.size() != b->tracks.first().sizeBytes)) return {};
+    return p;
 }
 
 PlaybackSession DownloadManager::offlineSession(const QString &id) const

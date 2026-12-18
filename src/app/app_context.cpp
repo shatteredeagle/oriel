@@ -3,7 +3,10 @@
 #include "audio/platform/mediasession.h"
 #include "audio/platform/mediasessionbridge.h"
 #include "audio/qtaudiooutput.h"
+#include <QDateTime>
+#include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QQmlContext>
 #include <QTimer>
 
@@ -29,7 +32,9 @@ AppContext::AppContext(const AppOptions &o, QObject *parent) : QObject(parent)
         m_itemSource = new AbsItemSource(new QNetworkAccessManager(this), this);
         m_source = m_itemSource;
     }
-    m_dlManager = new DownloadManager(m_source, o.downloadsDir.isEmpty() ? DownloadManager::defaultRootDir() : o.downloadsDir, this);
+    const QString dlRoot = o.downloadsDir.isEmpty() ? DownloadManager::defaultRootDir() : o.downloadsDir;
+    m_dlManager = new DownloadManager(m_source, dlRoot, this);
+    m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_backend = new OfflineBackend(m_client, m_dlManager, m_settings, this);
 
@@ -78,7 +83,7 @@ void AppContext::onSessionChanged()
             m_itemSource->setServerUrl(m_client->serverUrl());
             m_itemSource->setToken(m_client->token());
         }
-        if (!m_wasLoggedIn) m_catalog->refresh();
+        if (!m_wasLoggedIn) { m_catalog->refresh(); syncPendingEbookPositions(); }
     } else if (m_wasLoggedIn) {
         m_player->stop();
         m_library->setBooks({});
@@ -107,17 +112,60 @@ void AppContext::setupReader(const AppOptions &o)
     connect(m_reader, &ReaderController::seekRequested, m_player, &PlayerController::seek);
 
     // Ebook items: Audiobookshelf holds the file and the reading position (EPUB CFI), so the reader just asks.
-    connect(m_reader, &ReaderController::ebookRequested, m_client, &AbsClient::fetchEbook);
+    // A downloaded copy is read from disk; the position then comes from the server when it answers, else from here.
+    connect(m_reader, &ReaderController::ebookRequested, this, [this](const QString &id) {
+        if (!m_dlManager->ebookPath(id).isEmpty()) {
+            m_localOpens.insert(id);
+            m_client->fetchEbookPosition(id);
+        } else {
+            m_client->fetchEbook(id);
+        }
+    });
+    connect(m_client, &AbsClient::ebookPositionFetched, this, [this](const QString &id, bool serverAnswered) {
+        if (m_localOpens.remove(id)) openLocalEbook(id, serverAnswered);
+    });
     connect(m_client, &AbsClient::ebookReady, m_reader, [this](const QString &id, const QByteArray &epub) {
-        m_reader->onEbookData(id, epub, m_client->progressFor(id).ebookLocation);
+        const BookProgress bp = m_client->progressFor(id);
+        m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(m_pending->get(id), bp.ebookLocation, bp.lastUpdate, true));
     });
     connect(m_client, &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool) {
         if (op == QLatin1String("ebook")) m_reader->onEbookFailed(m_reader->currentEbookId(), err);
     });
     connect(m_reader, &ReaderController::progressChanged, m_client, [this](const QString &id, const QString &cfi, double fraction, bool finished) {
+        // Kept on disk first: if the server cannot be reached the position still survives and is uploaded later.
+        m_pending->put({id, cfi, fraction, finished ? 1 : -1, QDateTime::currentMSecsSinceEpoch(), true});
         m_client->saveEbookProgress(id, cfi, fraction, finished ? 1 : -1);
         if (m_library->isEbookOnly(id)) m_library->updateProgress(id, fraction, finished);   // audio items show audio progress
     });
+    connect(m_client, &AbsClient::ebookProgressDelivered, m_pending, &EbookPendingStore::markSynced);
+    connect(m_client, &AbsClient::ebookPositionSuperseded, m_pending, [this](const QString &id) {
+        const BookProgress bp = m_client->progressFor(id);
+        EbookPosition p = m_pending->get(id);                       // the newer position from the other device is the truth now
+        p.cfi = bp.ebookLocation; p.fraction = bp.ebookProgress; p.savedAt = bp.lastUpdate;
+        m_pending->put(p);
+        m_pending->markSynced(id, p.cfi);
+    });
+    m_pendingTimer.setInterval(60000);
+    connect(&m_pendingTimer, &QTimer::timeout, this, &AppContext::syncPendingEbookPositions);
+    m_pendingTimer.start();
+}
+
+void AppContext::openLocalEbook(const QString &id, bool serverAnswered)
+{
+    QFile f(m_dlManager->ebookPath(id));
+    if (!f.open(QIODevice::ReadOnly)) { m_client->fetchEbook(id); return; }   // the file vanished: fall back to the server
+    const QByteArray epub = f.readAll();
+    const BookProgress bp = m_client->progressFor(id);
+    m_reader->onEbookData(id, epub, EbookPendingStore::startLocation(m_pending->get(id), bp.ebookLocation, bp.lastUpdate, serverAnswered));
+}
+
+void AppContext::syncPendingEbookPositions()
+{
+    if (!m_session->loggedIn() || !m_client->hasToken()) return;
+    for (const QString &id : m_pending->dirtyIds()) {
+        const EbookPosition p = m_pending->get(id);
+        m_client->syncEbookProgress(id, p.cfi, p.fraction, p.finished, p.savedAt);
+    }
 }
 
 void AppContext::setupMediaSession()

@@ -5,6 +5,7 @@
 #pragma once
 #include "api/abs_client.h"
 #include "api/cover_cache.h"
+#include "api/ebook_pending.h"
 #include "api/library_catalog.h"
 #include "api/library_model.h"
 #include "api/token_store.h"
@@ -16,7 +17,9 @@
 #include "offline_backend.h"
 #include "reader/reader_controller.h"
 #include <QObject>
+#include <QSet>
 #include <QSettings>
+#include <QTimer>
 
 class QQmlContext;
 
@@ -51,6 +54,9 @@ public:
     DownloadsController *downloads() const { return m_downloads; }
     PlayerController *player() const { return m_player; }
     ReaderController *reader() const { return m_reader; }
+    EbookPendingStore *ebookPositions() const { return m_pending; }
+    // Uploads reading positions that could not be sent yet (also runs on sign-in and once a minute).
+    void syncPendingEbookPositions();
 
     // Context properties: session, library, player, downloads, reader.
     void publish(QQmlContext *ctx);
@@ -61,6 +67,7 @@ private:
     void onSessionChanged();
     void setupMediaSession();
     void setupReader(const AppOptions &o);
+    void openLocalEbook(const QString &id, bool serverAnswered);
 
     AbsClient *m_client;
     QSettings *m_settings;
@@ -75,6 +82,9 @@ private:
     OfflineBackend *m_backend;
     PlayerController *m_player;
     ReaderController *m_reader;
+    EbookPendingStore *m_pending = nullptr;
+    QSet<QString> m_localOpens;               // ebooks opened from a download, waiting for the saved position
+    QTimer m_pendingTimer;
     MediaSessionBridge *m_bridge = nullptr;
     bool m_wasLoggedIn = false;
 };

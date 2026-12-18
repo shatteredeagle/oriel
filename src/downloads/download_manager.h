@@ -71,6 +71,8 @@ public:
     // A playable session built from the files on disk alone (no server): file:// tracks, no sessionId,
     // no chapters (the caller adds them if it kept some). Empty (no bookId) unless the book is Done and every file checks out.
     PlaybackSession offlineSession(const QString &bookId) const;
+    // The finished EPUB of an ebook download (key ebookKey(itemId)); empty unless it is Done and the file checks out.
+    QString ebookPath(const QString &itemId) const;
     QUrl localCoverUrl(const QString &bookId) const;
     QString bookDir(const QString &bookId) const;
 

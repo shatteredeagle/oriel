@@ -15,6 +15,7 @@ add_library(abp_api STATIC
     bookmark_model.h bookmark_model.cpp
     library_catalog.h library_catalog.cpp
     cover_cache.h cover_cache.cpp
+    ebook_pending.h ebook_pending.cpp
 )
 set_target_properties(abp_api PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_api PUBLIC cxx_std_17)

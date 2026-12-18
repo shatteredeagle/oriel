@@ -17,6 +17,11 @@ struct PlanTrack {
     QString fileName;       // original file name, only its extension is used locally
 };
 
+// An ebook download is keyed "ebook:<itemId>" so it can sit next to the audio download of the same item.
+inline QString ebookKey(const QString &itemId) { return QStringLiteral("ebook:") + itemId; }
+inline bool isEbookKey(const QString &key) { return key.startsWith(QLatin1String("ebook:")); }
+inline QString ebookItemId(const QString &key) { return isEbookKey(key) ? key.mid(6) : key; }
+
 struct DownloadPlan {
     QString bookId;
     QString title, author, narrator;

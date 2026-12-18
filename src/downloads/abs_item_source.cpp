@@ -66,10 +66,43 @@ DownloadPlan AbsItemSource::parseItem(const QJsonObject &item, const QUrl &base,
     return plan;
 }
 
-void AbsItemSource::requestPlan(const QString &bookId)
+DownloadPlan AbsItemSource::parseEbookItem(const QJsonObject &item, const QUrl &base, QString *error)
 {
+    DownloadPlan plan;
+    const QString id = item.value("id").toString();
+    const QJsonObject media = item.value("media").toObject();
+    const QJsonObject meta = media.value("metadata").toObject();
+    const QJsonObject file = media.value("ebookFile").toObject();
+    const QJsonObject fm = file.value("metadata").toObject();
+    const QString ext = fm.value("ext").toString().mid(1).toLower();
+    if (id.isEmpty() || file.isEmpty()) {
+        if (error) *error = QStringLiteral("This item has no ebook file");
+        return {};
+    }
+    if (!ext.isEmpty() && ext != QLatin1String("epub")) {
+        if (error) *error = QStringLiteral("Only EPUB books can be downloaded (this one is %1)").arg(ext.toUpper());
+        return {};
+    }
+    plan.bookId = ebookKey(id);
+    plan.title = meta.value("title").toString();
+    plan.author = meta.value("authorName").toString();
+    plan.coverUrl = under(base, "/api/items/" + id + "/cover");
+    PlanTrack t;
+    t.track.index = 1;
+    t.track.mime = QStringLiteral("application/epub+zip");
+    t.track.url = under(base, "/api/items/" + id + "/ebook");
+    t.sizeBytes = static_cast<qint64>(fm.value("size").toDouble());
+    t.fileName = QStringLiteral("book.epub");
+    plan.tracks.push_back(t);
+    return plan;
+}
+
+void AbsItemSource::requestPlan(const QString &requested)
+{
+    const bool ebook = isEbookKey(requested);
+    const QString bookId = ebookItemId(requested);
     if (!m_base.isValid() || m_base.isEmpty()) {
-        emit planFailed(bookId, QStringLiteral("No server configured"));
+        emit planFailed(requested, QStringLiteral("No server configured"));
         return;
     }
     QUrl u = under(m_base, "/api/items/" + bookId);
@@ -80,19 +113,19 @@ void AbsItemSource::requestPlan(const QString &bookId)
     prepareRedirects(req);
     QNetworkReply *r = m_nam->get(req);
     guardRedirects(r);
-    connect(r, &QNetworkReply::finished, this, [this, r, bookId] {
+    connect(r, &QNetworkReply::finished, this, [this, r, requested, ebook] {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (r->error() != QNetworkReply::NoError && status == 0) {
-            emit planFailed(bookId, QStringLiteral("Server unreachable"));
+            emit planFailed(requested, QStringLiteral("Server unreachable"));
             return;
         }
-        if (status == 401 || status == 403) { emit planFailed(bookId, QStringLiteral("Not authorised (HTTP %1)").arg(status)); return; }
-        if (status >= 400) { emit planFailed(bookId, QStringLiteral("Server error (HTTP %1)").arg(status)); return; }
+        if (status == 401 || status == 403) { emit planFailed(requested, QStringLiteral("Not authorised (HTTP %1)").arg(status)); return; }
+        if (status >= 400) { emit planFailed(requested, QStringLiteral("Server error (HTTP %1)").arg(status)); return; }
         const QJsonDocument d = QJsonDocument::fromJson(r->readAll());
         QString err;
-        const DownloadPlan plan = parseItem(d.object(), m_base, &err);
-        if (plan.tracks.isEmpty()) { emit planFailed(bookId, err.isEmpty() ? QStringLiteral("Unexpected server reply") : err); return; }
+        const DownloadPlan plan = ebook ? parseEbookItem(d.object(), m_base, &err) : parseItem(d.object(), m_base, &err);
+        if (plan.tracks.isEmpty()) { emit planFailed(requested, err.isEmpty() ? QStringLiteral("Unexpected server reply") : err); return; }
         emit planReady(plan);
     });
 }

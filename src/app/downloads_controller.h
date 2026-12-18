@@ -11,12 +11,13 @@
 
 namespace abp {
 
-// Roles: bookId title author coverUrl sizeBytes progress(0..1) status("queued"|"downloading"|"done"|"failed").
+// Roles: bookId title author coverUrl sizeBytes progress(0..1) status("queued"|"downloading"|"done"|"failed"),
+// itemId (the library item; differs from bookId for an ebook download), isEbook.
 class DownloadsListModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
 public:
-    enum Roles { BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, CoverUrlRole, SizeBytesRole, ProgressRole, StatusRole };
+    enum Roles { BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, CoverUrlRole, SizeBytesRole, ProgressRole, StatusRole, ItemIdRole, IsEbookRole };
     DownloadsListModel(DownloadManager *mgr, AbsClient *client, QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : m_ids.size(); }
     QVariant data(const QModelIndex &index, int role) const override;
@@ -58,6 +59,8 @@ public:
     Q_INVOKABLE void remove(const QString &bookId) { m_mgr->remove(bookId); }
     Q_INVOKABLE void removeAll();
     Q_INVOKABLE QString stateOf(const QString &bookId) const;   // "" when the book is not in the list
+    // The download key of an item's ebook (pass it to download/cancel/remove/stateOf); the item's audio uses the plain id.
+    Q_INVOKABLE QString ebookKey(const QString &itemId) const { return abp::ebookKey(itemId); }
     Q_INVOKABLE void clearCache();
 
     DownloadManager *manager() const { return m_mgr; }

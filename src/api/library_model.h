@@ -24,12 +24,13 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(QString seriesFilter READ seriesFilter WRITE setSeriesFilter NOTIFY groupFilterChanged)
     Q_PROPERTY(QString authorFilter READ authorFilter WRITE setAuthorFilter NOTIFY groupFilterChanged)
     Q_PROPERTY(Filter filter READ filter WRITE setFilter NOTIFY filterChanged)
+    Q_PROPERTY(bool hasBothKinds READ hasBothKinds NOTIFY countChanged)   // the loaded library has ebooks and audiobooks
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
 public:
     enum Roles {
         BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, NarratorRole, SeriesRole,
-        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole, HasAudioRole, EbookFormatRole
+        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole, HasAudioRole, EbookFormatRole, HasEbookRole
     };
     enum SortKey { SortTitle, SortAuthor, SortSeries, SortAdded, SortProgress, SortDuration };
     Q_ENUM(SortKey)
@@ -46,8 +47,10 @@ public:
     // Live progress update (e.g. from the player); keeps current view order stable unless sorting by progress.
     Q_INVOKABLE void updateProgress(const QString &bookId, double progress, bool finished);
     Q_INVOKABLE QString ebookFormat(const QString &bookId) const;
+    Q_INVOKABLE bool hasEbook(const QString &bookId) const;      // has an ebook file (with or without audio)
     Q_INVOKABLE bool isEbookOnly(const QString &bookId) const;   // an ebook with no audio: open it in the reader, not the player
     Q_INVOKABLE int indexOfBook(const QString &bookId) const;   // row in the current view, -1 if hidden/unknown
+    bool hasBothKinds() const;
     int totalCount() const { return m_all.size(); }
 
     QString searchText() const { return m_search; }

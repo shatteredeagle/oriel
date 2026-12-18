@@ -108,6 +108,68 @@ private slots:
         QVERIFY(srv->last().json().value("isFinished").toBool());
         QCOMPARE(c->progressFor("e1").ebookProgress, 1.0);
     }
+    void fetchEbookPositionAlone()
+    {
+        srv->ebookProgress = QJsonObject{{"id", "p9"}, {"ebookLocation", "epubcfi(/6/4!/4/1:0)"}, {"ebookProgress", 0.1}, {"lastUpdate", 5000.0}};
+        QSignalSpy got(c, &AbsClient::ebookPositionFetched);
+        c->fetchEbookPosition("e1");
+        QTRY_COMPARE(got.size(), 1);
+        QVERIFY(got.at(0).at(1).toBool());
+        QCOMPARE(c->progressFor("e1").lastUpdate, qint64(5000));
+        QCOMPARE(srv->count("GET", "/api/items/"), 0);                 // the file is not fetched
+    }
+    void fetchEbookPositionOfflineReportsNotAnswered()
+    {
+        const QUrl dead = srv->url();
+        delete srv; srv = nullptr;                                     // server gone
+        c->setServerUrl(dead);
+        QSignalSpy got(c, &AbsClient::ebookPositionFetched);
+        c->fetchEbookPosition("e1", 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(got.size(), 1, 5000);
+        QVERIFY(!got.at(0).at(1).toBool());
+    }
+    void syncUploadsWhenServerIsOlder()
+    {
+        srv->ebookProgress = QJsonObject{{"id", "p9"}, {"ebookLocation", "epubcfi(/6/4!/4/1:0)"}, {"ebookProgress", 0.1}, {"lastUpdate", 1000.0}};
+        QSignalSpy ok(c, &AbsClient::ebookProgressDelivered);
+        c->syncEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.4, -1, 2000);
+        QTRY_COMPARE(ok.size(), 1);
+        QCOMPARE(ok.at(0).at(1).toString(), QStringLiteral("epubcfi(/6/8!/4/2/1:9)"));
+        QCOMPARE(srv->ebookProgress.value("ebookLocation").toString(), QStringLiteral("epubcfi(/6/8!/4/2/1:9)"));
+    }
+    void syncUploadsWhenNeverOpenedOnTheServer()
+    {
+        QSignalSpy ok(c, &AbsClient::ebookProgressDelivered);          // 404 on the check: nothing to protect
+        c->syncEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.4, -1, 2000);
+        QTRY_COMPARE(ok.size(), 1);
+    }
+    void syncNeverOverwritesANewerPositionFromAnotherDevice()
+    {
+        srv->ebookProgress = QJsonObject{{"id", "p9"}, {"ebookLocation", "epubcfi(/6/20!/4/1:0)"}, {"ebookProgress", 0.8}, {"lastUpdate", 9000.0}};
+        QSignalSpy sup(c, &AbsClient::ebookPositionSuperseded);
+        QSignalSpy ok(c, &AbsClient::ebookProgressDelivered);
+        c->syncEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.4, -1, 2000);   // read here at t=2000, there at t=9000
+        QTRY_COMPARE(sup.size(), 1);
+        QCOMPARE(ok.size(), 0);
+        QCOMPARE(srv->count("PATCH", "/api/me/progress/"), 0);                 // nothing was written
+        QCOMPARE(srv->ebookProgress.value("ebookLocation").toString(), QStringLiteral("epubcfi(/6/20!/4/1:0)"));
+        QCOMPARE(c->progressFor("e1").ebookLocation, QStringLiteral("epubcfi(/6/20!/4/1:0)"));   // the cache follows the server
+    }
+    void syncFailureKeepsThePosition()
+    {
+        srv->forceStatus = 500;
+        QSignalSpy bad(c, &AbsClient::ebookProgressFailed);
+        c->syncEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.4, -1, 2000);
+        QTRY_COMPARE(bad.size(), 1);
+        QCOMPARE(bad.at(0).at(1).toString(), QStringLiteral("epubcfi(/6/8!/4/2/1:9)"));
+    }
+    void failedSaveReportsTheLocation()
+    {
+        srv->forceStatus = 503;
+        QSignalSpy bad(c, &AbsClient::ebookProgressFailed);
+        c->saveEbookProgress("e1", "epubcfi(/6/2!/4/1:1)", 0.2);
+        QTRY_COMPARE(bad.size(), 1);
+    }
     void libraryModelKnowsEbookOnlyItems()
     {
         LibraryModel m;
@@ -122,6 +184,11 @@ private slots:
         QVERIFY(m.isEbookOnly("e"));
         QVERIFY(!m.isEbookOnly("b"));
         QVERIFY(!m.isEbookOnly("missing"));
+        QVERIFY(m.hasEbook("e") && m.hasEbook("b"));       // ebook-only and audio+ebook both have one
+        QVERIFY(!m.hasEbook("a") && !m.hasEbook("missing"));
+        QVERIFY(m.hasBothKinds());
+        QVERIFY(m.roleNames().values().contains("hasEbook"));
+        QVERIFY(m.data(m.index(m.indexOfBook("b")), LibraryModel::HasEbookRole).toBool());
         QCOMPARE(m.ebookFormat("e"), QStringLiteral("epub"));
         QVERIFY(m.roleNames().values().contains("hasAudio"));
         const int row = m.indexOfBook("e");
