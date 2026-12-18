@@ -371,6 +371,21 @@ Rectangle {
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
             }
+            Label {
+                id: gapNote
+                readonly property bool shown: root.ready && !root.ebookOnly && root.reader.following && root.reader.audioInGap === true
+                opacity: shown ? 1 : 0
+                visible: opacity > 0
+                text: qsTr("Audio not in text here — holding your place")
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+                font.italic: true
+                elide: Text.ElideRight
+                Layout.maximumWidth: 360
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Audio not in text here, holding your place")
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+            }
             Item { Layout.fillWidth: true }
             Button {
                 id: jumpBtn

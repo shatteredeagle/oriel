@@ -14,6 +14,7 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 
 ### Added
 
+- Read Along shows "Audio not in text here — holding your place" in the reader footer while the audio is in a stretch the book text does not cover (intro, music, narrator notes). The reader stays on its page until the audio rejoins the text.
 - One library entry per title. An audiobook and the ebook-only item of the same title (same normalized title and primary author, usually in a separate Ebooks library) show as one entry with headphones and book glyphs, Listen / Read / Read Along in the menu, and "Listened 40% · Read 12%" as status. The library switcher gains "All libraries" (the default with two or more libraries). Type `format:ebook` or `format:audio` in the search box to see one format only. Ebook downloads, reading and progress use the ebook item's id.
 - Listen to any ebook: a Listen button in the reader (plain ebooks only) reads the book aloud with the system speech engine (Qt TextToSpeech, optional at build time: `ABP_TTS`). It speaks sentence by sentence from the top of the page, highlights the sentence, turns pages and chapters, pauses and resumes with Space, and offers speed, voice and "stop at the end of the chapter". Turning a page by hand stops it.
 - Native Qt 6 / QML desktop client for Audiobookshelf servers (unofficial, MIT).

@@ -21,6 +21,7 @@ QtObject {
     property int page: 0
     property int pageCount: 3
     property bool following: true
+    property bool audioInGap: false        // follow mode: the audio is in a stretch the word map does not cover
     property bool ebookOnly: false         // an ebook item without audio
     property real readProgress: 0.25
     property var openedItems: []
