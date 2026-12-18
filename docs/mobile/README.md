@@ -61,3 +61,10 @@ Then A3 phone UI (10-16), A4 downloads (4-7), A5 reader (6-9), A6 release (4-6 p
 | 4 | Final app identifier for Android and iOS. It is permanent on both stores, and `org.oriel.client` is marked provisional in the repo | Decide before A6, using a domain or handle the project controls. Use the same id on both stores and on macOS |
 | 5 | Android distribution: direct APK only, or also Google Play ($25, 12 testers for 14 days, foreground-service declaration) | Signed APK on the release page first (works with Obtainium), Play closed test in parallel, one signing key for both. Play is also the precondition for Android Auto later |
 | 6 | iOS: licensing stance for distribution (options A to G in `ios-design.md` section 9), and the practical preconditions: a current Apple Developer Program membership, an iPhone on iOS 18 or later, full Xcode on the Mac build host | No recommendation on the legal question. Suggested order: personal build first, ask The Qt Company in writing, ship build-from-source instructions, then choose and record the stance before any binary is given to others |
+
+## Decisions recorded 2026-12-18
+
+- Android audio engine: **Media3 service** (as recommended).
+- v1 process model: **headless player service** from the start. This overrides the one-process recommendation: playback survives swipe-away and Android Auto becomes possible. Adds roughly 8 to 14 days to the plan; milestone A2 and the Android Auto deferral need revisiting.
+- Distribution: **signed APK on the release page plus a Play closed test**, one signing key for both.
+- Still open: v1 scope, final app identifier, iOS licensing stance.
