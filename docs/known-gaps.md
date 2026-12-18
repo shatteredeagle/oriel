@@ -11,7 +11,7 @@ Honest list as of the first integration. Verified items are in the README.
 - Volume control: the actual output level and mute on macOS and Windows, and MPRIS `Volume` from a real shell applet (tested over D-Bus only). The macOS and Windows media sessions do not show or set the volume.
 
 ## Missing or limited
-- Offline listening position is kept locally and never uploaded.
+- Offline listening is queued in `audio-positions.json` and uploaded on sign-in, every 60 s and before the book starts (positions and listening time, via `POST /api/session/local`). Not built yet: the notice shown after a real two-device conflict (data is in `AudioPositionSync::conflictResolved`) and the "signed out by the server" prompt. The refresh-token success path was only tested against the mock server (the live test server has no password login available to the tests).
 - A book downloaded but never played online starts offline as one chapter (no chapter list stored).
 - Failed downloads never retry automatically.
 - Library, Authors and Series covers load straight from the server URL (token in the URL); only MPRIS and Now Playing use the on-disk cover cache.
@@ -22,7 +22,7 @@ Honest list as of the first integration. Verified items are in the README.
 - SortSeries ignores the series filter when ordering inside a filtered multi-series book.
 - A stale position event after a track switch may briefly map to the new track (not reproduced).
 - The server session stays open after a book finishes until quit.
-- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but there is no automatic re-open of an expired session (404) or revoked token (401), and the user is not told.
+- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, but the user is not told yet.
 
 ## Release blockers
 - Final icon is still placeholder artwork. Bundle id `org.oriel.client` is the chosen id.

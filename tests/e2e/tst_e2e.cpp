@@ -379,6 +379,61 @@ private slots:
         QCOMPARE(d->stateOf(kBook), QString());
     }
 
+    // A1a: a book listened to offline is queued on disk, survives a restart, and the position and the listening time
+    // reach the server when it is back (POST /api/session/local, then PATCH), without anyone pressing anything.
+    void offlineListeningUploadsOnReconnect()
+    {
+        build(true);
+        MockHttp files;
+        source->base = files.base();
+        for (int i = 0; i < 3; ++i)
+            files.routes.insert(QByteArray("/f%1.mp3").replace("%1", QByteArray::number(i + 1)),
+                                MockHttp::Route{MockHttp::pattern(source->sizes[i], i + 1)});
+        signIn();
+        app->downloads()->download(kBook);
+        QTRY_COMPARE_WITH_TIMEOUT(app->downloads()->stateOf(kBook), QStringLiteral("done"), 10000);
+        auto *p = app->player();
+        mock->autoLastUpdate = true;
+        mock->ebookProgress = QJsonObject{{"id", "p1"}, {"currentTime", 100.0}, {"lastUpdate", 5000.0}};
+
+        mock->forceStatus = 503;                              // offline from here
+        p->loadBook(kBook);
+        QTRY_VERIFY(p->hasBook());
+        p->seek(5000);
+        playFor(20000);                                       // 20 s of listening
+        p->stop();
+        QTest::qWait(100);
+        const QString queue = dir.filePath("downloads/audio-positions.json");
+        QVERIFY(QFileInfo::exists(queue));                    // durable already, before any upload
+        QCOMPARE(mock->localSessions.size(), 0);
+
+        // "restart": a new app on the same data, still offline, resumes where the queue says
+        QVERIFY(QFile::copy(queue, queue + ".keep"));
+        delete app; app = nullptr;
+        delete out; out = new abptest::FakeOutput(this);
+        AppOptions o;
+        o.output = out; o.tokenStore = &store; o.settings = appSettings; o.sessionSettings = sessionSettings;
+        o.downloadsDir = dir.filePath("downloads"); o.coversDir = dir.filePath("covers"); o.mediaSession = false;
+        o.player.tickIntervalMs = 0; o.player.clock = [this] { return now; };
+        source = new FakeSource; o.downloadSource = source;
+        app = new AppContext(o, this);
+        source->setParent(app);
+        mock->forceStatus = 0;
+        app->session()->restore();                            // signing back in is what triggers the upload
+        QTRY_VERIFY(app->session()->loggedIn());
+        QTRY_COMPARE_WITH_TIMEOUT(mock->localSessions.size(), 1, 8000);
+        QTRY_COMPARE(mock->ebookProgress.value("currentTime").toDouble(), 5020.0);
+        const QJsonObject ls = mock->localSessions.first().toObject();
+        QVERIFY(ls.value("timeListening").toDouble() >= 19.0 && ls.value("timeListening").toDouble() <= 21.0);
+        QCOMPARE(ls.value("libraryItemId").toString(), QString::fromLatin1(kBook));
+        QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);
+        QTest::qWait(100);
+        const int sessions = mock->localSessions.size();
+        app->client()->fetchMe();                             // another trigger: nothing is sent twice
+        QTest::qWait(300);
+        QCOMPARE(mock->localSessions.size(), sessions);
+    }
+
     // An ebook is downloaded, read from disk with the server down, and the position is uploaded later
     // unless another device has read on in the meantime.
     void offlineEbookReading()

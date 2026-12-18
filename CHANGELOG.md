@@ -10,10 +10,12 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 
 ### Changed
 
+- The offline listening position is no longer kept in the settings file; it lives in the position queue (an older saved value is still read once).
 - The toolbar All / Audiobooks / Ebooks switch is gone (replaced by merged entries and `format:` search tokens). The menu entry "Play" is now "Listen".
 
 ### Added
 
+- Sync correctness (Android milestone A1a): audio positions that the server did not accept (listening offline, failed syncs) are queued on disk and uploaded on sign-in, every minute and before the book starts, with the listening time delivered through `POST /api/session/local`. Conflicts are decided against the last server value this device saw, not the shared `lastUpdate` clock, so another device's audio sync no longer supersedes an offline ebook position and a wrong device clock no longer matters (the HTTP `Date` header gives the skew). An expired playback session (404) is reopened without user action, a 401 keeps offline playback and the queue working, and servers that issue short-lived access tokens with refresh tokens (Audiobookshelf 2.26+) are handled by one refresh and retry. Verified live against Audiobookshelf 2.39.0 (`tests/api/tst_audio_live.cpp`).
 - The library is kept on disk (`catalog.json` next to the downloads) and shown at start before the server answers, so the list is there offline. Refreshing replaces it atomically. The file holds titles, authors, series, progress and ids, never the access token.
 - Library search API for voice and the car: `LibraryCatalog.search(query)` ranks exact title, title prefix, title words, author, series and narrator, ignoring case and accents, and understands `format:` tokens.
 - Android groundwork: the app's non-UI parts are now `OrielCore` (usable with no window, no QML), a single-writer rule for audio progress and sign-in, and a browse-tree snapshot writer (`docs/mobile/browse-snapshot.md`). No change to the desktop UI.

@@ -2,6 +2,8 @@
 #include "abs_client.h"
 #include "safe_redirect.h"
 #include <QDateTime>
+#include <QLocale>
+#include <QTimeZone>
 #include <QEventLoop>
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -89,7 +91,9 @@ QString AbsClient::scrub(QString text) const
 void AbsClient::noteServerDate(const QByteArray &date)
 {
     if (date.isEmpty()) return;
-    const QDateTime server = QDateTime::fromString(QString::fromLatin1(date), Qt::RFC2822Date);
+    // "Fri, 18 Dec 2026 22:14:20 GMT": Qt's RFC 2822 parser wants a numeric zone, and HTTP dates are always GMT.
+    QDateTime server = QLocale::c().toDateTime(QString::fromLatin1(date).trimmed(), QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'"));
+    server.setTimeZone(QTimeZone::utc());
     if (!server.isValid()) return;
     const qint64 sample = server.toMSecsSinceEpoch() - QDateTime::currentMSecsSinceEpoch();   // latency under a second: ignored
     m_skewMs = m_haveSkew ? (m_skewMs + sample) / 2 : sample;                                  // light smoothing

@@ -26,6 +26,13 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
       m_store(store ? store : new KeychainTokenStore(this)),
       m_settings(settings ? settings : new QSettings(QStringLiteral("oriel"), QStringLiteral("oriel"), this))
 {
+    // Short-lived access tokens: when the client refreshes, keep the new pair for the next start.
+    connect(m_client, &AbsClient::tokenRefreshed, this, [this](const QString &access, const QString &refresh) {
+        if (m_username.isEmpty() || m_serverUrl.isEmpty()) return;
+        const QString acct = account(m_serverUrl, m_username);
+        m_store->write(acct, access, [](const QString &) {});
+        if (!refresh.isEmpty()) m_store->write(acct + QStringLiteral("#refresh"), refresh, [](const QString &) {});
+    });
 }
 
 void Session::set(bool loggedIn, bool busy, const QString &error)
@@ -65,6 +72,8 @@ void Session::login(const QString &url, const QString &user, const QString &pass
         m_settings->setValue("server/url", m_serverUrl);
         m_settings->setValue("server/username", m_username);
         m_settings->sync();
+        if (!m_client->refreshToken().isEmpty())   // the server issued a refresh token (ABS 2.26+)
+            m_store->write(account(m_serverUrl, m_username) + QStringLiteral("#refresh"), m_client->refreshToken(), [](const QString &) {});
         m_store->write(account(m_serverUrl, m_username), token, [this, gen](const QString &err) {
             if (gen != m_gen)
                 return;
@@ -83,7 +92,9 @@ void Session::logout()
     m_client->setToken({});
     m_settings->remove("server/username");   // keep the URL to prefill the login form
     m_settings->sync();
+    m_client->setRefreshToken({});
     m_store->remove(acct, [](const QString &) {});
+    m_store->remove(acct + QStringLiteral("#refresh"), [](const QString &) {});
     m_username.clear();
     set(false, false, {});
 }
@@ -124,13 +135,20 @@ void Session::restore()
                 return;
             if (authFailed) {
                 m_client->setToken({});
+                m_client->setRefreshToken({});
                 m_store->remove(account(url, user), [](const QString &) {});
+                m_store->remove(account(url, user) + QStringLiteral("#refresh"), [](const QString &) {});
                 set(false, false, tr("Your session expired. Sign in again."));
             } else {
                 set(true, false, e);
             }
         });
-        m_client->fetchMe();
+        // The refresh token (if the server issued one) must be in place before the first request can meet a 401.
+        m_store->read(account(url, user) + QStringLiteral("#refresh"), [this, gen](const QString &rt, const QString &) {
+            if (gen != m_gen) return;
+            if (!rt.isEmpty()) m_client->setRefreshToken(rt);
+            m_client->fetchMe();
+        });
     });
 }
 

@@ -331,7 +331,7 @@ ABS direct-play files (mp3, m4b/m4a AAC, opus, flac, ogg) are within ExoPlayer's
 - Plain http: allowed, with the warning in 4.1. The manifest must set `android:usesCleartextTraffic="true"`: Qt's own sockets are not subject to the platform's cleartext policy (assumption, same as the macOS note in `docs/build-macos.md`), but ExoPlayer's HTTP stack is, and a LAN `http://` server is the common self-hosted case.
 - HTTPS: Qt for Android does not ship OpenSSL. The APK must include `libssl_3.so` and `libcrypto_3.so` through `QT_ANDROID_EXTRA_LIBS` (Qt's "Adding OpenSSL Support for Android" page), or every https request fails with "TLS initialization failed". This is the first thing A0 checks.
 - Private certificate authorities: common in homelabs. Add a network security config that trusts user-installed CAs so ExoPlayer accepts them; whether Qt's TLS backend reads user CAs on Android is unknown (spike question 6). Self-signed certificates without a CA stay unsupported, as on desktop.
-- Server auth changes: newer Audiobookshelf releases introduced short-lived access tokens with refresh tokens and marked the old long-lived token as legacy (from memory, not verified against this repo's test server; `docs/api-notes.md` verified only the legacy token). Phones stay signed in for months, so A1 must check this and add refresh if the server offers it.
+- Server auth changes (checked live 2026-12-18, A1a): the test server is Audiobookshelf 2.39.0. It has `POST /auth/refresh` (answers 401 `Invalid refresh token` to a bad `x-refresh-token`), and it still accepts the legacy long-lived JWT (no `exp`, no `type`) that the test setup uses. A refresh token comes from `POST /login` with the header `x-return-tokens: true`, which needs a password, so the success path of the refresh flow is NOT verified live (only the mock server covers it). Implemented: `AbsClient` sends that header on login and keeps `accessToken` and `refreshToken`; a 401 on an authenticated request triggers one `POST /auth/refresh` (shared by requests that fail together) and one retry; `Session` stores the refresh token under `<account>#refresh` and the new access token after each refresh. No refresh token (legacy token, API key): a 401 goes straight to `requestFailed(authFailed)`, nothing speculative.
 
 ## 8. Sync correctness
 
@@ -341,8 +341,7 @@ This is where a phone differs most from a desktop: it is offline often, paused f
 
 - Online: `POST /api/session/{id}/sync` every 15 s and on pause, seek and close, with `timeListened` as wall-clock seconds not scaled by rate. Unsent listened time is carried into the next sync.
 - Ebook: `EbookPendingStore` writes each position to disk first, uploads when the server accepts, and skips the upload when the server's `lastUpdate` is newer and its location differs.
-- Offline audio: `OfflineBackend` keeps the position in `QSettings` and never uploads it (`docs/known-gaps.md`).
-- No reopening of an expired session, no handling of a revoked token.
+- Offline audio (before A1a): `OfflineBackend` kept the position in `QSettings` and never uploaded it; an expired session (404) was not reopened. A1a replaced both (see "Implemented in A1a" below).
 
 ### The `lastUpdate` problem
 
@@ -377,8 +376,8 @@ Every API response carries an HTTP `Date` header. `AbsClient` keeps `skewMs = se
 
 ### Uploading offline listening
 
-- Position: `PATCH /api/me/progress/{id}` with `currentTime`, `progress` and `duration`, the endpoint already used for ebooks (verified live for the ebook fields; the audio fields are documented by the server but UNVERIFIED here until A1 tests them).
-- Listening time: Audiobookshelf has a local-session sync endpoint that the official mobile app uses to deliver offline sessions with their `timeListened` (from memory: `POST /api/session/local`; UNVERIFIED). If A1 confirms it against the test server, offline sessions are uploaded through it so listening statistics stay right; if not, v1 uploads the position only and says so in the known gaps.
+- Position: `PATCH /api/me/progress/{id}` with `currentTime`, `progress` and `duration`, the endpoint already used for ebooks (verified live 2026-12-18 for the ebook fields and the audio fields, on a throwaway item). The server does not derive `progress` from `currentTime`: a PATCH without `progress` leaves the old value, so `progress` (and `duration`) are always sent. A PATCH on an item with no progress row creates it.
+- Listening time: Audiobookshelf has a local-session sync endpoint that the official mobile app uses to deliver offline sessions with their `timeListened` `POST /api/session/local` (VERIFIED LIVE 2026-12-18). The body takes a client-chosen `id`, `libraryItemId`, `mediaType`, `duration`, `currentTime`, `timeListening`, `startedAt`, `updatedAt`, `startTime`, `displayTitle`, `playMethod: 3` and `deviceInfo`; the reply is plain `OK`. It stores the session (visible in `/api/me/listening-sessions`) and moves the progress row to `currentTime`. Posting the same `id` again does not add the time again (the server holds the cumulative `timeListening` for that id), so a retried upload is safe. Quirk: afterwards the row's `lastUpdate` was five hours in the past (the server's time zone), so Oriel follows every local-session upload with the position PATCH, which stamps `lastUpdate` correctly. Offline sessions are uploaded through it.
 - A book started offline gets a server session as soon as the server is reachable; the offline session is closed locally and playback continues without a gap.
 
 ### Session lifetime
@@ -393,6 +392,16 @@ Every API response carries an HTTP `Date` header. `AbsClient` keeps `skewMs = se
 - Downloaded playback: write the pending store every 15 s (a small file write), upload every 60 s on Wi-Fi and every 120 s on mobile data, plus on pause, seek, chapter change and close. BookBridge pairing needs fresh positions, not 15 s ones. `PlayerController::Options::syncIntervalMs` becomes adjustable.
 - Ebook: unchanged (2.5 s after the last page turn, and on close), plus the one-minute retry.
 - App going to the background or being stopped: flush the pending store synchronously and send one sync.
+
+### Implemented in A1a (2026-12-18)
+
+- `src/api/audio_pending.*`: `AudioPendingStore`, the durable queue (`audio-positions.json` next to the downloads), one entry per book with position, baseline, offline session (stable id, cumulative listened seconds) and the 7-day alternate. `AudioPendingStore::resolve` is the rule above as a pure function.
+- `src/api/audio_sync.*`: `AudioPositionSync` uploads the queue on sign-in, on every `progressReady`, every 60 s, and before a book starts (`OfflineBackend::startSession` settles a waiting position first so `/play` returns the merged value). Signals: `conflictResolved(book, localWon, used, other, otherAt, significant)` (the data for the one-line notice; the UI is not built yet), `positionAdopted`.
+- `OfflineBackend`: offline sessions write to the queue instead of `QSettings` (the old key is still read for a position written before). Online syncs that fail (offline, 401, session gone) record the position; accepted syncs keep the baseline current. Only the single-writer core creates the sync object.
+- Rule decisions made where this section was ambiguous: (a) a dirty entry whose position equals the baseline (only listening time queued) never overwrites the server position; (b) when both moved and the server gives no `lastUpdate`, the further position wins; (c) an upload after a reopened session (404) sends our position, because the player is actively playing and is the latest mover; (d) the ebook rule has the same shape: `EbookPendingStore::decide`, baseline `baseCfi` captured from the server's value just before the first local save (`AbsClient::ebookBaseline`) and advanced by `markSynced`. Entries written before A1a have no baseline and fall back to the time comparison with skew correction.
+- Clock skew: `AbsClient::skewMs()` from the `Date` header of every reply (smoothed). Found while testing: Qt's RFC 2822 parser rejects the `GMT` suffix, so the header is parsed with a fixed format. Checked live: skew about -100 to -700 ms on the test server.
+- Session lifetime: a 404 on sync or close reopens a session with `/play` for the same book, remembers old id -> new id inside `AbsClient` (the player keeps its id), carries the listened time over and repeats the request once. A second 404 does not loop. 401/403 never reopens, never stops playback; the position goes to the queue. Verified live: a session closed behind the client's back answers 404 on sync (`Not Found`), and the reopen delivers.
+- Not done in A1a: the "Resumed from the server..." UI line and the "Signed out by the server" prompt (QML), the 15 s/60 s/120 s cadence split by network type, `syncIntervalMs` at run time.
 
 ### Tests (desktop, in `tests/api` and `tests/e2e`)
 
@@ -552,8 +561,8 @@ The emulator does not prove Bluetooth, real audio focus between apps, OEM batter
 | R2 | Swipe-away or process death between syncs loses listened time | Low | Medium | Pending store is written before every sync, so the position is never lost, only delayed; the service keeps running after swipe-away |
 | R3 | JNI bridge bugs: threading, lifetime after activity recreation, double sessions | Medium | High | One-directional queues, no shared state, contract test on device, "Don't keep activities" in the emulator script |
 | R4 | OEM battery managers kill the foreground service | Medium | Medium | Correct service type and notification; Battery help page; nothing more is possible from an app |
-| R5 | Server auth model changed (refresh tokens) and long-lived phone sessions break | Medium | High | Verify in A1; add refresh; 401 path keeps offline playback working |
-| R6 | Offline upload endpoints behave differently from memory | Medium | Medium | A1 verifies live before the design depends on them; position-only upload is the fallback |
+| R5 | Server auth model changed (refresh tokens) and long-lived phone sessions break | Medium | High | A1a: server 2.39.0 has `/auth/refresh` and still takes the legacy token; refresh implemented, success path verified against the mock only (needs a password login to get a refresh token); 401 keeps playing and queues positions |
+| R6 | Offline upload endpoints behave differently from memory | Medium | Medium | A1a verified PATCH (audio fields) and `POST /api/session/local` live 2026-12-18; both work as designed (quirks in section 8) |
 | R7 | Phone UI drifts into a generic look, or cannot be judged without a device | Medium | Medium | `Basic` style and own `Theme` only; mock renders reviewed at each milestone; device screenshots from the maintainer |
 | R8 | TLS on Android: missing OpenSSL, private CAs | High at first | Medium | First check in A0; documented in the build guide |
 | R9 | Play closed-test rule and developer verification delay release | Medium | Low | Direct APK first |

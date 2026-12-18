@@ -57,6 +57,28 @@ private slots:
         QVERIFY(!f.readAll().contains(MockAbs::kToken));
         QVERIFY(!f.fileName().isEmpty());
     }
+    // ABS 2.26+: the refresh token is kept next to the access token, survives a restart, and an expired access token
+    // is refreshed silently on the next start (no sign-out).
+    void refreshTokenIsStoredAndUsedAfterRestart()
+    {
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+        }
+        QCOMPARE(store.map.size(), 2);
+        QVERIFY(store.map.values().contains("REFRESH-1"));
+        srv->validToken = "ACCESS-2";                    // the stored access token has expired meanwhile
+        Session again(nullptr, nullptr, &store, settings);
+        again.restore();
+        QTRY_VERIFY(again.loggedIn());
+        QCOMPARE(again.client()->token(), QStringLiteral("ACCESS-2"));
+        QVERIFY(store.map.values().contains("ACCESS-2"));   // the new token was saved for the next start
+        again.logout();
+        QVERIFY(store.map.isEmpty());
+    }
     void loginFailureSetsError()
     {
         Session s(nullptr, nullptr, &store, settings);

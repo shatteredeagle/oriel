@@ -47,6 +47,10 @@ header `Authorization: Bearer` -> 206; `?token=` -> 206; neither -> 401. Cover: 
 | `GET /api/me/listening-stats` | VERIFIED-LIVE (shape only) | `{totalTime, items{}, days{}, dayOfWeek{}, today, recentSessions[]}`. Not used by the client. |
 | `GET /api/libraries/{id}/series?limit=N` | VERIFIED-LIVE (shape only) | `{results:[{id,name,nameIgnorePrefix,addedAt,books[]}],total}`. Not used: series grouping is derived from `seriesName` of the loaded items. |
 | `GET /api/libraries/{id}/authors` | VERIFIED-LIVE (shape only) | `{authors:[{id,name,numBooks,imagePath,...}]}`. Not used, same reason. |
+| `PATCH /api/me/progress/{itemId}` (audio) | VERIFIED-LIVE 2026-12-18 | `{currentTime, progress, duration}`; creates the row if missing; `progress` is not derived from `currentTime`, send it. Plain `OK`. |
+| `POST /api/session/local` | VERIFIED-LIVE 2026-12-18 | offline session upload, see `docs/mobile/android-design.md` section 8; idempotent per `id`; `lastUpdate` afterwards is off by the server's UTC offset, so PATCH after it |
+| `POST /api/session/{id}/sync` on a closed or unknown session | VERIFIED-LIVE 2026-12-18 | 404 `Not Found` |
+| `POST /auth/refresh` | exists (401 `Invalid refresh token` for a bad token); success path UNVERIFIED | header `x-refresh-token`; refresh token from `/login` with `x-return-tokens: true`. Server 2.39.0 still accepts the legacy token. |
 | `POST /login` | mock only (live uses an API key) | body `{"username","password"}`; 401 plain text on bad credentials |
 
 Sync cadence is the player's job (SPEC: every 15 s while playing, plus pause/seek/close). `AbsClient` clamps negative values to 0 and does no scheduling.
