@@ -21,7 +21,6 @@ Rectangle {
     readonly property alias stage: stage
     objectName: "readerView"
     property bool searchOpen: false
-    property real pendingTapX: 0
     property string externalUrl: ""
     property string footnoteText: ""
     property string editingHighlight: ""
@@ -44,24 +43,11 @@ Rectangle {
         reader.search(searchField.text)
         if (searchField.text.trim().length >= 2) resultsPopup.open()
     }
-    // One click or tap on the page. A single click opens a link or a highlight, otherwise it turns the page after a short
-    // wait that a double or triple click uses to select a word or a sentence instead.
-    function pageTapped(x, y, count) {
-        if (!reader || !ready) return
-        tapTimer.stop()
-        if (count >= 3) { reader.selectSentenceAt(x, y); return }
-        if (count === 2) { reader.selectWordAt(x, y); return }
-        if (reader.hasSelection) { reader.clearSelection(); return }
-        if (reader.tapAt(x, y)) return
-        pendingTapX = x
-        tapTimer.restart()
-    }
+    // One click or tap on the page (the stage knows the double-click wait and the left 30% rule).
+    function pageTapped(x, y, count) { stage.pageTapped(x, y, count) }
     function saveHighlight(note) { if (reader) reader.addHighlight(note) }
 
-    function syncViewport() {
-        if (reader && stage.width > 0 && stage.height > 0)
-            reader.setViewport(stage.width, stage.height, Screen.devicePixelRatio)
-    }
+    function syncViewport() { stage.syncViewport() }
     onVisibleChanged: {
         if (!reader) return
         if (visible) { syncViewport(); reader.openReader() } else reader.closeReader()
@@ -211,92 +197,20 @@ Rectangle {
             color: root.reader ? root.reader.pageColor : Theme.base
             clip: true
 
-            Item {
+            ReaderStage {
                 id: stage
+                reader: root.reader
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.topMargin: 20; anchors.bottomMargin: 16
                 width: Math.max(120, Math.min(parent.width - 40, 720))
-                onWidthChanged: root.syncViewport()
-                onHeightChanged: root.syncViewport()
-                Component.onCompleted: root.syncViewport()
-                Accessible.role: Accessible.StaticText
-                Accessible.name: qsTr("Page %1 of %2").arg(root.reader ? root.reader.page + 1 : 0).arg(root.reader ? root.reader.pageCount : 0)
-
-                Image {
-                    id: pageImage
-                    visible: root.ready && root.reader.nativePage
-                    anchors.fill: parent
-                    source: visible ? "image://reader/page/" + root.reader.revision : ""
-                    cache: false
-                    asynchronous: false
-                    fillMode: Image.PreserveAspectFit
-                    horizontalAlignment: Image.AlignLeft
-                    verticalAlignment: Image.AlignTop
-                }
-                Text {   // stand-in page for the mock reader
-                    visible: root.ready && !root.reader.nativePage
-                    anchors.fill: parent
-                    text: visible ? root.reader.pageText : ""
-                    color: root.reader ? root.reader.textColor : Theme.text
-                    wrapMode: Text.Wrap
-                    font.pointSize: root.reader ? root.reader.fontSize : 13
-                    font.family: root.reader && root.reader.fontFamily === "sans" ? "sans-serif" : "serif"
-                    elide: Text.ElideRight
-                }
-
-                TapHandler {
-                    id: tap
-                    enabled: root.ready
-                    acceptedButtons: Qt.LeftButton
-                    onTapped: point => root.pageTapped(point.position.x, point.position.y, tap.tapCount)
-                    onLongPressed: { if (root.ready) { tapTimer.stop(); root.reader.selectWordAt(tap.point.position.x, tap.point.position.y) } }
-                }
-                // a mouse drag selects text; a touch swipe turns the page
-                DragHandler {
-                    id: selectDrag
-                    enabled: root.ready
-                    target: null
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
-                    acceptedButtons: Qt.LeftButton
-                    onActiveChanged: { if (active) { tapTimer.stop(); root.reader.beginSelection(centroid.pressPosition.x, centroid.pressPosition.y) } }
-                    onCentroidChanged: { if (active) root.reader.extendSelection(centroid.position.x, centroid.position.y) }
-                }
-                DragHandler {
-                    id: swipe
-                    enabled: root.ready
-                    target: null
-                    acceptedDevices: PointerDevice.TouchScreen
-                    xAxis.enabled: true
-                    yAxis.enabled: false
-                    onActiveChanged: {
-                        if (active) return
-                        if (swipe.translation.x < -50) root.reader.nextPage()
-                        else if (swipe.translation.x > 50) root.reader.prevPage()
-                    }
-                }
-                Timer {
-                    id: tapTimer
-                    interval: 220
-                    onTriggered: { if (root.pendingTapX < stage.width * 0.3) root.reader.prevPage(); else root.reader.nextPage() }
-                }
-                WheelHandler {
-                    id: wheel
-                    enabled: root.ready
-                    property real acc: 0
-                    onWheel: event => {
-                        acc += event.angleDelta.y
-                        if (acc <= -120) { acc = 0; root.reader.nextPage() }
-                        else if (acc >= 120) { acc = 0; root.reader.prevPage() }
-                    }
-                }
             }
 
             // what you can do with the selected text
             Row {
                 id: selectionBar
-                visible: root.ready && root.reader.hasSelection && !selectDrag.active
+                visible: root.ready && root.reader.hasSelection && !stage.selectionDragging
                 spacing: 4
                 readonly property rect sr: root.reader ? root.reader.selectionRect : Qt.rect(0, 0, 0, 0)
                 x: Math.max(4, Math.min(pageBg.width - width - 4, stage.x + sr.x))

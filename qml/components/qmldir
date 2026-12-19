@@ -20,3 +20,4 @@ Prefs 1.0 Prefs.qml
 BookMenu 1.0 BookMenu.qml
 ChapterList 1.0 ChapterList.qml
 BookmarkList 1.0 BookmarkList.qml
+ReaderStage 1.0 ReaderStage.qml

@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+
+// The page of the ebook reader: the page image (or the mock reader's text), and everything that turns pointer input
+// into reader calls: taps, double and triple clicks, a mouse drag that selects, a touch swipe that turns the page, the
+// mouse wheel, long press. Used by the desktop ReaderView and by the phone's mobile/ReaderPage; the chrome around it
+// (toolbars, popups, the selection bar) stays with them. It sets the reader's viewport to its own size.
+//
+// Desktop (touch: false): a click opens a link or a highlight, otherwise it turns the page after 220 ms, the time a
+// double or triple click needs to select a word or sentence instead; left 30% goes back, the rest forward.
+// Touch (touch: true): there is no double tap to wait for (long press selects, see ReaderPage), so a tap acts at once:
+// left third back, right third forward, centre `centreTapped()` (the page shows or hides its chrome). The zones are
+// measured against zoneX/zoneW, the whole reading area, because on a tablet the text column is narrower than the screen.
+Item {
+    id: root
+    property QtObject reader
+    property bool touch: false
+    property real zoneX: 0                       // touch: where this item starts inside the reading area
+    property real zoneW: width                   // touch: width of the reading area
+    property bool tapAnywhereForward: false      // touch: only the left edge strip goes back, everything else forward
+    // a screen reader reads this page: its text goes into the accessible name (touch only; the desktop name is unchanged)
+    property bool speakPage: false
+
+    readonly property bool ready: reader !== null && reader.isOpen
+    readonly property bool selectionDragging: selectDrag.active
+    readonly property bool gapShown: ready && reader.ebookOnly !== true && reader.following === true && reader.audioInGap === true
+    readonly property alias image: pageImage
+    property real pendingTapX: 0
+    // touch: a long press started a selection, so a following drag grows it instead of turning the page
+    property bool growing: false
+
+    signal centreTapped()
+
+    function syncViewport() {
+        if (reader && width > 0 && height > 0)
+            reader.setViewport(width, height, Screen.devicePixelRatio)
+    }
+    onWidthChanged: syncViewport()
+    onHeightChanged: syncViewport()
+    Component.onCompleted: syncViewport()
+
+    // One click or tap on the page.
+    function pageTapped(x, y, count) {
+        if (!reader || !ready) return
+        tapTimer.stop()
+        if (touch) {
+            growing = false
+            if (reader.hasSelection) { reader.clearSelection(); return }
+            if (reader.tapAt(x, y)) return
+            zoneTap(x + zoneX)
+            return
+        }
+        if (count >= 3) { reader.selectSentenceAt(x, y); return }
+        if (count === 2) { reader.selectWordAt(x, y); return }
+        if (reader.hasSelection) { reader.clearSelection(); return }
+        if (reader.tapAt(x, y)) return
+        pendingTapX = x
+        tapTimer.restart()
+    }
+    // touch: a tap at x (in reading-area coordinates) that no link or highlight took
+    function zoneTap(areaX) {
+        if (!reader || !ready) return
+        var f = zoneW > 0 ? areaX / zoneW : 0.5
+        if (tapAnywhereForward) { if (f < 0.15) reader.prevPage(); else reader.nextPage(); return }
+        if (f < 1 / 3) reader.prevPage()
+        else if (f > 2 / 3) reader.nextPage()
+        else centreTapped()
+    }
+
+    Accessible.role: Accessible.StaticText
+    Accessible.name: {
+        var base = qsTr("Page %1 of %2").arg(reader ? reader.page + 1 : 0).arg(reader ? reader.pageCount : 0)
+        if (!speakPage || !ready || reader.pageText === undefined) return base
+        return reader.revision >= 0 && reader.pageText.length > 0 ? base + ". " + reader.pageText : base
+    }
+
+    Image {
+        id: pageImage
+        visible: root.ready && root.reader.nativePage
+        anchors.fill: parent
+        source: visible ? "image://reader/page/" + root.reader.revision : ""
+        cache: false
+        asynchronous: false
+        fillMode: Image.PreserveAspectFit
+        horizontalAlignment: Image.AlignLeft
+        verticalAlignment: Image.AlignTop
+    }
+    Text {   // stand-in page for the mock reader
+        visible: root.ready && !root.reader.nativePage
+        anchors.fill: parent
+        text: visible ? root.reader.pageText : ""
+        color: root.reader ? root.reader.textColor : Theme.text
+        wrapMode: Text.Wrap
+        font.pointSize: root.reader ? root.reader.fontSize : 13
+        font.family: root.reader && root.reader.fontFamily === "sans" ? "sans-serif" : "serif"
+        elide: Text.ElideRight
+        Accessible.ignored: true
+    }
+
+    TapHandler {
+        id: tap
+        enabled: root.ready
+        acceptedButtons: Qt.LeftButton
+        onTapped: point => root.pageTapped(point.position.x, point.position.y, root.touch ? 1 : tap.tapCount)
+        onLongPressed: {
+            if (!root.ready) return
+            tapTimer.stop()
+            root.reader.selectWordAt(tap.point.position.x, tap.point.position.y)
+            if (root.touch) root.growing = root.reader.hasSelection
+        }
+    }
+    // a mouse drag selects text; a touch swipe turns the page
+    DragHandler {
+        id: selectDrag
+        enabled: root.ready
+        target: null
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: { if (active) { tapTimer.stop(); root.reader.beginSelection(centroid.pressPosition.x, centroid.pressPosition.y) } }
+        onCentroidChanged: { if (active) root.reader.extendSelection(centroid.position.x, centroid.position.y) }
+    }
+    DragHandler {
+        id: swipe
+        enabled: root.ready
+        target: null
+        acceptedDevices: PointerDevice.TouchScreen
+        xAxis.enabled: true
+        yAxis.enabled: root.growing
+        onCentroidChanged: { if (active && root.growing) root.reader.extendSelection(centroid.position.x, centroid.position.y) }
+        onActiveChanged: {
+            if (active) return
+            if (root.growing) return                       // finishing a selection drag: the page stays
+            if (swipe.translation.x < -50) root.reader.nextPage()
+            else if (swipe.translation.x > 50) root.reader.prevPage()
+        }
+    }
+    Timer {
+        id: tapTimer
+        interval: 220
+        onTriggered: { if (root.pendingTapX < root.width * 0.3) root.reader.prevPage(); else root.reader.nextPage() }
+    }
+    WheelHandler {
+        id: wheel
+        enabled: root.ready
+        property real acc: 0
+        onWheel: event => {
+            acc += event.angleDelta.y
+            if (acc <= -120) { acc = 0; root.reader.nextPage() }
+            else if (acc >= 120) { acc = 0; root.reader.prevPage() }
+        }
+    }
+    Connections {
+        target: root.reader
+        ignoreUnknownSignals: true
+        function onSelectionChanged() { if (!root.reader.hasSelection) root.growing = false }
+        function onPageChanged() { root.growing = false }
+    }
+}
