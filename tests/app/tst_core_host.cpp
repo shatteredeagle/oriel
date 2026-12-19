@@ -149,6 +149,7 @@ private slots:
         QVERIFY(o.browseSnapshot);
         QVERIFY(o.persistCatalog);
         QVERIFY(!o.player.autoPlayOnLoad);
+        QCOMPARE(o.player.headsetMode, QStringLiteral("skip"));          // headset buttons skip by seconds on the phone (desktop keeps chapters)
         QVERIFY(!o.mediaSession);                                      // no session object, none published
         QCOMPARE(o.dataDir, dir.filePath("d"));
         QCOMPARE(o.downloadsDir, dir.filePath("d/downloads"));

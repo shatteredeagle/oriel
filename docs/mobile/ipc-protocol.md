@@ -31,6 +31,7 @@ Compatibility: adding an optional field or a new message type does not bump the 
 | `props` | `o` object, `p` {name: value} | changed properties of `player`, `session`, `downloads` or `catalog` (full list below) |
 | `rows` | `m` model, `op:"reset"` with `roles`, `rows`; or `op:"update"` with `at:[{r, v}]` | rows are arrays in `roles` order. `update` only when the row count and roles are unchanged |
 | `books` | `op:"reset"` with `books`; or `op:"progress"` with `items:[{id, prog, fin, eprog}]` | the unfiltered library. Progress-only changes (the player syncing) do not reset the UI's model |
+| `detail` | `id`, `ok`, `d` | the answer to `library.itemDetail`: `d` is `{description, chapters:[{title,startSec,endSec}]}`; `ok:false` when the fetch failed (the UI may ask again). Sent to every client that is connected (the first to ask pays for the fetch, the core caches it) |
 | `event` | `o:"player"`, `n:"seeked"` or `"bookFinished"`, `a` | the player's signals that are not properties |
 | `token` | `id`, `token` | the answer to `getToken` |
 | `tokenChanged` | | the token changed (sign in or out, refresh): ask again |
@@ -39,12 +40,13 @@ Compatibility: adding an optional field or a new message type does not bump the 
 
 Property values are JSON scalars. URLs are strings and never contain `token=` (the core strips it; the client puts the token it asked for back on `http(s)` URLs).
 
-Objects and properties (the QML-visible ones of today's objects, same names):
+Objects and properties (the QML-visible ones of today's objects, same names). The lists below say what each proxy mirrors; "settable" properties are the whitelist for `set`:
 
-- `player`: hasBook, title, author, narrator, coverUrl, chapterTitle, chapterIndex, chapterCount, positionSec (hot), durationSec, chapterStartSec, chapterEndSec, rate, volume, muted, playing, buffering, sleepRemainingSec, error, loading, bookId, defaultSleepMinutes. Models `chapters` (title, startSec, endSec, index) and `bookmarks` (title, timeSec, createdAt).
+- `player`: hasBook, title, author, narrator, coverUrl, chapterTitle, chapterIndex, chapterCount, positionSec (hot), durationSec, chapterStartSec, chapterEndSec, rate, volume, muted, playing, buffering, sleepRemainingSec, error, loading, bookId, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate. Models `chapters` (title, startSec, endSec, index) and `bookmarks` (title, timeSec, createdAt).
 - `session`: serverUrl, username, loggedIn, error, busy, currentLibraryId. Model `libraries` (id, name).
-- `downloads`: count, totalBytes, activeCount, revision, cacheBytes, cacheLimitMB. Model `downloads` (hot; bookId, title, author, coverUrl, sizeBytes, progress, status, itemId, isEbook).
+- `downloads`: count, totalBytes, activeCount, revision, cacheBytes, cacheLimitMB, freeBytes, deviceBytes, wifiOnly, waitingForWifi. Model `downloads` (hot; bookId, title, author, coverUrl, sizeBytes, progress, status, itemId, isEbook).
 - `catalog`: currentLibraryId, currentLibraryName, currentIndex, loading, error, fromCache, preferredLibraryId.
+- `library` (no mirrored properties): the replicated `LibraryModel` also exposes `loading` and `error` (taken from `catalog.loading` / `catalog.error`, so they match in both processes), `refresh()`, `itemDetail(bookId)` / `itemDetailReady(bookId)` and the role `lastUpdate`. See "The library object" below.
 - The book list is not a property: it is the `books` stream, and the UI feeds a real `LibraryModel` with it. Rows, roles, `get`-style helpers (`indexOfBook`, `isEbookOnly`, `ebookItemIdOf`), the series and author groups and search/sort/filter are therefore identical to the in-process model, and the search box and sort order are UI state (per window, no round trip). Library search (`catalog.search`) runs on the same replicated books.
 
 ## Client to server
@@ -61,12 +63,43 @@ Objects and properties (the QML-visible ones of today's objects, same names):
 
 Commands (everything else is refused with `ok:false`, counted, and changes nothing):
 
-- `player`: loadBook, togglePlay, play, pause, seek, skip, setRate, toggleMute, nextChapter, prevChapter, seekToChapter, startSleep, startSleepEndOfChapter, cancelSleep, addBookmark, removeBookmark, renameBookmark, stop. Settable: volume, muted, defaultSleepMinutes.
+- `library`: itemDetail(bookId) (answered with a `detail` message), refresh (reloads the catalog; also forgets cached details).
+- `player`: loadBook, togglePlay, play, pause, seek, skip, setRate, toggleMute, nextChapter, prevChapter, seekToChapter, startSleep, startSleepEndOfChapter, cancelSleep, addBookmark, removeBookmark, renameBookmark, stop. Settable: volume, muted, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate.
 - `session`: login(url, user, password), logout, restore, selectLibrary. The password crosses the local socket once, in memory; it is never stored by the UI process.
 - `catalog`: refresh, selectLibrary, selectIndex, reloadItems. Settable: preferredLibraryId.
-- `downloads`: download, cancel, remove, removeAll, clearCache. Settable: cacheLimitMB.
+- `downloads`: download, cancel, remove, removeAll, clearCache. Settable: cacheLimitMB, wifiOnly.
+
+Not on the whitelist, on purpose: `waitingForWifi`, `freeBytes`, `deviceBytes` (derived), `PlayerController::audioBecomingNoisy` and `mediaNext` / `mediaPrevious` (they belong to the core's own audio output and media session).
+
+A settable property written while the UI is not connected is not lost: the newest value per property is sent right after the next `synced`. A `set` that the core refuses or clamps (for example `headsetMode:"bogus"`) is answered with the property's real value, so an optimistic UI value does not stick.
 
 There is deliberately no command for audio progress, session sync or close, `LibraryModel::updateProgress`, token refresh or any `AbsClient` call. Playing, seeking and stopping make the core (the single writer) sync, as they do in-process.
+
+## The library object
+
+`library` is the same API in the core process and in a UI process (the QML does not know which it has):
+
+| Member | Meaning |
+|---|---|
+| `loading`, `error` | the catalog's state while it loads the libraries and items; `error` is the last failure text, empty when fine |
+| `refresh()` | reload the catalog (pull to refresh, "Try again"); clears cached details |
+| `itemDetail(bookId)` | `{description, chapters:[{title,startSec,endSec}]}` from the cache, else `null` and a fetch (`GET /api/items/<id>?expanded=1`); `itemDetailReady(bookId)` follows. One request per book in flight; `itemDetailFailed(bookId)` lets it be asked again |
+| role `lastUpdate` | ms since epoch (server clock) of the last progress change, 0 = never opened. The core sets it from the server's progress when the catalog loads, and to "now" when a book starts, pauses or ends playing; it travels in the progress-only `books` message (`upd`), so the replica does not reset |
+
+In the UI process these are signals on the replicated `LibraryModel` that `CoreClient` turns into `library` commands, so the code path in the QML is one.
+
+## Settings applied by the core
+
+The phone's Settings page keeps its values in the QML `Prefs` store and `MobileWindow.applyBackendSettings()` writes them to the objects below on start and on every change. The core keeps them in its own `QSettings` (the same store as `player/rate`), so they hold with no UI running. Defaults are those of the core when nothing was written.
+
+| Property (object) | QSettings key | Default | Effect |
+|---|---|---|---|
+| `player.headsetMode` `"skip"`\|`"chapter"` | `player/headsetMode` | `chapter` (desktop MPRIS); `skip` in the Android service core | what the next / previous media buttons do (`PlayerController::mediaNext/mediaPrevious`, used by `MediaSessionBridge`) |
+| `player.skipBackSec`, `skipForwardSec` | `player/skipBackSec`, `player/skipForwardSec` | 15, 30 | seconds for those buttons in skip mode |
+| `player.pauseOnUnplug` | `player/pauseOnUnplug` | true | `PlayerController::audioBecomingNoisy()` (called by an audio output that sees the route change) pauses when on |
+| `player.defaultRate` | `player/defaultRate` | 0 (off) | a book starts at this speed instead of the last used one |
+| `player.defaultSleepMinutes` | `player/sleepMinutes` | 30 | already existed |
+| `downloads.wifiOnly` | `downloads/wifiOnly` | true | downloads wait while `INetworkMonitor::metered()` (a hold in `DownloadManager`: running books go back to Queued, no new ones start); `downloads.waitingForWifi` is true while that holds something back. The desktop monitor is never metered |
 
 ## Position and visibility
 

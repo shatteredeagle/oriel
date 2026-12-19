@@ -56,6 +56,7 @@ CoreOptions serviceCoreOptions(const QString &dataDir, const CoreParts &parts, Q
     o.writerMode = CoreOptions::WriterMode::Enforce;
     o.browseSnapshot = true;
     o.persistCatalog = true;
+    o.player.headsetMode = QStringLiteral("skip");   // headset / car next and previous skip by seconds until the settings say otherwise (design 4.7)
     o.player.autoPlayOnLoad = false;   // nothing starts by itself: a restart or a resume parks the book, play() is explicit
     return o;
 }
