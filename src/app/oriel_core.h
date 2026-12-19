@@ -95,6 +95,8 @@ public:
     // Writes browse.json now (atomic). Also runs, debounced, after a catalog load, a download change and progress
     // changes that move an item across a list boundary. False when disabled, read-only or on failure.
     bool writeBrowseSnapshot();
+    // Android Auto reads covers from disk by book id (CoverProvider): make sure the books of the snapshot have one.
+    void prefetchSnapshotCovers(const Snapshot &s);
     // Final sync and session close; call before the event loop ends.
     void shutdown();
 

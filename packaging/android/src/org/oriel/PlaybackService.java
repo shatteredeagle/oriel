@@ -30,6 +30,13 @@ public class PlaybackService extends MediaLibraryService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaLibrarySession session;
     private BookPlayer book;
+    private SessionActions actions;
+    private static final long SYNC_CHECK_DELAY_MS = 20_000;
+    private final Runnable syncCheck = new Runnable() {
+        @Override public void run() {
+            if (!book.isPlayingNow() && PendingSyncJob.hasPending(PlaybackService.this)) PendingSyncJob.schedule(PlaybackService.this);
+        }
+    };
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             // Started (by a button, a car, the core) but nothing came to play: do not sit in the foreground.
@@ -45,16 +52,23 @@ public class PlaybackService extends MediaLibraryService {
         super.onCreate();
         createChannel();
         PlayerBridge.create(this);
-        book = new BookPlayer(Looper.getMainLooper());
+        book = new BookPlayer(this, Looper.getMainLooper());
+        actions = new SessionActions(this, SessionBridge.model);
         DefaultMediaNotificationProvider provider = new DefaultMediaNotificationProvider.Builder(this)
             .setNotificationId(NOTIFICATION_ID).setChannelId(CHANNEL_ID).setChannelName(res("string", "oriel_playback_channel")).build();
         provider.setSmallIcon(res("drawable", "ic_oriel_notification"));
         setMediaNotificationProvider(provider);
-        MediaLibrarySession.Builder sb = new MediaLibrarySession.Builder(this, book, new LibraryCallback());
+        MediaLibrarySession.Builder sb = new MediaLibrarySession.Builder(this, book, new AutoSessionCallback(new LibraryCallback(), actions));
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launch != null)
             sb.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         session = sb.build();
+        // Car and notification buttons (speed, sleep timer, bookmark, skip 30 s), reserved chapter slots, non-fatal errors.
+        session.setSessionExtras(SessionActions.sessionExtras(null));
+        actions.bind(session);
+        book.setButtonsRefresh(actions::refresh);
+        book.setErrorSink(session::sendError);
+        CarState.start(this);
         // Media3 registers a session with its service only when the first controller binds, and its notification
         // manager ignores sessions that are not registered: that is why the A0 spike saw no promotion without a
         // controller. Register it now.
@@ -105,6 +119,9 @@ public class PlaybackService extends MediaLibraryService {
         Log.i(TAG, "onUpdateNotification startInForeground=" + startInForegroundRequired + " state=" + s.getPlayer().getPlaybackState()
             + " playWhenReady=" + s.getPlayer().getPlayWhenReady());
         super.onUpdateNotification(s, startInForegroundRequired);
+        // Playback stopped: if progress is still waiting to upload, let the system wake the core when a network exists.
+        handler.removeCallbacks(syncCheck);
+        if (!book.isPlayingNow()) handler.postDelayed(syncCheck, SYNC_CHECK_DELAY_MS);
     }
 
     @Override public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controllerInfo) { return session; }
@@ -115,6 +132,9 @@ public class PlaybackService extends MediaLibraryService {
     @Override public void onDestroy() {
         Log.i(TAG, "onDestroy");
         handler.removeCallbacks(idleCheck);
+        handler.removeCallbacks(syncCheck);
+        if (PendingSyncJob.hasPending(this)) PendingSyncJob.schedule(this);   // the service is going away with an upload waiting
+        CarState.stop(this);
         session.release();
         book.release2();
         PlayerBridge.destroy();

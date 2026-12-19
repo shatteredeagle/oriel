@@ -60,6 +60,27 @@ public final class SessionBridge {
         MAIN.post(new Runnable() { public void run() { model.setPosition(sec); if (player != null) player.modelSeeked(); } });
     }
 
+    public static void setBookId(final String id) {
+        MAIN.post(new Runnable() { public void run() { model.bookId = id == null ? "" : id; changed(); } });
+    }
+
+    /** mode 0 off, 1 minutes (remainingSec left), 2 end of chapter. */
+    public static void setSleep(final int mode, final int remainingSec) {
+        MAIN.post(new Runnable() { public void run() {
+            model.sleepMode = mode; model.sleepRemainingSec = remainingSec;
+            if (mode != 1) model.sleepSelectedMin = 0;
+            if (player != null) player.actionsChanged();
+        } });
+    }
+
+    public static void setError(final String message) {
+        MAIN.post(new Runnable() { public void run() { model.error = message == null ? "" : message; changed(); } });
+    }
+
+    public static void setEnded(final boolean ended) {
+        MAIN.post(new Runnable() { public void run() { if (model.ended != ended) { model.ended = ended; changed(); } } });
+    }
+
     public static void setCapabilities(final boolean next, final boolean previous) {
         MAIN.post(new Runnable() { public void run() { model.canNext = next; model.canPrevious = previous; changed(); } });
     }

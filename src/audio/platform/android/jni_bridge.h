@@ -11,7 +11,8 @@
 namespace abp::android::detail {
 
 // Keep in sync with org/oriel/NativeBridge.java.
-enum Command { CmdPlay = 0, CmdPause, CmdToggle, CmdStop, CmdNext, CmdPrevious, CmdSeekTo, CmdSeekBy };
+enum Command { CmdPlay = 0, CmdPause, CmdToggle, CmdStop, CmdNext, CmdPrevious, CmdSeekTo, CmdSeekBy,
+               CmdSetRate, CmdSleep, CmdBookmark };
 enum SystemPauseReason { PauseFocusLoss = 1, PauseBecomingNoisy = 2, PauseOther = 3 };
 
 class Relay : public QObject {

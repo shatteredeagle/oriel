@@ -32,6 +32,10 @@ public:
 
 private:
     void pushChapters();
+    void pushBookId();
+    void pushSleep();
+    void pushError();
+    int lastSleepKey_ = -1;
     QPointer<PlayerController> player_;
     bool started_ = false;
 };
