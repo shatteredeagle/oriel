@@ -16,17 +16,21 @@ import java.util.Locale;
 
 /**
  * The extra buttons of the session for the car and the media notification (design 16.5): skip back and forward by 30 s
- * in the secondary back and forward slots, and speed, sleep timer and bookmark in the overflow. The three overflow
- * buttons are session commands, so Media3 also offers them to the platform session as custom actions (which is
- * what Android Auto reads). Main thread only. The state (speed, sleep) comes from the core through SessionModel; the
+ * in the secondary back and forward slots, and speed, sleep timer and bookmark in the overflow. All five are session
+ * commands, because Media3 mirrors only those to the platform session as custom actions (which is what Android Auto
+ * reads); a button bound to a player command (seek back) shows up there only as the REWIND action bit, which the car
+ * does not draw. Verified with dumpsys media_session on 2026-12-18. Main thread only. The state (speed, sleep) comes from the core through SessionModel; the
  * buttons only send commands, they never change anything by themselves.
  */
 final class SessionActions {
+    static final String ACT_BACK = "org.oriel.action.BACK30";
+    static final String ACT_FORWARD = "org.oriel.action.FORWARD30";
     static final String ACT_SPEED = "org.oriel.action.SPEED";
     static final String ACT_SLEEP = "org.oriel.action.SLEEP";
     static final String ACT_BOOKMARK = "org.oriel.action.BOOKMARK";
     static final double[] RATES = {1.0, 1.25, 1.5, 1.75, 2.0};
     static final int[] SLEEP_MINUTES = {15, 30, 60};
+    static final double SKIP_SEC = 30;
     static final long FLASH_MS = 3000;     // "Bookmarked": the car has no toast, so the label is the confirmation
 
     private final Context ctx;
@@ -42,7 +46,7 @@ final class SessionActions {
 
     static SessionCommands withCommands(SessionCommands base) {
         SessionCommands.Builder b = base.buildUpon();
-        for (String a : new String[] {ACT_SPEED, ACT_SLEEP, ACT_BOOKMARK}) b.add(new SessionCommand(a, Bundle.EMPTY));
+        for (String a : new String[] {ACT_BACK, ACT_FORWARD, ACT_SPEED, ACT_SLEEP, ACT_BOOKMARK}) b.add(new SessionCommand(a, Bundle.EMPTY));
         return b.build();
     }
 
@@ -64,6 +68,12 @@ final class SessionActions {
     /** Applies a button press: sends the command to the core. */
     void run(String action) {
         switch (action) {
+            case ACT_BACK:
+                NativeBridge.command(NativeBridge.CMD_SEEK_BY, -SKIP_SEC);
+                break;
+            case ACT_FORWARD:
+                NativeBridge.command(NativeBridge.CMD_SEEK_BY, SKIP_SEC);
+                break;
             case ACT_SPEED:
                 NativeBridge.command(NativeBridge.CMD_SET_RATE, nextRate(m.rate));
                 break;
@@ -129,10 +139,10 @@ final class SessionActions {
         String sleepLabel = m.sleepMode == 1 ? str("oriel_act_sleep_min", Math.max(1, (m.sleepRemainingSec + 59) / 60))
             : m.sleepMode == 2 ? str("oriel_act_sleep_chapter") : str("oriel_act_sleep");
         return ImmutableList.of(
-            new CommandButton.Builder(CommandButton.ICON_SKIP_BACK_30).setPlayerCommand(Player.COMMAND_SEEK_BACK)
-                .setDisplayName(str("oriel_act_back30")).setSlots(CommandButton.SLOT_BACK_SECONDARY).build(),
-            new CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30).setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
-                .setDisplayName(str("oriel_act_forward30")).setSlots(CommandButton.SLOT_FORWARD_SECONDARY).build(),
+            new CommandButton.Builder(CommandButton.ICON_SKIP_BACK_30).setSessionCommand(new SessionCommand(ACT_BACK, Bundle.EMPTY))
+                .setDisplayName(str("oriel_act_back30")).setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
+            new CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30).setSessionCommand(new SessionCommand(ACT_FORWARD, Bundle.EMPTY))
+                .setDisplayName(str("oriel_act_forward30")).setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
             new CommandButton.Builder(speedIcon(m.rate)).setSessionCommand(new SessionCommand(ACT_SPEED, Bundle.EMPTY))
                 .setDisplayName(str("oriel_act_speed", rateText(m.rate))).setSlots(CommandButton.SLOT_OVERFLOW).build(),
             new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setSessionCommand(new SessionCommand(ACT_SLEEP, Bundle.EMPTY))
