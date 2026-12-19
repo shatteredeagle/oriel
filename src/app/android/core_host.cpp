@@ -44,6 +44,36 @@ void logi(const QString &) {}
 #endif
 } // namespace
 
+#ifdef Q_OS_ANDROID
+namespace {
+QtMessageHandler g_prevHandler = nullptr;
+void persistentHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+{
+    if (g_prevHandler) g_prevHandler(type, ctx, msg);   // logcat as before
+    static thread_local bool inHandler = false;           // JNI itself may log
+    if (inHandler || type == QtDebugMsg) return;
+    inHandler = true;
+    const int level = type == QtInfoMsg ? 1 : type == QtWarningMsg ? 2 : type == QtCriticalMsg ? 3 : 4;
+    QJniObject::callStaticMethod<void>("org/oriel/OrielLog", "fromNative", "(ILjava/lang/String;)V", jint(level),
+                                       QJniObject::fromString(msg.left(2000)).object<jstring>());
+    QJniEnvironment env;
+    env.checkAndClearExceptions();
+    inHandler = false;
+}
+} // namespace
+
+void installPersistentLog()
+{
+    const QJniObject ctx(QNativeInterface::QAndroidApplication::context());
+    if (!ctx.isValid() || g_prevHandler) return;
+    QJniObject::callStaticMethod<void>("org/oriel/OrielLog", "init", "(Landroid/content/Context;)V", ctx.object());
+    g_prevHandler = qInstallMessageHandler(persistentHandler);
+    qInfo("persistent log attached");
+}
+#else
+void installPersistentLog() {}
+#endif
+
 CoreOptions serviceCoreOptions(const QString &dataDir, const CoreParts &parts, QSettings *appSettings, QSettings *sessionSettings)
 {
     CoreOptions o;
@@ -299,6 +329,7 @@ int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplicat
     QElapsedTimer boot;
     boot.start();
     QCoreApplication app(argc, argv);   // plain core application: no QGuiApplication, no QtQuick
+    installPersistentLog();
     QCoreApplication::setApplicationName(QStringLiteral("oriel"));
     const int rc = startCore(QString());
     logi(QStringLiteral("startCore rc=%1 after %2 ms (pid %3)").arg(rc).arg(boot.elapsed()).arg(QCoreApplication::applicationPid()));

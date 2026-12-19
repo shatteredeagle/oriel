@@ -155,6 +155,7 @@ int runRemoteUi(QGuiApplication &app)
     // that service (it keeps the core's process priority up while the UI is alive), asks for the notification
     // permission once, and connects to the core's socket in the app-private files dir.
     const QString sock = abp::android::coreSocketPath();
+    abp::android::installPersistentLog();
     startCoreServiceAndAskPermissions();
     std::unique_ptr<QProcess> child;
     if (false) {
@@ -186,6 +187,10 @@ int runRemoteUi(QGuiApplication &app)
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Player", ctx.client()->player());
+#ifdef Q_OS_ANDROID
+    // A core that stops answering (frozen process, blocked event loop): start/bind its service again, the client reconnects by itself.
+    QObject::connect(ctx.client(), &abp::remote::CoreClient::coreUnresponsive, &app, [] { startCoreServiceAndAskPermissions(); });
+#endif
     ctx.start();
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
 #ifdef ABP_HAVE_QML

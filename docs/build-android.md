@@ -46,6 +46,18 @@ For tests on a phone that is locked or with nobody to type a password. Never com
 
 Download commands (A5): `dl <bookId>`, `dlebook <itemId>`, `dlpause`, `dlresume`, `dlcancel <id>`, `dlremove <id>`, `dlwifi on|off`, `dlmetered on|off|real` (a fake monitor; `real` restores the platform one and logs what ConnectivityManager says), `dlstatus` (counts, storage, every book with bytes, error and stored chapters). Tips from the A5 device runs: the idle `:core` is frozen by Android a few seconds after nothing in the app is foreground, so start `org.oriel.PlaybackService` right before a command; `adb shell cmd connectivity set-package-networking-enabled false|true org.oriel.client` is a real, reversible network loss for the app (use it instead of airplane mode); `adb shell cmd jobscheduler run -f org.oriel.client 4712` runs the download resume job now; the shell cannot start the non-exported `DownloadService`, so the notification's Pause button is not reachable from adb (`dlpause` runs the same C++ path); with the phone locked Android 17's audio hardening silences `play` from a background start, so offline playback is checked by session, chapters and seek, not by ear.
 
+## Persistent log (diagnostics)
+
+Android's logcat rolls over in minutes, so Oriel keeps its own log: `files/logs/oriel-YYYYMMDD.log` in the app's private storage, one file a day, at most 2 MB each, 7 days kept. Both processes (`ui`, `core`) append to it; each line is `HH:mm:ss.SSS L/Tag [pid:process thread] message`. It records the playback service lifecycle (create, destroy, startForeground, onUpdateNotification and the 10 minute paused-foreground grace), every ExoPlayer event (playback state, playWhenReady and its reason, isPlaying, suppression, audio session and attributes, device info, underruns, AudioTrack init/release, errors with the stack), audio output devices coming and going, the car connection (`OrielCar`), controller commands and media buttons (`OrielSession`), car browse connects, root and children with latency (`OrielLibrary`), commands passed to the Qt core, and Qt `qInfo/qWarning/qCritical` (tag `qt`). While playWhenReady is true a heartbeat is written every 10 s: position, buffered position, state, isPlaying, suppression, underrun count, whether the Qt core thread answered a ping (`core=ok 3ms` or `core=NO REPLY 12000ms`) and the car state. A `STALL` line (position unchanged for 3 beats while isPlaying) is followed by a thread dump. Tokens, passwords, `user:pass@` and url paths are removed (`OrielLog.redact`).
+
+In the app: Settings, About, "Share log" (all days in one text file through the share sheet). From a computer:
+
+    adb shell run-as org.oriel.client ls -l files/logs
+    adb shell run-as org.oriel.client cat files/logs/oriel-$(date +%Y%m%d).log > oriel-today.log
+    # every day:   for f in $(adb shell run-as org.oriel.client ls files/logs | grep '^oriel-'); do adb shell run-as org.oriel.client cat files/logs/$f; done > oriel-all.log
+
+`run-as` works on debug builds only; a release build needs "Share log". Pure-Java tests (redaction, cap, rotation, stall rule): `packaging/android/test/run.sh` (needs `android.jar` for signatures, found in `$ANDROID_HOME/platforms`).
+
 ## Desktop tests
 
 Unchanged: `cmake -S . -B build -G Ninja && ninja -C build && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ctest --test-dir build`, and `bash mockups/tests/run.sh`.

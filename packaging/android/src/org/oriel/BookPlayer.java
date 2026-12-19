@@ -169,6 +169,7 @@ final class BookPlayer extends SimpleBasePlayer {
     // ---- commands: forwarded to the core, never applied here -----------------------------------
 
     @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean playWhenReady) {
+        OrielLog.i("OrielSession", "handleSetPlayWhenReady(" + playWhenReady + ") modelStatus=" + m.status + " core ready=" + NativeBridge.isReady());
         NativeBridge.command(playWhenReady ? NativeBridge.CMD_PLAY : NativeBridge.CMD_PAUSE, 0);
         return Futures.immediateVoidFuture();
     }

@@ -36,7 +36,7 @@ public final class CarState {
             int i = c.getColumnIndex(COLUMN);
             return last = i < 0 ? NOT_CONNECTED : c.getInt(i);
         } catch (RuntimeException e) {
-            Log.i(TAG, "no car host provider: " + e.getClass().getSimpleName());
+            OrielLog.i(TAG, "no car host provider: " + e.getClass().getSimpleName());
             return last = NOT_CONNECTED;
         }
     }
@@ -50,12 +50,12 @@ public final class CarState {
         if (receiver != null) return;
         final Context app = ctx.getApplicationContext();
         receiver = new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { Log.i(TAG, "car connection now " + query(app)); }
+            @Override public void onReceive(Context c, Intent i) { OrielLog.i(TAG, "car connection now " + query(app) + " (0 none, 1 native, 2 projection)"); }
         };
         try {
             app.registerReceiver(receiver, new IntentFilter(ACTION), Context.RECEIVER_EXPORTED);
-        } catch (RuntimeException e) { Log.w(TAG, "register failed: " + e); receiver = null; }
-        Log.i(TAG, "car connection " + query(app));
+        } catch (RuntimeException e) { OrielLog.w(TAG, "register failed: " + e); receiver = null; }
+        OrielLog.i(TAG, "car connection " + query(app));
     }
 
     public static synchronized void stop(Context ctx) {

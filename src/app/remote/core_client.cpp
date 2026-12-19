@@ -248,6 +248,23 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
     connect(m_library, &LibraryModel::refreshRequested, this, [this] { sendCall(QStringLiteral("library"), QStringLiteral("refresh"), {}); });
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &CoreClient::connectNow);
+    // Watchdog: a core process that is frozen (Samsung's freezer) or whose event loop is blocked still accepts the connection
+    // in the kernel but never answers. Ping while connected; if nothing at all arrives for watchdogMs, drop and reconnect
+    // rather than show a UI that waits forever.
+    if (m_opts.pingMs > 0) {
+        m_watch.setInterval(m_opts.pingMs);
+        connect(&m_watch, &QTimer::timeout, this, [this] {
+            if (m_sock.state() != QLocalSocket::ConnectedState) return;
+            if (m_opts.watchdogMs > 0 && m_lastRx.isValid() && m_lastRx.elapsed() > m_opts.watchdogMs) {
+                qWarning("remote: the core has been silent for %lld ms, dropping the connection", qint64(m_lastRx.elapsed()));
+                m_sock.abort();
+                onDisconnected();
+                emit coreUnresponsive();
+                return;
+            }
+            sendRaw({{"t", "ping"}});
+        });
+    }
     connect(&m_sock, &QLocalSocket::connected, this, &CoreClient::onConnected);
     connect(&m_sock, &QLocalSocket::readyRead, this, &CoreClient::onReadyRead);
     connect(&m_sock, &QLocalSocket::disconnected, this, &CoreClient::onDisconnected);
@@ -276,6 +293,7 @@ void CoreClient::start()
     m_running = true;
     m_incompatible = false;
     m_delay = m_opts.retryMs;
+    if (m_opts.pingMs > 0) m_watch.start();
     if (m_sock.state() == QLocalSocket::UnconnectedState) connectNow();
 }
 
@@ -283,6 +301,7 @@ void CoreClient::stop()
 {
     m_running = false;
     m_retry.stop();
+    m_watch.stop();
     if (m_sock.state() != QLocalSocket::UnconnectedState) m_sock.abort();
     if (m_synced) { m_synced = false; emit connectedChanged(); }
     m_welcomed = false;
@@ -298,6 +317,7 @@ void CoreClient::connectNow()
 void CoreClient::onConnected()
 {
     m_welcomed = false;
+    m_lastRx.restart();
     sendRaw({{"t", "hello"}, {"proto", m_opts.protocol}, {"minProto", m_opts.minProtocol}, {"visible", m_visible}, {"app", "oriel-ui"}});
 }
 
@@ -314,6 +334,7 @@ void CoreClient::onDisconnected()
 
 void CoreClient::onReadyRead()
 {
+    m_lastRx.restart();
     m_dec.feed(m_sock.readAll());
     QJsonObject m;
     while (m_dec.next(m)) onMessage(m);

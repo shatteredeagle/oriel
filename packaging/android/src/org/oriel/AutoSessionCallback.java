@@ -27,7 +27,12 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
     AutoSessionCallback(MediaLibrarySession.Callback delegate, SessionActions actions) { d = delegate; this.actions = actions; }
 
     @Override public ListenableFuture<MediaSession.ConnectionResult> onConnectAsync(MediaSession session, MediaSession.ControllerInfo controller) {
+        final long t0 = android.os.SystemClock.elapsedRealtime();
+        OrielLog.i("OrielLibrary", "connect from " + controller.getPackageName() + " uid=" + controller.getUid() + " trusted=" + controller.isTrusted()
+            + " autoCompanion=" + ((session instanceof MediaLibrarySession) && ((MediaLibrarySession) session).isAutoCompanionController(controller)));
         return Futures.transform(d.onConnectAsync(session, controller), r -> {
+            OrielLog.i("OrielLibrary", "connect from " + controller.getPackageName() + (r.isAccepted ? " accepted" : " REFUSED") + " in "
+                + (android.os.SystemClock.elapsedRealtime() - t0) + " ms");
             if (!r.isAccepted) return r;
             return new MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(SessionActions.withCommands(r.availableSessionCommands))
@@ -41,6 +46,7 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
 
     @Override public ListenableFuture<SessionResult> onCustomCommand(MediaSession session, MediaSession.ControllerInfo controller,
                                                                      SessionCommand command, Bundle args) {
+        OrielLog.i("OrielSession", "custom command '" + command.customAction + "' from " + controller.getPackageName());
         if (SessionActions.handles(command)) {
             actions.run(command.customAction);
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
@@ -51,13 +57,20 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
     // ---- unchanged forwards ----
 
     @Override public void onPostConnect(MediaSession s, MediaSession.ControllerInfo c) { d.onPostConnect(s, c); }
-    @Override public void onDisconnected(MediaSession s, MediaSession.ControllerInfo c) { d.onDisconnected(s, c); }
-    @Override public int onPlayerCommandRequest(MediaSession s, MediaSession.ControllerInfo c, int cmd) { return d.onPlayerCommandRequest(s, c, cmd); }
+    @Override public void onDisconnected(MediaSession s, MediaSession.ControllerInfo c) { OrielLog.i("OrielLibrary", "disconnected " + c.getPackageName()); d.onDisconnected(s, c); }
+    @Override public int onPlayerCommandRequest(MediaSession s, MediaSession.ControllerInfo c, int cmd) {
+        if (cmd == androidx.media3.common.Player.COMMAND_PLAY_PAUSE || cmd == androidx.media3.common.Player.COMMAND_STOP || cmd == androidx.media3.common.Player.COMMAND_PREPARE)
+            OrielLog.i("OrielSession", "player command " + cmd + " (1 play/pause, 3 prepare, 13 stop) from " + c.getPackageName() + " playWhenReady=" + s.getPlayer().getPlayWhenReady());
+        return d.onPlayerCommandRequest(s, c, cmd);
+    }
     @Override public ListenableFuture<List<MediaItem>> onAddMediaItems(MediaSession s, MediaSession.ControllerInfo c, List<MediaItem> items) { return d.onAddMediaItems(s, c, items); }
     @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onSetMediaItems(MediaSession s, MediaSession.ControllerInfo c, List<MediaItem> items, int i, long p) { return d.onSetMediaItems(s, c, items, i, p); }
     @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession s, MediaSession.ControllerInfo c) { return d.onPlaybackResumption(s, c); }
     @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession s, MediaSession.ControllerInfo c, boolean isForPlayback) { return d.onPlaybackResumption(s, c, isForPlayback); }
-    @Override public boolean onMediaButtonEvent(MediaSession s, MediaSession.ControllerInfo c, android.content.Intent i) { return d.onMediaButtonEvent(s, c, i); }
+    @Override public boolean onMediaButtonEvent(MediaSession s, MediaSession.ControllerInfo c, android.content.Intent i) {
+        OrielLog.i("OrielSession", "media button event from " + c.getPackageName() + " key=" + i.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT, android.view.KeyEvent.class));
+        return d.onMediaButtonEvent(s, c, i);
+    }
     @Override public void onPlayerInteractionFinished(MediaSession s, MediaSession.ControllerInfo c, androidx.media3.common.Player.Commands cmds) { d.onPlayerInteractionFinished(s, c, cmds); }
 
     @Override public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(MediaLibrarySession s, MediaSession.ControllerInfo c, @Nullable LibraryParams p) { return d.onGetLibraryRoot(s, c, p); }

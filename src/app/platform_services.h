@@ -7,6 +7,8 @@
 //   canOpenAppInfo / openAppInfo()
 //                    Android: the system "App info" page of Oriel (ACTION_APPLICATION_DETAILS_SETTINGS), where the battery
 //                    setting lives; elsewhere false and a no-op.
+//   canShareLog / shareLog()
+//                    Android: hands the persistent diagnostics log (org.oriel.OrielLog, 7 days) to the share sheet; Settings, About.
 //   setKeepScreenOn(bool) / keepScreenOn
 //                    Android: FLAG_KEEP_SCREEN_ON on the activity window, set on the UI thread. The phone reader asks for it
 //                    while Read Along follows the audio or text-to-speech is running, and drops it when that stops or the
@@ -22,12 +24,14 @@ class PlatformServices : public QObject {
     Q_OBJECT
     Q_PROPERTY(double fontScale READ fontScale NOTIFY fontScaleChanged)
     Q_PROPERTY(bool canOpenAppInfo READ canOpenAppInfo CONSTANT)
+    Q_PROPERTY(bool canShareLog READ canOpenAppInfo CONSTANT)   // Android: the persistent diagnostics log can be shared
     Q_PROPERTY(bool keepScreenOn READ keepScreenOn NOTIFY keepScreenOnChanged)
 public:
     explicit PlatformServices(QObject *parent = nullptr);
     double fontScale() const { return m_fontScale; }
     bool canOpenAppInfo() const;
     Q_INVOKABLE void openAppInfo();
+    Q_INVOKABLE void shareLog();           // Android: the system share sheet with the last days of filesDir/logs as one text file
     bool keepScreenOn() const { return m_keepOn; }
     Q_INVOKABLE void setKeepScreenOn(bool on);
     Q_INVOKABLE void refresh();            // re-read the system values (the app came back to the foreground)
@@ -45,6 +49,7 @@ private:
 #ifdef Q_OS_ANDROID
 namespace android {
 double readFontScale();                    // Configuration.fontScale of the app resources; 1.0 when unknown
+bool shareLog();                           // false when nothing could be shared
 bool openAppInfo();                        // false when the activity could not be started
 void setKeepScreenOn(bool on);             // FLAG_KEEP_SCREEN_ON on the activity window (posted to the Android UI thread)
 }

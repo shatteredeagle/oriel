@@ -24,7 +24,7 @@ Legend for every row: **DONE-HEADLESS** the agent checked it on the Samsung phon
 
 1. Android 10 or later with Android Auto updated (Play Store). Phone and computer with USB debugging authorised.
 2. Android Auto developer mode: Settings, Apps, Android Auto (or the Android Auto settings screen), scroll to the version line, tap it 10 times, confirm. Open the three-dot menu, "Developer settings".
-3. In Developer settings turn on **Unknown sources** (needed for a sideloaded debug or release APK to appear in the car; apps from Play do not need it). Optional: "Application mode: Developer".
+3. In Developer settings turn on **Unknown sources**. Without it a sideloaded build is not trusted by Android Auto: the tile can be missing, or tapping it only shows "Opened on the phone" instead of the car media screen (the same happens on a wireless head unit). Also true for a build installed with `adb install` after a Play version was removed. Media apps cannot draw their own full-screen UI on Android Auto (the host renders its templates from the browse tree and the session), so there is nothing to fix on our side when this setting is off (needed for a sideloaded debug or release APK to appear in the car; apps from Play do not need it). Optional: "Application mode: Developer".
 4. Install the build you test: `adb install -r android-build-debug.apk` (`docs/build-android.md`). Open Oriel once, sign in, and download one short book so the offline tests have something. A debug build with `ABP_DEV_TOKEN` is for headless tests only; for the car tests build without it.
 5. Android Auto must list Oriel: in Android Auto settings, "Customize launcher", tick Oriel if it is hidden.
 
@@ -135,3 +135,9 @@ Do these in order; the first upload to the production listing should come after 
 8. After approval, updates flow normally again.
 
 Sources: `developer.android.com/training/cars/testing/dhu`, `/training/cars/testing`, `/docs/quality-guidelines/car-app-quality` (read 2026-12-18). The Play Console menu names above are from memory and need checking in the Console.
+
+## 7. When the car says "Opened on the phone" or the tile does nothing
+
+1. Unknown sources (section 1, step 3) is off, or was reset by an Android Auto update. Check this first.
+2. Read the log (`docs/build-android.md`, "Persistent log"): a tap should produce `connect from com.google.android.projection.gearhead ... accepted in N ms` and `getLibraryRoot ... in N ms` (`OrielLibrary`). No `connect` line means Android Auto never bound the service (setting, or the app is not recognised as a media app); a `DENIED` or `rejecting controller` line means the caller check refused it (the package is in the log; Android Auto packages, trusted system controllers and the auto companion are always allowed); a root that took seconds points at the core or the process being frozen (`OrielService` lines near it).
+3. `adb shell cmd media_session list-sessions` and `dumpsys media_session` show the session and its state while the phone is projecting.

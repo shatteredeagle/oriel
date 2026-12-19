@@ -11,3 +11,13 @@ javac -d "$out" "$src/auto/MiniJson.java" "$src/auto/BrowseSnapshot.java" "$src/
 java -cp "$out" AutoLogicTest
 javac -d "$out" "$src/auto/MiniJson.java" "$src/auto/DownloadLogic.java" "$here"/DownloadLogicTest.java
 java -cp "$out" DownloadLogicTest
+# OrielLog / StallDetector: android.jar only supplies the class signatures (Log, Context); the calls that need a device are guarded.
+if [ -z "$ANDROID_JAR" ]; then
+    ANDROID_JAR=$(ls -d "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)
+fi
+if [ -n "$ANDROID_JAR" ] && [ -f "$ANDROID_JAR" ]; then
+    javac -cp "$ANDROID_JAR" -d "$out" "$src/OrielLog.java" "$src/StallDetector.java" "$here"/LogTest.java
+    java -cp "$out:$ANDROID_JAR" org.oriel.LogTest
+else
+    echo "LogTest skipped: no android.jar (set ANDROID_JAR)"
+fi

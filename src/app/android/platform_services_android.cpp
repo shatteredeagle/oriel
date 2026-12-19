@@ -49,6 +49,14 @@ bool openAppInfo()
     return !clearException();
 }
 
+bool shareLog()
+{
+    const QJniObject ctx = appContext();
+    if (!ctx.isValid()) return false;
+    const jboolean ok = QJniObject::callStaticMethod<jboolean>("org/oriel/LogShare", "share", "(Landroid/content/Context;)Z", ctx.object());
+    return !clearException() && ok;
+}
+
 // Activity.getWindow().addFlags / clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON = 0x80), on the Android UI thread.
 void setKeepScreenOn(bool on)
 {

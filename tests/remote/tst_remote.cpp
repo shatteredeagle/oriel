@@ -7,6 +7,7 @@
 #include "fakes.h"
 #include "mock_server.h"
 #include <QCoreApplication>
+#include <QLocalServer>
 #include <QLocalSocket>
 #include <QSettings>
 #include <QSignalSpy>
@@ -391,6 +392,29 @@ private slots:
         QTRY_VERIFY(ui->isConnected());
         QTRY_VERIFY(ui->session()->loggedIn());
         QTRY_VERIFY(ui->library()->totalCount() > 0);
+    }
+
+    void watchdogDropsASilentCore()
+    {
+        // A frozen core process still accepts the connection (the kernel does) but never answers: the client must give up
+        // and reconnect instead of waiting for ever.
+        QLocalServer silent;
+        QVERIFY(silent.listen(sockName));
+        QList<QLocalSocket *> accepted;
+        QObject::connect(&silent, &QLocalServer::newConnection, &silent, [&] { accepted.append(silent.nextPendingConnection()); });
+        CoreClient::Options o;
+        o.socketName = sockName;
+        o.retryMs = 50;
+        o.maxRetryMs = 100;
+        o.pingMs = 50;
+        o.watchdogMs = 300;
+        CoreClient ui(o);
+        QSignalSpy hung(&ui, &CoreClient::coreUnresponsive);
+        ui.start();
+        QTRY_VERIFY_WITH_TIMEOUT(hung.count() >= 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(accepted.size() >= 2, 5000);          // and it came back for another try
+        QVERIFY(!ui.isConnected());
+        ui.stop();
     }
 
     void versionMismatchIsRefusedCleanly()

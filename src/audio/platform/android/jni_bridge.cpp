@@ -48,6 +48,15 @@ static void nCommand(JNIEnv *, jclass, jint cmd, jdouble arg)
     if (Relay *r = g_relay.load()) emit r->command(int(cmd), double(arg));
 }
 
+// Diagnostics round trip: answered from the Relay's own (the core's Qt) thread, so a blocked event loop shows as no answer.
+static void nPing(JNIEnv *, jclass, jlong seq)
+{
+    if (Relay *r = g_relay.load())
+        QMetaObject::invokeMethod(r, [seq] {
+            QJniObject::callStaticMethod<void>("org/oriel/NativeBridge", "pong", "(J)V", jlong(seq));
+        }, Qt::QueuedConnection);
+}
+
 Relay *relay()
 {
     if (Relay *r = g_relay.load()) return r;
@@ -62,6 +71,7 @@ Relay *relay()
         {"nativeError", "(Ljava/lang/String;)V", reinterpret_cast<void *>(nError)},
         {"nativeSystemPause", "(I)V", reinterpret_cast<void *>(nSystemPause)},
         {"nativeCommand", "(ID)V", reinterpret_cast<void *>(nCommand)},
+        {"nativePing", "(J)V", reinterpret_cast<void *>(nPing)},
     };
     QJniEnvironment env;
     if (!env.registerNativeMethods("org/oriel/NativeBridge", methods, int(sizeof(methods) / sizeof(methods[0]))))

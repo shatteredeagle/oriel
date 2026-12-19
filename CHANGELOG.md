@@ -8,6 +8,14 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 First development state. No release has been made. Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built. Builds are unsigned.
 
+### Fixed
+
+- Android: playback that sat in "playing" with a frozen clock, deaf to play and pause (found in a car on wireless Android Auto). The Media3 service, and with it the ExoPlayer, is destroyed a while after a pause, but the C++ core lives on and still believes its audio source is loaded; the next play from the car or the notification went to an empty new player. `PlayerBridge` now remembers the source and position across the service's life and puts it back on a new player (and tells the core when there is truly nothing to play). The service also goes foreground before queued commands run, so the audio focus request is made by a foreground app (Android 17 audio hardening ignores focus requests from background apps), and stays foreground for 10 minutes after a pause so Samsung's freezer does not freeze the core process before the head unit resumes. The UI now pings the core and reconnects (and restarts the core service) when it stays silent for 15 s instead of waiting for ever. The car browse root is allowed for every Android Auto / system caller and logged with its latency.
+
+### Added
+
+- Persistent diagnostics log (Android): `filesDir/logs/oriel-YYYYMMDD.log`, 7 days, 2 MB a day, written by both processes (`OrielLog`, and Qt messages through a message handler). Service lifecycle, foreground changes, every ExoPlayer event (state, play-when-ready and its reason, suppression, audio session and attributes, device, underruns, sink errors, errors with stack), audio output route changes, car connection, media button / controller commands, library connects with latency, and a 10 s heartbeat while playing with a round trip to the Qt core thread and a stall check (thread dump on a stall). Tokens, passwords and url paths are removed. Settings, About, "Share log" sends it with the share sheet; `adb` command in `docs/build-android.md`.
+
 ### Changed
 
 - Phone UI polish from the first look on a real phone: Now Playing no longer shows an empty strip under the status bar, the close chevron and the transport buttons no longer sit on grey squares (touch buttons hide the style's own plate; Android and iOS always use the Basic Quick Controls style), Home has no big gap between shelves (one status line under each cover), covers are requested at screen size from the server (`?width=`) with smoothing and mipmaps, the empty-state action is 48 dp tall, a selected library filter chip scrolls into view, and the unused `LibrarySwitcher` is gone (the Library page uses `LibrarySheet`).

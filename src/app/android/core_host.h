@@ -44,6 +44,10 @@ QString defaultDataDir();
 // (runServiceMain), the UI process connects to it (main.cpp).
 QString coreSocketPath();
 
+// Persistent log: routes qInfo/qWarning/qCritical of this process into the org.oriel.OrielLog day file (filesDir/logs, shared with
+// the Java side, kept 7 days) next to the default Android logcat output. Call once after the QCoreApplication exists. No-op off Android.
+void installPersistentLog();
+
 // Creates the one OrielCore (and its LastPlayedTracker) on the current QCoreApplication, restores the session from the
 // token store and starts it. Must be called on the application's main thread, once. `dataDir` empty: defaultDataDir().
 // Returns 0 on success, or a non-zero error code (2: no QCoreApplication, 3: already started, 4: data dir not writable).

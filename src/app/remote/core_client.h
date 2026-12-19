@@ -318,6 +318,8 @@ public:
         int retryMs = 250;                  // reconnect delay, doubling up to maxRetryMs
         int maxRetryMs = 2000;
         bool visible = true;                // reported in hello; call setVisible(false) when the window goes to the background
+        int pingMs = 5000;                  // while connected: ping this often (0 turns the watchdog off)
+        int watchdogMs = 15000;             // no frame at all (not even a pong) for this long: the core is hung or frozen, drop the socket and reconnect
     };
     explicit CoreClient(QObject *parent = nullptr) : CoreClient(Options(), parent) {}
     explicit CoreClient(const Options &opts, QObject *parent = nullptr);
@@ -353,6 +355,7 @@ public:
 signals:
     void connectedChanged();
     void synced();                          // the full state of a (re)connection has arrived
+    void coreUnresponsive();                // the watchdog dropped a silent connection (the owner may restart the core service)
     void coreRestarted();                   // reconnected to a core with a different epoch: state was reset
     void versionMismatch(int coreProto, int coreMinProto);
     void tokenReceived();
@@ -374,6 +377,8 @@ private:
     QLocalSocket m_sock;
     FrameDecoder m_dec;
     QTimer m_retry;
+    QTimer m_watch;                         // ping + silence check (see Options::pingMs)
+    QElapsedTimer m_lastRx;
     int m_delay;
     bool m_running = false, m_synced = false, m_incompatible = false, m_visible = true, m_welcomed = false;
     int m_proto = 0, m_nextId = 1, m_posFrames = 0;

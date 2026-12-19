@@ -31,6 +31,13 @@ void PlatformServices::openAppInfo()
 #endif
 }
 
+void PlatformServices::shareLog()
+{
+#ifdef Q_OS_ANDROID
+    if (!android::shareLog()) qWarning("platform: could not share the log");
+#endif
+}
+
 void PlatformServices::setKeepScreenOn(bool on)
 {
     if (on == m_keepOn) return;

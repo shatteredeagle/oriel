@@ -415,6 +415,15 @@ Rectangle {
             }
             Hairline {}
             Row56 {
+                readonly property bool available: root.win.platform !== null && root.win.platform.canShareLog === true
+                visible: available
+                label: qsTr("Share log")
+                note: qsTr("Playback and connection events of the last days, for a bug report. No passwords, tokens or server addresses.")
+                chevron: true
+                onClicked: root.win.platform.shareLog()
+            }
+            Hairline { visible: root.win.platform !== null && root.win.platform.canShareLog === true }
+            Row56 {
                 label: qsTr("Licence")
                 value: qsTr("MIT License")
                 note: qsTr("Free software. No telemetry; the only network traffic goes to your own server.")

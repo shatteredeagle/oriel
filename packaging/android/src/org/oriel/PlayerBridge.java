@@ -16,6 +16,9 @@ import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.common.DeviceInfo;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,12 +38,28 @@ public final class PlayerBridge {
     private static Context appContext;
     private static boolean startRequested;
     private static boolean uiVisible;
+    // The source the core asked for last, kept across the service's life. The Media3 service (and with it this ExoPlayer) is
+    // destroyed a while after a pause, but the C++ core lives on and still believes its source is loaded: without this a
+    // play from a car or the notification hit an empty player, the core said "playing" and nothing ever advanced
+    // (the wireless Android Auto report). Main thread only. Never logged (it can carry a token).
+    private static String lastSourceUrl;
+    private static long lastPosMs;
+    private static final long HEARTBEAT_MS = 10_000;
+    private static final int STALL_BEATS = 3;
 
     private interface Cmd { void run(PlayerBridge b); }
 
     private final ExoPlayer player;
     private final DefaultHttpDataSource.Factory http;
     private boolean lastBuffering;
+    private final StallDetector stall = new StallDetector(STALL_BEATS);
+    private long underruns, underrunTotalMs;
+    private final Runnable heartbeat = new Runnable() {
+        @Override public void run() {
+            try { beat(); } catch (RuntimeException e) { OrielLog.w(TAG, "heartbeat failed: " + e); }
+            MAIN.postDelayed(this, HEARTBEAT_MS);
+        }
+    };
     private final Runnable reporter = new Runnable() {
         @Override public void run() {
             if (player.getPlayWhenReady()) reportPosition();
@@ -51,17 +70,17 @@ public final class PlayerBridge {
     // ---- static API for C++ (any thread) ----------------------------------------------------
 
     /** Gives the bridge a Context to start the playback service with. */
-    public static void attach(Context ctx) { appContext = ctx.getApplicationContext(); }
+    public static void attach(Context ctx) { appContext = ctx.getApplicationContext(); OrielLog.init(appContext); }
 
     public static void setSource(final String url, final long startMs) { post(new Cmd() { public void run(PlayerBridge b) { b.doSetSource(url, startMs); } }); }
     public static void preload(final String url) { post(new Cmd() { public void run(PlayerBridge b) { b.doPreload(url); } }); }
     public static void play() { post(new Cmd() { public void run(PlayerBridge b) { b.doPlay(); } }); }
-    public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { b.player.setPlayWhenReady(false); } }); }
+    public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { OrielLog.i(TAG, "pause requested by the core"); b.player.setPlayWhenReady(false); } }); }
     public static void seek(final long ms) { post(new Cmd() { public void run(PlayerBridge b) { b.player.seekTo(Math.max(0, ms)); b.reportPosition(); } }); }
     public static void setRate(final float rate) { post(new Cmd() { public void run(PlayerBridge b) { b.player.setPlaybackParameters(new PlaybackParameters(rate, 1f)); } }); }
     public static void setVolume(final float v) { post(new Cmd() { public void run(PlayerBridge b) { b.applyUserVolume(v); } }); }
     public static void setMuted(final boolean m) { post(new Cmd() { public void run(PlayerBridge b) { b.applyMuted(m); } }); }
-    public static void stop() { post(new Cmd() { public void run(PlayerBridge b) { b.player.stop(); b.player.clearMediaItems(); } }); }
+    public static void stop() { post(new Cmd() { public void run(PlayerBridge b) { lastSourceUrl = null; OrielLog.i(TAG, "stop requested by the core"); b.player.stop(); b.player.clearMediaItems(); } }); }
 
     /** 250 ms position reports while a UI client is visible, 1 s otherwise. */
     public static void setUiVisible(final boolean visible) { MAIN.post(new Runnable() { public void run() { uiVisible = visible; } }); }
@@ -72,6 +91,7 @@ public final class PlayerBridge {
     static PlayerBridge create(Context ctx) {
         if (instance != null) return instance;
         instance = new PlayerBridge(ctx);
+        instance.restoreSource("service created");
         List<Cmd> todo = new ArrayList<>(pending);
         pending.clear();
         for (Cmd c : todo) c.run(instance);
@@ -101,11 +121,12 @@ public final class PlayerBridge {
     private static void ensureService() {
         if (startRequested || appContext == null) return;
         startRequested = true;
+        OrielLog.i(TAG, "starting the playback service for a queued command");
         try {
             appContext.startForegroundService(new Intent(appContext, PlaybackService.class));
         } catch (RuntimeException e) {
             startRequested = false;
-            Log.e(TAG, "cannot start the playback service: " + e);
+            OrielLog.e(TAG, "cannot start the playback service: " + e);
         }
     }
 
@@ -118,21 +139,44 @@ public final class PlayerBridge {
             .setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setWakeMode(C.WAKE_MODE_NETWORK)   // CPU wake lock + Wi-Fi lock while playing
             .build();
+        player.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onAudioUnderrun(AnalyticsListener.EventTime t, int bufferSize, long bufferSizeMs, long elapsedSinceLastFeedMs) {
+                underruns++; underrunTotalMs += elapsedSinceLastFeedMs;
+                OrielLog.w(TAG, "audio underrun bufferSize=" + bufferSize + " bufferMs=" + bufferSizeMs + " sinceLastFeedMs=" + elapsedSinceLastFeedMs);
+            }
+            @Override public void onAudioSinkError(AnalyticsListener.EventTime t, Exception e) { OrielLog.e(TAG, "audio sink error: " + e, e); }
+            @Override public void onAudioCodecError(AnalyticsListener.EventTime t, Exception e) { OrielLog.e(TAG, "audio codec error: " + e, e); }
+            @Override public void onAudioTrackInitialized(AnalyticsListener.EventTime t, AudioSink.AudioTrackConfig c) {
+                OrielLog.i(TAG, "AudioTrack initialized rate=" + c.sampleRate + " channelConfig=" + c.channelConfig + " bufferSize=" + c.bufferSize);
+            }
+            @Override public void onAudioTrackReleased(AnalyticsListener.EventTime t, AudioSink.AudioTrackConfig c) { OrielLog.i(TAG, "AudioTrack released"); }
+            @Override public void onAudioPositionAdvancing(AnalyticsListener.EventTime t, long playoutStartSystemTimeMs) { OrielLog.i(TAG, "audio position advancing"); }
+        });
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
+                OrielLog.i(TAG, "playbackState=" + stateName(state) + " playWhenReady=" + player.getPlayWhenReady() + " pos=" + player.getCurrentPosition());
                 updateBuffering();
                 if (state == Player.STATE_READY) reportPosition();
                 if (state == Player.STATE_ENDED) NativeBridge.finished();
             }
-            @Override public void onPlaybackSuppressionReasonChanged(int reason) { updateBuffering(); }
+            @Override public void onPlaybackSuppressionReasonChanged(int reason) {
+                OrielLog.w(TAG, "playbackSuppressionReason=" + reason + (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS ? " (transient audio focus loss)" : reason == 0 ? " (none)" : ""));
+                updateBuffering();
+            }
+            @Override public void onIsPlayingChanged(boolean isPlaying) { OrielLog.i(TAG, "isPlaying=" + isPlaying + " pos=" + player.getCurrentPosition()); }
+            @Override public void onDeviceInfoChanged(DeviceInfo d) { OrielLog.i(TAG, "deviceInfo playbackType=" + d.playbackType + " maxVolume=" + d.maxVolume); }
+            @Override public void onAudioSessionIdChanged(int id) { OrielLog.i(TAG, "audioSessionId=" + id); }
+            @Override public void onAudioAttributesChanged(AudioAttributes a) { OrielLog.i(TAG, "audioAttributes usage=" + a.usage + " content=" + a.contentType); }
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
                 // The preloaded next file took over without a gap: the controller then calls setSource() with
                 // that file, which adopts it (see doSetSource).
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) NativeBridge.finished();
             }
             @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                OrielLog.i(TAG, "playWhenReady=" + playWhenReady + " reason=" + reasonName(reason) + " state=" + stateName(player.getPlaybackState())
+                    + " suppression=" + player.getPlaybackSuppressionReason());
                 if (playWhenReady) return;
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
                     NativeBridge.systemPause(NativeBridge.PAUSE_FOCUS_LOSS);
@@ -142,18 +186,23 @@ public final class PlayerBridge {
                     NativeBridge.systemPause(NativeBridge.PAUSE_OTHER);
             }
             @Override public void onPlayerError(PlaybackException e) {
-                Log.e(TAG, "player error " + e.getErrorCodeName());
+                OrielLog.e(TAG, "player error " + e.getErrorCodeName() + " " + e.getMessage(), e);
                 NativeBridge.error(e.getErrorCodeName() + ": " + String.valueOf(e.getMessage())
                     + (e.getCause() != null ? " (" + e.getCause().getClass().getSimpleName() + ": " + e.getCause().getMessage() + ")" : ""));
                 NativeBridge.buffering(false);
             }
         });
         MAIN.postDelayed(reporter, 1000);
-        Log.i(TAG, "bridge created");
+        MAIN.postDelayed(heartbeat, HEARTBEAT_MS);
+        OrielLog.i(TAG, "bridge created, remembered source=" + (lastSourceUrl != null));
     }
 
     private void release() {
         MAIN.removeCallbacks(reporter);
+        MAIN.removeCallbacks(heartbeat);
+        MAIN.removeCallbacks(playCheck);
+        if (player.getMediaItemCount() > 0 && lastSourceUrl != null) lastPosMs = Math.max(0, player.getCurrentPosition());
+        OrielLog.i(TAG, "bridge released state=" + stateName(player.getPlaybackState()) + " playWhenReady=" + player.getPlayWhenReady() + " pos=" + lastPosMs);
         player.release();
     }
 
@@ -165,7 +214,11 @@ public final class PlayerBridge {
 
     private void reportPosition() {
         int s = player.getPlaybackState();
-        if (s == Player.STATE_READY || s == Player.STATE_BUFFERING) NativeBridge.position(player.getCurrentPosition());
+        if (s == Player.STATE_READY || s == Player.STATE_BUFFERING) {
+            long p = player.getCurrentPosition();
+            lastPosMs = p;
+            NativeBridge.position(p);
+        }
     }
 
     private float userVolume = 1f;
@@ -189,6 +242,9 @@ public final class PlayerBridge {
     }
 
     private void doSetSource(String url, long startMs) {
+        lastSourceUrl = url;
+        lastPosMs = Math.max(0, startMs);
+        OrielLog.i(TAG, "setSource start=" + startMs + " ms " + UrlAuth.split(url)[0]);
         MediaItem it = item(url);
         int idx = indexOf(it.mediaId);
         if (idx >= 0 && player.getPlaybackState() != Player.STATE_IDLE) {
@@ -215,7 +271,91 @@ public final class PlayerBridge {
     }
 
     private void doPlay() {
+        OrielLog.i(TAG, "play requested by the core: state=" + stateName(player.getPlaybackState()) + " items=" + player.getMediaItemCount()
+            + " playWhenReady=" + player.getPlayWhenReady());
+        if (player.getMediaItemCount() == 0) {
+            // The player has nothing to play. The core believes it has a source: reload it, else tell the core instead of
+            // sitting in "playing" with a silent, motionless clock.
+            if (!restoreSource("play on an empty player")) {
+                OrielLog.e(TAG, "play with no source at all: telling the core");
+                NativeBridge.error("Playback lost its audio source; open the book again");
+                NativeBridge.systemPause(NativeBridge.PAUSE_OTHER);
+                return;
+            }
+        }
         if (player.getPlaybackState() == Player.STATE_IDLE && player.getMediaItemCount() > 0) player.prepare();
         player.setPlayWhenReady(true);
+        MAIN.removeCallbacks(playCheck);
+        MAIN.postDelayed(playCheck, 2500);
+    }
+
+    /** Puts the remembered source back on an empty player, paused at the remembered position. */
+    private boolean restoreSource(String why) {
+        if (lastSourceUrl == null || player.getMediaItemCount() > 0) return false;
+        OrielLog.w(TAG, "restoring the source (" + why + ") at " + lastPosMs + " ms");
+        player.setPlayWhenReady(false);
+        player.setMediaItem(item(lastSourceUrl), Math.max(0, lastPosMs));
+        player.prepare();
+        return true;
+    }
+
+    private final Runnable playCheck = new Runnable() {
+        @Override public void run() {
+            if (!player.getPlayWhenReady()) return;
+            if (player.getPlaybackState() == Player.STATE_READY && !player.isPlaying() && player.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+                OrielLog.w(TAG, "2.5 s after play: playWhenReady but not playing, no suppression reason (audio hardening or focus?)");
+            else OrielLog.i(TAG, "2.5 s after play: isPlaying=" + player.isPlaying() + " state=" + stateName(player.getPlaybackState()) + " suppression=" + player.getPlaybackSuppressionReason());
+        }
+    };
+
+    // ---- diagnostics -------------------------------------------------------------------------------------
+
+    static String stateName(int s) {
+        return s == Player.STATE_IDLE ? "IDLE" : s == Player.STATE_BUFFERING ? "BUFFERING" : s == Player.STATE_READY ? "READY" : s == Player.STATE_ENDED ? "ENDED" : "?" + s;
+    }
+
+    static String reasonName(int r) {
+        switch (r) {
+            case Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST: return "USER_REQUEST";
+            case Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS: return "AUDIO_FOCUS_LOSS";
+            case Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY: return "AUDIO_BECOMING_NOISY";
+            case Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE: return "REMOTE";
+            case Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM: return "END_OF_MEDIA_ITEM";
+            case Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG: return "SUPPRESSED_TOO_LONG";
+            default: return "?" + r;
+        }
+    }
+
+    /** Every 10 s while the player is meant to be playing: the facts needed to tell a stall from a pause afterwards. */
+    private void beat() {
+        if (!player.getPlayWhenReady()) { stall.reset(); return; }
+        long pos = player.getCurrentPosition();
+        boolean playing = player.isPlaying();
+        String core = NativeBridge.pingStatus();
+        OrielLog.i(TAG, "heartbeat pos=" + pos + " buffered=" + player.getBufferedPosition() + " state=" + stateName(player.getPlaybackState())
+            + " isPlaying=" + playing + " suppression=" + player.getPlaybackSuppressionReason() + " underruns=" + underruns + "/" + underrunTotalMs + "ms"
+            + " core=" + core + " car=" + CarState.last());
+        boolean stalled = stall.beat(true, playing, pos);
+        if (player.getPlaybackState() == Player.STATE_IDLE)
+            OrielLog.e(TAG, "playWhenReady with an IDLE player (items=" + player.getMediaItemCount() + "): nothing can advance");
+        if (stalled) {
+            OrielLog.e(TAG, "STALL: position " + pos + " has not moved for " + stall.stillBeats() * HEARTBEAT_MS / 1000 + " s while isPlaying");
+            dumpThreads();
+        }
+        NativeBridge.sendPing();
+    }
+
+    /** Main, Qt, ExoPlayer, playback and audio threads, 14 frames each. Called on a stall. */
+    static void dumpThreads() {
+        StringBuilder sb = new StringBuilder("thread dump:");
+        for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+            String n = e.getKey().getName();
+            String ln = n.toLowerCase(java.util.Locale.ROOT);
+            if (!(n.equals("main") || ln.contains("qt") || ln.contains("exo") || ln.contains("playback") || ln.contains("oriel") || ln.contains("audio"))) continue;
+            sb.append("\n  \"").append(n).append("\" ").append(e.getKey().getState());
+            StackTraceElement[] st = e.getValue();
+            for (int i = 0; i < Math.min(st.length, 14); i++) sb.append("\n      at ").append(st[i]);
+        }
+        OrielLog.w(TAG, sb.toString());
     }
 }

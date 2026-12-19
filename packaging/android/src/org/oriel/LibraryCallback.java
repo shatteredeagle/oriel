@@ -97,10 +97,16 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     private boolean allowed(MediaLibrarySession s, MediaSession.ControllerInfo c) {
         String pkg = c.getPackageName();
-        boolean ok = pkg.equals(appId) || ALLOWED_PACKAGES.contains(pkg) || c.getUid() == android.os.Process.SYSTEM_UID
-            || s.isAutoCompanionController(c) || (debuggable && (pkg.equals(MEDIA_CONTROLLER_TEST) || pkg.startsWith("org.oriel.") || c.isTrusted()));
-        if (!ok) Log.w(TAG, "rejecting controller " + pkg + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
+        boolean ok = pkg.equals(appId) || ALLOWED_PACKAGES.contains(pkg) || isProjectionPackage(pkg) || c.getUid() == android.os.Process.SYSTEM_UID
+            || s.isAutoCompanionController(c) || c.isTrusted() || (debuggable && (pkg.equals(MEDIA_CONTROLLER_TEST) || pkg.startsWith("org.oriel.") || c.isTrusted()));
+        if (!ok) OrielLog.w(TAG, "rejecting controller " + pkg + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
         return ok;
+    }
+
+    /** The Android Auto host runs in several packages and processes of the gearhead family; the system verifies the name. */
+    static boolean isProjectionPackage(String pkg) {
+        return pkg.equals("com.google.android.projection.gearhead") || pkg.startsWith("com.google.android.projection.gearhead.")
+            || pkg.equals("android.auto") || pkg.startsWith("android.auto.");
     }
 
     private static <V> ListenableFuture<LibraryResult<V>> denied() {
@@ -129,7 +135,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         }
         BrowseSnapshot.Loaded l = store.get();
         if (l.status == BrowseSnapshot.Status.OK) return l.snapshot;
-        Log.w(TAG, "snapshot not usable: " + l.status + " " + l.detail);
+        OrielLog.w(TAG, "snapshot not usable: " + l.status + " " + l.detail);
         why[0] = new SessionError(SessionError.ERROR_SESSION_SETUP_REQUIRED, BrowseLogic.MSG_NO_LIBRARY);
         return null;
     }
@@ -165,13 +171,18 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
             MediaLibrarySession s, MediaSession.ControllerInfo browser, @Nullable LibraryParams params) {
         session = s;
-        if (!allowed(s, browser)) return denied();
+        final long t0 = android.os.SystemClock.elapsedRealtime();
+        if (!allowed(s, browser)) { OrielLog.w(TAG, "getLibraryRoot from " + browser.getPackageName() + " DENIED"); return denied(); }
+        // Nothing below waits: the root never depends on the core, the snapshot or the network (an Android Auto tile that
+        // gets a slow or failed root shows "opened on the phone" instead of the car media UI).
         CoreHost.ensureStarted(ctx);        // warm-up: the core boots while the car draws its first screen
         startObserver();
         BrowseLogic.RootHints h = hints(params);
         MediaItem root = new MediaItem.Builder().setMediaId(BrowseLogic.rootNodeFor(h))
             .setMediaMetadata(new MediaMetadata.Builder().setTitle("Oriel").setIsBrowsable(true).setIsPlayable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).build()).build();
+        OrielLog.i(TAG, "getLibraryRoot from " + browser.getPackageName() + " uid=" + browser.getUid() + " -> " + root.mediaId + " in "
+            + (android.os.SystemClock.elapsedRealtime() - t0) + " ms; hints offline=" + h.offline + " recent=" + h.recent + " suggested=" + h.suggested);
         Bundle ex = new Bundle();
         ex.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM);
         ex.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM);
@@ -216,9 +227,16 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
             final int page, final int pageSize, @Nullable final LibraryParams params) {
         if (!allowed(s, browser)) return denied();
         final int limit = hints(params).limit;
+        final long t0 = android.os.SystemClock.elapsedRealtime();
         SessionError[] why = new SessionError[1];
         BrowseSnapshot snap = usable(why);
-        if (snap != null) return Futures.immediateFuture(children(snap, parentId, page, pageSize, limit));
+        if (snap != null) {
+            LibraryResult<ImmutableList<MediaItem>> r = children(snap, parentId, page, pageSize, limit);
+            OrielLog.i(TAG, "getChildren " + parentId + " from " + browser.getPackageName() + " -> " + (r.value == null ? "error " + r.resultCode : r.value.size() + " items")
+                + " from the snapshot in " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms");
+            return Futures.immediateFuture(r);
+        }
+        OrielLog.w(TAG, "getChildren " + parentId + " from " + browser.getPackageName() + ": snapshot unusable (" + why[0].message + "), waiting up to " + SNAPSHOT_WAIT_MS + " ms");
         if (why[0].code == SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED)
             return Futures.immediateFuture(LibraryResult.<ImmutableList<MediaItem>>ofError(why[0]));
         // No snapshot yet and the user is signed in: the core is probably still loading the first catalog. Wait a bit
@@ -276,7 +294,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
             synchronized (subscribed) { ids = new ArrayList<>(subscribed); }
             for (String id : ids) {
                 List<Item> c = snap == null ? null : BrowseLogic.children(snap, id, 4);
-                try { s.notifyChildrenChanged(id, c == null ? 0 : c.size(), null); } catch (RuntimeException e) { Log.w(TAG, "notify failed: " + e); }
+                try { s.notifyChildrenChanged(id, c == null ? 0 : c.size(), null); } catch (RuntimeException e) { OrielLog.w(TAG, "notify failed: " + e); }
             }
         }
     };
@@ -294,7 +312,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
             List<Hit> r = CoreBridge.search(query, limit);
             if (r != null) return r;
         }
-        Log.i(TAG, "core not ready for search, using snapshot titles");
+        OrielLog.i(TAG, "core not ready for search, using snapshot titles");
         BrowseSnapshot snap = store.snapshot();
         return snap == null ? new ArrayList<Hit>() : BrowseLogic.searchSnapshot(snap, query, limit);
     }
@@ -304,7 +322,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         if (!allowed(s, browser)) return denied();
         io.execute(new Runnable() { @Override public void run() {
             int n = rank(query, 50).size();
-            try { s.notifySearchResultChanged(browser, query, n, params); } catch (RuntimeException e) { Log.w(TAG, "notifySearch failed: " + e); }
+            try { s.notifySearchResultChanged(browser, query, n, params); } catch (RuntimeException e) { OrielLog.w(TAG, "notifySearch failed: " + e); }
         } });
         return Futures.immediateFuture(LibraryResult.ofVoid());
     }
@@ -328,7 +346,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     @Override
     public ListenableFuture<List<MediaItem>> onAddMediaItems(final MediaSession s, final MediaSession.ControllerInfo controller, final List<MediaItem> items) {
-        Log.i(TAG, "onAddMediaItems from " + controller.getPackageName() + " items=" + items.size()
+        OrielLog.i(TAG, "onAddMediaItems from " + controller.getPackageName() + " items=" + items.size()
             + (items.isEmpty() ? "" : " first=" + items.get(0).mediaId + " q=" + items.get(0).requestMetadata.searchQuery));
         if (!(s instanceof MediaLibrarySession) || !allowed((MediaLibrarySession) s, controller))
             return Futures.immediateFailedFuture(new SecurityException("controller not allowed"));
@@ -353,14 +371,14 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                     }
                     if (bookId != null && offline() && !isDownloaded(bookId)) { failure = BrowseLogic.MSG_OFFLINE_NOT_DOWNLOADED; bookId = null; }
                     if (bookId == null) {
-                        Log.i(TAG, "play request mediaId=" + mid + " query=" + (query == null ? "-" : "'" + query + "'") + " refused: " + failure);
+                        OrielLog.i(TAG, "play request mediaId=" + mid + " query=" + (query == null ? "-" : "'" + query + "'") + " refused: " + failure);
                         sendNonFatal(s, controller, failure);
                         throw new IllegalArgumentException(failure);
                     }
                     resolved = describe(bookId);
-                    Log.i(TAG, "play request mediaId=" + mid + " query=" + (query == null ? "-" : "'" + query + "'") + " -> book " + bookId);
+                    OrielLog.i(TAG, "play request mediaId=" + mid + " query=" + (query == null ? "-" : "'" + query + "'") + " -> book " + bookId);
                     // An explicit selection plays: the core loads the book and starts it at the saved position.
-                    if (!ensureCoreAndLoad(bookId, true)) Log.w(TAG, "core not ready: play will start when it is (media button / parked book)");
+                    if (!ensureCoreAndLoad(bookId, true)) OrielLog.w(TAG, "core not ready: play will start when it is (media button / parked book)");
                     return Collections.singletonList(resolved);
                 }
                 return items;
@@ -378,7 +396,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                 String bookId = BrowseLogic.emptyQueryTarget(snap, lp == null ? null : lp.bookId, offline());
                 if (bookId == null) throw new IllegalStateException(BrowseLogic.MSG_NOTHING_TO_PLAY);
                 MediaItem item = describe(bookId);
-                Log.i(TAG, "resumption forPlayback=" + isForPlayback + " -> book " + bookId);
+                OrielLog.i(TAG, "resumption forPlayback=" + isForPlayback + " -> book " + bookId);
                 // Restoring for display (a notification, the car's now-playing) never starts audio; an explicit play does.
                 if (isForPlayback) ensureCoreAndLoad(bookId, true);
                 return new MediaSession.MediaItemsWithStartPosition(Collections.singletonList(item), 0, C.TIME_UNSET);
@@ -430,6 +448,6 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     private void sendNonFatal(MediaSession s, MediaSession.ControllerInfo c, String message) {
         try { s.sendError(c, new SessionError(SessionError.ERROR_UNKNOWN, message)); }
-        catch (RuntimeException e) { Log.w(TAG, "sendError failed: " + e); }
+        catch (RuntimeException e) { OrielLog.w(TAG, "sendError failed: " + e); }
     }
 }

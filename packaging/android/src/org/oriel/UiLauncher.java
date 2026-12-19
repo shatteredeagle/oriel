@@ -31,12 +31,14 @@ public final class UiLauncher {
 
     public static synchronized void start(final Context ctx) {
         final Context app = ctx.getApplicationContext();
+        OrielLog.init(app);
+        OrielLog.i(TAG, "UI start: ensure the core service (pid " + android.os.Process.myPid() + ")");
         Intent i = new Intent(app, CoreService.class);
         try { app.startService(i); } catch (RuntimeException e) { Log.w(TAG, "startService(core) refused: " + e); }
         if (binding == null) {
             ServiceConnection c = new ServiceConnection() {
-                @Override public void onServiceConnected(ComponentName n, IBinder b) { Log.i(TAG, "bound to the core service"); }
-                @Override public void onServiceDisconnected(ComponentName n) { Log.i(TAG, "core service connection lost"); }
+                @Override public void onServiceConnected(ComponentName n, IBinder b) { OrielLog.i(TAG, "bound to the core service"); }
+                @Override public void onServiceDisconnected(ComponentName n) { OrielLog.w(TAG, "core service connection lost (the core process died or was killed)"); }
             };
             try {
                 if (app.bindService(i, c, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT)) binding = c;
