@@ -200,7 +200,8 @@ void OrielCore::scheduleSnapshot()
 
 void OrielCore::setupMediaSession()
 {
-    IPlatformMediaSession *ms = createPlatformMediaSession(this);
+    IPlatformMediaSession *ms = m_opts.mediaSessionImpl ? m_opts.mediaSessionImpl : createPlatformMediaSession(this);
+    if (ms && ms->parent() != this) ms->setParent(this);
     if (!ms || !ms->start()) return;
     m_bridge = new MediaSessionBridge(m_player, ms, this);
     // The server's cover url carries the token and must not reach other apps: publish a local file.

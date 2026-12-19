@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: MIT
+     THROWAWAY A2 harness (S2). Mirrors the process layout of packaging/android/AndroidManifest.xml: the headless Qt core
+     (org.oriel.core.CoreService) runs in ":core"; the launcher side is plain Java in the main process. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.oriel.a2core"
+    android:installLocation="auto"
+    android:versionCode="-- %%INSERT_VERSION_CODE%% --"
+    android:versionName="-- %%INSERT_VERSION_NAME%% --">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- %%INSERT_PERMISSIONS -->
+    <!-- %%INSERT_FEATURES -->
+    <application
+        android:name="org.qtproject.qt.android.bindings.QtApplication"
+        android:label="Oriel A2 core harness"
+        android:icon="-- %%INSERT_APP_ICON%% --"
+        android:usesCleartextTraffic="true"
+        android:debuggable="true">
+        <activity android:name="org.oriel.a2core.HarnessActivity" android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- in :core like the real PlaybackService, so CoreHost state (static) is the one the native code reports to -->
+        <receiver android:name="org.oriel.a2core.CmdReceiver" android:process=":core" android:exported="true" />
+
+        <service
+            android:name="org.oriel.core.CoreService"
+            android:process=":core"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="false">
+            <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+            <meta-data android:name="android.app.arguments" android:value="-service" />
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.qtprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/qtprovider_paths"/>
+        </provider>
+    </application>
+</manifest>

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Server layer: HTTP client, models, session. Qt Core + Network only (plus QtKeychain). No GUI dependency.
 find_package(Qt6 REQUIRED COMPONENTS Core Network)
-if(NOT ANDROID)   # no QtKeychain on Android; token_store.cpp has an in-memory stand-in until AndroidTokenStore (A2)
+if(NOT ANDROID)   # no QtKeychain on Android; KeychainTokenStore forwards to the Keystore-backed store (platform/android)
     find_package(Qt6Keychain REQUIRED)
 endif()
 
@@ -12,6 +12,7 @@ add_library(abp_api STATIC
     library_model.h library_model.cpp
     chapter_model.h chapter_model.cpp
     token_store.h token_store.cpp
+    platform/android/token_store_android.h platform/android/token_store_android.cpp
     session.h session.cpp
     group_model.h group_model.cpp
     bookmark_model.h bookmark_model.cpp

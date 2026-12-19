@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: MIT
+// The Android core host and token store contract, on a desktop: serviceCoreOptions, startCoreWith / stopCore (one core,
+// one writer, restart), the last-played record (written on pause, survives a restart, never autoplays), and the
+// VaultTokenStore marshalling over a fake vault (the Keystore side is tested on a device, android/a2-harness).
+#include "api/platform/android/token_store_android.h"
+#include "app/android/core_host.h"
+#include "fakes.h"
+#include "mock_server.h"
+#include <QCoreApplication>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace abp;
+using namespace abp::android;
+
+namespace {
+struct MemoryStore : ITokenStore {
+    QHash<QString, QString> tokens;
+    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(tokens.value(a), {}); }
+    void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override { tokens.insert(a, t); cb({}); }
+    void remove(const QString &a, std::function<void(const QString &)> cb) override { tokens.remove(a); cb({}); }
+};
+
+// A vault that behaves like TokenVault: AAD-less here, but a missing/undecryptable entry is "empty, no error".
+struct FakeVault : IVault {
+    QHash<QString, QString> *data;
+    bool failWrites = false, failReads = false;
+    explicit FakeVault(QHash<QString, QString> *d) : data(d) {}
+    bool get(const QString &a, QString *t, QString *e) override
+    {
+        if (failReads) { *e = "keystore unavailable"; return false; }
+        *t = data->value(a);
+        return true;
+    }
+    bool put(const QString &a, const QString &t, QString *e) override
+    {
+        if (failWrites) { *e = "keystore write failed"; return false; }
+        data->insert(a, t);
+        return true;
+    }
+    bool del(const QString &a, QString *) override { data->remove(a); return true; }
+};
+} // namespace
+
+class TstCoreHost : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+    abptest::FakeOutput *out = nullptr;
+    MemoryStore store;
+
+    CoreParts parts()
+    {
+        out = new abptest::FakeOutput(QCoreApplication::instance());
+        CoreParts p;
+        p.output = out;
+        p.tokenStore = &store;
+        return p;
+    }
+    static QJsonObject readJson(const QString &p) { QFile f(p); return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject(); }
+
+private slots:
+    void init() { QVERIFY(dir.isValid()); }
+    void cleanup() { stopCore(); QDir(dir.path()).removeRecursively(); QDir().mkpath(dir.path()); store.tokens.clear(); }
+
+    // ---- token store contract
+    void vaultStoreRoundTripAndRefreshEntry()
+    {
+        QHash<QString, QString> data;
+        VaultTokenStore s(std::make_unique<FakeVault>(&data));
+        const QString acct = "alice@http://tower:13378";
+        QString token = "x", err = "x";
+        s.read(acct, [&](const QString &t, const QString &e) { token = t; err = e; });
+        QVERIFY(token.isEmpty() && err.isEmpty());                    // missing: empty token, no error
+        s.write(acct, "access-1", [&](const QString &e) { err = e; });
+        QVERIFY(err.isEmpty());
+        s.write(acct + "#refresh", "refresh-1", [&](const QString &e) { err = e; });
+        QVERIFY(err.isEmpty());
+        s.read(acct, [&](const QString &t, const QString &e) { token = t; err = e; });
+        QCOMPARE(token, QString("access-1"));
+        s.read(acct + "#refresh", [&](const QString &t, const QString &e) { token = t; err = e; });
+        QCOMPARE(token, QString("refresh-1"));
+        s.remove(acct, [&](const QString &e) { err = e; });
+        QVERIFY(err.isEmpty());
+        s.read(acct, [&](const QString &t, const QString &) { token = t; });
+        QVERIFY(token.isEmpty());
+        s.read(acct + "#refresh", [&](const QString &t, const QString &) { token = t; });
+        QCOMPARE(token, QString("refresh-1"));                         // independent entry
+        s.remove("never-existed", [&](const QString &e) { err = e; });
+        QVERIFY(err.isEmpty());                                       // removing a missing entry is fine
+    }
+
+    void vaultStoreSurfacesRealFailuresOnly()
+    {
+        QHash<QString, QString> data;
+        auto v = std::make_unique<FakeVault>(&data);
+        FakeVault *raw = v.get();
+        VaultTokenStore s(std::move(v));
+        QString err;
+        raw->failWrites = true;
+        s.write("a", "t", [&](const QString &e) { err = e; });
+        QCOMPARE(err, QString("keystore write failed"));
+        raw->failReads = true;
+        QString token = "keep", rerr;
+        s.read("a", [&](const QString &t, const QString &e) { token = t; rerr = e; });
+        QVERIFY(token.isEmpty());
+        QCOMPARE(rerr, QString("keystore unavailable"));
+    }
+
+    void sessionUsesTheStoreForAccessAndRefresh()
+    {
+        // Session keeps both tokens in the store under <user>@<url> and <user>@<url>#refresh (and never anywhere else)
+        MockAbs mock;
+        QHash<QString, QString> data;
+        VaultTokenStore vs(std::make_unique<FakeVault>(&data));
+        QSettings s1(dir.filePath("s1.ini"), QSettings::IniFormat), s2(dir.filePath("s2.ini"), QSettings::IniFormat);
+        CoreParts p = parts();
+        p.tokenStore = &vs;
+        QVERIFY(startCoreWith(dir.filePath("d"), p) == 0);
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY2(core()->session()->loggedIn(), qPrintable(core()->session()->error()));
+        QVERIFY(!data.isEmpty());
+        for (const QString &k : data.keys()) QVERIFY(k.startsWith("alice@"));
+        for (auto it = data.cbegin(); it != data.cend(); ++it) QVERIFY(!it.value().isEmpty());
+        // nothing but the store holds the token
+        const QStringList files = QDir(dir.filePath("d")).entryList(QDir::Files | QDir::NoDotAndDotDot);
+        for (const QString &f : files) {
+            QFile ff(dir.filePath("d/" + f));
+            QVERIFY(ff.open(QIODevice::ReadOnly));
+            QVERIFY2(!ff.readAll().contains(MockAbs::kToken), qPrintable(f));
+        }
+        // restore after a restart signs in from the store alone
+        stopCore();
+        CoreParts p2 = parts();
+        p2.tokenStore = &vs;
+        QVERIFY(startCoreWith(dir.filePath("d"), p2) == 0);
+        QTRY_VERIFY(core()->session()->loggedIn());
+    }
+
+    // ---- core host
+    void serviceOptionsAreWriterEnforcedWithSnapshotAndCatalog()
+    {
+        QSettings a(dir.filePath("a.ini"), QSettings::IniFormat), b(dir.filePath("b.ini"), QSettings::IniFormat);
+        CoreParts p;
+        const CoreOptions o = serviceCoreOptions(dir.filePath("d"), p, &a, &b);
+        QCOMPARE(o.writerMode, CoreOptions::WriterMode::Enforce);
+        QVERIFY(o.browseSnapshot);
+        QVERIFY(o.persistCatalog);
+        QVERIFY(!o.player.autoPlayOnLoad);
+        QVERIFY(!o.mediaSession);                                      // no session object, none published
+        QCOMPARE(o.dataDir, dir.filePath("d"));
+        QCOMPARE(o.downloadsDir, dir.filePath("d/downloads"));
+        QVERIFY(o.settings == &a && o.sessionSettings == &b);
+    }
+
+    void startsOneHeadlessCoreAndShutsDownCleanly()
+    {
+        QVERIFY(QCoreApplication::instance()->metaObject()->className() == QByteArray("QCoreApplication"));
+        QVERIFY(core() == nullptr);
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        QVERIFY(core() && core()->isWriter());
+        QCOMPARE(core()->dataDir(), dir.filePath("d"));
+        QVERIFY(QFile::exists(dir.filePath("d/writer.lock")));
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 3);         // ONE core
+        stopCore();
+        QVERIFY(core() == nullptr);
+        stopCore();                                                    // twice is fine
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);          // and it can start again
+        QVERIFY(core()->isWriter());
+    }
+
+    void refusesWithoutAWritableDataDir()
+    {
+        QFile f(dir.filePath("file")); QVERIFY(f.open(QIODevice::WriteOnly)); f.close();
+        QCOMPARE(startCoreWith(dir.filePath("file/sub"), parts()), 4);
+        QVERIFY(core() == nullptr);
+    }
+
+    // ---- last played
+    void lastPlayedIsWrittenOnPauseSurvivesRestartAndNeverAutoplays()
+    {
+        MockAbs mock;
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        QVERIFY(!lastPlayed().isValid());
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        QVERIFY(loadBook("li_fixture_threefile", false));
+        QTRY_VERIFY2(core()->player()->hasBook(), qPrintable(core()->player()->error()));
+        QVERIFY(!core()->player()->playing());                          // loading never plays by itself
+        QVERIFY(!out->playing);
+        core()->player()->play();
+        QVERIFY(core()->player()->playing());
+        out->advance(42000);
+        core()->player()->tick();
+        core()->player()->pause();
+        const QString f = LastPlayedTracker::filePath(dir.filePath("d"));
+        QTRY_VERIFY(QFile::exists(f));
+        const QJsonObject j = readJson(f);
+        QCOMPARE(j.value("bookId").toString(), QString("li_fixture_threefile"));
+        QVERIFY(j.value("positionSec").toDouble() >= 41.0);
+        QVERIFY(j.value("durationSec").toDouble() > 0);
+        QVERIFY(!j.value("title").toString().isEmpty());
+        QVERIFY(!QJsonDocument(j).toJson().contains(MockAbs::kToken));
+        const double pos = j.value("positionSec").toDouble();
+
+        // stop (unloads the book) must not erase the record; restart reads it back with no playback
+        core()->player()->stop();
+        QCOMPARE(readJson(f).value("bookId").toString(), QString("li_fixture_threefile"));
+        stopCore();
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        const LastPlayedInfo l = lastPlayed();
+        QVERIFY(l.isValid());
+        QCOMPARE(l.bookId, QString("li_fixture_threefile"));
+        QCOMPARE(l.positionSec, pos);
+        QVERIFY(!core()->player()->hasBook());
+        QVERIFY(!core()->player()->playing());                           // a restart never autoplays
+        QCOMPARE(out->playing, false);
+        QTRY_VERIFY(core()->session()->loggedIn() || !core()->session()->busy());
+        QVERIFY(loadLastPlayed());                                       // parks the book, still silent
+        QTRY_VERIFY(core()->player()->hasBook());
+        QVERIFY(!core()->player()->playing());
+        QVERIFY(!out->playing);
+        // an explicit "play this book" does play, once loaded
+        QVERIFY(loadBook("li_fixture_threefile", true));
+        QTRY_VERIFY(core()->player()->playing());
+    }
+
+    void lastPlayedFallsBackToTheAudioPositionQueue()
+    {
+        QDir().mkpath(dir.filePath("d/downloads"));
+        QFile f(dir.filePath("d/downloads/audio-positions.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"version":1,"positions":[{"id":"old","pos":1,"dur":9,"savedAt":1000,"title":"Old","author":"A"},
+                {"id":"new","pos":77.5,"dur":900,"savedAt":5000,"title":"New","author":"B"}]})");
+        f.close();
+        const LastPlayedInfo l = LastPlayedTracker::load(dir.filePath("d"));
+        QCOMPARE(l.bookId, QString("new"));
+        QCOMPARE(l.positionSec, 77.5);
+        QCOMPARE(l.title, QString("New"));
+        // a newer lastplayed.json wins
+        QFile g(LastPlayedTracker::filePath(dir.filePath("d")));
+        QVERIFY(g.open(QIODevice::WriteOnly));
+        g.write(R"({"bookId":"fresh","title":"F","author":"C","positionSec":3,"durationSec":10,"savedAt":9000})");
+        g.close();
+        QCOMPARE(LastPlayedTracker::load(dir.filePath("d")).bookId, QString("fresh"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstCoreHost)
+#include "tst_core_host.moc"
