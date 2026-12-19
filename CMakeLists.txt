@@ -56,7 +56,7 @@ else()
 endif()
 
 if(ABP_BUILD_TESTS)
-    foreach(lane api audio downloads reader qa e2e app)
+    foreach(lane api audio downloads reader qa e2e app remote)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${lane}/CMakeLists.txt")
             add_subdirectory(tests/${lane})
         endif()
@@ -75,7 +75,7 @@ target_include_directories(oriel PRIVATE src)
 target_link_libraries(oriel PRIVATE
     Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
 
-target_link_libraries(oriel PRIVATE abp_app abp_api abp_audio abp_downloads abp_reader)
+target_link_libraries(oriel PRIVATE abp_app abp_remote_app oriel_remote abp_api abp_audio abp_downloads abp_reader)
 
 # Development only: lets ABP_DEV_SERVER + ABP_DEV_TOKEN_FILE sign in without the keychain. Off by default,
 # so no release build contains it.
