@@ -114,6 +114,21 @@ public final class Cmd extends BroadcastReceiver {
         }
 
         void go(String op) throws Exception {
+            if (op.startsWith("m3")) {
+                M3 m = new M3(this);
+                try {
+                    if (!m.connect(ctx)) return;
+                    boolean ef = ex.getBoolean("expectfail");
+                    switch (op) {
+                        case "m3search": m.search(ex.getString("q", "")); break;
+                        case "m3playsearch": m.playSearch(ex.getString("q", ""), ef); break;
+                        case "m3resume": m.resume(); break;
+                        case "m3playid": m.playId(ex.getString("id", ""), ef); break;
+                        default: fail("op", "unknown " + op);
+                    }
+                } finally { m.release(); }
+                return;
+            }
             if (!connect()) return;
             String root = browser.getRoot();
             info("root " + root + " extras=" + browser.getExtras());

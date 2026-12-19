@@ -153,6 +153,12 @@ bool loadBook(const QString &bookId, bool thenPlay)
 {
     if (!g_host || bookId.isEmpty()) return false;
     PlayerController *p = g_host->core->player();
+    // The same book is already loaded (a car or the Assistant asks for what was just stopped or parked): loading it again
+    // emits no hasBookChanged, so the one-shot below would never fire. Play it where it stands.
+    if (p->hasBook() && p->bookId() == bookId) {
+        if (thenPlay) p->play();
+        return true;
+    }
     if (thenPlay) {
         // One shot: play when this book has loaded (a failed load simply never fires).
         auto *ctx = new QObject(p);

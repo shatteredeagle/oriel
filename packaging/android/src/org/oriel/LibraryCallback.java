@@ -148,6 +148,19 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     // ---- root ---------------------------------------------------------------------------------------------
 
+    /**
+     * Accept every controller with all player and library commands. Found on the phone (A3a): the default result of Media3 1.11
+     * handed a controller an empty player command set against this BookPlayer, so play, play-from-id and play-from-search from
+     * a car or the Assistant were dropped before reaching onAddMediaItems. Access to content is decided per call (allowed()).
+     */
+    @Override
+    public MediaSession.ConnectionResult onConnect(MediaSession s, MediaSession.ControllerInfo c) {
+        androidx.media3.common.Player.Commands.Builder all = new androidx.media3.common.Player.Commands.Builder().addAllCommands();
+        return new MediaSession.ConnectionResult.AcceptedResultBuilder(s)
+            .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
+            .setAvailablePlayerCommands(all.build()).build();
+    }
+
     @Override
     public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
             MediaLibrarySession s, MediaSession.ControllerInfo browser, @Nullable LibraryParams params) {
@@ -315,6 +328,8 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     @Override
     public ListenableFuture<List<MediaItem>> onAddMediaItems(final MediaSession s, final MediaSession.ControllerInfo controller, final List<MediaItem> items) {
+        Log.i(TAG, "onAddMediaItems from " + controller.getPackageName() + " items=" + items.size()
+            + (items.isEmpty() ? "" : " first=" + items.get(0).mediaId + " q=" + items.get(0).requestMetadata.searchQuery));
         if (!(s instanceof MediaLibrarySession) || !allowed((MediaLibrarySession) s, controller))
             return Futures.immediateFailedFuture(new SecurityException("controller not allowed"));
         return io.submit(new Callable<List<MediaItem>>() {
