@@ -169,6 +169,21 @@ Cost per player tick: one binary search over a chapter's points plus one over it
 real-book check. The page image is re-rendered only when the page, the highlighted sentence, the theme or the layout
 changes.
 
+## On phones and tablets (Android, `qml/mobile/ReaderPage.qml`)
+
+The page is the same `ReaderStage` as on the desktop, in a full-screen page that hides the tabs and the MiniPlayer. The
+chrome is drawn over the page and hides itself; tap the centre to bring it back. Left third of the page goes back, right
+third forward (no delay: there is no double tap), a swipe turns the page too. Long press selects a word, drag on to
+grow it; the bar has Copy, Sentence, Highlight and Note. The Aa sheet holds size, typeface, theme (Auto, Light, Sepia,
+Dark), line spacing, margins and the tap-anywhere-forward option. Contents, bookmarks and highlights are one sheet with
+three tabs; search results, footnotes, the external-link question and the note editor are sheets as well.
+
+- Read Along (an audiobook that has a word map): the bottom bar has play/pause and skip back and forward for the audio, "Jump to audio" when you have read ahead and "Play from here"; the one-line footer shows "Audio not in text here" when the audio is in a map gap.
+- Listen (an ebook with no audio): the headphones button opens a sheet with start, pause, stop, speed, voice and "stop at the end of the chapter".
+- The screen stays on while Read Along follows playing audio or Listen speaks (Settings, Reader, "Keep screen on"), through `platform.setKeepScreenOn`.
+- `ReaderController` gained `lineHeight` (percent, saved as `reader/lineHeight`) and `pageText` (the plain text of the page on show, which the phone page gives to TalkBack).
+- Tests: `mockups/tests/tst_mobile_reader.qml` (chrome, tap zones, selection bar, every sheet, Read Along, keep screen on, rotation, the Settings rows) against the mock reader; `tst_controller` covers `lineHeight` and `pageText`. Renders: `mockups/mobile/mobile-reader-*.png` from `mockups/render/scenes/a6-reader.json`.
+
 ## Tests
 
 - `tests/reader`: zip and deflate against Qt's zlib output, EPUB parsing, DOM-to-document offsets, pagination, sentence
