@@ -338,10 +338,12 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                     }
                     if (bookId != null && offline() && !isDownloaded(bookId)) { failure = BrowseLogic.MSG_OFFLINE_NOT_DOWNLOADED; bookId = null; }
                     if (bookId == null) {
+                        Log.i(TAG, "play request mediaId=" + mid + " query=" + (query == null ? "-" : "'" + query + "'") + " refused: " + failure);
                         sendNonFatal(s, controller, failure);
                         throw new IllegalArgumentException(failure);
                     }
                     resolved = describe(bookId);
+                    Log.i(TAG, "play request mediaId=" + mid + " query=" + (query == null ? "-" : "'" + query + "'") + " -> book " + bookId);
                     // An explicit selection plays: the core loads the book and starts it at the saved position.
                     if (!ensureCoreAndLoad(bookId, true)) Log.w(TAG, "core not ready: play will start when it is (media button / parked book)");
                     return Collections.singletonList(resolved);
@@ -361,6 +363,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                 String bookId = BrowseLogic.emptyQueryTarget(snap, lp == null ? null : lp.bookId, offline());
                 if (bookId == null) throw new IllegalStateException(BrowseLogic.MSG_NOTHING_TO_PLAY);
                 MediaItem item = describe(bookId);
+                Log.i(TAG, "resumption forPlayback=" + isForPlayback + " -> book " + bookId);
                 // Restoring for display (a notification, the car's now-playing) never starts audio; an explicit play does.
                 if (isForPlayback) ensureCoreAndLoad(bookId, true);
                 return new MediaSession.MediaItemsWithStartPosition(Collections.singletonList(item), 0, C.TIME_UNSET);
