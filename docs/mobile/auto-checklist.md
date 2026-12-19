@@ -16,7 +16,8 @@ Legend for every row: **DONE-HEADLESS** the agent checked it on the Samsung phon
 | Covers of the browse tree are on disk after the first catalog load | DONE-HEADLESS | `run-as ... ls files/covers` |
 | `CarState` finds the Android Auto host provider and reports "not connected" outside a car | DONE-HEADLESS | logcat tag `OrielCar` |
 | Foreground notification with the transport buttons while playing | DONE-HEADLESS | `dumpsys notification` (channel `oriel_playback`, category transport, ongoing while playing) |
-| Error mapping (sign-in, network, other), end-of-book state with the completion mark, `PendingSyncJob` scheduling | COMPILED | not triggered on the device |
+| `PendingSyncJob` is scheduled when playback stops with a dirty upload queue | DONE-HEADLESS | `dumpsys jobscheduler` (the job ran no code while the phone was in Doze, see 16.13) |
+| Error mapping (sign-in, network, other), end-of-book state with the completion mark, the job body | COMPILED | not triggered on the device |
 | Everything below | YOU | |
 
 ## 1. One-time setup on the phone
