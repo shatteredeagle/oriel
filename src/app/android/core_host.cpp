@@ -2,10 +2,15 @@
 #include "core_host.h"
 #include "audio/audiooutput.h"
 #include "audio/platform/mediasession.h"
+#include "remote/core_server.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkProxy>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -70,6 +75,8 @@ QString defaultDataDir()
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
+QString coreSocketPath() { return QDir(defaultDataDir()).filePath(QStringLiteral("core.sock")); }
+
 int startCoreWith(const QString &dataDirIn, const CoreParts &parts)
 {
     if (!QCoreApplication::instance()) return 2;
@@ -90,12 +97,39 @@ int startCoreWith(const QString &dataDirIn, const CoreParts &parts)
     return 0;
 }
 
+#if defined(Q_OS_ANDROID) && defined(ABP_DEV_TOKEN)
+// DEBUG BUILDS ONLY (cmake -DABP_DEV_TOKEN=ON; never in a release build): lets a test sign in without typing a password. When
+// <dataDir>/dev-seed.json {"server","user","token"} exists (pushed with `adb shell run-as ... `), the token goes into the real
+// Keystore-backed store under the account Session uses, server and user go to core-session.ini, and the file is deleted.
+void seedDevToken(ITokenStore *store, const QString &dir)
+{
+    const QString path = QDir(dir).filePath(QStringLiteral("dev-seed.json"));
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QFile::remove(path);
+    const QString server = o.value("server").toString(), user = o.value("user").toString(), token = o.value("token").toString();
+    if (server.isEmpty() || user.isEmpty() || token.isEmpty()) { logi(QStringLiteral("dev seed: incomplete, ignored")); return; }
+    QSettings ss(QDir(dir).filePath(QStringLiteral("core-session.ini")), QSettings::IniFormat);
+    ss.setValue("server/url", server);
+    ss.setValue("server/username", user);
+    ss.sync();
+    store->write(user + QLatin1Char('@') + server, token, [](const QString &err) {
+        logi(err.isEmpty() ? QStringLiteral("dev seed: token stored") : QStringLiteral("dev seed: store failed"));
+    });
+}
+#endif
+
 #ifdef Q_OS_ANDROID
 int startCore(const QString &dataDir)
 {
     CoreParts p;
     p.output = createMedia3AudioOutput(QCoreApplication::instance());
     p.tokenStore = createAndroidTokenStore(QCoreApplication::instance());
+#ifdef ABP_DEV_TOKEN
+    seedDevToken(p.tokenStore, dataDir.isEmpty() ? defaultDataDir() : dataDir);
+#endif
     p.mediaSession = createAndroidMediaSession(QCoreApplication::instance());
     return startCoreWith(dataDir, p);
 }
@@ -156,6 +190,65 @@ static void notifyJava(bool ok, const QString &msg)
     env.checkAndClearExceptions();
 }
 
+#if defined(Q_OS_ANDROID) && defined(ABP_DEV_TOKEN)
+// DEBUG BUILDS ONLY: a command file for on-device tests when the phone screen is locked. The core polls <dataDir>/dev-cmd.txt once
+// a second (one command per file, deleted when read) and answers in logcat, tag ORIELDEV. Commands:
+//   status | books <maxMinutes> | play <bookId> | pause | resume | seek <sec> | rate <x> | sleep <min> | sleepch | cancelsleep
+//   | next | prev | stop | exit
+void installDevCommands(QCoreApplication &app)
+{
+    auto L = [](const QString &s) { __android_log_print(ANDROID_LOG_INFO, "ORIELDEV", "%s", qPrintable(s)); };
+    auto *poll = new QTimer(&app);
+    QObject::connect(poll, &QTimer::timeout, &app, [L] {
+        QFile f(QDir(defaultDataDir()).filePath(QStringLiteral("dev-cmd.txt")));
+        if (!f.exists() || !f.open(QIODevice::ReadOnly)) return;
+        const QStringList a = QString::fromUtf8(f.readAll()).trimmed().split(' ');
+        f.close();
+        f.remove();
+        OrielCore *c = core();
+        if (!c) return;
+        PlayerController *p = c->player();
+        const QString cmd = a.value(0), arg = a.value(1);
+        if (cmd == "status") {
+            L(QString("status pos=%1 dur=%2 playing=%3 buffering=%4 hasBook=%5 book=%6 chapter=%7/%8 rate=%9 sleep=%10 loggedIn=%11 books=%12 err=%13")
+                  .arg(p->positionSec(), 0, 'f', 1).arg(p->durationSec(), 0, 'f', 0).arg(p->playing()).arg(p->buffering()).arg(p->hasBook())
+                  .arg(p->bookId()).arg(p->chapterIndex() + 1).arg(p->chapterCount()).arg(p->rate()).arg(p->sleepRemainingSec())
+                  .arg(c->session()->loggedIn()).arg(c->library()->totalCount()).arg(p->error()));
+        } else if (cmd == "books") {
+            LibraryModel *m = c->library();
+            const double maxSec = arg.toDouble() * 60;
+            int n = 0;
+            for (int i = 0; i < m->rowCount() && n < 15; ++i) {
+                const QModelIndex ix = m->index(i, 0);
+                const double d = m->data(ix, LibraryModel::DurationSecRole).toDouble();
+                if (d <= 0 || d > maxSec || !m->data(ix, LibraryModel::HasAudioRole).toBool()) continue;
+                ++n;
+                L(QString("book %1 | %2 | %3 min | progress %4").arg(m->data(ix, LibraryModel::BookIdRole).toString(),
+                      m->data(ix, LibraryModel::TitleRole).toString()).arg(d / 60, 0, 'f', 1).arg(m->data(ix, LibraryModel::ProgressRole).toDouble(), 0, 'f', 3));
+            }
+        } else if (cmd == "play") { loadBook(arg, true); L("play " + arg);
+        } else if (cmd == "pause") { p->pause();
+        } else if (cmd == "resume") { p->play();
+        } else if (cmd == "seek") { p->seek(arg.toDouble());
+        } else if (cmd == "rate") { p->setRate(arg.toDouble());
+        } else if (cmd == "sleep") { p->startSleep(arg.toInt());
+        } else if (cmd == "sleepch") { p->startSleepEndOfChapter();
+        } else if (cmd == "cancelsleep") { p->cancelSleep();
+        } else if (cmd == "next") { p->nextChapter();
+        } else if (cmd == "prev") { p->prevChapter();
+        } else if (cmd == "stop") { p->stop();
+        } else if (cmd == "offline") {
+            // Simulates a network that is gone for the core's own API calls: every Qt request goes to a dead proxy (Media3's
+            // stream is a different HTTP stack and keeps playing from its buffer, as it would on a short drop).
+            QNetworkProxy::setApplicationProxy(arg == "on" ? QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", 9) : QNetworkProxy(QNetworkProxy::DefaultProxy));
+            L("offline " + arg);
+        } else if (cmd == "exit") { QCoreApplication::quit();
+        } else { L("unknown command " + a.join(' ')); }
+    });
+    poll->start(1000);
+}
+#endif
+
 int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplication &)> &onStarted)
 {
     QElapsedTimer boot;
@@ -169,13 +262,44 @@ int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplicat
         return rc;
     }
     if (onStarted) onStarted(app);
+#ifdef ABP_DEV_TOKEN
+    installDevCommands(app);
+#endif
     // Ready means: constructed and the event loop is running.
     QTimer::singleShot(0, &app, [&boot] {
         logi(QStringLiteral("core ready, %1 ms since main()").arg(boot.elapsed()));
         notifyJava(true, QString());
     });
+    // After a core restart (the system killed the process, a reboot) park the last book once the session is back, so the media
+    // session, the notification and a media button "play" have something to act on. Never plays by itself.
+    {
+        auto parked = std::make_shared<bool>(false);
+        QObject::connect(core()->session(), &Session::changed, &app, [parked] {
+            OrielCore *c = core();
+            if (*parked || !c || !c->session()->loggedIn()) return;
+            *parked = true;
+            if (!c->player()->hasBook() && c->player()->bookId().isEmpty() && loadLastPlayed())
+                logi(QStringLiteral("parked the last played book after start"));
+        });
+    }
+    // The IPC server for the UI process. The core is the single writer; the UI is a client that may come and go.
+    abp::remote::CoreServer server(core());
+    if (!server.listen(coreSocketPath())) {
+        logi(QStringLiteral("core socket: cannot listen on %1: %2").arg(coreSocketPath(), server.errorString()));
+    } else {
+        logi(QStringLiteral("core socket listening on %1").arg(server.serverName()));
+        // A visible UI gets 4 Hz position from the Media3 side too (1 s otherwise); the vote is the server's aggregate of its clients.
+        QObject::connect(&server, &abp::remote::CoreServer::visibilityChanged, &app, [](bool v) {
+            setUiClientVisible(v);
+            logi(QStringLiteral("ui visible: %1").arg(v));
+        });
+        QObject::connect(&server, &abp::remote::CoreServer::clientConnected, &app, [&server] { logi(QStringLiteral("ui client connected (%1)").arg(server.clientCount())); });
+        QObject::connect(&server, &abp::remote::CoreServer::clientDisconnected, &app, [&server] { logi(QStringLiteral("ui client gone (%1)").arg(server.clientCount())); });
+    }
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [] { stopCore(); });
-    return app.exec();
+    const int exitCode = app.exec();
+    server.close();
+    return exitCode;
 }
 #endif
 

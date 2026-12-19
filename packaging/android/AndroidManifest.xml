@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!-- SPDX-License-Identifier: MIT
-     Oriel for Android. Qt fills the -- %%...%% -- placeholders at build time. Process layout (A0, option Q):
+     Oriel for Android. Qt fills the %%INSERT_...%% placeholders at build time. Process layout (A0, option Q):
      the Activity (Qt UI) runs in the main process; the Media3 service and the headless Qt core run together
      in ":core" (docs/mobile/a0-results.md, answers 1 and 7). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"

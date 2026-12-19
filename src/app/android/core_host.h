@@ -39,6 +39,11 @@ CoreOptions serviceCoreOptions(const QString &dataDir, const CoreParts &parts, Q
 // The app-private directory for the core's state: Context.getFilesDir() on a device.
 QString defaultDataDir();
 
+// The IPC socket of the core: <defaultDataDir()>/core.sock. App-private (filesDir is mode 0700 for the app's uid), reachable from
+// both processes of the app (same uid, same path), well below the 108 byte sun_path limit. The core process listens on it
+// (runServiceMain), the UI process connects to it (main.cpp).
+QString coreSocketPath();
+
 // Creates the one OrielCore (and its LastPlayedTracker) on the current QCoreApplication, restores the session from the
 // token store and starts it. Must be called on the application's main thread, once. `dataDir` empty: defaultDataDir().
 // Returns 0 on success, or a non-zero error code (2: no QCoreApplication, 3: already started, 4: data dir not writable).

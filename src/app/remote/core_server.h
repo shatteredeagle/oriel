@@ -79,6 +79,7 @@ private:
     void onMessage(Peer *p, const QJsonObject &m);
     void onHello(Peer *p, const QJsonObject &m);
     void onCall(Peer *p, const QJsonObject &m);
+    void playWhenLoaded(const QString &bookId);
     void drop(Peer *p);
     void send(Peer *p, const QJsonObject &m);
     void flush();

@@ -59,6 +59,8 @@ public class PlaybackService extends MediaLibraryService {
         // manager ignores sessions that are not registered: that is why the A0 spike saw no promotion without a
         // controller. Register it now.
         addSession(session);
+        // Any start path (media button, Android Auto, the UI) needs the C++ core behind the session: boot it if it is not up.
+        org.oriel.core.CoreHost.ensureStarted(this);
         Log.i(TAG, "onCreate pid=" + android.os.Process.myPid());
     }
 

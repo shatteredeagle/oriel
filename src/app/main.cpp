@@ -23,6 +23,11 @@
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
 #include "reader/reader_image_provider.h"
+#ifdef Q_OS_ANDROID
+#include "android/core_host.h"
+#include <QJniObject>
+#include <QCoreApplication>
+#endif
 
 namespace {
 
@@ -130,13 +135,33 @@ void devAutoplay(abp::AppContext &ctx, QGuiApplication &app)
 }
 #endif
 
+#ifdef Q_OS_ANDROID
+// UI process only: start (and bind) org.oriel.core.CoreService through Java, and request POST_NOTIFICATIONS on first run.
+void startCoreServiceAndAskPermissions()
+{
+    QJniObject ctx(QNativeInterface::QAndroidApplication::context());
+    if (!ctx.isValid()) { qWarning("android: no context, cannot start the core service"); return; }
+    QJniObject::callStaticMethod<void>("org/oriel/UiLauncher", "start", "(Landroid/content/Context;)V", ctx.object());
+}
+#endif
+
 // `oriel --remote`: the same UI against a core in another process (docs/mobile/ipc-protocol.md). A core is started as a
 // child (`oriel --core`) when none answers on the socket; `ABP_REMOTE_SOCKET` picks the socket name.
 int runRemoteUi(QGuiApplication &app)
 {
+#ifdef Q_OS_ANDROID
+    // Android: the core lives in the playback service's process (":core"), never here. The UI process starts and binds
+    // that service (it keeps the core's process priority up while the UI is alive), asks for the notification
+    // permission once, and connects to the core's socket in the app-private files dir.
+    const QString sock = abp::android::coreSocketPath();
+    startCoreServiceAndAskPermissions();
+    std::unique_ptr<QProcess> child;
+    if (false) {
+#else
     const QString sock = abp::remote::socketNameFromEnv();
     std::unique_ptr<QProcess> child;
     {
+#endif
         QLocalSocket probe;
         probe.connectToServer(sock);
         if (!probe.waitForConnected(300)) {
@@ -176,6 +201,11 @@ int runRemoteUi(QGuiApplication &app)
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_ANDROID
+    // The ":core" process (CoreService, started with "-service"): headless core + IPC server, no GUI at all.
+    for (int i = 1; i < argc; ++i)
+        if (QByteArray(argv[i]) == "-service") return abp::android::runServiceMain(argc, argv);
+#endif
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--core") return abp::remote::runCoreProcess(argc, argv);
     QGuiApplication app(argc, argv);
@@ -210,8 +240,12 @@ int main(int argc, char *argv[])
 
     qRegisterMetaType<abp::PlaybackSession>();
 
+#ifdef Q_OS_ANDROID
+    return runRemoteUi(app);   // the Android UI is always a client of the core service, never a core of its own
+#else
     for (const QString &a : app.arguments())
         if (a == QLatin1String("--remote")) return runRemoteUi(app);
+#endif
 
     abp::AppOptions opts;
 #ifdef ABP_DEV_TOKEN

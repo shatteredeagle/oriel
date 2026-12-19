@@ -9,4 +9,7 @@ add_library(oriel_core_host STATIC
 set_target_properties(oriel_core_host PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(oriel_core_host PUBLIC cxx_std_17)
 target_include_directories(oriel_core_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../.. )
-target_link_libraries(oriel_core_host PUBLIC oriel_core Qt6::Core)
+target_link_libraries(oriel_core_host PUBLIC oriel_core oriel_remote Qt6::Core)
+if(ABP_DEV_TOKEN)
+    target_compile_definitions(oriel_core_host PRIVATE ABP_DEV_TOKEN=1)   # debug-only token seeding (core_host.cpp)
+endif()

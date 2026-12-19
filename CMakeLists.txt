@@ -11,6 +11,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Release scripts pass the tag's version here; otherwise the project version is used.
 set(ABP_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string shown in the app")
 
+# Development only: lets ABP_DEV_SERVER + ABP_DEV_TOKEN_FILE sign in without the keychain (desktop), and on Android lets
+# <filesDir>/dev-seed.json seed the Keystore store (core_host.cpp). Off by default, so no release build contains it.
+option(ABP_DEV_TOKEN "Enable the ABP_DEV_TOKEN_FILE sign-in override (development builds only)" OFF)
 option(ABP_BUILD_TESTS "Build the QtTest suites and register them with ctest" ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia)
@@ -76,10 +79,12 @@ target_link_libraries(oriel PRIVATE
     Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
 
 target_link_libraries(oriel PRIVATE abp_app abp_remote_app oriel_remote abp_api abp_audio abp_downloads abp_reader)
+if(ANDROID)
+    target_link_libraries(oriel PRIVATE oriel_core_host)   # runServiceMain for the ":core" process (main() dispatches on "-service")
+endif()
 
 # Development only: lets ABP_DEV_SERVER + ABP_DEV_TOKEN_FILE sign in without the keychain. Off by default,
 # so no release build contains it.
-option(ABP_DEV_TOKEN "Enable the ABP_DEV_TOKEN_FILE sign-in override (development builds only)" OFF)
 if(ABP_DEV_TOKEN)
     target_compile_definitions(oriel PRIVATE ABP_DEV_TOKEN=1)
 endif()

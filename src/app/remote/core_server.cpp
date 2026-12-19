@@ -292,7 +292,25 @@ void CoreServer::onCall(Peer *p, const QJsonObject &m)
         else ok = invokeByName(mir->obj, name, m["a"].toArray(), &err);
     }
     if (!ok) ++m_rejected;
+    if (ok && !isSet && on == QLatin1String("player") && name == QLatin1String("loadBook")) playWhenLoaded(m["a"].toArray().at(0).toString());
     if (m.contains("id")) send(p, {{"t", "result"}, {"id", m["id"]}, {"ok", ok}, {"error", ok ? QString() : err}});
+}
+
+// A UI "listen to this book" is an explicit user action: play as soon as the book has loaded, even when the core itself is
+// configured to park books after a load (the Android service core never autoplays on its own; abp::android::loadBook does the
+// same for the service's own callers). One shot; a failed load never fires it.
+void CoreServer::playWhenLoaded(const QString &bookId)
+{
+    PlayerController *pl = m_core->player();
+    if (bookId.isEmpty() || !pl) return;
+    auto *ctx = new QObject(pl);
+    connect(pl, &PlayerController::hasBookChanged, ctx, [pl, ctx, bookId] {
+        if (!pl->hasBook() || pl->bookId() != bookId) return;
+        ctx->deleteLater();
+        pl->play();
+    });
+    connect(pl, &PlayerController::errorChanged, ctx, [pl, ctx] { if (!pl->error().isEmpty()) ctx->deleteLater(); });
+    QTimer::singleShot(60000, ctx, [ctx] { ctx->deleteLater(); });
 }
 
 void CoreServer::scheduleFlush()
