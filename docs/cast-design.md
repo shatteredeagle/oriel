@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Oriel: Chromecast support, design
 
+See also `docs/speaker-casting-design.md`: extends this design to Sonos, UPnP/DLNA speakers and (not recommended) AirPlay through a shared `RendererProtocol` layer; its section 3.7 lists the changes to this document.
+
 Status: design only, written 2026-12-18. No app code was written or built. It extends `docs/mobile/android-design.md` (sections 5, 7, 15, 16) and `docs/mobile/ipc-protocol.md`. Effort is in focused-agent-days (one agent, one full day, no waiting on hardware), judged, not measured. Not legal advice.
 
 How to read this: every claim about Google's docs or the Audiobookshelf (ABS) server is marked **verified** (read on 2026-12-18, source named in section 8), **from memory** (I know it from community material and it must be checked in C0), or **unverified**. The Google doc pages I fetched show no publication date; "fetched 2026-12-18" is the only date I can give.
