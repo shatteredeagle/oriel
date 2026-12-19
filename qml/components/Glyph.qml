@@ -49,7 +49,10 @@ Item {
         "arrow-left": { d: "M19 12 H5 M11 6 L5 12 L11 18" },
         "chevron-right": { d: "M9 6 L15 12 L9 18" },
         "wifi":     { d: "M2.5 9 A14 14 0 0 1 21.5 9 M5.5 12.5 A9.5 9.5 0 0 1 18.5 12.5 M8.7 16 A5 5 0 0 1 15.3 16 M12 19.5 H12.1" },
-        "retry":    { d: "M19.5 12 A7.5 7.5 0 1 1 17.3 6.7 M19.5 3.5 V8 H15" }
+        "retry":    { d: "M19.5 12 A7.5 7.5 0 1 1 17.3 6.7 M19.5 3.5 V8 H15" },
+        "more":     { d: "M12 5.5 H12.1 M12 12 H12.1 M12 18.5 H12.1" },
+        "prevch":   { d: "M5 5 H7.5 V19 H5 Z M19 5.5 V18.5 L9 12 Z", fill: true },
+        "nextch":   { d: "M16.5 5 H19 V19 H16.5 Z M5 5.5 V18.5 L15 12 Z", fill: true }
     })
     readonly property var def: defs[name] || { d: "" }
     readonly property bool skip: name === "back" || name === "fwd"

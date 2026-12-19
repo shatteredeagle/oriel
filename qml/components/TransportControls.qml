@@ -4,40 +4,65 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Skip back 30 / play-pause / skip forward 30.
+// Phone: `touch` (48 dp targets, pressed feedback, no tooltips), `chapterButtons` adds
+// previous / next chapter at both ends, `playSize` sets the play button (72 on Now Playing).
 RowLayout {
     id: root
     property QtObject player
     property int skipBack: 30
     property int skipForward: 30
-    spacing: 4
+    property bool touch: Theme.isMobile === true
+    property bool chapterButtons: false
+    property real playSize: touch ? 56 : 42
+    spacing: touch ? 8 : 4
 
     GlyphButton {
-        glyph: "back"; glyphSize: 24; badge: String(root.skipBack)
-        tip: qsTr("Skip back %1 seconds (J)").arg(root.skipBack)
+        visible: root.chapterButtons
+        touch: root.touch
+        glyph: "prevch"; glyphSize: 22
+        tip: qsTr("Previous chapter")
+        enabled: root.player && root.player.hasBook
+        onClicked: root.player.prevChapter()
+    }
+    GlyphButton {
+        touch: root.touch
+        glyph: "back"; glyphSize: root.touch ? 30 : 24; badge: String(root.skipBack)
+        tip: root.touch ? qsTr("Skip back %1 seconds").arg(root.skipBack) : qsTr("Skip back %1 seconds (J)").arg(root.skipBack)
         onClicked: root.player.skip(-root.skipBack)
     }
     RoundButton {
         id: play
-        implicitWidth: 42; implicitHeight: 42
-        hoverEnabled: true
+        objectName: "play"
+        implicitWidth: root.playSize; implicitHeight: root.playSize
+        hoverEnabled: !root.touch
         focusPolicy: Qt.StrongFocus
         enabled: root.player && root.player.hasBook
         Accessible.name: root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
-        ToolTip.visible: hovered
+        ToolTip.visible: hovered && !root.touch
         ToolTip.delay: 600
         ToolTip.text: Accessible.name + qsTr(" (Space)")
         onClicked: root.player.togglePlay()
         contentItem: Glyph {
             name: root.player && root.player.playing ? "pause" : "play"
             color: play.palette.buttonText
-            implicitWidth: 22; implicitHeight: 22
+            implicitWidth: root.touch ? root.playSize * 0.45 : 22
+            implicitHeight: implicitWidth
             // optical centring: a triangle looks left-heavy without a nudge
             anchors.horizontalCenterOffset: root.player && root.player.playing ? 0 : 1
         }
     }
     GlyphButton {
-        glyph: "fwd"; glyphSize: 24; badge: String(root.skipForward)
-        tip: qsTr("Skip forward %1 seconds (K)").arg(root.skipForward)
+        touch: root.touch
+        glyph: "fwd"; glyphSize: root.touch ? 30 : 24; badge: String(root.skipForward)
+        tip: root.touch ? qsTr("Skip forward %1 seconds").arg(root.skipForward) : qsTr("Skip forward %1 seconds (K)").arg(root.skipForward)
         onClicked: root.player.skip(root.skipForward)
+    }
+    GlyphButton {
+        visible: root.chapterButtons
+        touch: root.touch
+        glyph: "nextch"; glyphSize: 22
+        tip: qsTr("Next chapter")
+        enabled: root.player && root.player.hasBook
+        onClicked: root.player.nextChapter()
     }
 }

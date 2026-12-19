@@ -6,6 +6,6 @@ scratch="$(mktemp -d)"; trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Fusion QT_FORCE_STDERR_LOGGING=1
 python3 "$here/a11y_lint.py"
 # one qmltestrunner run per file (it only takes the last -input)
-for t in tst_ui tst_mobile_m1; do
+for t in tst_ui tst_mobile_m1 tst_mobile_nowplaying; do
   nice -n 19 ionice -c3 /usr/lib/qt6/bin/qmltestrunner -input "$here/$t.qml" -import "$here/../../qml" "$@"
 done
