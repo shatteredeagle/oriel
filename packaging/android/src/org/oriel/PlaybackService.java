@@ -58,7 +58,7 @@ public class PlaybackService extends MediaLibraryService {
             .setNotificationId(NOTIFICATION_ID).setChannelId(CHANNEL_ID).setChannelName(res("string", "oriel_playback_channel")).build();
         provider.setSmallIcon(res("drawable", "ic_oriel_notification"));
         setMediaNotificationProvider(provider);
-        MediaLibrarySession.Builder sb = new MediaLibrarySession.Builder(this, book, new AutoSessionCallback(new LibraryCallback(), actions));
+        MediaLibrarySession.Builder sb = new MediaLibrarySession.Builder(this, book, new AutoSessionCallback(new LibraryCallback(this), actions));
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launch != null)
             sb.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));

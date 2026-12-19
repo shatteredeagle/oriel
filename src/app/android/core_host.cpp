@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core_host.h"
+#include "auto_bridge.h"
 #include "audio/audiooutput.h"
 #include "audio/platform/mediasession.h"
 #include "remote/core_server.h"
@@ -131,7 +132,9 @@ int startCore(const QString &dataDir)
     seedDevToken(p.tokenStore, dataDir.isEmpty() ? defaultDataDir() : dataDir);
 #endif
     p.mediaSession = createAndroidMediaSession(QCoreApplication::instance());
-    return startCoreWith(dataDir, p);
+    const int rc = startCoreWith(dataDir, p);
+    if (rc == 0) registerAutoBridge();   // org.oriel.auto.CoreBridge natives (search, load book) for the car browse side
+    return rc;
 }
 #else
 int startCore(const QString &) { return 1; }   // Android only; desktop code uses startCoreWith
@@ -150,6 +153,12 @@ bool loadBook(const QString &bookId, bool thenPlay)
 {
     if (!g_host || bookId.isEmpty()) return false;
     PlayerController *p = g_host->core->player();
+    // The same book is already loaded (a car or the Assistant asks for what was just stopped or parked): loading it again
+    // emits no hasBookChanged, so the one-shot below would never fire. Play it where it stands.
+    if (p->hasBook() && p->bookId() == bookId) {
+        if (thenPlay) p->play();
+        return true;
+    }
     if (thenPlay) {
         // One shot: play when this book has loaded (a failed load simply never fires).
         auto *ctx = new QObject(p);

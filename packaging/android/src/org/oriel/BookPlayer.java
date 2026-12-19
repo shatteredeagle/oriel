@@ -99,7 +99,8 @@ final class BookPlayer extends SimpleBasePlayer {
             .setSeekBackIncrementMs(SKIP_MS)
             .setSeekForwardIncrementMs(SKIP_MS);
         if (!m.hasBook() || m.status == SessionModel.STOPPED) {
-            // Nothing to play. Keep the last metadata out of the notification.
+            // Nothing to play. Keep the last metadata out of the notification. The playlist stays empty on purpose: Media3 asks
+            // LibraryCallback.onPlaybackResumption only for a play request on an empty playlist (media button, car resume).
             return b.setPlaybackState(Player.STATE_IDLE).build();
         }
         double abs = m.positionSec();
