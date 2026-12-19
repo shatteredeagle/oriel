@@ -23,8 +23,6 @@ Rectangle {
     readonly property string ebookDlState: { var r = downloads ? downloads.revision : 0; return ebookDlKey && downloads ? downloads.stateOf(ebookDlKey) : "" }
     readonly property string dlState: { var r = downloads ? downloads.revision : 0; return downloads && player.bookId ? downloads.stateOf(player.bookId) : "" }
     readonly property bool compact: width < 820
-    readonly property bool hasBookmarks: player.bookmarks !== undefined && player.addBookmark !== undefined
-                                         && player.removeBookmark !== undefined
     color: Theme.base
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Now Playing")
@@ -136,184 +134,12 @@ Rectangle {
 
     Component {
         id: chapterList
-        ListView {
-            id: cl
-            clip: true
-            model: root.player.chapters
-            currentIndex: root.player.chapterIndex
-            keyNavigationEnabled: true
-            activeFocusOnTab: true
-            ScrollBar.vertical: ScrollBar {}
-            Accessible.role: Accessible.List
-            Accessible.name: qsTr("Chapters")
-            function center() { positionViewAtIndex(Math.max(0, currentIndex), ListView.Center) }
-            Component.onCompleted: Qt.callLater(center)
-            onHeightChanged: if (!moving && !dragging) Qt.callLater(center)
-            onVisibleChanged: if (visible) Qt.callLater(center)
-            Connections {
-                target: root.player
-                function onChapterIndexChanged() {
-                    if (!cl.moving && !cl.dragging) cl.positionViewAtIndex(cl.currentIndex, ListView.Contain)
-                }
-            }
-            Keys.onReturnPressed: root.player.seekToChapter(currentIndex)
-            delegate: ItemDelegate {
-                id: ch
-                required property int index
-                required property string title
-                required property double startSec
-                required property double endSec
-                readonly property bool isCurrent: index === root.player.chapterIndex
-                readonly property bool played: index < root.player.chapterIndex
-                width: cl.width
-                height: 34
-                leftPadding: 12; rightPadding: 12
-                topPadding: 0; bottomPadding: 0
-                Accessible.name: qsTr("Chapter %1, %2, %3").arg(index + 1).arg(title).arg(Fmt.duration(endSec - startSec))
-                Accessible.selected: isCurrent
-                onClicked: root.player.seekToChapter(index)
-                background: Rectangle {
-                    radius: 5
-                    color: ch.isCurrent ? Theme.highlight : (ch.hovered ? Theme.hover : "transparent")
-                }
-                contentItem: RowLayout {
-                    spacing: 10
-                    readonly property color fg: ch.isCurrent ? Theme.highlightedText : (ch.played ? Theme.secondaryText : Theme.text)
-                    readonly property color fg2: ch.isCurrent ? Qt.alpha(Theme.highlightedText, 0.85) : Theme.secondaryText
-                    Label {
-                        Layout.preferredWidth: 28
-                        text: ch.index + 1
-                        horizontalAlignment: Text.AlignRight
-                        color: parent.fg2
-                        font.features: { "tnum": 1 }
-                    }
-                    Label { Layout.fillWidth: true; text: ch.title; elide: Text.ElideRight; color: parent.fg; font.bold: ch.isCurrent }
-                    Label {
-                        text: Fmt.duration(ch.endSec - ch.startSec)
-                        color: parent.fg2
-                        font.pointSize: Theme.smallPt
-                        font.features: { "tnum": 1 }
-                    }
-                }
-            }
-        }
+        ChapterList { player: root.player }
     }
 
     Component {
         id: bookmarkList
-        ColumnLayout {
-            spacing: 6
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 12; Layout.rightMargin: 4
-                Label {
-                    text: qsTr("Bookmarks")
-                    font.bold: true
-                    font.pointSize: Theme.smallPt
-                    color: Theme.secondaryText
-                    Layout.fillWidth: true
-                    Accessible.role: Accessible.Heading
-                }
-                Button {
-                    visible: root.hasBookmarks
-                    text: qsTr("Add Bookmark")
-                    flat: true
-                    onClicked: root.player.addBookmark()
-                    Accessible.name: qsTr("Add bookmark at current position")
-                    ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Add bookmark at %1 (Ctrl+B)").arg(Fmt.clock(root.player.positionSec))
-                }
-            }
-            ListView {
-                id: bl
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: 90
-                clip: true
-                model: root.player.bookmarks
-                keyNavigationEnabled: true
-                activeFocusOnTab: true
-                ScrollBar.vertical: ScrollBar {}
-                Accessible.role: Accessible.List
-                Accessible.name: qsTr("Bookmarks")
-                Keys.onReturnPressed: if (currentItem && !currentItem.editing) root.player.seek(currentItem.timeSec)
-                Keys.onDeletePressed: if (currentItem) root.player.removeBookmark(currentIndex)
-                Keys.onPressed: event => { if (event.key === Qt.Key_F2 && currentItem) { currentItem.startEdit(); event.accepted = true } }
-                Menu {
-                    id: bmMenu
-                    property int row: -1
-                    MenuItem { text: qsTr("Go to Bookmark"); onTriggered: root.player.seek(root.player.bookmarks.get(bmMenu.row).timeSec) }
-                    MenuItem { text: qsTr("Rename…"); onTriggered: { bl.currentIndex = bmMenu.row; bl.currentItem.startEdit() } }
-                    MenuSeparator {}
-                    MenuItem { text: qsTr("Delete"); onTriggered: root.player.removeBookmark(bmMenu.row) }
-                }
-                delegate: ItemDelegate {
-                    id: bm
-                    required property int index
-                    required property string title
-                    required property double timeSec
-                    property bool editing: false
-                    readonly property bool sel: ListView.isCurrentItem && bl.activeFocus
-                    function startEdit() { editing = true; editor.text = title; editor.forceActiveFocus(); editor.selectAll() }
-                    width: bl.width
-                    height: 34
-                    leftPadding: 12; rightPadding: 6
-                    topPadding: 0; bottomPadding: 0
-                    Accessible.name: qsTr("Bookmark %1 at %2").arg(title).arg(Fmt.clock(timeSec))
-                    Accessible.selected: ListView.isCurrentItem
-                    onClicked: { bl.currentIndex = index; bl.forceActiveFocus(); root.player.seek(timeSec) }
-                    TapHandler {
-                        acceptedButtons: Qt.RightButton
-                        onTapped: { bl.currentIndex = bm.index; bmMenu.row = bm.index; bmMenu.popup() }
-                    }
-                    background: Rectangle {
-                        radius: 5
-                        color: bm.sel ? Theme.highlight : (bm.hovered ? Theme.hover : "transparent")
-                    }
-                    contentItem: RowLayout {
-                        spacing: 10
-                        Glyph { name: "bookmark"; Layout.preferredWidth: 15; Layout.preferredHeight: 15; color: bm.sel ? Theme.highlightedText : Theme.secondaryText }
-                        Label {
-                            visible: !bm.editing
-                            Layout.fillWidth: true
-                            text: bm.title; elide: Text.ElideRight
-                            color: bm.sel ? Theme.highlightedText : Theme.text
-                        }
-                        TextField {
-                            id: editor
-                            visible: bm.editing
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 26
-                            selectByMouse: true
-                            Accessible.name: qsTr("Bookmark name")
-                            onAccepted: { root.player.renameBookmark(bm.index, text); bm.editing = false; bl.forceActiveFocus() }
-                            Keys.onEscapePressed: { bm.editing = false; bl.forceActiveFocus() }
-                            onActiveFocusChanged: if (!activeFocus && bm.editing) bm.editing = false
-                        }
-                        Label {
-                            text: Fmt.clock(bm.timeSec)
-                            color: bm.sel ? Qt.alpha(Theme.highlightedText, 0.85) : Theme.secondaryText
-                            font.pointSize: Theme.smallPt; font.features: { "tnum": 1 }
-                        }
-                        GlyphButton {
-                            visible: (bm.hovered || bm.sel) && !bm.editing
-                            glyph: "close"; glyphSize: 12
-                            implicitWidth: 26; implicitHeight: 26
-                            tip: qsTr("Delete bookmark %1").arg(bm.title)
-                            onClicked: root.player.removeBookmark(bm.index)
-                        }
-                    }
-                }
-                Label {
-                    anchors.centerIn: parent
-                    visible: bl.count === 0
-                    width: parent.width - 32
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    text: root.hasBookmarks ? qsTr("No bookmarks yet. Press Ctrl+B to mark this spot.") : qsTr("Bookmarks are not available yet.")
-                    color: Theme.secondaryText
-                }
-            }
-        }
+        BookmarkList { player: root.player }
     }
 
     // ---- wide ---------------------------------------------------------

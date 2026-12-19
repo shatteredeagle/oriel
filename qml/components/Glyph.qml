@@ -41,7 +41,10 @@ Item {
         "ebook":    { d: "M3 6.5 Q7.5 5 12 7 Q16.5 5 21 6.5 V18.5 Q16.5 17 12 19 Q7.5 17 3 18.5 Z M12 7 V19" },
         "headphones": { d: "M4 15.5 V12 A8 8 0 0 1 20 12 V15.5 M4 14 H7.5 V19.5 H4 Z M16.5 14 H20 V19.5 H16.5 Z" },
         "readalong": { d: "M2.5 6.6 Q5.2 5.6 8 7 V18.6 Q5.2 17.4 2.5 18.4 Z M8 7 Q10.8 5.6 13.5 6.6 V18.4 Q10.8 17.4 8 18.6 M16.6 9.8 A3.5 3.5 0 0 1 16.6 15 M19.4 7.5 A7 7 0 0 1 19.4 17.3" },
-        "up":       { d: "M6 14.5 L12 8.5 L18 14.5" }
+        "up":       { d: "M6 14.5 L12 8.5 L18 14.5" },
+        "more":     { d: "M12 5.5 H12.1 M12 12 H12.1 M12 18.5 H12.1" },
+        "prevch":   { d: "M5 5 H7.5 V19 H5 Z M19 5.5 V18.5 L9 12 Z", fill: true },
+        "nextch":   { d: "M16.5 5 H19 V19 H16.5 Z M5 5.5 V18.5 L15 12 Z", fill: true }
     })
     readonly property var def: defs[name] || { d: "" }
     readonly property bool skip: name === "back" || name === "fwd"
