@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+
+// The phone and tablet shell (android-design.md section 3). Same five data properties as AppWindow, so the data seam in
+// docs/design.md holds: library (LibraryModel), player, session, downloads, reader (null when absent).
+//
+// SHARED CONTRACT for the other A4 pages (M2 library/title page, M3 now playing and sheets):
+//   win.openBook(bookId)            push mobile/BookPage on the current tab's StackView
+//   win.openNowPlaying()            the full-screen Now Playing sheet (mobile/NowPlayingSheet)
+//   win.openSheet(component, props) instantiate `component` (its root is a BottomSheet) in the sheet host and open it;
+//                                   back and the scrim close it; returns the instance
+//   win.showSnackbar(text, actionText, actionCallback)
+//   win.openGroup(kind, name)       kind "series" | "author": push mobile/LibraryPage filtered to that group
+//   win.playBook(bookId)            start (or resume) playback at once, nothing is opened
+// Pages are plain Items with `required property` library, player, session, downloads, reader, win (this window).
+// A page may define scrollToTop() and focusSearch(): the shell calls them when the active tab is tapped again.
+ApplicationWindow {
+    id: win
+    property QtObject library
+    property QtObject player
+    property QtObject session
+    property QtObject downloads
+    property QtObject reader
+    readonly property alias prefs: prefsObj
+    readonly property alias snackbar: snack
+    readonly property alias sheetHost: sheets
+    readonly property alias tabBar: bottomTabs
+    readonly property alias navRail: rail
+
+    // "system" | "light" | "dark": the render harness and tests force one; the phone follows the system
+    property string colorScheme: "system"
+    // null, or { top, bottom, left, right } in dp: tests and renders without a real status bar
+    property var insetsOverride: null
+    // Android's font scale (Qt.application.font ignores it, A0): C++ can set Theme.fontScale itself; this is for renders and tests
+    property real fontScale: 1.0
+
+    readonly property bool loggedIn: session ? session.loggedIn : false
+    readonly property string sizeClass: Theme.sizeClass
+    readonly property bool railMode: Theme.sizeClass !== "compact"
+
+    // navigation state
+    readonly property var tabs: [
+        { key: "home", text: qsTr("Home"), glyph: "home" },
+        { key: "library", text: qsTr("Library"), glyph: "shelf" },
+        { key: "downloads", text: qsTr("Downloads"), glyph: "download", badge: downloadsBadge },
+        { key: "settings", text: qsTr("Settings"), glyph: "sliders" }
+    ]
+    property int tabIndex: 0
+    readonly property string currentTab: tabs[tabIndex].key
+    readonly property StackView currentStack: [stackHome, stackLibrary, stackDownloads, stackSettings][tabIndex]
+    readonly property int stackDepth: currentStack ? currentStack.depth : 0
+    readonly property string downloadsBadge: downloads && downloads.activeCount > 0 ? String(downloads.activeCount) : ""
+    readonly property bool nowPlayingOpen: nowPlayingSheet !== null && nowPlayingSheet.shown
+    property var nowPlayingSheet: null
+
+    width: 360
+    height: 800
+    visible: true
+    color: Theme.window
+    title: qsTr("Oriel")
+    font.pointSize: Theme.basePt
+
+    Prefs { id: prefsObj }
+    readonly property var pageProps: ({ library: library, player: player, session: session, downloads: downloads, reader: reader, win: win })
+
+    // ---------------------------------------------------------------- theme bindings (desktop never runs these)
+    Binding { target: Theme; property: "isMobile"; value: true }
+    Binding { target: Theme; property: "fontScale"; value: win.fontScale; when: win.fontScale !== 1.0 }
+    Binding { target: Theme; property: "windowWidth"; value: win.width }
+    Binding { target: Theme; property: "schemeOverride"; value: win.colorScheme }
+    Binding { target: Theme; property: "safeTop"; value: win.insetsOverride ? win.insetsOverride.top : shell.SafeArea.margins.top }
+    Binding { target: Theme; property: "safeBottom"; value: win.insetsOverride ? win.insetsOverride.bottom : shell.SafeArea.margins.bottom }
+    Binding { target: Theme; property: "safeLeft"; value: win.insetsOverride ? win.insetsOverride.left : shell.SafeArea.margins.left }
+    Binding { target: Theme; property: "safeRight"; value: win.insetsOverride ? win.insetsOverride.right : shell.SafeArea.margins.right }
+
+    // Quick Controls take their colours from the window palette: hand them the tokens
+    palette.window: Theme.window
+    palette.windowText: Theme.text
+    palette.base: Theme.base
+    palette.alternateBase: Theme.alternateBase
+    palette.text: Theme.text
+    palette.button: Theme.schemeDark ? "#34363b" : "#e6e6ea"
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.highlight
+    palette.highlightedText: Theme.highlightedText
+    palette.placeholderText: Theme.secondaryText
+    palette.toolTipBase: Theme.surface
+    palette.toolTipText: Theme.text
+    palette.mid: Theme.separator
+    palette.dark: Theme.separator
+    palette.light: Theme.surface
+
+    // ---------------------------------------------------------------- actions (the contract)
+    function openBook(bookId) {
+        currentStack.push(bookPageC, Object.assign({ bookId: bookId }, pageProps))
+    }
+    function openGroup(kind, name) {
+        currentStack.push(libraryPageC, Object.assign({ filterKind: kind, filterValue: name }, pageProps))
+    }
+    function openNowPlaying() {
+        if (nowPlayingOpen || !player || !player.hasBook) return
+        nowPlayingSheet = openSheet(nowPlayingC, pageProps)
+    }
+    function openSheet(component, props) {
+        var s = component.createObject(sheets, props || {})
+        if (!s) { console.warn("openSheet: cannot create", component.errorString()); return null }
+        sheets.entries.push(s)
+        s.closed.connect(function () {
+            var i = sheets.entries.indexOf(s)
+            if (i >= 0) sheets.entries.splice(i, 1)
+            if (s === win.nowPlayingSheet) win.nowPlayingSheet = null
+            s.destroy()
+        })
+        s.open()
+        return s
+    }
+    function showSnackbar(text, actionText, actionCallback) { snack.show(text, actionText, actionCallback) }
+    // Starts or resumes a book at once, like the desktop openBook(); nothing is opened.
+    function playBook(bookId) {
+        if (!player) return
+        if (player.hasBook && player.bookId === bookId) { player.play(); return }
+        player.loadBook(bookId)
+        player.setRate(prefs.defaultRate)
+        player.play()
+    }
+
+    // for tests and the render harness: every sheet and pushed page gone, Home showing
+    function resetNavigation() {
+        for (var i = sheets.entries.length - 1; i >= 0; --i) sheets.entries[i].close()
+        snack.dismiss()
+        var all = [stackHome, stackLibrary, stackDownloads, stackSettings]
+        for (var k = 0; k < all.length; ++k) if (all[k].depth > 1) all[k].pop(null, StackView.Immediate)
+        tabIndex = 0
+    }
+    function selectTab(i) {
+        if (i === tabIndex) { retap(); return }
+        tabIndex = i
+    }
+    // the active tab was tapped again: back to its root, then to the top, then (Library) the search field
+    property double lastRetap: 0
+    function retap() {
+        var st = currentStack
+        if (st.depth > 1) { st.pop(null); return }
+        var page = st.currentItem
+        var now = Date.now()
+        if (currentTab === "library" && now - lastRetap < 1500 && page && typeof page.focusSearch === "function") page.focusSearch()
+        else if (page && typeof page.scrollToTop === "function") page.scrollToTop()
+        lastRetap = now
+    }
+
+    // Back, in this order: the top sheet, then the tab's stack, then nothing (false: the system leaves the app).
+    // Sheets close before pages pop because a sheet is drawn above the page it belongs to.
+    function handleBack() {
+        for (var i = sheets.entries.length - 1; i >= 0; --i) {
+            if (sheets.entries[i].shown) { sheets.entries[i].close(); return true }
+        }
+        if (currentStack && currentStack.depth > 1) { currentStack.pop(); return true }
+        return false
+    }
+
+    // ---------------------------------------------------------------- shortcuts (tablets, Chromebooks)
+    readonly property bool live: loggedIn && player && player.hasBook
+    Shortcut { sequences: ["Space"]; enabled: win.live && !(win.activeFocusItem && win.activeFocusItem.checkable !== undefined); onActivated: win.player.togglePlay() }
+    Shortcut { sequences: ["Left"]; enabled: win.live; onActivated: win.player.skip(-win.prefs.skipBack) }
+    Shortcut { sequences: ["Right"]; enabled: win.live; onActivated: win.player.skip(win.prefs.skipForward) }
+    Shortcut { sequences: ["["]; enabled: win.live; onActivated: win.player.setRate(win.prefs.steppedRate(win.player.rate, -1)) }
+    Shortcut { sequences: ["]"]; enabled: win.live; onActivated: win.player.setRate(win.prefs.steppedRate(win.player.rate, 1)) }
+    Shortcut { sequences: ["Ctrl+N"]; enabled: win.live; onActivated: win.nowPlayingOpen ? win.handleBack() : win.openNowPlaying() }
+    Shortcut { sequences: ["Ctrl+1"]; enabled: win.loggedIn; onActivated: win.selectTab(0) }
+    Shortcut { sequences: ["Ctrl+2"]; enabled: win.loggedIn; onActivated: win.selectTab(1) }
+    Shortcut { sequences: ["Ctrl+3"]; enabled: win.loggedIn; onActivated: win.selectTab(2) }
+    Shortcut { sequences: ["Ctrl+4", "Ctrl+,"]; enabled: win.loggedIn; onActivated: win.selectTab(3) }
+    Shortcut { sequences: ["Ctrl+F"]; enabled: win.loggedIn; onActivated: { win.tabIndex = 1; var p = win.currentStack.currentItem; if (p && typeof p.focusSearch === "function") p.focusSearch() } }
+
+    // ---------------------------------------------------------------- content
+    Item {
+        id: shell
+        anchors.fill: parent
+        focus: true
+        // Android delivers the system back button as Key_Back; Escape does the same on a desktop window
+        Keys.onBackPressed: event => event.accepted = win.handleBack()
+        Keys.onEscapePressed: event => event.accepted = win.handleBack()
+
+        LoginPage {
+            anchors.fill: parent
+            visible: !win.loggedIn
+            session: win.session
+        }
+
+        Item {
+            id: app
+            anchors.fill: parent
+            visible: win.loggedIn
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 0
+                    NavRail {
+                        id: rail
+                        visible: win.railMode
+                        Layout.fillHeight: true
+                        tabs: win.tabs
+                        currentIndex: win.tabIndex
+                        onTabClicked: i => win.selectTab(i)
+                    }
+                    StackLayout {
+                        id: stackLayout
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.leftMargin: win.railMode ? 0 : Theme.safeLeft
+                        Layout.rightMargin: Theme.safeRight
+                        currentIndex: win.tabIndex
+                        TabStack { id: stackHome; root: homePageC }
+                        TabStack { id: stackLibrary; root: libraryPageC }
+                        TabStack { id: stackDownloads; root: downloadsPageC }
+                        TabStack { id: stackSettings; root: settingsPageC }
+                    }
+                }
+                MiniPlayer {
+                    id: mini
+                    Layout.fillWidth: true
+                    Layout.leftMargin: win.railMode ? 0 : 0
+                    player: win.player
+                    skipForward: win.prefs.skipForward
+                    onOpenRequested: win.openNowPlaying()
+                }
+                PhoneTabBar {
+                    id: bottomTabs
+                    visible: !win.railMode
+                    Layout.fillWidth: true
+                    tabs: win.tabs
+                    currentIndex: win.tabIndex
+                    onTabClicked: i => win.selectTab(i)
+                }
+                // on tablets the rail replaces the bar; keep the gesture-bar inset under the MiniPlayer
+                Item { visible: win.railMode; Layout.fillWidth: true; Layout.preferredHeight: Theme.safeBottom }
+            }
+
+            Snackbar {
+                id: snack
+                width: Math.min(parent.width - 2 * Theme.gutter, 560)
+                x: (parent.width - width) / 2
+                y: parent.height - (win.railMode ? Theme.safeBottom : bottomTabs.height) - (mini.visible ? mini.height : 0) - height - 8
+            }
+        }
+
+        // sheets (and Now Playing) sit above everything, tab bar included
+        Item {
+            id: sheets
+            anchors.fill: parent
+            z: 100
+            property var entries: []
+        }
+    }
+
+    // one StackView per tab; the tab's root page is pushed once. Pages are opaque, so a short slide, no cross-fade.
+    component TabStack: StackView {
+        property Component root
+        Component.onCompleted: push(root, win.pageProps, StackView.Immediate)
+        pushEnter: Transition { NumberAnimation { property: "x"; from: width * 0.25; to: 0; duration: 140; easing.type: Easing.OutCubic } NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140 } }
+        pushExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 140 } }
+        popEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140 } }
+        popExit: Transition { NumberAnimation { property: "x"; from: 0; to: width * 0.25; duration: 140; easing.type: Easing.InCubic } NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 140 } }
+    }
+
+    // ---------------------------------------------------------------- page components
+    Component { id: homePageC; HomePage {} }
+    Component { id: libraryPageC; LibraryPage {} }
+    Component { id: downloadsPageC; DownloadsPage {} }
+    Component { id: settingsPageC; SettingsPage {} }
+    Component { id: bookPageC; BookPage {} }
+    Component { id: nowPlayingC; NowPlayingSheet {} }
+}

@@ -41,7 +41,15 @@ Item {
         "ebook":    { d: "M3 6.5 Q7.5 5 12 7 Q16.5 5 21 6.5 V18.5 Q16.5 17 12 19 Q7.5 17 3 18.5 Z M12 7 V19" },
         "headphones": { d: "M4 15.5 V12 A8 8 0 0 1 20 12 V15.5 M4 14 H7.5 V19.5 H4 Z M16.5 14 H20 V19.5 H16.5 Z" },
         "readalong": { d: "M2.5 6.6 Q5.2 5.6 8 7 V18.6 Q5.2 17.4 2.5 18.4 Z M8 7 Q10.8 5.6 13.5 6.6 V18.4 Q10.8 17.4 8 18.6 M16.6 9.8 A3.5 3.5 0 0 1 16.6 15 M19.4 7.5 A7 7 0 0 1 19.4 17.3" },
-        "up":       { d: "M6 14.5 L12 8.5 L18 14.5" }
+        "up":       { d: "M6 14.5 L12 8.5 L18 14.5" },
+        // phone shell (mobile/): tabs, back, chevron, connectivity, retry
+        "home":     { d: "M4 11 L12 4 L20 11 M6 9.5 V20 H10 V14 H14 V20 H18 V9.5" },
+        "shelf":    { d: "M4.5 4 H9 V20 H4.5 Z M10.5 4 H15 V20 H10.5 Z M16.5 5.5 L20.5 4.5 L23 19 L18.8 20 Z" },
+        "sliders":  { d: "M4 7 H20 M4 17 H20 M9 4.5 V9.5 M15 14.5 V19.5" },
+        "arrow-left": { d: "M19 12 H5 M11 6 L5 12 L11 18" },
+        "chevron-right": { d: "M9 6 L15 12 L9 18" },
+        "wifi":     { d: "M2.5 9 A14 14 0 0 1 21.5 9 M5.5 12.5 A9.5 9.5 0 0 1 18.5 12.5 M8.7 16 A5 5 0 0 1 15.3 16 M12 19.5 H12.1" },
+        "retry":    { d: "M19.5 12 A7.5 7.5 0 1 1 17.3 6.7 M19.5 3.5 V8 H15" }
     })
     readonly property var def: defs[name] || { d: "" }
     readonly property bool skip: name === "back" || name === "fwd"

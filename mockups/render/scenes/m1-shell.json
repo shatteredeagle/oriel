@@ -1,0 +1,6 @@
+{ "scenes": [
+  { "name": "mobile-shell-home-%2-%1", "insets": [24, 16, 0, 0], "steps": [] },
+  { "name": "mobile-shell-library-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 1}} ] },
+  { "name": "mobile-shell-downloads-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 2}} ] },
+  { "name": "mobile-shell-settings-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}} ] }
+] }

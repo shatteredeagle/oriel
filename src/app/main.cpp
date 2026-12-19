@@ -186,6 +186,7 @@ int runRemoteUi(QGuiApplication &app)
     ctx.start();
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
 #ifdef ABP_HAVE_QML
+    engine.rootContext()->setContextProperty(QStringLiteral("oriel_ui"), qEnvironmentVariable("ORIEL_UI"));   // "mobile": phone shell in a desktop window
     engine.loadFromModule("OrielUi", "Main");
 #else
     qCritical("oriel built without qml/: nothing to show");
@@ -288,6 +289,7 @@ int main(int argc, char *argv[])
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
 #ifdef ABP_HAVE_QML
+    engine.rootContext()->setContextProperty(QStringLiteral("oriel_ui"), qEnvironmentVariable("ORIEL_UI"));   // "mobile": phone shell in a desktop window
     engine.loadFromModule("OrielUi", "Main");
 #else
     qCritical("oriel built without qml/: nothing to show");
