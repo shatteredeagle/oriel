@@ -52,6 +52,7 @@ struct CoreOptions {
     QString dataDir;                         // catalog.json, browse.json, writer lock; empty: downloadsDir when set, else the app data dir
     INetworkMonitor *networkMonitor = nullptr;   // metered-network source for the Wi-Fi-only policy; null: the platform one (createNetworkMonitor); the caller keeps ownership
     IDownloadSource *downloadSource = nullptr;   // null: AbsItemSource against the signed-in server
+    qint64 minFreeBytes = 0;                 // headroom DownloadManager keeps free on top of a book; 0: the manager's default (64 MB)
     PlayerController::Options player;
     bool mediaSession = true;                // publish to MPRIS / Now Playing / SMTC
     IPlatformMediaSession *mediaSessionImpl = nullptr;   // use this instead of createPlatformMediaSession() (Android: AndroidMediaSession); the core takes ownership

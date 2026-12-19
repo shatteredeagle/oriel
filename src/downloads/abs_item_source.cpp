@@ -59,6 +59,15 @@ DownloadPlan AbsItemSource::parseItem(const QJsonObject &item, const QUrl &base,
         plan.tracks.push_back(t);
         ++n;
     }
+    for (const QJsonValue &cv : media.value("chapters").toArray()) {
+        const QJsonObject co = cv.toObject();
+        Chapter c;
+        c.index = plan.chapters.size();
+        c.title = co.value("title").toString();
+        c.startSec = co.value("start").toDouble();
+        c.endSec = co.value("end").toDouble();
+        plan.chapters.push_back(c);
+    }
     if (plan.bookId.isEmpty() || plan.tracks.isEmpty()) {
         if (error) *error = QStringLiteral("This item has no downloadable audio files");
         return {};

@@ -8,6 +8,7 @@ add_library(abp_downloads STATIC
     download_manager.h download_manager.cpp
     download_model.h download_model.cpp
     abs_item_source.h abs_item_source.cpp
+    storage_info.h storage_info.cpp
 )
 set_target_properties(abp_downloads PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_downloads PUBLIC cxx_std_17)

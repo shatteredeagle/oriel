@@ -27,6 +27,7 @@ struct DownloadPlan {
     QString title, author, narrator;
     QUrl coverUrl;          // auth-free; may be empty
     QVector<PlanTrack> tracks;
+    QVector<Chapter> chapters;   // stored at download time so the book starts with its chapters with no server (may be empty)
 };
 
 class IDownloadSource : public QObject {
@@ -37,7 +38,11 @@ public:
     virtual void requestPlan(const QString &bookId) = 0;
     // Adds authentication (an Authorization header) to a request. Called for every transfer.
     virtual void authorize(QNetworkRequest &req) const = 0;
+    // False while the source cannot authenticate yet (the core is still restoring the sign-in after a restart): the manager
+    // starts nothing and asks for no plan until readyChanged() says otherwise, so a resumed queue never burns a 401.
+    virtual bool ready() const { return true; }
 signals:
+    void readyChanged();
     void planReady(const abp::DownloadPlan &plan);
     void planFailed(const QString &bookId, const QString &error);
 };

@@ -74,6 +74,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         m_source = m_itemSource;
     }
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
+    if (o.minFreeBytes > 0) m_dlManager->setMinFreeBytes(o.minFreeBytes);
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_downloads->setNetworkMonitor(o.networkMonitor ? o.networkMonitor : createNetworkMonitor(this));

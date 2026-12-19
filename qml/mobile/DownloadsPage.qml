@@ -29,12 +29,20 @@ Rectangle {
     readonly property alias pending: undoTimer
 
     function scrollToTop() { list.positionViewAtBeginning() }
-    function detail(st, progress, size) {
+    // The core's reason for a failed or backing-off row ("Not enough storage: ...", "Connection lost, retrying ..."); optional.
+    function errorOf(row) {
+        var m = downloads && downloads.model && downloads.model.get ? downloads.model.get(row) : null
+        return m && m.error ? String(m.error) : ""
+    }
+    function detail(st, progress, size, err) {
         switch (st) {
         case "done": return qsTr("Downloaded · %1").arg(St.sizeText(size))
         case "downloading": return qsTr("Downloading · %1% of %2").arg(Math.round(progress * 100)).arg(St.sizeText(size))
-        case "queued": return root.wifiWait ? qsTr("Waiting for Wi-Fi · %1").arg(St.sizeText(size)) : qsTr("Waiting · %1").arg(St.sizeText(size))
-        case "failed": return qsTr("Download failed")
+        case "paused": return qsTr("Paused · %1% of %2").arg(Math.round(progress * 100)).arg(St.sizeText(size))
+        case "queued":
+            if (root.wifiWait) return qsTr("Waiting for Wi-Fi · %1").arg(St.sizeText(size))
+            return err.length ? err : qsTr("Waiting · %1").arg(St.sizeText(size))
+        case "failed": return err.length ? qsTr("Download failed: %1").arg(err) : qsTr("Download failed")
         }
         return ""
     }
@@ -183,13 +191,14 @@ Rectangle {
             required property string status
             required property string itemId
             required property bool isEbook
-            readonly property bool busy: status === "downloading" || status === "queued"
+            readonly property bool busy: status === "downloading" || status === "queued" || status === "paused"
+            readonly property string err: { root.downloads.revision; return (status === "failed" || status === "queued") ? root.errorOf(index) : "" }
             width: list.width
             readonly property bool hidden: bookId === root.pendingId       // a removal waiting for Undo
             visible: !hidden
-            height: hidden ? 0 : 76
+            height: hidden ? 0 : (status === "failed" && err.length > 40 ? 96 : 76)
             leftPadding: Theme.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
-            Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author).arg(root.detail(status, progress, sizeBytes)) + (isEbook ? qsTr(", ebook") : "")
+            Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author).arg(root.detail(status, progress, sizeBytes, err)) + (isEbook ? qsTr(", ebook") : "")
             onClicked: root.win.openBook(bookId)
             swipe.onCompleted: { swipe.close(); root.removeWithUndo(bookId, title) }
             swipe.right: Rectangle {      // revealed while swiping left
@@ -218,13 +227,22 @@ Rectangle {
                         Glyph { visible: row.isEbook; Layout.preferredWidth: 14; Layout.preferredHeight: 14; name: "ebook"; stroke: 2; color: Theme.secondaryText; Accessible.name: qsTr("Ebook") }
                         Label {
                             Layout.fillWidth: true
-                            text: root.detail(row.status, row.progress, row.sizeBytes)
+                            text: root.detail(row.status, row.progress, row.sizeBytes, row.err)
+                            wrapMode: row.status === "failed" ? Text.Wrap : Text.NoWrap
+                            maximumLineCount: row.status === "failed" ? 3 : 1
                             elide: Text.ElideRight
                             color: row.status === "failed" ? Theme.error : Theme.secondaryText
                             font.pointSize: Theme.smallPt
                             Accessible.ignored: true
                         }
                     }
+                }
+                Button {
+                    visible: row.status === "paused"
+                    text: qsTr("Resume")
+                    Layout.preferredHeight: Theme.touchMin
+                    onClicked: root.downloads.resume ? root.downloads.resume(row.bookId) : root.downloads.download(row.bookId)
+                    Accessible.name: qsTr("Resume download of %1").arg(Fmt.cleanTitle(row.title))
                 }
                 Button {
                     visible: row.status === "failed"

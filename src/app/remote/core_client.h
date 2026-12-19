@@ -253,6 +253,10 @@ public:
     bool waitingForWifi() const { return flag("waitingForWifi"); }
     Q_INVOKABLE void download(const QString &bookId) { call("download", {bookId}); }
     Q_INVOKABLE void cancel(const QString &bookId) { call("cancel", {bookId}); }
+    Q_INVOKABLE void pause(const QString &bookId) { call("pause", {bookId}); }
+    Q_INVOKABLE void resume(const QString &bookId) { call("resume", {bookId}); }
+    Q_INVOKABLE void pauseAll() { call("pauseAll"); }
+    Q_INVOKABLE void retryFailed() { call("retryFailed"); }
     Q_INVOKABLE void remove(const QString &bookId) { call("remove", {bookId}); }
     Q_INVOKABLE void removeAll() { call("removeAll"); }
     Q_INVOKABLE void clearCache() { call("clearCache"); }

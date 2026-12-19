@@ -92,6 +92,7 @@ Startup and error scenarios (16.7):
 - S1 Cold start: force stop, then connect the DHU. Tree appears, no crash.
 - S2 Signed out: sign out in the phone app, connect. The car shows the "Sign in to Oriel on your phone. Only look at your phone when it is safe to do so." message, not an empty list and not a crash.
 - S3 Clear app data (`adb shell pm clear org.oriel.client`), connect: same as S2.
+- S4a (A5, adds to S4) Downloads tab follows the phone: download a book on the phone, the Downloads tab shows it within a few seconds with the head unit open (browse.json is rewritten two seconds after a download completes or is removed and the service notifies the open list); remove it on the phone, it disappears. Verified on desktop by `tst_core snapshotFollowsDownloadsCompleteAndRemove`; the Java notification (`LibraryCallback` file observer) was verified in A3, not re-run in A5.
 - S4 Aeroplane mode with a downloaded book: Downloads tab complete, Continue filtered to downloaded books, playing works, no spinner. Progress made offline uploads after reconnecting (check the server position after a few minutes with the phone locked; this is the `PendingSyncJob` path: `adb logcat -s OrielSyncJob`, `adb shell dumpsys jobscheduler | grep -A3 oriel`).
 - S5 Streamed book with the network cut mid-playback: a readable error on the car screen (network message), pressing play after the network returns works.
 

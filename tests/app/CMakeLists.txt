@@ -15,7 +15,7 @@ set_tests_properties(core_headless PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minim
 
 # Wi-Fi-only download policy, storage numbers and the downloads model roles: ctest -R '^core_downloads_policy'
 add_executable(tst_downloads_policy tst_downloads_policy.cpp)
-target_link_libraries(tst_downloads_policy PRIVATE oriel_core Qt6::Test)
+target_link_libraries(tst_downloads_policy PRIVATE oriel_core oriel_core_host Qt6::Test)
 target_include_directories(tst_downloads_policy PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
 add_test(NAME core_downloads_policy COMMAND tst_downloads_policy)
 set_tests_properties(core_downloads_policy PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)

@@ -14,13 +14,13 @@
 
 namespace abp {
 
-// Roles: bookId title author coverUrl sizeBytes progress(0..1) status("queued"|"downloading"|"done"|"failed"),
+// Roles: bookId title author coverUrl sizeBytes progress(0..1) status("queued"|"downloading"|"paused"|"done"|"failed"), error (text, failed or retrying),
 // itemId (the library item; differs from bookId for an ebook download), isEbook.
 class DownloadsListModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
 public:
-    enum Roles { BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, CoverUrlRole, SizeBytesRole, ProgressRole, StatusRole, ItemIdRole, IsEbookRole };
+    enum Roles { BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, CoverUrlRole, SizeBytesRole, ProgressRole, StatusRole, ItemIdRole, IsEbookRole, ErrorRole };
     DownloadsListModel(DownloadManager *mgr, AbsClient *client, QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : m_ids.size(); }
     QVariant data(const QModelIndex &index, int role) const override;
@@ -71,9 +71,15 @@ public:
     bool waitingForWifi() const { return m_waiting; }
     // The network monitor behind the policy; the controller does not own it. Null (the default) means unmetered.
     void setNetworkMonitor(INetworkMonitor *m);
+    INetworkMonitor *networkMonitor() const { return m_net; }
 
     Q_INVOKABLE void download(const QString &bookId);
     Q_INVOKABLE void cancel(const QString &bookId) { m_mgr->cancel(bookId); }
+    Q_INVOKABLE void pause(const QString &bookId) { m_mgr->pause(bookId); }
+    Q_INVOKABLE void resume(const QString &bookId) { m_mgr->resume(bookId); }
+    Q_INVOKABLE void pauseAll();
+    Q_INVOKABLE void cancelActive();                 // deletes every queued or downloading book (the notification's Cancel); finished books stay
+    Q_INVOKABLE void retryFailed();                  // every failed book is queued again
     Q_INVOKABLE void remove(const QString &bookId) { m_mgr->remove(bookId); }
     Q_INVOKABLE void removeAll();
     Q_INVOKABLE QString stateOf(const QString &bookId) const;   // "" when the book is not in the list

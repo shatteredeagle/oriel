@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core_host.h"
 #include "auto_bridge.h"
+#include "download_notifier.h"
 #include "audio/audiooutput.h"
 #include "audio/platform/mediasession.h"
 #include "remote/core_server.h"
@@ -12,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkProxy>
+#include <QPointer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -58,6 +60,7 @@ CoreOptions serviceCoreOptions(const QString &dataDir, const CoreParts &parts, Q
     o.browseSnapshot = true;
     o.persistCatalog = true;
     o.player.headsetMode = QStringLiteral("skip");   // headset / car next and previous skip by seconds until the settings say otherwise (design 4.7)
+    o.minFreeBytes = 500LL * 1024 * 1024;   // a phone keeps 500 MB free (design 6); a book that would eat into it fails with a clear message
     o.player.autoPlayOnLoad = false;   // nothing starts by itself: a restart or a resume parks the book, play() is explicit
     return o;
 }
@@ -134,7 +137,7 @@ int startCore(const QString &dataDir)
 #endif
     p.mediaSession = createAndroidMediaSession(QCoreApplication::instance());
     const int rc = startCoreWith(dataDir, p);
-    if (rc == 0) registerAutoBridge();   // org.oriel.auto.CoreBridge natives (search, load book) for the car browse side
+    if (rc == 0) { installDownloadNotifier(core()); registerAutoBridge(); }   // org.oriel.auto.CoreBridge natives (search, load book) for the car browse side
     return rc;
 }
 #else
@@ -204,7 +207,8 @@ static void notifyJava(bool ok, const QString &msg)
 // DEBUG BUILDS ONLY: a command file for on-device tests when the phone screen is locked. The core polls <dataDir>/dev-cmd.txt once
 // a second (one command per file, deleted when read) and answers in logcat, tag ORIELDEV. Commands:
 //   status | books <maxMinutes> | play <bookId> | pause | resume | seek <sec> | rate <x> | sleep <min> | sleepch | cancelsleep
-//   | next | prev | stop | exit
+//   | next | prev | stop | dl <id> | dlebook <itemId> | dlpause | dlresume | dlcancel <id> | dlremove <id> | dlwifi on|off
+//   | dlmetered on|off|real | dlstatus | exit
 void installDevCommands(QCoreApplication &app)
 {
     auto L = [](const QString &s) { __android_log_print(ANDROID_LOG_INFO, "ORIELDEV", "%s", qPrintable(s)); };
@@ -252,6 +256,37 @@ void installDevCommands(QCoreApplication &app)
             // stream is a different HTTP stack and keeps playing from its buffer, as it would on a short drop).
             QNetworkProxy::setApplicationProxy(arg == "on" ? QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", 9) : QNetworkProxy(QNetworkProxy::DefaultProxy));
             L("offline " + arg);
+        } else if (cmd == "dl") { c->downloads()->download(arg); L("dl " + arg);
+        } else if (cmd == "dlebook") { c->downloads()->download(c->downloads()->ebookKey(arg)); L("dlebook " + arg);
+        } else if (cmd == "dlpause") { c->downloads()->pauseAll(); L("dlpause");
+        } else if (cmd == "dlresume") { for (const QString &id : c->downloadManager()->bookIds()) c->downloads()->resume(id); L("dlresume");
+        } else if (cmd == "dlcancel") { c->downloads()->cancel(arg); L("dlcancel " + arg);
+        } else if (cmd == "dlremove") { c->downloads()->remove(arg); L("dlremove " + arg);
+        } else if (cmd == "dlwifi") { c->downloads()->setWifiOnly(arg == "on"); L("dlwifi " + arg);
+        } else if (cmd == "dlmetered") {
+            // "on"/"off" swaps in a fake monitor (the real one cannot be made metered without changing the phone's settings);
+            // "real" puts the platform monitor back and logs what it reads.
+            static QPointer<INetworkMonitor> real;
+            static UnmeteredNetworkMonitor *fake = nullptr;
+            DownloadsController *d = c->downloads();
+            if (!real) real = d->networkMonitor();
+            if (arg == "real") { d->setNetworkMonitor(real); L(QString("dlmetered real: metered=%1").arg(real ? real->metered() : -1)); }
+            else {
+                if (!fake) fake = new UnmeteredNetworkMonitor(c);
+                fake->setMetered(arg == "on");
+                d->setNetworkMonitor(fake);
+                L("dlmetered fake " + arg);
+            }
+        } else if (cmd == "dlstatus" || cmd == "dllist") {
+            DownloadsController *d = c->downloads();
+            L(QString("downloads count=%1 active=%2 total=%3 free=%4 device=%5 wifiOnly=%6 waiting=%7 realMetered=%8 held=%9")
+                  .arg(d->count()).arg(d->activeCount()).arg(d->totalBytes(), 0, 'f', 0).arg(d->freeBytes(), 0, 'f', 0).arg(d->deviceBytes(), 0, 'f', 0)
+                  .arg(d->wifiOnly()).arg(d->waitingForWifi()).arg(d->networkMonitor() ? d->networkMonitor()->metered() : -1).arg(c->downloadManager()->held()));
+            for (const QString &id : c->downloadManager()->bookIds()) {
+                const DownloadInfo i = c->downloadManager()->info(id);
+                L(QString("  dl %1 | %2 | state=%3 %4/%5 (%6) err=%7 chapters=%8").arg(id, i.title).arg(int(i.state)).arg(i.bytesDone).arg(i.bytesTotal)
+                      .arg(i.progress, 0, 'f', 3).arg(i.error).arg(c->downloadManager()->chapters(id).size()));
+            }
         } else if (cmd == "exit") { QCoreApplication::quit();
         } else { L("unknown command " + a.join(' ')); }
     });

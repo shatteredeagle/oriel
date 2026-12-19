@@ -115,7 +115,7 @@ void CoreServer::setupMirrors()
         {"login", "logout", "restore", "selectLibrary"}, {}};
     PropMirror downloads{"downloads", m_core->downloads(),
         {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB", "freeBytes", "deviceBytes", "wifiOnly", "waitingForWifi"}, {},
-        {"download", "cancel", "remove", "removeAll", "clearCache"}, {"cacheLimitMB", "wifiOnly"}};
+        {"download", "cancel", "pause", "resume", "pauseAll", "retryFailed", "remove", "removeAll", "clearCache"}, {"cacheLimitMB", "wifiOnly"}};
     PropMirror catalog{"catalog", m_core->catalog(),
         {"currentLibraryId", "currentLibraryName", "currentIndex", "loading", "error", "fromCache", "preferredLibraryId"}, {},
         {"refresh", "selectLibrary", "selectIndex", "reloadItems"}, {"preferredLibraryId"}};

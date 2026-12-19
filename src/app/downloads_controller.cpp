@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "downloads_controller.h"
-#include <QStorageInfo>
 
 namespace abp {
 
@@ -34,8 +33,8 @@ QString DownloadsListModel::statusName(DownloadInfo::State s)
     case DownloadInfo::Downloading: return QStringLiteral("downloading");
     case DownloadInfo::Done: return QStringLiteral("done");
     case DownloadInfo::Failed: return QStringLiteral("failed");
-    case DownloadInfo::Queued:
-    case DownloadInfo::Paused: break;   // the page has no paused state; it reads as waiting
+    case DownloadInfo::Paused: return QStringLiteral("paused");
+    case DownloadInfo::Queued: break;
     }
     return QStringLiteral("queued");
 }
@@ -44,7 +43,7 @@ QHash<int, QByteArray> DownloadsListModel::roleNames() const
 {
     return {{BookIdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {CoverUrlRole, "coverUrl"},
             {SizeBytesRole, "sizeBytes"}, {ProgressRole, "progress"}, {StatusRole, "status"},
-            {ItemIdRole, "itemId"}, {IsEbookRole, "isEbook"}};
+            {ItemIdRole, "itemId"}, {IsEbookRole, "isEbook"}, {ErrorRole, "error"}};
 }
 
 QVariant DownloadsListModel::data(const QModelIndex &index, int role) const
@@ -66,6 +65,7 @@ QVariant DownloadsListModel::data(const QModelIndex &index, int role) const
     case StatusRole: return statusName(i.state);
     case ItemIdRole: return ebookItemId(id);
     case IsEbookRole: return isEbookKey(id);
+    case ErrorRole: return i.error;
     }
     return {};
 }
@@ -102,9 +102,9 @@ void DownloadsController::refreshStorage() const
 {
     if (m_storageAge.isValid() && m_storageAge.elapsed() < 2000) return;
     m_storageAge.start();
-    const QStorageInfo si(m_mgr->rootDir());
-    m_free = si.isValid() ? double(si.bytesAvailable()) : 0;
-    m_device = si.isValid() ? double(si.bytesTotal()) : 0;
+    const StorageBytes sb = storageBytes(m_mgr->rootDir());
+    m_free = sb.free > 0 ? double(sb.free) : 0;
+    m_device = sb.total > 0 ? double(sb.total) : 0;
 }
 
 void DownloadsController::setWifiOnly(bool on)
@@ -120,7 +120,7 @@ void DownloadsController::setNetworkMonitor(INetworkMonitor *m)
 {
     if (m_net) m_net->disconnect(this);
     m_net = m;
-    if (m) connect(m, &INetworkMonitor::meteredChanged, this, &DownloadsController::applyPolicy);
+    if (m) connect(m, &INetworkMonitor::meteredChanged, this, [this] { applyPolicy(); m_mgr->retryNow(); });
     applyPolicy();
 }
 
@@ -168,8 +168,28 @@ void DownloadsController::setCacheLimitMB(int mb)
 void DownloadsController::download(const QString &id)
 {
     const QString st = stateOf(id);
-    if (st == QLatin1String("failed")) m_mgr->resume(id);        // retry
+    if (st == QLatin1String("failed") || st == QLatin1String("paused")) m_mgr->resume(id);        // retry / continue
     else if (st.isEmpty()) m_mgr->enqueue(id);
+}
+
+void DownloadsController::pauseAll()
+{
+    for (const QString &id : m_mgr->bookIds()) m_mgr->pause(id);
+}
+
+void DownloadsController::cancelActive()
+{
+    for (const QString &id : m_mgr->bookIds()) {
+        const auto s = m_mgr->info(id).state;
+        if (s == DownloadInfo::Queued || s == DownloadInfo::Downloading) m_mgr->cancel(id);
+    }
+}
+
+void DownloadsController::retryFailed()
+{
+    for (const QString &id : m_mgr->bookIds())
+        if (m_mgr->info(id).state == DownloadInfo::Failed) m_mgr->resume(id);
+    m_mgr->retryNow();
 }
 
 void DownloadsController::removeAll()
