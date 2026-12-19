@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Desktop test of the pure Java logic (ChapterTimeline, UrlAuth). Run: packaging/android/test/run.sh
+import org.oriel.ActionLogic;
 import org.oriel.ChapterTimeline;
 import org.oriel.UrlAuth;
 
@@ -39,6 +40,14 @@ public class OrielLogicTest {
         check(r[0].equals("file:///data/x.m4b") && r[1] == null, "file url");
         r = UrlAuth.split("http://h/p?mytoken=1&token=z");
         check(r[0].equals("http://h/p?mytoken=1") && "z".equals(r[1]), "lookalike key kept");
+
+        // car buttons (ActionLogic)
+        check(ActionLogic.nextRate(1.0) == 1.25 && ActionLogic.nextRate(1.75) == 2.0 && ActionLogic.nextRate(2.0) == 1.0, "speed cycle");
+        check(ActionLogic.nextRate(0.8) == 1.0 && ActionLogic.nextRate(1.3) == 1.5, "speed from an off-list rate");
+        check(ActionLogic.nextSleep(0, 0, 0) == 15 && ActionLogic.nextSleep(1, 900, 15) == 30 && ActionLogic.nextSleep(1, 100, 30) == 60, "sleep cycle up");
+        check(ActionLogic.nextSleep(1, 3000, 60) == -1 && ActionLogic.nextSleep(2, 0, 0) == 0, "sleep: minutes, end of chapter, off");
+        check(ActionLogic.nextSleep(1, 700, 0) == 30 && ActionLogic.nextSleep(1, 5000, 0) == -1, "sleep started elsewhere picks the next option");
+        check(ActionLogic.rateText(1.0).equals("1x") && ActionLogic.rateText(1.25).equals("1.25x") && ActionLogic.rateText(1.5).equals("1.5x"), "rate text");
 
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);

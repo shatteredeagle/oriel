@@ -28,9 +28,7 @@ final class SessionActions {
     static final String ACT_SPEED = "org.oriel.action.SPEED";
     static final String ACT_SLEEP = "org.oriel.action.SLEEP";
     static final String ACT_BOOKMARK = "org.oriel.action.BOOKMARK";
-    static final double[] RATES = {1.0, 1.25, 1.5, 1.75, 2.0};
-    static final int[] SLEEP_MINUTES = {15, 30, 60};
-    static final double SKIP_SEC = 30;
+        static final double SKIP_SEC = 30;
     static final long FLASH_MS = 3000;     // "Bookmarked": the car has no toast, so the label is the confirmation
 
     private final Context ctx;
@@ -75,10 +73,10 @@ final class SessionActions {
                 NativeBridge.command(NativeBridge.CMD_SEEK_BY, SKIP_SEC);
                 break;
             case ACT_SPEED:
-                NativeBridge.command(NativeBridge.CMD_SET_RATE, nextRate(m.rate));
+                NativeBridge.command(NativeBridge.CMD_SET_RATE, ActionLogic.nextRate(m.rate));
                 break;
             case ACT_SLEEP: {
-                int next = nextSleep(m.sleepMode, m.sleepRemainingSec, m.sleepSelectedMin);
+                int next = ActionLogic.nextSleep(m.sleepMode, m.sleepRemainingSec, m.sleepSelectedMin);
                 m.sleepSelectedMin = next > 0 ? next : 0;
                 NativeBridge.command(NativeBridge.CMD_SLEEP, next);
                 break;
@@ -93,37 +91,12 @@ final class SessionActions {
         refresh();
     }
 
-    static double nextRate(double current) {
-        for (double r : RATES) if (r > current + 0.01) return r;
-        return RATES[0];
-    }
-
-    /** The argument for CMD_SLEEP after the current state: 15, 30, 60 minutes, then end of chapter (-1), then off (0). */
-    static int nextSleep(int mode, int remainingSec, int selectedMin) {
-        if (mode == 0) return SLEEP_MINUTES[0];
-        if (mode == 2) return 0;
-        int cur = selectedMin > 0 ? selectedMin : (remainingSec + 59) / 60;
-        for (int o : SLEEP_MINUTES) if (o >= cur) return nextAfter(o);
-        return -1;
-    }
-
-    private static int nextAfter(int minutes) {
-        for (int o : SLEEP_MINUTES) if (o > minutes) return o;
-        return -1;
-    }
-
     private String str(String name, Object... args) {
         int id = ctx.getResources().getIdentifier(name, "string", ctx.getPackageName());
         return args.length == 0 ? ctx.getString(id) : ctx.getString(id, args);
     }
 
     private int drawable(String name) { return ctx.getResources().getIdentifier(name, "drawable", ctx.getPackageName()); }
-
-    static String rateText(double r) {
-        String s = String.format(Locale.ROOT, "%.2f", r);
-        s = s.replaceAll("0+$", "").replaceAll("\\.$", "");
-        return s + "x";
-    }
 
     static int speedIcon(double r) {
         if (r < 1.1) return CommandButton.ICON_PLAYBACK_SPEED_1_0;
@@ -144,7 +117,7 @@ final class SessionActions {
             new CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30).setSessionCommand(new SessionCommand(ACT_FORWARD, Bundle.EMPTY))
                 .setDisplayName(str("oriel_act_forward30")).setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
             new CommandButton.Builder(speedIcon(m.rate)).setSessionCommand(new SessionCommand(ACT_SPEED, Bundle.EMPTY))
-                .setDisplayName(str("oriel_act_speed", rateText(m.rate))).setSlots(CommandButton.SLOT_OVERFLOW).build(),
+                .setDisplayName(str("oriel_act_speed", ActionLogic.rateText(m.rate))).setSlots(CommandButton.SLOT_OVERFLOW).build(),
             new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setSessionCommand(new SessionCommand(ACT_SLEEP, Bundle.EMPTY))
                 .setCustomIconResId(drawable(m.sleepMode == 0 ? "ic_oriel_sleep_off" : "ic_oriel_sleep_on"))
                 .setDisplayName(sleepLabel).setSlots(CommandButton.SLOT_OVERFLOW).build(),
@@ -156,7 +129,7 @@ final class SessionActions {
     /** Republishes the buttons when what they show changed (speed, sleep state, the bookmark flash). */
     void refresh() {
         if (session == null) return;
-        String sig = rateText(m.rate) + "|" + m.sleepMode + "|" + ((m.sleepRemainingSec + 59) / 60) + "|" + flashing();
+        String sig = ActionLogic.rateText(m.rate) + "|" + m.sleepMode + "|" + ((m.sleepRemainingSec + 59) / 60) + "|" + flashing();
         if (sig.equals(lastSignature)) return;
         lastSignature = sig;
         session.setMediaButtonPreferences(buttons());
