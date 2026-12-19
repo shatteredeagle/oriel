@@ -68,6 +68,25 @@ ListModel {
     onEbookProgressByIdChanged: rebuild()
     Component.onCompleted: rebuild()
 
+    // Stand-in for the item-detail call (AbsClient::fetchItemDetail): description and chapters of one title.
+    // The real model answers asynchronously (null first, then the itemDetailReady signal); the mock is immediate.
+    function itemDetail(id) {
+        var i = indexOfBook(id)
+        if (i < 0) return null
+        var b = get(i), total = b.durationSec, chapters = []
+        if (total > 0) {
+            var n = Math.max(6, Math.round(total / 2700)), h = Fmt.hash(b.title), w = [], sum = 0, k
+            for (k = 0; k < n; ++k) { var x = 0.6 + ((h >> (k % 20)) + k * 7) % 9 / 10; w.push(x); sum += x }
+            var t = 0
+            for (k = 0; k < n; ++k) {
+                var len = total * w[k] / sum
+                chapters.push({ title: k === 0 ? qsTr("Opening Credits") : k === n - 1 ? qsTr("Epilogue") : qsTr("Chapter %1").arg(k), startSec: t, endSec: t + len })
+                t += len
+            }
+        }
+        return { description: qsTr("A public-domain classic, “%1” by %2. This is placeholder text from the mock library so the title page has a description to lay out: a few sentences long, enough to wrap onto several lines on a phone and to show the more and less control.").arg(Fmt.cleanTitle(b.title)).arg(b.author),
+                 chapters: chapters }
+    }
     function indexOfBook(id) {
         for (var i = 0; i < count; ++i) if (get(i).bookId === id) return i
         return -1

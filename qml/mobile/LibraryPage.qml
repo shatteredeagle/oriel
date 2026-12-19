@@ -1,0 +1,630 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQml.Models
+import "../components"
+import "../components/Fmt.js" as Fmt
+
+// Library tab: Books (grid or list), Series and Authors, with search, filter chips and a sort sheet.
+// Data is the shared `library` model (abp::LibraryModel roles: bookId title author narrator series
+// durationSec coverUrl progress isFinished addedAt hasAudio hasEbook ebookProgress ...), already one entry
+// per title with audio and ebook merged. Opened as a tab root, or pushed by win.openGroup(kind, name) with
+// filterKind "series" | "author" set (series then show in volume order).
+Item {
+    id: root
+    required property QtObject library
+    required property QtObject player
+    required property QtObject session
+    required property QtObject downloads
+    required property QtObject reader
+    required property var win
+
+    property string filterKind: ""         // "" | "author" | "series"
+    property string filterValue: ""
+    property string section: "books"       // "books" | "series" | "authors"
+    property string viewMode: "grid"       // "grid" | "list"
+    property string statusFilter: "all"    // all | progress | notstarted | finished | downloaded
+    property string query: ""
+    property bool searchOpen: false
+
+    readonly property bool filtered: filterKind.length > 0
+    readonly property string sizeClass: width < 600 ? "compact" : width < 840 ? "medium" : "expanded"
+    readonly property int gutter: 16
+    readonly property int shownCount: viewMode === "grid" ? gridModel.shownCount : listModel.shownCount
+    readonly property int totalCount: library && library.count !== undefined ? library.count : 0
+    property bool canSort: false           // the model can sort (the real one and the mock can)
+    onLibraryChanged: canSort = !!library && ("sortKey" in library)
+    readonly property int sortKey: kit.prefs.sortKey
+    readonly property bool sortDescending: kit.prefs.sortDescending
+    readonly property var sortNames: [qsTr("Title"), qsTr("Author"), qsTr("Series"), qsTr("Date Added"), qsTr("Progress"), qsTr("Duration")]
+    readonly property bool loading: !!library && library.loading === true
+    readonly property string loadError: library && typeof library.error === "string" ? library.error : ""
+    readonly property alias kit: bookKit
+    readonly property alias searchField: searchInput
+    readonly property alias grid: gridView
+    readonly property alias list: listView
+    readonly property alias groups: groupLists
+
+    BookKit { id: bookKit; library: root.library; player: root.player; downloads: root.downloads; reader: root.reader; win: root.win }
+    FontMetrics { id: fm }
+
+    // ------------------------------------------------------------ actions
+    function setSort(key, descending) {
+        kit.prefs.sortKey = key; kit.prefs.sortDescending = descending
+        applySort()
+    }
+    function applySort() {
+        if (!canSort) return
+        library.sortKey = sortKey
+        library.sortDescending = sortDescending
+    }
+    function focusSearch() { searchOpen = true; searchInput.forceActiveFocus() }
+    function closeSearch() { searchInput.text = ""; searchOpen = false; searchInput.focus = false }
+    function scrollToTop() {
+        if (section !== "books") return
+        (viewMode === "grid" ? gridView : listView).positionViewAtBeginning()
+    }
+    function rowOf(id) {
+        var n = gridModel.items.count
+        for (var i = 0; i < n; ++i) { var m = gridModel.items.get(i).model; if (m.bookId === id) return m }
+        return null
+    }
+    function openBookSheet(id) {
+        var m = rowOf(id)
+        if (!m || !win) return
+        win.openSheet(bookSheetC, { win: win, library: library, player: player, downloads: downloads, reader: reader,
+                                    bookId: id, title: m.title, author: m.author, series: m.series })
+    }
+    function openSortSheet() {
+        if (!win) return
+        win.openSheet(sortSheetC, { win: win, sortKey: sortKey, sortDescending: sortDescending,
+                                    apply: function (k, d) { root.setSort(k, d) } })
+    }
+    function openLibrarySheet() {
+        if (!win) return
+        win.openSheet(librarySheetC, { win: win, libraries: session.libraries, currentId: session.currentLibraryId,
+                                       apply: function (id) { root.session.selectLibrary(id) } })
+    }
+    function back() {
+        if (searchOpen) closeSearch()
+        else if (StackView.view && StackView.view.depth > 1) StackView.view.pop()
+    }
+    function clearFilters() { statusFilter = "all"; closeSearch() }
+
+    Component { id: bookSheetC; BookSheet {} }
+    Component { id: sortSheetC; SortSheet {} }
+    Component { id: librarySheetC; LibrarySheet {} }
+
+    // A series page lists its volumes in order: the model sorts by series (then volume) while it is open.
+    // The model's order is shared by every library page. The tab root applies the saved sort; a series page
+    // sorts by series (volume order) while it is open and puts the previous order back when it closes.
+    property var _savedSort: null
+    function updateSortOverride() {
+        if (!canSort) return
+        if (filterKind === "series") {
+            if (!_savedSort) _savedSort = { key: library.sortKey, desc: library.sortDescending }
+            library.sortKey = 2; library.sortDescending = false
+        } else if (_savedSort) {
+            library.sortKey = _savedSort.key; library.sortDescending = _savedSort.desc; _savedSort = null
+        }
+    }
+    Component.onCompleted: { canSort = !!library && ("sortKey" in library); if (!filtered) applySort(); updateSortOverride() }
+    Component.onDestruction: if (_savedSort && canSort) { library.sortKey = _savedSort.key; library.sortDescending = _savedSort.desc }
+    onFilterKindChanged: { updateSortOverride(); refreshAll() }
+    onFilterValueChanged: refreshAll()
+
+    // libraries (switcher shown with two or more)
+    readonly property int libraryCount: libs.items.count
+    readonly property string libraryName: {
+        var n = libs.items.count
+        for (var i = 0; i < n; ++i) {
+            var m = libs.items.get(i).model
+            if (m.id === (session ? session.currentLibraryId : "")) return m.name
+        }
+        return ""
+    }
+    DelegateModel {
+        id: libs
+        model: root.session && root.session.libraries !== undefined ? root.session.libraries : null
+        delegate: Item {}
+    }
+    readonly property string title: filtered ? filterValue
+        : section === "series" ? qsTr("Series") : section === "authors" ? qsTr("Authors")
+        : (libraryCount > 1 && libraryName.length ? libraryName : qsTr("Library"))
+
+    // ------------------------------------------------------------ filtering
+    function started(m) { return m.progress > 0 || m.ebookProgress > 0 }
+    function matches(m) {
+        if (filterKind === "author" && Fmt.authors(m.author).indexOf(filterValue) < 0) return false
+        if (filterKind === "series" && Fmt.seriesName(m.series) !== filterValue) return false
+        switch (statusFilter) {
+        case "progress": if (!(started(m) && !m.isFinished)) return false; break
+        case "notstarted": if (started(m) || m.isFinished) return false; break
+        case "finished": if (!m.isFinished) return false; break
+        case "downloaded": if (kit.dlStateOfItem(m.bookId) !== "done") return false; break
+        }
+        var words = query.toLowerCase().split(/\s+/)
+        var hay = (m.title + " " + m.author + " " + m.narrator + " " + m.series).toLowerCase()
+        for (var i = 0; i < words.length; ++i) {
+            var w = words[i]
+            if (!w.length) continue
+            if (w.indexOf("format:") === 0) {          // format:ebook / format:audio narrow to one format
+                var f = w.slice(7)
+                if ((f === "ebook" || f === "ebooks") && m.hasEbook !== true) return false
+                if (f === "audio" && m.hasAudio === false) return false
+                if (f === "ebook" || f === "ebooks" || f === "audio" || f === "") continue
+            }
+            if (hay.indexOf(w) < 0) return false
+        }
+        return true
+    }
+    function refreshAll() { gridModel.refresh(); listModel.refresh() }
+    onQueryChanged: refreshAll()
+    onStatusFilterChanged: refreshAll()
+    Connections {
+        target: root.downloads
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { if (root.statusFilter === "downloaded") root.refreshAll() }
+    }
+    FilteredModel { id: gridModel; model: root.library; predicate: root.matches; delegate: gridDelegate }
+    FilteredModel { id: listModel; model: root.library; predicate: root.matches; delegate: rowDelegate }
+
+    // ------------------------------------------------------------ small parts
+    component TopButton: GlyphButton {
+        implicitWidth: 48; implicitHeight: 48
+        glyphSize: 22
+    }
+    component Chip: Item {
+        id: chip
+        property string label
+        property bool checked: false
+        signal clicked()
+        implicitWidth: chipLabel.implicitWidth + 28
+        implicitHeight: 48
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: label
+        Accessible.checked: checked
+        Accessible.onPressAction: clicked()
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width; height: 34; radius: 17
+            color: chip.checked ? Theme.highlight : "transparent"
+            border.width: chip.checked ? 0 : 1
+            border.color: Theme.separator
+            Label {
+                id: chipLabel
+                anchors.centerIn: parent
+                text: chip.label
+                color: chip.checked ? Theme.highlightedText : Theme.text
+                font.pointSize: Theme.smallPt
+            }
+        }
+        TapHandler { onTapped: chip.clicked() }
+    }
+    component FormatGlyphs: Row {
+        property bool audio: true
+        property bool ebook: false
+        property color glyphColor: Theme.secondaryText
+        property int size: 14
+        spacing: 3
+        Glyph { visible: parent.audio; width: parent.size; height: parent.size; name: "headphones"; stroke: 2; color: parent.glyphColor }
+        Glyph { visible: parent.ebook; width: parent.size; height: parent.size; name: "ebook"; stroke: 2; color: parent.glyphColor }
+    }
+
+    // ------------------------------------------------------------ layout
+    Rectangle { anchors.fill: parent; color: Theme.base }
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // top bar, 56 dp
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 56
+            Accessible.role: Accessible.ToolBar
+            Accessible.name: qsTr("Library toolbar")
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: root.gutter - 8; anchors.rightMargin: root.gutter - 8
+                spacing: 0
+                TopButton {
+                    visible: root.filtered || root.searchOpen
+                    glyph: "down"; rotation: 90
+                    tip: root.searchOpen ? qsTr("Close search") : qsTr("Back")
+                    onClicked: root.back()
+                }
+                // title, a drop-down when there is more than one library
+                Item {
+                    visible: !root.searchOpen
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 48
+                    Layout.leftMargin: root.filtered ? 0 : 8
+                    readonly property bool switcher: !root.filtered && root.section === "books" && root.libraryCount > 1
+                    Accessible.role: parent.switcher ? Accessible.Button : Accessible.Heading
+                    Accessible.name: switcher ? qsTr("%1, switch library").arg(root.title) : root.title
+                    Accessible.onPressAction: if (switcher) root.openLibrarySheet()
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        spacing: 6
+                        Label {
+                            id: titleLabel
+                            text: root.title
+                            font.pointSize: Theme.basePt * 1.3
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            width: Math.min(implicitWidth, parent.width - (parent.parent.switcher ? 24 : 0))
+                        }
+                        Glyph {
+                            visible: parent.parent.switcher
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14; height: 14; name: "down"; stroke: 2.2; color: Theme.secondaryText
+                        }
+                    }
+                    TapHandler { enabled: parent.switcher; onTapped: root.openLibrarySheet() }
+                }
+                TextField {
+                    id: searchInput
+                    visible: root.searchOpen
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    placeholderText: qsTr("Search, or format:ebook")
+                    inputMethodHints: Qt.ImhNoPredictiveText
+                    EnterKey.type: Qt.EnterKeySearch
+                    Accessible.name: qsTr("Search library")
+                    Accessible.role: Accessible.EditableText
+                    onTextChanged: root.query = text
+                    onAccepted: focus = false
+                }
+                TopButton {
+                    visible: root.searchOpen && searchInput.text.length > 0
+                    glyph: "close"; tip: qsTr("Clear search")
+                    onClicked: { searchInput.text = ""; searchInput.forceActiveFocus() }
+                }
+                TopButton {
+                    objectName: "searchButton"
+                    visible: !root.searchOpen
+                    glyph: "search"; tip: qsTr("Search")
+                    onClicked: root.focusSearch()
+                }
+                TopButton {
+                    objectName: "sortButton"
+                    visible: !root.searchOpen && root.section === "books" && root.canSort
+                    glyph: "sort"
+                    tip: qsTr("Sort by %1, %2").arg(root.sortNames[root.sortKey])
+                         .arg(root.sortDescending ? qsTr("descending") : qsTr("ascending"))
+                    onClicked: root.openSortSheet()
+                }
+                TopButton {
+                    objectName: "viewButton"
+                    visible: !root.searchOpen && root.section === "books"
+                    glyph: root.viewMode === "grid" ? "list" : "grid"
+                    tip: root.viewMode === "grid" ? qsTr("Show as list") : qsTr("Show as grid")
+                    onClicked: root.viewMode = root.viewMode === "grid" ? "list" : "grid"
+                }
+            }
+        }
+
+        // Books / Series / Authors
+        Item {
+            visible: !root.filtered
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter
+            Accessible.role: Accessible.RadioButton
+            Accessible.name: qsTr("Browse by")
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width; height: 40; radius: 20
+                color: Theme.hover
+                Row {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    Repeater {
+                        model: [{ key: "books", label: qsTr("Books") }, { key: "series", label: qsTr("Series") }, { key: "authors", label: qsTr("Authors") }]
+                        Item {
+                            id: seg
+                            required property var modelData
+                            readonly property bool on: root.section === modelData.key
+                            width: parent.width / 3; height: parent.height
+                            objectName: "section-" + modelData.key
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: modelData.label
+                            Accessible.checked: on
+                            Accessible.onPressAction: root.section = modelData.key
+                            Rectangle {
+                                anchors.fill: parent; radius: height / 2
+                                color: seg.on ? Theme.highlight : "transparent"
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: seg.modelData.label
+                                    color: seg.on ? Theme.highlightedText : Theme.text
+                                    font.weight: seg.on ? Font.DemiBold : Font.Normal
+                                }
+                            }
+                            TapHandler { onTapped: root.section = seg.modelData.key }
+                        }
+                    }
+                }
+            }
+        }
+
+        // filter chips
+        Flickable {
+            id: chipRow
+            visible: root.section === "books"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            contentWidth: chips.width + 2 * root.gutter
+            contentHeight: 48
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.HorizontalFlick
+            Row {
+                id: chips
+                x: root.gutter
+                spacing: 8
+                Repeater {
+                    model: [{ key: "all", label: qsTr("All") }, { key: "progress", label: qsTr("In progress") },
+                            { key: "notstarted", label: qsTr("Not started") }, { key: "finished", label: qsTr("Finished") },
+                            { key: "downloaded", label: qsTr("Downloaded") }]
+                    Chip {
+                        required property var modelData
+                        objectName: "chip-" + modelData.key
+                        label: modelData.label
+                        checked: root.statusFilter === modelData.key
+                        onClicked: root.statusFilter = modelData.key
+                    }
+                }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+
+            // ---------------------------------------------------- grid
+            GridView {
+                id: gridView
+                visible: root.section === "books" && root.viewMode === "grid" && gridModel.shownCount > 0
+                anchors.fill: parent
+                readonly property int pad: root.gutter
+                readonly property int cols: root.sizeClass === "compact" ? 3 : Math.max(4, Math.floor((width - 2 * pad) / 150))
+                readonly property int coverSize: cellWidth - 8
+                leftMargin: pad; rightMargin: pad; topMargin: 4; bottomMargin: 12
+                cellWidth: Math.floor((width - 2 * pad) / cols)
+                cellHeight: coverSize + 10 + Math.ceil(fm.height * 1.25) + Math.ceil(fm.height * 1.1) + 12
+                clip: true
+                model: gridModel
+                reuseItems: true
+                ScrollBar.vertical: ScrollBar {}
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Book covers")
+            }
+            Component {
+                id: gridDelegate
+                Item {
+                    id: cell
+                    required property int index
+                    required property string bookId
+                    required property string title
+                    required property string author
+                    required property string series
+                    required property double durationSec
+                    required property url coverUrl
+                    required property double progress
+                    required property bool isFinished
+                    required property bool hasEbook
+                    required property bool hasAudio
+                    required property double ebookProgress
+                    readonly property string dl: kit.dlStateOfItem(bookId)
+                    width: gridView.cellWidth
+                    height: gridView.cellHeight
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
+                                     .arg(kit.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + kit.formatName(hasAudio, hasEbook)
+                                     + (dl === "done" ? qsTr(", downloaded") : "")
+                    Accessible.onPressAction: root.win.openBook(bookId)
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        spacing: 4
+                        Item {
+                            Layout.preferredWidth: gridView.coverSize
+                            Layout.preferredHeight: gridView.coverSize
+                            CoverImage {
+                                anchors.fill: parent
+                                title: cell.title; author: cell.author; source: cell.coverUrl
+                                radius: 6
+                            }
+                            Rectangle {
+                                visible: (cell.progress > 0 || cell.ebookProgress > 0) && !cell.isFinished
+                                x: 6; y: parent.height - 9
+                                width: parent.width - 12; height: 3; radius: 1.5
+                                color: Qt.alpha("black", 0.45)
+                                Rectangle {
+                                    width: parent.width * Math.max(cell.progress, cell.durationSec > 0 ? 0 : cell.ebookProgress)
+                                    height: parent.height; radius: 1.5; color: Theme.highlight
+                                }
+                            }
+                            Rectangle {
+                                x: parent.width - width - 5; y: 5
+                                width: badge.width + 10; height: 20; radius: 10
+                                color: Qt.alpha("black", 0.6)
+                                FormatGlyphs {
+                                    id: badge
+                                    anchors.centerIn: parent
+                                    audio: cell.hasAudio; ebook: cell.hasEbook
+                                    size: 12
+                                    glyphColor: "white"
+                                    Accessible.ignored: true
+                                }
+                            }
+                            Rectangle {
+                                visible: cell.dl === "done"
+                                x: 5; y: 5; width: 20; height: 20; radius: 10
+                                color: Qt.alpha("black", 0.6)
+                                Glyph { anchors.centerIn: parent; width: 12; height: 12; name: "download"; stroke: 2.2; color: "white" }
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: Fmt.cleanTitle(cell.title)
+                            elide: Text.ElideRight
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: Fmt.authors(cell.author).join(", ")
+                            elide: Text.ElideRight
+                            color: Theme.secondaryText
+                            font.pointSize: Theme.smallPt
+                        }
+                        Item { Layout.fillHeight: true }
+                    }
+                    TapHandler {
+                        onTapped: root.win.openBook(cell.bookId)
+                        onLongPressed: root.openBookSheet(cell.bookId)
+                    }
+                }
+            }
+
+            // ---------------------------------------------------- list
+            ListView {
+                id: listView
+                visible: root.section === "books" && root.viewMode === "list" && listModel.shownCount > 0
+                anchors.fill: parent
+                clip: true
+                model: listModel
+                bottomMargin: 8
+                ScrollBar.vertical: ScrollBar {}
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Book list")
+            }
+            Component {
+                id: rowDelegate
+                ItemDelegate {
+                    id: row
+                    required property int index
+                    required property string bookId
+                    required property string title
+                    required property string author
+                    required property string series
+                    required property double durationSec
+                    required property url coverUrl
+                    required property double progress
+                    required property bool isFinished
+                    required property bool hasEbook
+                    required property bool hasAudio
+                    required property double ebookProgress
+                    readonly property bool playing: root.player && root.player.hasBook && root.player.bookId === bookId
+                    readonly property string dl: kit.dlStateOfItem(bookId)
+                    width: listView.width
+                    height: 72
+                    leftPadding: root.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
+                    Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
+                                     .arg(kit.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + kit.formatName(hasAudio, hasEbook)
+                                     + (dl === "done" ? qsTr(", downloaded") : "")
+                    onClicked: root.win.openBook(bookId)
+                    onPressAndHold: root.openBookSheet(bookId)
+                    background: Rectangle {
+                        color: row.pressed ? Theme.hover : "transparent"
+                        Rectangle { anchors.bottom: parent.bottom; x: root.gutter + 56 + 12; width: parent.width - x - root.gutter; height: 1; color: Theme.separator }
+                    }
+                    contentItem: RowLayout {
+                        spacing: 12
+                        CoverImage {
+                            Layout.preferredWidth: 56; Layout.preferredHeight: 56
+                            title: row.title; author: row.author; source: row.coverUrl
+                            radius: 4
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Label { Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; font.weight: Font.DemiBold }
+                            Label {
+                                Layout.fillWidth: true
+                                text: Fmt.authors(row.author).join(", ")
+                                elide: Text.ElideRight; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                FormatGlyphs {
+                                    audio: row.hasAudio; ebook: row.hasEbook; size: 13
+                                    Accessible.ignored: true
+                                }
+                                Glyph {
+                                    visible: row.dl === "done"
+                                    Layout.preferredWidth: 13; Layout.preferredHeight: 13
+                                    name: "download"; stroke: 2.2; color: Theme.secondaryText
+                                    Accessible.name: qsTr("Downloaded")
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: row.playing ? qsTr("Now playing") : kit.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook)
+                                    elide: Text.ElideRight
+                                    color: row.playing ? Theme.highlight : Theme.secondaryText
+                                    font.pointSize: Theme.smallPt
+                                }
+                            }
+                        }
+                        MoreButton {
+                            objectName: "rowMore"
+                            tip: qsTr("More actions for %1").arg(Fmt.cleanTitle(row.title))
+                            onClicked: root.openBookSheet(row.bookId)
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------- series, authors
+            Item {
+                id: groupLists
+                anchors.fill: parent
+                visible: root.section !== "books"
+                GroupList {
+                    anchors.fill: parent
+                    visible: root.section === "series"
+                    library: root.library
+                    kind: "series"
+                    query: root.query
+                    onPicked: name => root.win.openGroup("series", name)
+                }
+                GroupList {
+                    anchors.fill: parent
+                    visible: root.section === "authors"
+                    library: root.library
+                    kind: "author"
+                    query: root.query
+                    onPicked: name => root.win.openGroup("author", name)
+                }
+            }
+
+            // ---------------------------------------------------- empty, loading, error
+            EmptyState {
+                objectName: "libraryEmpty"
+                anchors.fill: parent
+                visible: root.section === "books" && root.shownCount === 0
+                heading: root.loadError.length && root.totalCount === 0 ? qsTr("Can’t load your library")
+                       : root.loading && root.totalCount === 0 ? qsTr("Loading your library")
+                       : root.query.length ? qsTr("No results for “%1”").arg(root.query)
+                       : root.totalCount > 0 && root.statusFilter !== "all" ? qsTr("Nothing here")
+                       : root.filtered ? qsTr("No books here")
+                       : qsTr("No books yet")
+                body: root.loadError.length && root.totalCount === 0 ? root.loadError
+                    : root.loading && root.totalCount === 0 ? qsTr("This takes a moment the first time.")
+                    : root.query.length ? qsTr("Check the spelling, or search by author, narrator or series.")
+                    : root.totalCount > 0 && root.statusFilter === "progress" ? qsTr("Books you start listening to appear here.")
+                    : root.totalCount > 0 && root.statusFilter === "downloaded" ? qsTr("Downloaded books are listed here, so you can open them without a connection.")
+                    : root.totalCount > 0 && root.statusFilter !== "all" ? qsTr("No book matches this filter.")
+                    : qsTr("Books added to your server library will show up here.")
+                actionText: root.loadError.length && root.totalCount === 0 && typeof root.library.refresh === "function" ? qsTr("Try again")
+                          : root.statusFilter !== "all" || root.query.length ? qsTr("Show all books") : ""
+                onAction: { if (root.loadError.length && root.totalCount === 0) root.library.refresh(); else root.clearFilters() }
+            }
+        }
+    }
+}
