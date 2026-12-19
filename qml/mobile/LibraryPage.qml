@@ -395,7 +395,7 @@ Item {
                 readonly property int coverSize: cellWidth - 8
                 leftMargin: pad; rightMargin: pad; topMargin: 4; bottomMargin: 12
                 cellWidth: Math.floor((width - 2 * pad) / cols)
-                cellHeight: coverSize + 10 + Math.ceil(fm.height * 1.25) + Math.ceil(fm.height * 1.1) + 12
+                cellHeight: coverSize + 10 + Math.ceil(fm.height * 2.5) + Math.ceil(fm.height * 1.1) + 12
                 clip: true
                 model: gridModel
                 reuseItems: true
@@ -472,6 +472,9 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: Fmt.cleanTitle(cell.title)
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            lineHeight: 0.95
                             elide: Text.ElideRight
                             font.weight: Font.DemiBold
                         }

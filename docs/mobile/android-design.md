@@ -161,11 +161,17 @@ Sections: Continue (up to 10 titles, large covers, progress line, "Listened 40% 
 
 ### 4.3 Library
 
-- Grid (default, 3 columns on phones, cover plus two text lines) or list (cover 56 dp, title, author, status line, format glyphs). Toggle in the top bar.
-- Sort opens a bottom sheet with the six desktop sort keys and direction. Search is the existing word search, including `format:ebook` and `format:audio`.
-- Filter chips under the top bar: All, In progress, Not started, Finished, Downloaded.
-- Long press opens `BookSheet`: Listen, Read, Read Along, Download or Remove, Download Ebook, Show Author, Show Series. Entries the backend cannot do are left out, as on desktop.
-- Series and Authors are lists; a row opens the filtered library, series in volume order.
+As built (A4, M2; `qml/mobile/LibraryPage.qml`, `GroupList.qml`, `SortSheet.qml`, `LibrarySheet.qml`, `BookSheet.qml`):
+
+- Top bar, 56 dp: title (the library name, with a drop-down arrow when `session.libraries` has two or more, opening `LibrarySheet`), search, sort, grid/list toggle. Search turns the bar into a text field with a back arrow; the same words feed Books, Series and Authors, and Books understands `format:ebook` and `format:audio` as on desktop. A filtered page (series or author, pushed by `win.openGroup`) shows a back arrow and the name instead of the segmented switch.
+- Segmented switch Books / Series / Authors under the bar; filter chips under it on Books: All, In progress, Not started, Finished, Downloaded (a download finishing or being removed updates the list while the chip is on).
+- Grid (default): 3 columns on phones, `max(4, width / 150)` from 600 dp; cover, title (up to two lines) and author. The cover carries a progress line, a format badge (headphones, book or both) and a download mark. List: 72 dp rows with a 56 dp cover, title, author, a line with the format glyphs, the download mark and the status text ("Listened 40% · Read 12%", "Finished", "Ebook"), and a visible three-dot button (48 dp) that opens the same sheet as a long press.
+- Tap opens the title page (`win.openBook`); long press or the three dots open `BookSheet`.
+- Sort sheet: the six desktop keys (Title, Author, Series, Date Added, Progress, Duration) and Ascending/Descending, one tap applies and closes. The order is kept in `Prefs` and applied to `library.sortKey/sortDescending`.
+- A series page sorts by series (volume order) while it is open and puts the previous order back when it is closed.
+- `BookSheet` has the entries of `components/BookMenu.qml` and leaves out what the backend cannot do exactly like it: Listen (not for ebook-only), Read (with an ebook), Read Along (audio plus ebook), Download / Cancel / Remove Download, Download / Cancel / Remove Ebook Download (audiobook with an ebook), Show Books by (author), Show Series. No `downloads` object means no download entries.
+- Series and Authors: `GroupList` rows (72 dp) with a strip of up to three overlapping covers (four from 600 dp), name, context line and book count; a row calls `win.openGroup`.
+- Empty states use `EmptyState`: no books, no results for the search, a chip with nothing in it ("Show all books"), loading and error (`library.loading` / `library.error` when the model has them, "Try again" calls `library.refresh()` when it exists).
 
 ### 4.4 Title page (`mobile/BookPage.qml`, new)
 
@@ -177,6 +183,16 @@ Desktop has no title page (context menu plus Now Playing). Phones need one, beca
 - Status line: "Listened 40% · Read 12%", finished flag, and the conflict notice from section 8 when there is one.
 - Chapters (collapsed to the current one plus two neighbours, expandable), description, bookmarks count.
 - Data: `LibraryModel` roles for the header, `AbsClient::fetchItemDetail` for chapters and description, `DownloadsController.stateOf` for download state.
+
+As built (A4, M2):
+
+- Layout as above, one column; from a 840 dp window two columns (header, buttons and downloads on the left, chapters, bookmarks and description on the right). A 56 dp bar has the back arrow and a three-dot button that opens `BookSheet`.
+- Primary button: audiobooks "Listen", "Continue · 5:12:03 left" (position of the loaded book, else saved progress), "Listen again" when finished, "Pause" while this book plays; it starts playback through `player.loadBook/setRate/play` (the desktop `openBook` steps) and then asks `win.openNowPlaying()`. Ebook-only titles have "Read" or "Continue reading · 34%" as the primary button and no secondary row. Audio plus ebook: "Read · 12%" always, "Read Along" only when this book is the loaded one and `reader.available`.
+- Download rows: "Audio" (key `bookId`) and "Ebook" (`downloads.ebookKey(ebookItemId)`), each with the state text (Not downloaded, Queued, 42%, Downloaded, Failed) and one button (Download, Cancel, Remove, Retry). The size is shown once the download exists (from the downloads model); before that it is not guessed.
+- Chapters: the loaded book's `player.chapters`, or `library.itemDetail(bookId).chapters` when the library offers it (see below). Three rows (the current chapter and one neighbour each side; the first three at the start), "Show all N chapters" expands. A chapter row starts playback from there. Description collapses to six lines with Show more. The bookmark count (loaded book only) opens Now Playing.
+- Author and series are 48 dp links through `win.openGroup`; a series shows "Oz · Book 3".
+- Item detail is not exposed to QML by the C++ model yet. The page calls `library.itemDetail(bookId)` if it is a function (an object `{ description, chapters: [{ title, startSec, endSec }] }`, or null while loading) and reloads on a `library.itemDetailReady(bookId)` signal; `qml/mock/MockLibrary.qml` implements it. Until the real model has it, the real app shows chapters only for the loaded book and no description.
+- Not built: the section 8 conflict notice (no QML-visible source for it yet).
 
 ### 4.5 Now Playing (`mobile/NowPlayingSheet.qml`)
 
