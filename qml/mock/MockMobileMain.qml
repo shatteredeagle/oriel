@@ -10,6 +10,7 @@ MobileWindow {
     session: MockSession {}
     downloads: MockDownloads { id: dl; library: lib }
     reader: MockReader {}
+    platform: MockPlatform {}
     // Back to the demo state: used at start-up and by the render harness between scenes.
     function resetDemo() {
         resetNavigation()

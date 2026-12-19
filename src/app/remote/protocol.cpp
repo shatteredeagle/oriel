@@ -71,7 +71,7 @@ QJsonObject bookToJson(const abp::BookSummary &b)
     return {{"id", b.bookId}, {"title", b.title}, {"author", b.author}, {"narrator", b.narrator}, {"series", b.series},
             {"dur", b.durationSec}, {"cover", stripToken(b.coverUrl).toString(QUrl::FullyEncoded)}, {"prog", b.progress},
             {"fin", b.isFinished}, {"added", double(b.addedAt)}, {"audio", b.hasAudio}, {"efmt", b.ebookFormat},
-            {"eprog", b.ebookProgress}, {"eloc", b.ebookLocation}, {"eid", b.ebookItemId}};
+            {"eprog", b.ebookProgress}, {"eloc", b.ebookLocation}, {"eid", b.ebookItemId}, {"upd", double(b.lastUpdate)}};
 }
 
 abp::BookSummary bookFromJson(const QJsonObject &o)
@@ -83,6 +83,7 @@ abp::BookSummary bookFromJson(const QJsonObject &o)
     b.isFinished = o["fin"].toBool(); b.addedAt = qint64(o["added"].toDouble()); b.hasAudio = o["audio"].toBool(true);
     b.ebookFormat = o["efmt"].toString(); b.ebookProgress = o["eprog"].toDouble(); b.ebookLocation = o["eloc"].toString();
     b.ebookItemId = o["eid"].toString();
+    b.lastUpdate = qint64(o["upd"].toDouble());
     return b;
 }
 

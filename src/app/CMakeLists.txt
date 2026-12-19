@@ -10,7 +10,11 @@ add_library(oriel_core STATIC
     app_session.h app_session.cpp
     downloads_controller.h downloads_controller.cpp
     offline_backend.h offline_backend.cpp
+    network_monitor.h network_monitor.cpp
 )
+if(ANDROID)
+    target_sources(oriel_core PRIVATE android/network_monitor_android.cpp)
+endif()
 set_target_properties(oriel_core PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(oriel_core PUBLIC cxx_std_17)
 target_include_directories(oriel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -18,7 +22,11 @@ target_link_libraries(oriel_core PUBLIC abp_api abp_audio abp_downloads Qt6::Cor
 
 add_library(abp_app STATIC
     app_context.h app_context.cpp
+    platform_services.h platform_services.cpp
 )
+if(ANDROID)
+    target_sources(abp_app PRIVATE android/platform_services_android.cpp)
+endif()
 set_target_properties(abp_app PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_app PUBLIC cxx_std_17)
 target_include_directories(abp_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)

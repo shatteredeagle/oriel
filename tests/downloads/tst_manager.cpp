@@ -222,6 +222,30 @@ private slots:
         QCOMPARE(slurp(m->bookDir(id) + "/track-001-2.mp3"), t2);
     }
 
+    void holdStopsTransfersAndReleaseResumes()
+    {
+        const QString id = newBook(), other = newBook();
+        route(id, 1).bytesPerTick = 4096;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitFor([&] { return m->info(id).bytesDone > 40 * 1024; }));
+        QCOMPARE(m->info(id).state, DownloadInfo::Downloading);
+        m->setHold(true);
+        QCOMPARE(m->info(id).state, DownloadInfo::Queued);           // reads as waiting, not paused
+        const qint64 at = m->info(id).bytesDone;
+        m->enqueue(other);                                           // a new book does not start while held
+        QTest::qWait(250);
+        QCOMPARE(m->info(id).bytesDone, at);
+        QCOMPARE(m->info(other).state, DownloadInfo::Queued);
+        QCOMPARE(m->info(other).bytesDone, qint64(0));
+        route(id, 1).bytesPerTick = 0;
+        m->setHold(false);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));              // resumed from the .part file
+        QVERIFY(waitState(*m, other, DownloadInfo::Done));
+        QCOMPARE(slurp(m->bookDir(id) + "/track-000-1.mp3"), t1);
+    }
+
     void cancelDeletesEverything()
     {
         const QString id = newBook();

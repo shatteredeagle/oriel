@@ -129,6 +129,17 @@ void RemotePlayer::setDefaultSleepMinutes(int m)
     setRemote("defaultSleepMinutes", m);
 }
 
+// Settings the UI writes: shown at once (so a switch does not bounce), sent to the core, and re-sent after a reconnect.
+#define ABP_REMOTE_SET(Class, name, Name, Type, sig) \
+    void Class::set##Name(Type v) { if (m_p.contains(#name) && m_p[#name] == QVariant(v)) return; m_p[#name] = v; emit sig(); setRemote(#name, v); }
+ABP_REMOTE_SET(RemotePlayer, headsetMode, HeadsetMode, const QString &, headsetModeChanged)
+ABP_REMOTE_SET(RemotePlayer, skipBackSec, SkipBackSec, int, skipSecondsChanged)
+ABP_REMOTE_SET(RemotePlayer, skipForwardSec, SkipForwardSec, int, skipSecondsChanged)
+ABP_REMOTE_SET(RemotePlayer, pauseOnUnplug, PauseOnUnplug, bool, pauseOnUnplugChanged)
+ABP_REMOTE_SET(RemotePlayer, defaultRate, DefaultRate, double, defaultRateChanged)
+ABP_REMOTE_SET(RemoteDownloads, wifiOnly, WifiOnly, bool, wifiOnlyChanged)
+#undef ABP_REMOTE_SET
+
 void RemotePlayer::propsChanged(const QSet<QString> &s)
 {
     if (any(s, {"hasBook"})) emit hasBookChanged();
@@ -147,6 +158,10 @@ void RemotePlayer::propsChanged(const QSet<QString> &s)
     if (any(s, {"loading"})) emit loadingChanged();
     if (any(s, {"bookId"})) emit bookIdChanged();
     if (any(s, {"defaultSleepMinutes"})) emit defaultSleepMinutesChanged();
+    if (any(s, {"headsetMode"})) emit headsetModeChanged();
+    if (any(s, {"skipBackSec", "skipForwardSec"})) emit skipSecondsChanged();
+    if (any(s, {"pauseOnUnplug"})) emit pauseOnUnplugChanged();
+    if (any(s, {"defaultRate"})) emit defaultRateChanged();
 }
 
 // ---- RemoteSession -----------------------------------------------------------------------------------------------
@@ -184,6 +199,9 @@ void RemoteDownloads::propsChanged(const QSet<QString> &s)
 {
     if (any(s, {"count", "totalBytes", "activeCount", "revision"})) emit revisionChanged();
     if (any(s, {"cacheBytes", "cacheLimitMB"})) emit cacheChanged();
+    if (any(s, {"freeBytes", "deviceBytes"})) emit storageChanged();
+    if (any(s, {"wifiOnly"})) emit wifiOnlyChanged();
+    if (any(s, {"waitingForWifi"})) emit waitingForWifiChanged();
 }
 
 // ---- RemoteCatalog -----------------------------------------------------------------------------------------------
@@ -223,6 +241,11 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
     for (const char *n : {"chapters", "bookmarks", "libraries", "downloads"})
         m_models.insert(QString::fromLatin1(n), new RowsModel(this, this));
     connect(m_models["chapters"], &RowsModel::countChanged, m_player, &RemotePlayer::chaptersChanged);
+    // The replicated `library` has the same extras as the in-process one: its requests become commands to the core.
+    connect(m_library, &LibraryModel::itemDetailRequested, this, [this](const QString &id) {
+        if (!sendCall(QStringLiteral("library"), QStringLiteral("itemDetail"), {id})) m_library->failPendingDetails();
+    });
+    connect(m_library, &LibraryModel::refreshRequested, this, [this] { sendCall(QStringLiteral("library"), QStringLiteral("refresh"), {}); });
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &CoreClient::connectNow);
     connect(&m_sock, &QLocalSocket::connected, this, &CoreClient::onConnected);
@@ -282,6 +305,7 @@ void CoreClient::onDisconnected()
 {
     if (m_synced || m_welcomed) { m_synced = false; m_welcomed = false; emit connectedChanged(); }
     m_pendingCalls.clear();
+    m_library->failPendingDetails();         // a request in flight will never be answered; ask again after reconnecting
     if (m_running && !m_incompatible && !m_retry.isActive()) {
         m_retry.start(m_delay);
         m_delay = qMin(m_delay * 2, m_opts.maxRetryMs);
@@ -313,7 +337,11 @@ bool CoreClient::sendCall(const QString &obj, const QString &method, const QJson
 
 bool CoreClient::sendSet(const QString &obj, const QString &prop, const QJsonValue &v)
 {
-    if (!m_synced) return false;
+    if (!m_synced) {
+        // A setting is state, not an event: the newest value per property is kept and sent once the core is back.
+        m_deferredSets.insert(obj + QLatin1Char('.') + prop, {obj, prop, v});
+        return false;
+    }
     const QString id = QString::number(m_nextId++);
     m_pendingCalls.insert(id, obj + QLatin1Char('.') + prop);
     return sendRaw({{"t", "set"}, {"id", id}, {"o", obj}, {"p", prop}, {"v", v}});
@@ -345,6 +373,10 @@ void CoreClient::resetAll()
     for (RowsModel *m : std::as_const(m_models)) m->clear();
     m_books.clear();
     m_library->setBooks({});
+    m_library->clearItemDetails();
+    m_library->failPendingDetails();
+    m_library->setLoading(false);
+    m_library->setError({});
     m_token.clear();
 }
 
@@ -368,7 +400,8 @@ void CoreClient::applyBooks(const QJsonObject &m)
         for (BookSummary &b : m_books) {
             if (b.bookId != o["id"].toString()) continue;
             b.progress = o["prog"].toDouble(); b.isFinished = o["fin"].toBool(); b.ebookProgress = o["eprog"].toDouble();
-            m_library->updateProgress(b.bookId, b.progress, b.isFinished);
+            b.lastUpdate = qint64(o["upd"].toDouble());
+            m_library->updateProgress(b.bookId, b.progress, b.isFinished, b.lastUpdate);
             m_library->updateEbookProgress(b.ebookItemId.isEmpty() ? b.bookId : b.ebookItemId, b.ebookProgress);
             break;
         }
@@ -399,6 +432,10 @@ void CoreClient::onMessage(const QJsonObject &m)
         const QJsonObject p = m["p"].toObject();
         if (p.contains("positionSec")) emit positionFramesSeen(++m_posFrames);
         if (ProxyBase *px = proxy(o)) px->apply(p);
+        if (o == QLatin1String("catalog")) { m_library->setLoading(m_catalog->loading()); m_library->setError(m_catalog->error()); }
+    } else if (t == QLatin1String("detail")) {
+        if (m["ok"].toBool()) m_library->setItemDetail(m["id"].toString(), m["d"].toObject().toVariantMap());
+        else m_library->failPendingDetails();
     } else if (t == QLatin1String("rows")) {
         if (RowsModel *r = m_models.value(m["m"].toString())) {
             if (m["op"].toString() == QLatin1String("reset")) {
@@ -416,6 +453,8 @@ void CoreClient::onMessage(const QJsonObject &m)
         emit connectedChanged();
         emit synced();
         requestToken();
+        const auto deferred = std::exchange(m_deferredSets, {});
+        for (const DeferredSet &d : deferred) sendSet(d.obj, d.prop, d.v);
     } else if (t == QLatin1String("token")) {
         const QString tk = m["token"].toString();
         if (tk != m_token) {

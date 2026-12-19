@@ -83,6 +83,7 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
     case HasEbookRole: return !b.ebookFormat.isEmpty();
     case EbookProgressRole: return b.ebookProgress;
     case EbookItemIdRole: return b.ebookItemId.isEmpty() ? b.bookId : b.ebookItemId;
+    case LastUpdateRole: return b.lastUpdate;
     }
     return {};
 }
@@ -93,7 +94,7 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
             {SeriesRole, "series"}, {DurationSecRole, "durationSec"}, {CoverUrlRole, "coverUrl"},
             {ProgressRole, "progress"}, {IsFinishedRole, "isFinished"}, {AddedAtRole, "addedAt"},
             {HasAudioRole, "hasAudio"}, {EbookFormatRole, "ebookFormat"}, {HasEbookRole, "hasEbook"},
-            {EbookProgressRole, "ebookProgress"}, {EbookItemIdRole, "ebookItemId"}};
+            {EbookProgressRole, "ebookProgress"}, {EbookItemIdRole, "ebookItemId"}, {LastUpdateRole, "lastUpdate"}};
 }
 
 void LibraryModel::setBooks(const QVector<BookSummary> &books)
@@ -104,23 +105,69 @@ void LibraryModel::setBooks(const QVector<BookSummary> &books)
     rebuild();
 }
 
-void LibraryModel::updateProgress(const QString &bookId, double progress, bool finished)
+void LibraryModel::updateProgress(const QString &bookId, double progress, bool finished, qint64 lastUpdate)
 {
     for (int i = 0; i < m_all.size(); ++i) {
         if (m_all[i].bookId != bookId)
             continue;
         m_all[i].progress = std::clamp(progress, 0.0, 1.0);
         m_all[i].isFinished = finished;
+        if (lastUpdate > 0) m_all[i].lastUpdate = lastUpdate;
         // Filter or sort may depend on progress: rebuild only then, otherwise a cheap dataChanged.
         if (m_filter != FilterAll || m_sortKey == SortProgress) {
             rebuild();
         } else {
             const int row = m_view.indexOf(i);
             if (row >= 0)
-                emit dataChanged(index(row), index(row), {ProgressRole, IsFinishedRole});
+                emit dataChanged(index(row), index(row), {ProgressRole, IsFinishedRole, LastUpdateRole});
         }
         return;
     }
+}
+
+QVariant LibraryModel::itemDetail(const QString &bookId)
+{
+    const auto it = m_detail.constFind(bookId);
+    if (it != m_detail.constEnd()) return *it;
+    if (!bookId.isEmpty() && !m_detailPending.contains(bookId)) {
+        m_detailPending.insert(bookId);
+        emit itemDetailRequested(bookId);
+    }
+    return QVariant::fromValue(nullptr);   // null in QML: not there yet
+}
+
+void LibraryModel::refresh()
+{
+    m_detail.clear();
+    m_detailPending.clear();
+    emit refreshRequested();
+}
+
+void LibraryModel::setLoading(bool l)
+{
+    if (l == m_loading) return;
+    m_loading = l;
+    emit loadingChanged();
+}
+
+void LibraryModel::setError(const QString &e)
+{
+    if (e == m_error) return;
+    m_error = e;
+    emit errorChanged();
+}
+
+void LibraryModel::setItemDetail(const QString &bookId, const QVariantMap &detail)
+{
+    m_detailPending.remove(bookId);
+    m_detail.insert(bookId, detail);
+    emit itemDetailReady(bookId);
+}
+
+void LibraryModel::failPendingDetails()
+{
+    const QSet<QString> p = std::exchange(m_detailPending, {});
+    for (const QString &id : p) emit itemDetailFailed(id);
 }
 
 QString LibraryModel::ebookFormat(const QString &bookId) const

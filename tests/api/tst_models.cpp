@@ -108,6 +108,58 @@ private slots:
         QCOMPARE(dc.count(), 1);
         QCOMPARE(m.data(m.index(m.indexOfBook("3")), LibraryModel::ProgressRole).toDouble(), 0.9);
     }
+    void lastUpdateRole()
+    {
+        QVERIFY(m.roleNames().values().contains("lastUpdate"));
+        const QModelIndex ix = m.index(m.indexOfBook("3"));
+        QCOMPARE(m.data(ix, LibraryModel::LastUpdateRole).toLongLong(), 0);
+        QSignalSpy dc(&m, &QAbstractItemModel::dataChanged);
+        m.updateProgress("3", 0.4, false, 1700000000000LL);
+        QCOMPARE(m.data(m.index(m.indexOfBook("3")), LibraryModel::LastUpdateRole).toLongLong(), 1700000000000LL);
+        QCOMPARE(dc.count(), 1);
+        QVERIFY(dc.first().at(2).value<QList<int>>().contains(LibraryModel::LastUpdateRole));
+        m.updateProgress("3", 0.5, false);                       // no timestamp given: keeps the last one
+        QCOMPARE(m.data(m.index(m.indexOfBook("3")), LibraryModel::LastUpdateRole).toLongLong(), 1700000000000LL);
+    }
+    void itemDetailAsksOnceThenAnswersFromCache()
+    {
+        QSignalSpy asked(&m, &LibraryModel::itemDetailRequested), ready(&m, &LibraryModel::itemDetailReady);
+        const QVariant first = m.itemDetail("3");
+        QCOMPARE(first.metaType(), QMetaType::fromType<std::nullptr_t>());   // null in QML while loading
+        QCOMPARE(asked.count(), 1);
+        QCOMPARE(m.itemDetail("3").metaType(), QMetaType::fromType<std::nullptr_t>());
+        QCOMPARE(asked.count(), 1);                                          // already in flight: no second request
+        m.setItemDetail("3", {{"description", "d"}, {"chapters", QVariantList{QVariantMap{{"title", "One"}, {"startSec", 0}, {"endSec", 10}}}}});
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(ready.first().at(0).toString(), QStringLiteral("3"));
+        const QVariantMap d = m.itemDetail("3").toMap();
+        QCOMPARE(d.value("description").toString(), QStringLiteral("d"));
+        QCOMPARE(d.value("chapters").toList().size(), 1);
+        QCOMPARE(asked.count(), 1);
+        // a failed request may be asked again
+        QSignalSpy failed(&m, &LibraryModel::itemDetailFailed);
+        m.itemDetail("4");
+        m.failPendingDetails();
+        QCOMPARE(failed.count(), 1);
+        m.itemDetail("4");
+        QCOMPARE(asked.count(), 3);
+        // refresh forgets the cache and asks the owner to reload
+        QSignalSpy refresh(&m, &LibraryModel::refreshRequested);
+        m.refresh();
+        QCOMPARE(refresh.count(), 1);
+        QCOMPARE(m.itemDetail("3").metaType(), QMetaType::fromType<std::nullptr_t>());
+    }
+    void loadingAndErrorProperties()
+    {
+        QSignalSpy l(&m, &LibraryModel::loadingChanged), e(&m, &LibraryModel::errorChanged);
+        m.setLoading(true); m.setLoading(true);
+        m.setError("boom"); m.setError("boom");
+        QVERIFY(m.loading());
+        QCOMPARE(m.error(), QStringLiteral("boom"));
+        QCOMPARE(l.count(), 1);
+        QCOMPARE(e.count(), 1);
+        QCOMPARE(m.property("loading").toBool(), true);
+    }
     void chapterModel()
     {
         ChapterModel cm;

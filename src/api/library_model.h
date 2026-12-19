@@ -3,6 +3,9 @@
 #include "group_model.h"
 #include "types.h"
 #include <QAbstractListModel>
+#include <QHash>
+#include <QSet>
+#include <QVariantMap>
 #include <QVector>
 
 namespace abp {
@@ -26,10 +29,13 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(Filter filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
+    // Catalog state, set by whoever loads the books (OrielCore from the catalog, the remote client from the core).
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 public:
     enum Roles {
         BookIdRole = Qt::UserRole + 1, TitleRole, AuthorRole, NarratorRole, SeriesRole,
-        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole, HasAudioRole, EbookFormatRole, HasEbookRole, EbookProgressRole, EbookItemIdRole
+        DurationSecRole, CoverUrlRole, ProgressRole, IsFinishedRole, AddedAtRole, HasAudioRole, EbookFormatRole, HasEbookRole, EbookProgressRole, EbookItemIdRole, LastUpdateRole
     };
     enum SortKey { SortTitle, SortAuthor, SortSeries, SortAdded, SortProgress, SortDuration };
     Q_ENUM(SortKey)
@@ -44,7 +50,8 @@ public:
 
     void setBooks(const QVector<BookSummary> &books);
     // Live progress update (e.g. from the player); keeps current view order stable unless sorting by progress.
-    Q_INVOKABLE void updateProgress(const QString &bookId, double progress, bool finished);
+    // `lastUpdate` > 0 also sets the role of that name (ms since epoch); 0 leaves it as it was.
+    Q_INVOKABLE void updateProgress(const QString &bookId, double progress, bool finished, qint64 lastUpdate = 0);
     Q_INVOKABLE QString ebookFormat(const QString &bookId) const;
     Q_INVOKABLE bool hasEbook(const QString &bookId) const;      // has an ebook file (with or without audio)
     Q_INVOKABLE bool isEbookOnly(const QString &bookId) const;   // an ebook with no audio: open it in the reader, not the player
@@ -54,6 +61,20 @@ public:
     Q_INVOKABLE QString ebookItemIdOf(const QString &bookId) const;
     // Reading progress of the ebook item `ebookItemId` (a merged entry shows it next to its audio progress).
     void updateEbookProgress(const QString &ebookItemId, double progress);
+    // Description and chapters of one title ({description, chapters:[{title,startSec,endSec}]}). Answers from the cache or
+    // returns null and asks for it (itemDetailRequested); itemDetailReady(bookId) follows when setItemDetail delivers it.
+    Q_INVOKABLE QVariant itemDetail(const QString &bookId);
+    // Asks whoever owns the catalog to reload the library (and forgets the cached details). Nothing happens without a listener.
+    Q_INVOKABLE void refresh();
+    bool loading() const { return m_loading; }
+    QString error() const { return m_error; }
+    void setLoading(bool l);
+    void setError(const QString &e);
+    void setItemDetail(const QString &bookId, const QVariantMap &detail);   // the answer to itemDetailRequested
+    QVariantMap cachedItemDetail(const QString &bookId) const { return m_detail.value(bookId); }
+    // The request could not be answered (offline, server error): every pending detail gets itemDetailFailed and may be asked again.
+    void failPendingDetails();
+    void clearItemDetails() { m_detail.clear(); }
     int totalCount() const { return m_all.size(); }
     const QVector<BookSummary> &allBooks() const { return m_all; }   // every entry, unfiltered, in load order
 
@@ -84,6 +105,12 @@ signals:
     void filterChanged();
     void groupFilterChanged();
     void countChanged();
+    void loadingChanged();
+    void errorChanged();
+    void itemDetailReady(const QString &bookId);
+    void itemDetailFailed(const QString &bookId);
+    void itemDetailRequested(const QString &bookId);   // for the owner of the data: fetch it, then setItemDetail
+    void refreshRequested();
 
 private:
     void rebuild();
@@ -97,6 +124,10 @@ private:
     Filter m_filter = FilterAll;
     QString m_seriesFilter, m_authorFilter;
     GroupModel *m_series, *m_authors;
+    QHash<QString, QVariantMap> m_detail;
+    QSet<QString> m_detailPending;
+    bool m_loading = false;
+    QString m_error;
 };
 
 } // namespace abp

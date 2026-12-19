@@ -29,6 +29,7 @@ QJsonObject bookToJson(const BookSummary &b)
     o["audio"] = b.hasAudio;
     if (!b.ebookFormat.isEmpty()) o["ebookFormat"] = b.ebookFormat;
     if (b.ebookProgress > 0) o["ebookProgress"] = b.ebookProgress;
+    if (b.lastUpdate > 0) o["lastUpdate"] = double(b.lastUpdate);
     if (!b.ebookLocation.isEmpty()) o["ebookLocation"] = b.ebookLocation;
     if (!b.ebookItemId.isEmpty()) o["ebookItem"] = b.ebookItemId;
     return o;
@@ -52,6 +53,7 @@ bool bookFromJson(const QJsonValue &v, BookSummary &b)
     b.hasAudio = o["audio"].toBool(true);
     b.ebookFormat = o["ebookFormat"].toString();
     b.ebookProgress = o["ebookProgress"].toDouble();
+    b.lastUpdate = qint64(o["lastUpdate"].toDouble());
     b.ebookLocation = o["ebookLocation"].toString();
     b.ebookItemId = o["ebookItem"].toString();
     return true;
