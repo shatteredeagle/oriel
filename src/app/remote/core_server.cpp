@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core_server.h"
+#include "api/request_gate.h"
 #include <QAbstractItemModel>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -41,7 +42,7 @@ CoreServer::CoreServer(OrielCore *core, QObject *parent) : QObject(parent), m_co
     m_hotTimer.setSingleShot(true);
     connect(&m_hotTimer, &QTimer::timeout, this, [this] { flush(); });
     setupMirrors();
-    m_lastTokenHash = QCryptographicHash::hash(m_core->authToken().toUtf8(), QCryptographicHash::Sha256);
+    m_lastTokenHash = QCryptographicHash::hash(m_core->authToken().toUtf8() + accessKey().toUtf8(), QCryptographicHash::Sha256);
 }
 
 CoreServer::~CoreServer() { close(); }
@@ -111,8 +112,9 @@ void CoreServer::setupMirrors()
          "renameBookmark", "stop"},
         {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate"}};
     PropMirror session{"session", m_core->session(),
-        {"serverUrl", "username", "loggedIn", "error", "busy", "currentLibraryId"}, {},
-        {"login", "logout", "restore", "selectLibrary"}, {}};
+        {"serverUrl", "username", "loggedIn", "error", "busy", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
+         "remoteAccessBlocked", "remoteAccessError"}, {},
+        {"login", "logout", "restore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess"}, {}};
     PropMirror downloads{"downloads", m_core->downloads(),
         {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB", "freeBytes", "deviceBytes", "wifiOnly", "waitingForWifi"}, {},
         {"download", "cancel", "pause", "resume", "pauseAll", "retryFailed", "remove", "removeAll", "clearCache"}, {"cacheLimitMB", "wifiOnly"}};
@@ -162,11 +164,18 @@ void CoreServer::setupMirrors()
     connect(pl, &PlayerController::bookFinished, this, [this] { broadcast({{"t", "event"}, {"o", "player"}, {"n", "bookFinished"}, {"a", QJsonArray{}}}); });
     connect(m_core->client(), &AbsClient::tokenRefreshed, this, [this] { noteTokenChanged(); });
     connect(m_core->session(), &Session::changed, this, [this] { noteTokenChanged(); });
+    connect(&RequestGate::instance(), &RequestGate::accessChanged, this, [this] { noteTokenChanged(); });
+}
+
+// The Cloudflare Access service token and the host it is for: the UI process loads covers itself and needs both (local socket only).
+QString CoreServer::accessKey() const
+{
+    return RequestGate::instance().access().joined() + QLatin1Char('\n') + m_core->session()->serverUrl();
 }
 
 void CoreServer::noteTokenChanged()
 {
-    const QByteArray h = QCryptographicHash::hash(m_core->authToken().toUtf8(), QCryptographicHash::Sha256);
+    const QByteArray h = QCryptographicHash::hash(m_core->authToken().toUtf8() + accessKey().toUtf8(), QCryptographicHash::Sha256);
     if (h == m_lastTokenHash) return;
     m_lastTokenHash = h;
     broadcast({{"t", "tokenChanged"}});     // the value itself is only ever sent in answer to getToken
@@ -231,7 +240,8 @@ void CoreServer::onMessage(Peer *p, const QJsonObject &m)
     } else if (t == QLatin1String("call") || t == QLatin1String("set")) {
         onCall(p, m);
     } else if (t == QLatin1String("getToken")) {
-        send(p, {{"t", "token"}, {"id", m["id"]}, {"token", m_core->authToken()}});
+        send(p, {{"t", "token"}, {"id", m["id"]}, {"token", m_core->authToken()}, {"access", RequestGate::instance().access().joined()},
+                 {"server", m_core->session()->serverUrl()}});
     } else if (t == QLatin1String("unauthorized")) {
         emit unauthorizedReported();
         // The core owns the refresh token: a request now either refreshes (tokenRefreshed -> tokenChanged) or drops the session.

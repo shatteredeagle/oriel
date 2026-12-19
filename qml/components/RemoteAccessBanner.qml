@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// One line when Cloudflare Access refused the app's requests (token missing, wrong or revoked): "Remote access token rejected
+// or missing" plus a button to the settings section. The user stays signed in to Audiobookshelf; sync waits (treated as
+// offline). Shown on the sign-in pages and over the main content, desktop and phone.
+Rectangle {
+    id: root
+    property QtObject session
+    property bool touch: false
+    property string actionText: qsTr("Open Settings")
+    signal openRequested()
+    visible: session ? session.remoteAccessBlocked : false
+    Layout.fillWidth: true
+    implicitHeight: row.implicitHeight + (touch ? 16 : 12)
+    color: Qt.alpha(Theme.error, 0.10)
+    border.width: 1
+    border.color: Qt.alpha(Theme.error, 0.55)
+    radius: touch ? 8 : 5
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: qsTr("Remote access token rejected or missing")
+
+    RowLayout {
+        id: row
+        anchors.fill: parent
+        anchors.leftMargin: 10; anchors.rightMargin: 6; anchors.topMargin: 4; anchors.bottomMargin: 4
+        spacing: 8
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Remote access token rejected or missing")
+            color: Theme.error
+            wrapMode: Text.Wrap
+            Accessible.ignored: true
+        }
+        Button {
+            text: root.actionText
+            implicitHeight: root.touch ? 48 : implicitHeight
+            Accessible.name: root.actionText
+            onClicked: root.openRequested()
+        }
+    }
+}

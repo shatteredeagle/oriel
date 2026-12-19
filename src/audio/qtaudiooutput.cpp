@@ -131,7 +131,7 @@ void QtAudioOutput::setSource(const QUrl &url, qint64 startMs)
     s.player.setPlaybackRate(rate_);
     s.sink.setVolume(float(volume_));
     s.sink.setMuted(muted_);
-    s.player.setSource(url);
+    s.player.setSource(playable(url));
 }
 
 void QtAudioOutput::preload(const QUrl &url)
@@ -142,7 +142,7 @@ void QtAudioOutput::preload(const QUrl &url)
     s.loaded = false;
     s.url = url;
     s.pendingStart = -1;
-    s.player.setSource(url);
+    s.player.setSource(playable(url));
 }
 
 void QtAudioOutput::play()

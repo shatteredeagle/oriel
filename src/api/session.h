@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "abs_client.h"
+#include "request_gate.h"
 #include "token_store.h"
 #include <QSettings>
 
@@ -15,6 +16,11 @@ class Session : public QObject {
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // Remote access (Cloudflare Access service token, docs/remote-access.md): a device-wide credential in the secure store.
+    Q_PROPERTY(bool remoteAccessConfigured READ remoteAccessConfigured NOTIFY accessChanged)
+    Q_PROPERTY(QString remoteAccessHint READ remoteAccessHint NOTIFY accessChanged)       // last 4 of the id, "" when none
+    Q_PROPERTY(bool remoteAccessBlocked READ remoteAccessBlocked NOTIFY accessChanged)    // the gateway refused our last request
+    Q_PROPERTY(QString remoteAccessError READ remoteAccessError NOTIFY accessChanged)     // why the last save was refused, "" if fine
 public:
     // Takes none of the pointers' ownership unless they are null (then defaults are created as children).
     explicit Session(QObject *parent = nullptr, AbsClient *client = nullptr, ITokenStore *store = nullptr,
@@ -26,6 +32,13 @@ public:
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
     AbsClient *client() const { return m_client; }
+    bool remoteAccessConfigured() const { return RequestGate::instance().hasAccess(); }
+    QString remoteAccessHint() const { return RequestGate::instance().access().idTail(); }
+    bool remoteAccessBlocked() const { return RequestGate::instance().blocked(); }
+    QString remoteAccessError() const { return m_accessError; }
+    // `idOrToken` is the Client ID, or a pasted "<id>:<secret>" / "oriel-access://<base64>" when `secret` is empty.
+    Q_INVOKABLE void setRemoteAccess(const QString &idOrToken, const QString &secret = {});
+    Q_INVOKABLE void clearRemoteAccess();
 
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void logout();
@@ -33,16 +46,20 @@ public:
 
 signals:
     void changed();
+    void accessChanged();
     void loggingOut();   // emitted just before the token is dropped
 
 private:
     void set(bool loggedIn, bool busy, const QString &error);
+    void loadAccess(std::function<void()> then);
+    void restoreWithAccess();
+    static QString accessAccount() { return QStringLiteral("oriel:cf-access"); }
     static QString account(const QString &url, const QString &user) { return user + QLatin1Char('@') + url; }
 
     AbsClient *m_client;
     ITokenStore *m_store;
     QSettings *m_settings;
-    QString m_serverUrl, m_username, m_error;
+    QString m_serverUrl, m_username, m_error, m_accessError;
     bool m_loggedIn = false, m_busy = false;
     int m_gen = 0;   // invalidates callbacks from an older login/restore
 };

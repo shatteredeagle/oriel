@@ -45,3 +45,16 @@ target_include_directories(tst_core_sync_live PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
 add_test(NAME core_sync_live COMMAND tst_core_sync_live)
 set_tests_properties(core_sync_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)
+
+# Cloudflare Access service token: headers on every request family, gateway refusal handling, secret hygiene, and a source scan
+# that fails when a request is built around the gate: ctest -R '^core_remote_access'
+add_executable(tst_remote_access tst_remote_access.cpp)
+target_link_libraries(tst_remote_access PRIVATE oriel_core abp_reader Qt6::Test)
+target_include_directories(tst_remote_access PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
+target_compile_definitions(tst_remote_access PRIVATE
+    ABP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures"
+    ABP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../src"
+    ABP_JAVA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../packaging/android/src")
+add_test(NAME core_remote_access COMMAND tst_remote_access)
+set_tests_properties(core_remote_access PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)

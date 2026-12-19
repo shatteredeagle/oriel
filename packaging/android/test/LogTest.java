@@ -18,6 +18,7 @@ public class LogTest {
         check(!r.contains("SECRET123") && !r.contains("pw@") && !r.contains("abc.def.ghi") && !r.contains("/api/items"), "redact: " + r);
         check(r.contains("books.example.com"), "host kept: " + r);
         check(!OrielLog.redact("password=hunter2 ok").contains("hunter2"), "password");
+        check(!OrielLog.redact("CF-Access-Client-Secret: abcdef0123 and cf-access-client-id=xyz.access").matches(".*(abcdef0123|xyz\\.access).*"), "Cloudflare Access headers");
         check(OrielLog.redact("position 12345 fine").equals("position 12345 fine"), "plain text untouched");
         check(OrielLog.redact(null).equals("null"), "null");
 

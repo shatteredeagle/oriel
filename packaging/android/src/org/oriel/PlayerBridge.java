@@ -69,6 +69,10 @@ public final class PlayerBridge {
 
     // ---- static API for C++ (any thread) ----------------------------------------------------
 
+    // The Cloudflare Access service token (docs/remote-access.md), pushed by the core before every source; blank when none.
+    private static volatile String accessId = "", accessSecret = "";
+    public static void setAccessHeaders(String id, String secret) { accessId = id == null ? "" : id; accessSecret = secret == null ? "" : secret; }
+
     /** Gives the bridge a Context to start the playback service with. */
     public static void attach(Context ctx) { appContext = ctx.getApplicationContext(); OrielLog.init(appContext); }
 
@@ -230,8 +234,8 @@ public final class PlayerBridge {
     // The token travels in a header; the item's id and uri never contain it.
     private MediaItem item(String url) {
         String[] parts = UrlAuth.split(url);
-        if (parts[1] != null)
-            http.setDefaultRequestProperties(Collections.singletonMap("Authorization", "Bearer " + parts[1]));
+        // One factory serves every stream of this server, so the properties are replaced as a whole each time.
+        http.setDefaultRequestProperties(UrlAuth.requestProperties(parts[1], accessId, accessSecret));
         return new MediaItem.Builder().setMediaId(parts[0]).setUri(Uri.parse(parts[0])).build();
     }
 

@@ -3,6 +3,9 @@
 // See docs/mobile/android-design.md section 5.2 and its "As built" notes.
 #pragma once
 #include "audiooutput.h"
+#include <QByteArray>
+#include <QPair>
+#include <functional>
 
 namespace abp::android {
 
@@ -23,10 +26,16 @@ public:
     void stop() override;
     qint64 positionMs() const override { return positionMs_; }
 
+    // The request headers (the Cloudflare Access service token) for a url, pushed to ExoPlayer's data source before each source.
+    using HeaderProvider = std::function<QList<QPair<QByteArray, QByteArray>>(const QUrl &)>;
+    void setHeaderProvider(HeaderProvider p) { headers_ = std::move(p); }
+
     // True while a UI client is connected and visible: position reports every 250 ms instead of 1 s.
     static void setUiVisible(bool visible);
 
 private:
+    void pushHeaders(const QUrl &url);
+    HeaderProvider headers_;
     qint64 positionMs_ = 0;
 };
 

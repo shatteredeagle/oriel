@@ -166,6 +166,7 @@ private:
     bool m_wasLoggedIn = false;
     AudioPositionSync *m_audioSync = nullptr;
     RealtimeClient *m_realtime = nullptr;
+    class StreamProxy *m_streamProxy = nullptr;   // desktop audio through the Cloudflare Access headers
     ReachabilityWatcher *m_reach = nullptr;
     QTimer m_idleTimer;
     bool m_visible = true;

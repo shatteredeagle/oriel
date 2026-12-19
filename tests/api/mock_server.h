@@ -55,6 +55,12 @@ public:
     QJsonArray localSessions;                   // bodies of POST /api/session/local
     bool autoLastUpdate = false;                // PATCH and local sessions stamp lastUpdate with the server's clock
     int localSessionStatus = 200;
+    // --- Cloudflare Access in front (docs/remote-access.md) ---
+    QByteArray requireCfId, requireCfSecret;    // non-empty: a request without exactly these headers is refused by the "gateway"
+    bool gatewayRedirect = false;               // refuse with 302 to <team>.cloudflareaccess.com instead of 401
+    bool gatewayHeaders = false;                // refuse with a cf-access-* header instead of the bare Server: cloudflare 401
+    QByteArray allResponseHeaders;              // appended to every reply, e.g. "Server: cloudflare\r\nX-Powered-By: Express\r\n" (origin behind the edge)
+    int gatewayHits = 0;                        // requests the gateway refused
 
     SeenRequest last() const { return seen.last(); }
     int count(const QByteArray &method, const QByteArray &pathPrefix) const
@@ -104,14 +110,20 @@ private:
         const QDateTime t = QDateTime::currentDateTimeUtc().addMSecs(clockSkewMs);
         return QLocale::c().toString(t, QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'")).toLatin1();
     }
-    void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json")
+    void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json", const QByteArray &extra = {})
     {
-        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\nContent-Type: " + type
+        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + extra + "Content-Type: " + type
                  + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
         s->disconnectFromHost();
     }
     void reply(QTcpSocket *s, const SeenRequest &r)
     {
+        if (!requireCfId.isEmpty() && (r.headers.value("cf-access-client-id") != requireCfId || r.headers.value("cf-access-client-secret") != requireCfSecret)) {
+            ++gatewayHits;
+            if (gatewayRedirect)
+                return send(s, 302, "", "text/html", "Server: cloudflare\r\nLocation: https://team.cloudflareaccess.com/cdn-cgi/access/login/abs?kid=1\r\n");
+            return send(s, 401, "<html>Unauthorized</html>", "text/html", gatewayHeaders ? "Server: cloudflare\r\nCF-Access-Domain: abs.example.com\r\n" : "Server: cloudflare\r\n");
+        }
         if (forceStatus) {
             send(s, forceStatus, htmlOnError ? QByteArray("<html>nginx</html>") : forceBody, htmlOnError ? "text/html" : "text/plain");
             return;

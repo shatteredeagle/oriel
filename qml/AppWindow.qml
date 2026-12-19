@@ -365,6 +365,12 @@ ApplicationWindow {
         visible: win.loggedIn
         spacing: 0
 
+        RemoteAccessBanner {
+            Layout.margins: 8
+            session: win.session
+            onOpenRequested: win.navigate("settings")
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true

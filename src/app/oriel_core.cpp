@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "oriel_core.h"
 #include "api/audio_sync.h"
+#include "api/request_gate.h"
+#include "api/stream_proxy.h"
 #include "audio/platform/mediasession.h"
+#ifdef Q_OS_ANDROID
+#include "audio/platform/android/media3output.h"
+#endif
 #include "audio/platform/mediasessionbridge.h"
 #include "audio/qtaudiooutput.h"
 #include "reachability.h"
@@ -72,7 +77,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     if (o.downloadSource) {
         m_source = o.downloadSource;
     } else {
-        m_itemSource = new AbsItemSource(new QNetworkAccessManager(this), this);
+        m_itemSource = new AbsItemSource(makeNam(this), this);
         m_source = m_itemSource;
     }
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
@@ -87,7 +92,21 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     }
     m_playBackend = m_writer ? static_cast<IPlaybackBackend *>(m_backend) : new WriterGuard(m_backend, this);
 
-    m_player = new PlayerController(m_playBackend, o.output ? o.output : new QtAudioOutput(this), o.player, this);
+    IAudioOutput *out = o.output ? o.output : new QtAudioOutput(this);
+    if (auto *qo = dynamic_cast<QtAudioOutput *>(out)) {
+        // Qt Multimedia cannot send request headers: with a Cloudflare Access token the player reads through a loopback relay.
+        m_streamProxy = new StreamProxy(this, makeNam(this));
+        qo->setUrlRewriter([this](const QUrl &u) {
+            if (!StreamProxy::needed(u) || !m_streamProxy->start()) return u;
+            const QUrl w = m_streamProxy->wrap(u);
+            return w.isEmpty() ? u : w;
+        });
+    }
+#ifdef Q_OS_ANDROID
+    if (auto *m3 = dynamic_cast<android::Media3AudioOutput *>(out))
+        m3->setHeaderProvider([](const QUrl &u) { return RequestGate::instance().headersFor(u); });
+#endif
+    m_player = new PlayerController(m_playBackend, out, o.player, this);
     m_player->setBookmarkClient(m_client);
     m_player->setSettings(m_settings);
 
@@ -95,6 +114,12 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_visible = o.uiVisible;
     setExtraHeaders(m_settings->value(QStringLiteral("network/extraHeaders")).toString());
     connect(m_session, &Session::changed, this, &OrielCore::onSessionChanged);
+    // A new service token, or the gateway letting us through again: whatever waited (queue, socket, pull) goes now.
+    connect(&RequestGate::instance(), &RequestGate::accessChanged, this, [this] { if (!RequestGate::instance().blocked()) noteNetworkRegained(); });
+    connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, [this](bool b) {
+        if (b) qInfo("remote access: the gateway refused the request, treating the server as offline");
+        else noteNetworkRegained();
+    });
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
 
     if (m_writer) {

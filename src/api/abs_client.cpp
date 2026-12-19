@@ -9,7 +9,9 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include "request_gate.h"
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrlQuery>
 #include <algorithm>
 #include <cctype>
@@ -18,8 +20,9 @@
 namespace abp {
 
 AbsClient::AbsClient(QObject *parent, QNetworkAccessManager *nam)
-    : IPlaybackBackend(parent), m_nam(nam ? nam : new QNetworkAccessManager(this))
+    : IPlaybackBackend(parent), m_nam(nam ? nam : makeNam(this))
 {
+    connect(&RequestGate::instance(), &RequestGate::accessChanged, this, [this] { m_gwHoldMs = 0; m_gwHold.invalidate(); });
     qRegisterMetaType<abp::PlaybackSession>();
     qRegisterMetaType<abp::LibraryInfo>();
     qRegisterMetaType<abp::BookDetail>();
@@ -86,13 +89,14 @@ QString AbsClient::scrub(QString text) const
 {
     if (!m_token.isEmpty())
         text.replace(m_token, QStringLiteral("***"));
-    return text;
+    return RequestGate::instance().scrub(text);
 }
 
 void AbsClient::applyExtraHeaders(QNetworkRequest &req) const
 {
     for (const auto &h : m_extraHeaders)
         req.setRawHeader(h.first, h.second);
+    RequestGate::instance().apply(req);   // the Cloudflare Access service token (only for the server's host)
 }
 
 AbsClient::Headers AbsClient::parseHeaderLines(const QString &text)
@@ -129,6 +133,16 @@ void AbsClient::noteServerDate(const QByteArray &date)
 void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth, bool json, int timeoutMs,
                      const Headers &hdrs, bool retried)
 {
+    if (RequestGate::instance().blocked() && m_gwHold.isValid() && m_gwHold.elapsed() < m_gwHoldMs && path != QLatin1String("/login")
+        && path != QLatin1String("/ping")) {
+        QTimer::singleShot(0, this, [cb] {
+            Result r;
+            r.gateway = true;
+            r.error = QString::fromLatin1(RequestGate::kBlockedMessage);
+            cb(r);
+        });
+        return;
+    }
     QNetworkRequest req(endpoint(path));
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("oriel"));
     req.setRawHeader("Accept", "application/json");
@@ -157,7 +171,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         noteServerDate(reply->rawHeader("Date"));
         Result r;
         r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray data = reply->readAll();
+        const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();
         if (reply->error() == QNetworkReply::NoError && !json) {
             r.raw = data;
             r.mime = reply->header(QNetworkRequest::ContentTypeHeader).toString().section(';', 0, 0);
@@ -167,7 +181,15 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             // ABS answers some POSTs (sync/close) with plain "OK"; only complain if JSON was required
             if (pe.error != QJsonParseError::NoError && !data.isEmpty() && data.trimmed() != "OK")
                 r.error = QStringLiteral("Unexpected response from server");
+        } else if (RequestGate::instance().inspect(reply)) {
+            // The gateway in front of the server refused us (docs/remote-access.md): not an Audiobookshelf sign-out, and a token
+            // refresh would hit the same wall. Callers treat it like an unreachable server.
+            r.gateway = true;
+            r.error = QString::fromLatin1(RequestGate::kBlockedMessage);
+            m_gwHoldMs = m_gwHoldMs ? std::min(m_gwHoldMs * 2, 300000) : 10000;
+            m_gwHold.restart();
         } else {
+            if (m_gwHoldMs) { m_gwHoldMs = 0; m_gwHold.invalidate(); }
             r.authFailed = r.status == 401 || r.status == 403;
             QString text = QString::fromUtf8(data.left(200)).trimmed();
             if (text.startsWith('<') || text.startsWith('{'))
@@ -182,7 +204,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             r.error = scrub(text);
         }
         // An expired access token: refresh once, then repeat this request with the new one.
-        if (r.status == 401 && auth && !retried && !m_refreshToken.isEmpty()) {
+        if (r.status == 401 && !r.gateway && auth && !retried && !m_refreshToken.isEmpty()) {
             refreshAccess([=](bool ok) {
                 if (ok) send(verb, path, hasBody ? &bodyCopy : nullptr, cb, auth, json, timeoutMs, hdrs, true);
                 else cb(r);

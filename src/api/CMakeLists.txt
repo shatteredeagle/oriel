@@ -26,6 +26,8 @@ add_library(abp_api STATIC
     audio_pending.h audio_pending.cpp
     audio_sync.h audio_sync.cpp
     realtime_client.h realtime_client.cpp
+    request_gate.h request_gate.cpp
+    stream_proxy.h stream_proxy.cpp
 )
 set_target_properties(abp_api PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_api PUBLIC cxx_std_17)

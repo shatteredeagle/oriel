@@ -206,6 +206,10 @@ class RemoteSession : public ProxyBase {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel *libraries READ libraries CONSTANT)
     Q_PROPERTY(QString currentLibraryId READ currentLibraryId NOTIFY currentLibraryChanged)
+    Q_PROPERTY(bool remoteAccessConfigured READ remoteAccessConfigured NOTIFY accessChanged)
+    Q_PROPERTY(QString remoteAccessHint READ remoteAccessHint NOTIFY accessChanged)
+    Q_PROPERTY(bool remoteAccessBlocked READ remoteAccessBlocked NOTIFY accessChanged)
+    Q_PROPERTY(QString remoteAccessError READ remoteAccessError NOTIFY accessChanged)
 public:
     RemoteSession(CoreClient *c, QObject *parent = nullptr);
     QString serverUrl() const { return str("serverUrl"); }
@@ -219,8 +223,15 @@ public:
     Q_INVOKABLE void logout() { call("logout"); }
     Q_INVOKABLE void restore() { call("restore"); }
     Q_INVOKABLE void selectLibrary(const QString &id) { call("selectLibrary", {id}); }
+    bool remoteAccessConfigured() const { return flag("remoteAccessConfigured"); }
+    QString remoteAccessHint() const { return str("remoteAccessHint"); }
+    bool remoteAccessBlocked() const { return flag("remoteAccessBlocked"); }
+    QString remoteAccessError() const { return str("remoteAccessError"); }
+    Q_INVOKABLE void setRemoteAccess(const QString &idOrToken, const QString &secret = {}) { call("setRemoteAccess", {idOrToken, secret}); }
+    Q_INVOKABLE void clearRemoteAccess() { call("clearRemoteAccess"); }
 signals:
     void changed();
+    void accessChanged();
     void currentLibraryChanged();
 protected:
     void propsChanged(const QSet<QString> &s) override;

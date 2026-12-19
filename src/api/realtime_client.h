@@ -33,6 +33,8 @@ public:
     State state() const { return m_state; }
     QUrl socketUrl() const;        // ws(s)://host[:port][/prefix]/socket.io/?EIO=4&transport=websocket
     void setBackoff(int minMs, int maxMs) { m_minBackoff = minMs; m_maxBackoff = maxMs; }
+    // While the gateway in front of the server refuses us (Cloudflare Access), reconnects wait at least this long.
+    void setBlockedBackoff(int ms) { m_blockedBackoff = ms; }
     int reconnects() const { return m_reconnects; }
 
     // Pure: the packet layer, public for tests.
@@ -61,7 +63,7 @@ private:
     QWebSocket *m_ws = nullptr;
     State m_state = State::Stopped;
     QTimer m_retry, m_watchdog;
-    int m_minBackoff = 1000, m_maxBackoff = 60000, m_attempt = 0, m_reconnects = 0;
+    int m_blockedBackoff = 120000, m_minBackoff = 1000, m_maxBackoff = 60000, m_attempt = 0, m_reconnects = 0;
     int m_pingInterval = 25000, m_pingTimeout = 20000;
     bool m_triedRefresh = false;
 };

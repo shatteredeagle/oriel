@@ -4,6 +4,8 @@
 #pragma once
 #include "audiooutput.h"
 #include <QList>
+#include <QUrl>
+#include <functional>
 #include <memory>
 
 class QMediaPlayer;
@@ -19,6 +21,8 @@ public:
 
     void setSource(const QUrl &url, qint64 startMs) override;
     void preload(const QUrl &url) override;
+    // The url handed to QMediaPlayer for a logical one (a loopback relay that adds gateway headers); identity by default.
+    void setUrlRewriter(std::function<QUrl(const QUrl &)> f) { rewrite_ = std::move(f); }
     void play() override;
     void pause() override;
     void seek(qint64 ms) override;
@@ -31,6 +35,8 @@ public:
     QList<QAudioOutput *> sinks() const;
 
 private:
+    QUrl playable(const QUrl &u) const { return rewrite_ ? rewrite_(u) : u; }
+    std::function<QUrl(const QUrl &)> rewrite_;
     struct Slot;
     void wire(Slot &s);
     void onStatus(Slot &s, int status);

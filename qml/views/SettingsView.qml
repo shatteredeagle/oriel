@@ -168,6 +168,10 @@ Rectangle {
                 Note { Layout.topMargin: 6; text: qsTr("Synced to your server every 15 seconds while playing, and on pause and seek.") }
             }
 
+            // ------------------------------------------------------ remote access
+            Section { title: qsTr("Remote access (Cloudflare Access)") }
+            RemoteAccessForm { Layout.fillWidth: true; session: root.session }
+
             // ------------------------------------------------------ ebook sync
             Section { title: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }
             FormRow {

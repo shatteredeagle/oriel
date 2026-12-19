@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+#include "request_gate.h"
+#include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutexLocker>
+#include <QRegularExpression>
+
+namespace abp {
+
+const char *RequestGate::kBlockedMessage = "Remote access token rejected or missing";
+
+static bool printableAscii(const QString &s)
+{
+    for (QChar c : s)
+        if (c.unicode() < 0x21 || c.unicode() > 0x7e) return false;   // no spaces, controls, CR/LF (header injection) or non-ASCII
+    return !s.isEmpty();
+}
+
+CfAccess CfAccess::parse(const QString &text, const QString &secretIn, QString *error)
+{
+    auto fail = [&](const QString &why) { if (error) *error = why; return CfAccess(); };
+    QString id = text.trimmed(), secret = secretIn.trimmed();
+    if (secret.isEmpty()) {
+        static const QString kScheme = QStringLiteral("oriel-access://");
+        if (id.startsWith(kScheme, Qt::CaseInsensitive)) {
+            QByteArray b = id.mid(kScheme.size()).trimmed().toLatin1();
+            while (b.endsWith('/')) b.chop(1);
+            QByteArray raw = QByteArray::fromBase64(b, QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals | QByteArray::IgnoreBase64DecodingErrors);
+            if (raw.isEmpty() || raw.contains('\0')) raw = QByteArray::fromBase64(b, QByteArray::Base64Encoding | QByteArray::IgnoreBase64DecodingErrors);
+            const QJsonObject o = QJsonDocument::fromJson(raw).object();
+            if (!o.isEmpty()) {
+                id = o.value(QStringLiteral("id")).toString().trimmed();
+                secret = o.value(QStringLiteral("secret")).toString().trimmed();
+            } else {
+                id = QString::fromUtf8(raw).trimmed();
+            }
+        }
+        if (secret.isEmpty()) {
+            const int c = id.indexOf(QLatin1Char(':'));
+            if (c <= 0 || c == id.size() - 1) return fail(QObject::tr("Enter the Client ID and the Client Secret, or paste id:secret."));
+            secret = id.mid(c + 1).trimmed();
+            id = id.left(c).trimmed();
+        }
+    }
+    if (id.isEmpty() || secret.isEmpty()) return fail(QObject::tr("Enter the Client ID and the Client Secret."));
+    if (!printableAscii(id) || !printableAscii(secret)) return fail(QObject::tr("The Client ID and Secret must be plain text without spaces."));
+    return {id, secret};
+}
+
+QString CfAccess::share(const CfAccess &a)
+{
+    return QStringLiteral("oriel-access://") + QString::fromLatin1(a.joined().toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+
+RequestGate &RequestGate::instance()
+{
+    static RequestGate g;
+    return g;
+}
+
+void RequestGate::resetForTest()
+{
+    {
+        QMutexLocker l(&m_mu);
+        m_access = {};
+        m_serverHost.clear();
+        m_extraHost.clear();
+    }
+    setBlocked(false);
+}
+
+void RequestGate::setAccess(const CfAccess &a)
+{
+    {
+        QMutexLocker l(&m_mu);
+        m_access = a;
+    }
+    setBlocked(false);
+    emit accessChanged();
+}
+
+CfAccess RequestGate::access() const { QMutexLocker l(&m_mu); return m_access; }
+bool RequestGate::hasAccess() const { QMutexLocker l(&m_mu); return m_access.valid(); }
+
+void RequestGate::setServerHost(const QString &host) { QMutexLocker l(&m_mu); m_serverHost = host.toLower(); }
+void RequestGate::setExtraHost(const QString &host) { QMutexLocker l(&m_mu); m_extraHost = host.toLower(); }
+
+QString RequestGate::baseDomain(const QString &host)
+{
+    QHostAddress ip;
+    if (ip.setAddress(host)) return host;
+    const QStringList parts = host.split(QLatin1Char('.'), Qt::SkipEmptyParts);
+    if (parts.size() < 2) return host;
+    return parts.at(parts.size() - 2) + QLatin1Char('.') + parts.last();
+}
+
+bool RequestGate::allows(const QString &hostIn) const
+{
+    const QString host = hostIn.toLower();
+    if (host.isEmpty()) return false;
+    QMutexLocker l(&m_mu);
+    if (host == m_serverHost || host == m_extraHost) return true;
+    if (m_serverHost.isEmpty()) return false;
+    QHostAddress ip;
+    if (ip.setAddress(m_serverHost) || !m_serverHost.contains(QLatin1Char('.'))) return false;
+    return baseDomain(host) == baseDomain(m_serverHost);
+}
+
+RequestGate::Headers RequestGate::headersFor(const QUrl &url) const
+{
+    if (!allows(url.host())) return {};
+    QMutexLocker l(&m_mu);
+    if (!m_access.valid()) return {};
+    return {{"CF-Access-Client-Id", m_access.id.toLatin1()}, {"CF-Access-Client-Secret", m_access.secret.toLatin1()}};
+}
+
+void RequestGate::apply(QNetworkRequest &req) const
+{
+    for (const auto &h : headersFor(req.url())) req.setRawHeader(h.first, h.second);
+}
+
+QString RequestGate::scrub(QString text) const
+{
+    QMutexLocker l(&m_mu);
+    if (m_access.secret.size() >= 4) text.replace(m_access.secret, QStringLiteral("<redacted>"));
+    if (m_access.id.size() >= 8) text.replace(m_access.id, QStringLiteral("<redacted>"));
+    return text;
+}
+
+bool RequestGate::isAccessHost(const QString &host)
+{
+    const QString h = host.toLower();
+    return h == QLatin1String("cloudflareaccess.com") || h.endsWith(QLatin1String(".cloudflareaccess.com"));
+}
+
+bool RequestGate::isGatewayRefusal(int status, const QList<QNetworkReply::RawHeaderPair> &headers, const QUrl &target)
+{
+    if (!target.isEmpty() && isAccessHost(target.host())) return true;
+    bool serverCloudflare = false, powered = false;
+    QByteArray location;
+    for (const auto &h : headers) {
+        const QByteArray n = h.first.toLower();
+        if (n.startsWith("cf-access")) return true;
+        if (n == "server" && h.second.trimmed().toLower().startsWith("cloudflare")) serverCloudflare = true;
+        if (n == "x-powered-by") powered = true;
+        if (n == "location") location = h.second;
+    }
+    if ((status == 302 || status == 303 || status == 307) && isAccessHost(QUrl(QString::fromLatin1(location)).host())) return true;
+    return (status == 401 || status == 403) && serverCloudflare && !powered;
+}
+
+void RequestGate::setBlocked(bool b)
+{
+    if (m_blocked == b) return;
+    m_blocked = b;
+    emit blockedChanged(b);
+}
+
+bool RequestGate::inspect(QNetworkReply *r)
+{
+    if (!r) return false;
+    const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QUrl target = r->property("oriel.accessRedirect").toUrl();
+    const bool refused = isGatewayRefusal(status, r->rawHeaderPairs(), target);
+    if (refused) setBlocked(true);
+    else if (status > 0 && allows(r->request().url().host())) setBlocked(false);   // the origin answered: the gateway let us through
+    return refused;
+}
+
+QNetworkReply *GatedNam::createRequest(Operation op, const QNetworkRequest &orig, QIODevice *body)
+{
+    QNetworkRequest req(orig);
+    RequestGate::instance().apply(req);
+    QNetworkReply *reply = QNetworkAccessManager::createRequest(op, req, body);
+    if (!reply) return reply;
+    // A redirect to an Access login page is the gateway saying "no token": remember it, never follow it.
+    connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &to) {
+        if (RequestGate::isAccessHost(to.host())) {
+            reply->setProperty("oriel.accessRedirect", to);
+            reply->abort();
+        }
+    });
+    connect(reply, &QNetworkReply::finished, reply, [reply] { RequestGate::instance().inspect(reply); });
+    return reply;
+}
+
+// ---- log redaction ------------------------------------------------------------------------------------------------
+
+static QtMessageHandler g_prevHandler = nullptr;
+static void redactingHandler(QtMsgType t, const QMessageLogContext &c, const QString &msg)
+{
+    QString m = RequestGate::instance().scrub(msg);
+    // Header values that slipped into a message, whatever the secret is.
+    static const QRegularExpression re(QStringLiteral("(?i)(cf-access-client-(?:id|secret)\\s*[:=]\\s*)[^\\s,;&\"']+"));
+    m.replace(re, QStringLiteral("\\1<redacted>"));
+    if (g_prevHandler) g_prevHandler(t, c, m);
+}
+
+void installRedactingLogHandler()
+{
+    static bool done = false;
+    if (done) return;
+    done = true;
+    g_prevHandler = qInstallMessageHandler(redactingHandler);
+}
+
+} // namespace abp

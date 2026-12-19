@@ -143,6 +143,7 @@ public final class OrielLog {
 
     private static final Pattern BEARER = Pattern.compile("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+");
     private static final Pattern PARAM = Pattern.compile("(?i)((?:^|[?&;\\s\"'])(?:token|api_?key|apikey|access_token|password|passwd|pwd|secret|authorization)[=:]\\s*)[^&\\s\"']+");
+    private static final Pattern CF_ACCESS = Pattern.compile("(?i)(cf-access-client-(?:id|secret)\\s*[:=]\\s*)[^\\s,;&\"']+");
     private static final Pattern USERINFO = Pattern.compile("(?i)(https?://)[^/\\s:@]+(?::[^/\\s@]*)?@");
     private static final Pattern URL_PATH_TOKEN = Pattern.compile("(?i)(https?://[^/\\s]+)/[^\\s]*");
 
@@ -150,6 +151,7 @@ public final class OrielLog {
     public static String redact(String s) {
         if (s == null) return "null";
         s = BEARER.matcher(s).replaceAll("$1<redacted>");
+        s = CF_ACCESS.matcher(s).replaceAll("$1<redacted>");
         s = USERINFO.matcher(s).replaceAll("$1<cred>@");
         s = PARAM.matcher(s).replaceAll("$1<redacted>");
         s = URL_PATH_TOKEN.matcher(s).replaceAll("$1/<path>");
