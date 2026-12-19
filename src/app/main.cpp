@@ -13,11 +13,15 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QLocalSocket>
+#include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QtQml>
 
 #include "app_context.h"
+#include "remote/core_process.h"
+#include "remote/remote_app_context.h"
 #include "reader/reader_image_provider.h"
 
 namespace {
@@ -126,10 +130,54 @@ void devAutoplay(abp::AppContext &ctx, QGuiApplication &app)
 }
 #endif
 
+// `oriel --remote`: the same UI against a core in another process (docs/mobile/ipc-protocol.md). A core is started as a
+// child (`oriel --core`) when none answers on the socket; `ABP_REMOTE_SOCKET` picks the socket name.
+int runRemoteUi(QGuiApplication &app)
+{
+    const QString sock = abp::remote::socketNameFromEnv();
+    std::unique_ptr<QProcess> child;
+    {
+        QLocalSocket probe;
+        probe.connectToServer(sock);
+        if (!probe.waitForConnected(300)) {
+            child = std::make_unique<QProcess>();
+            child->setProcessChannelMode(QProcess::ForwardedChannels);
+            child->start(QCoreApplication::applicationFilePath(), {QStringLiteral("--core")});
+            if (!child->waitForStarted(3000)) qWarning("remote: cannot start the core process");
+        }
+    }
+    abp::remote::CoreClient::Options co;
+    co.socketName = sock;
+    abp::remote::RemoteAppContext ctx(co);
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &ctx, [&ctx](Qt::ApplicationState st) {
+        ctx.client()->setVisible(st != Qt::ApplicationHidden && st != Qt::ApplicationSuspended);
+    });
+    QQmlApplicationEngine engine;
+    ctx.publish(engine.rootContext());
+    engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
+    qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
+    qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
+    qmlRegisterSingletonInstance("Abp", 1, 0, "Player", ctx.client()->player());
+    ctx.start();
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+#ifdef ABP_HAVE_QML
+    engine.loadFromModule("OrielUi", "Main");
+#else
+    qCritical("oriel built without qml/: nothing to show");
+    return 1;
+#endif
+    const int rc = app.exec();
+    ctx.client()->stop();
+    if (child) { child->terminate(); child->waitForFinished(5000); }
+    return rc;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; ++i)
+        if (QByteArray(argv[i]) == "--core") return abp::remote::runCoreProcess(argc, argv);
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("oriel");
     QGuiApplication::setApplicationDisplayName("Oriel");
@@ -161,6 +209,9 @@ int main(int argc, char *argv[])
         );
 
     qRegisterMetaType<abp::PlaybackSession>();
+
+    for (const QString &a : app.arguments())
+        if (a == QLatin1String("--remote")) return runRemoteUi(app);
 
     abp::AppOptions opts;
 #ifdef ABP_DEV_TOKEN

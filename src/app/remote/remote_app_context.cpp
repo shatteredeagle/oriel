@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+#include "remote_app_context.h"
+#include "api/ebook_pending.h"
+#include <QQmlContext>
+
+namespace abp::remote {
+
+RemoteAppContext::RemoteAppContext(const CoreClient::Options &opts, QObject *parent) : QObject(parent)
+{
+    m_core = new CoreClient(opts, this);
+    m_abs = new AbsClient(this);
+    m_reader = new ReaderController(ReaderController::Options{}, this);
+
+    // The UI's own AbsClient never signs in and never refreshes: it holds what the core handed over.
+    connect(m_core->session(), &RemoteSession::changed, this, &RemoteAppContext::configureAbs);
+    connect(m_core, &CoreClient::tokenReceived, this, &RemoteAppContext::configureAbs);
+    connect(m_abs, &AbsClient::requestFailed, this, [this](const QString &, const QString &, bool authFailed) {
+        if (authFailed) m_core->reportUnauthorized();
+    });
+
+    RemotePlayer *p = m_core->player();
+    connect(p, &RemotePlayer::bookIdChanged, m_reader, [this, p] { m_reader->probe(p->bookId()); });
+    connect(p, &RemotePlayer::chaptersChanged, this, &RemoteAppContext::syncChapters);
+    connect(m_core->model(QStringLiteral("chapters")), &QAbstractItemModel::modelReset, this, &RemoteAppContext::syncChapters);
+    connect(p, &RemotePlayer::positionChanged, m_reader, [this, p] { m_reader->onAudioPosition(p->positionSec()); });
+    connect(m_reader, &ReaderController::seekRequested, p, &RemotePlayer::seek);
+
+    // Ebooks: the position check first, then the file; the reading position goes straight to the server (ebooks only).
+    connect(m_reader, &ReaderController::ebookRequested, this, [this](const QString &id) {
+        m_openingEbook = id;
+        m_abs->fetchEbookPosition(id);
+    });
+    connect(m_abs, &AbsClient::ebookPositionFetched, this, [this](const QString &id, bool) {
+        if (id == m_openingEbook) m_abs->fetchEbook(id);
+    });
+    connect(m_abs, &AbsClient::ebookReady, m_reader, [this](const QString &id, const QByteArray &epub) {
+        const BookProgress bp = m_abs->progressFor(id);
+        m_reader->onEbookData(id, epub, EbookPendingStore::startLocation({}, bp.ebookLocation, bp.lastUpdate, true, m_abs->skewMs()));
+    });
+    connect(m_abs, &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool) {
+        if (op == QLatin1String("ebook")) m_reader->onEbookFailed(m_reader->currentEbookId(), err);
+    });
+    connect(m_reader, &ReaderController::progressChanged, m_abs, [this](const QString &id, const QString &cfi, double fraction, bool finished) {
+        m_abs->saveEbookProgress(id, cfi, fraction, finished ? 1 : -1);
+        LibraryModel *lib = m_core->library();
+        if (lib->isEbookOnly(id)) lib->updateProgress(id, fraction, finished);
+        else lib->updateEbookProgress(id, fraction);
+    });
+}
+
+void RemoteAppContext::configureAbs()
+{
+    const QString url = m_core->session()->serverUrl();
+    if (!url.isEmpty() && m_abs->serverUrl() != QUrl(url)) m_abs->setServerUrl(QUrl(url));
+    m_abs->setToken(m_core->authToken());
+}
+
+void RemoteAppContext::syncChapters()
+{
+    QVector<AudioChapter> chs;
+    const auto *m = qobject_cast<RowsModel *>(m_core->player()->chapters());
+    for (int i = 0; m && i < m->rowCount(); ++i) {
+        const QVariantMap c = m->get(i);
+        chs.push_back({c.value(QStringLiteral("title")).toString(), c.value(QStringLiteral("startSec")).toDouble()});
+    }
+    m_reader->setAudioChapters(chs);
+}
+
+void RemoteAppContext::publish(QQmlContext *ctx)
+{
+    ctx->setContextProperty(QStringLiteral("session"), m_core->session());
+    ctx->setContextProperty(QStringLiteral("library"), m_core->library());
+    ctx->setContextProperty(QStringLiteral("player"), m_core->player());
+    ctx->setContextProperty(QStringLiteral("downloads"), m_core->downloads());
+    ctx->setContextProperty(QStringLiteral("reader"), m_reader);
+}
+
+} // namespace abp::remote

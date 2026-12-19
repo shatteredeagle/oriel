@@ -676,6 +676,18 @@ Rules:
 - The core never touches QML or `QGuiApplication`. The UI process may be absent for days.
 - The persisted catalog and the snapshot are written by the core only; the UI reads through the proxy.
 
+### 15.6 As built: core IPC (A2, S3)
+
+Decision: `QLocalSocket` with versioned JSON frames, not Qt Remote Objects (reasons in `ipc-protocol.md`: the model replicas and synchronous QML helpers). `src/app/remote/` holds `CoreServer` (core process; mirrors the player, session, downloads and catalog properties, four models and the book list; whitelisted commands; position at 4 Hz only while a client is visible), `CoreClient` with `RemotePlayer`, `RemoteSession`, `RemoteDownloads`, `RemoteCatalog` proxies and a real `LibraryModel` fed with the replicated books (so rows, roles, `isEbookOnly`, groups, search and sort need no QML change), `RemoteAppContext` (the UI process wiring, reader included) and `core_process` (`oriel --core`). `oriel --remote` runs the unchanged QML against a core child process on the desktop; the default desktop mode is untouched.
+
+Deviations and notes:
+
+- The contract test runs core and client on one event loop over a real socket instead of a second thread (the mock server and the fake output are single-threaded); the socket is the contract.
+- Library view state (search text, sort, filters) lives in the UI's replica, not in the core. The core's own `LibraryModel` keeps its defaults, which the browse snapshot and Auto use.
+- Ebook reading positions are written by the UI process through its own `AbsClient` (`RemoteAppContext`), as section 15.4 says; their own pending file is still to be done in A4. Audio progress has no path from the UI.
+- Commands sent while disconnected are dropped, not queued.
+- Not covered on a device yet: S2's service hosts `CoreServer` on the Android socket path, and the UI process side is built but not yet run on the phone.
+
 ### 15.5 What this costs, summed
 
 | Item | Days |
