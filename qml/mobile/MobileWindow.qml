@@ -332,13 +332,6 @@ ApplicationWindow {
                 // on tablets the rail replaces the bar; keep the gesture-bar inset under the MiniPlayer
                 Item { visible: win.railMode; Layout.fillWidth: true; Layout.preferredHeight: Theme.safeBottom }
             }
-
-            Snackbar {
-                id: snack
-                width: Math.min(parent.width - 2 * Theme.gutter, 560)
-                x: (parent.width - width) / 2
-                y: parent.height - (win.railMode ? Theme.safeBottom : bottomTabs.height) - (mini.visible ? mini.height : 0) - height - 8
-            }
         }
 
         Loader {
@@ -356,6 +349,18 @@ ApplicationWindow {
             anchors.fill: parent
             z: 100
             property var entries: []
+        }
+
+        // The snackbar sits above the reader and the sheets (Now Playing included): "Resumed from where you stopped reading" appears
+        // exactly while one of them is on screen. Over them it rests at the bottom edge; on a tab it sits above the tab bar and MiniPlayer.
+        Snackbar {
+            id: snack
+            z: 150
+            readonly property bool overlaid: win.readerOpen || win.nowPlayingOpen
+            width: Math.min(parent.width - 2 * Theme.gutter, 560)
+            x: (parent.width - width) / 2
+            y: parent.height - height - 8 - (overlaid ? Theme.safeBottom + 8
+                                                      : (win.railMode ? Theme.safeBottom : bottomTabs.height) + (mini.visible ? mini.height : 0))
         }
     }
 

@@ -32,7 +32,7 @@ Compatibility: adding an optional field or a new message type does not bump the 
 | `rows` | `m` model, `op:"reset"` with `roles`, `rows`; or `op:"update"` with `at:[{r, v}]` | rows are arrays in `roles` order. `update` only when the row count and roles are unchanged |
 | `books` | `op:"reset"` with `books`; or `op:"progress"` with `items:[{id, prog, fin, eprog}]` | the unfiltered library. Progress-only changes (the player syncing) do not reset the UI's model |
 | `detail` | `id`, `ok`, `d` | the answer to `library.itemDetail`: `d` is `{description, chapters:[{title,startSec,endSec}]}`; `ok:false` when the fetch failed (the UI may ask again). Sent to every client that is connected (the first to ask pays for the fetch, the core caches it) |
-| `event` | `o:"player"`, `n:"seeked"` or `"bookFinished"`, `a` | the player's signals that are not properties |
+| `event` | `o:"player"`, `n:"seeked"` or `"bookFinished"`, `a`; or `o:"cross"`, `n:"resolved"`, `a:[tag, result]` | the signals that are not properties. `cross.resolved` answers `cross.resolve(bookId, tag)` (sent to every client; the tag says whose it is) |
 | `token` | `id`, `token` | the answer to `getToken` |
 | `tokenChanged` | | the token changed (sign in or out, refresh): ask again |
 | `result` | `id`, `ok`, `error` | the outcome of a `call` or `set` that carried an `id` |
@@ -46,6 +46,7 @@ Objects and properties (the QML-visible ones of today's objects, same names). Th
 - `session`: serverUrl, username, loggedIn, error, busy, currentLibraryId. Model `libraries` (id, name).
 - `downloads`: count, totalBytes, activeCount, revision, cacheBytes, cacheLimitMB, freeBytes, deviceBytes, wifiOnly, waitingForWifi. Model `downloads` (hot; bookId, title, author, coverUrl, sizeBytes, progress, status (queued, downloading, paused, done, failed), itemId, isEbook, error).
 - `catalog`: currentLibraryId, currentLibraryName, currentIndex, loading, error, fromCache, preferredLibraryId.
+- `cross` (continue between listening and reading, `docs/sync.md`): enabled. Settable: enabled (stored by the core as `sync/continueBetweenFormats`, default true).
 - `library` (no mirrored properties): the replicated `LibraryModel` also exposes `loading` and `error` (taken from `catalog.loading` / `catalog.error`, so they match in both processes), `refresh()`, `itemDetail(bookId)` / `itemDetailReady(bookId)` and the role `lastUpdate`. See "The library object" below.
 - The book list is not a property: it is the `books` stream, and the UI feeds a real `LibraryModel` with it. Rows, roles, `get`-style helpers (`indexOfBook`, `isEbookOnly`, `ebookItemIdOf`), the series and author groups and search/sort/filter are therefore identical to the in-process model, and the search box and sort order are UI state (per window, no round trip). Library search (`catalog.search`) runs on the same replicated books.
 
@@ -64,9 +65,10 @@ Objects and properties (the QML-visible ones of today's objects, same names). Th
 Commands (everything else is refused with `ok:false`, counted, and changes nothing):
 
 - `library`: itemDetail(bookId) (answered with a `detail` message), refresh (reloads the catalog; also forgets cached details).
-- `player`: loadBook, togglePlay, play, pause, seek, skip, setRate, toggleMute, nextChapter, prevChapter, seekToChapter, startSleep, startSleepEndOfChapter, cancelSleep, addBookmark, removeBookmark, renameBookmark, stop. Settable: volume, muted, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate.
+- `player`: loadBook, loadBookParked (loads and never plays, even where `loadBook` from a UI starts playing), togglePlay, play, pause, seek, skip, setRate, toggleMute, nextChapter, prevChapter, seekToChapter, startSleep, startSleepEndOfChapter, cancelSleep, addBookmark, removeBookmark, renameBookmark, stop, adoptPosition(sec) (move a paused book without telling the server; refused while it plays), undoAdoption(prevSec). Settable: volume, muted, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate.
 - `session`: login(url, user, password), logout, restore, selectLibrary. The password crosses the local socket once, in memory; it is never stored by the UI process.
 - `catalog`: refresh, selectLibrary, selectIndex, reloadItems. Settable: preferredLibraryId.
+- `cross`: resolve(bookId, tag) (answered with the `cross.resolved` event: `{winner, convert, margin, audioSec, ebookLocation, reason}`), decline(bookId, winner) (the user undid an adoption). Settable: enabled. The history behind it (`noteLocalAudio`, `noteLocalEbook`, the store) is not reachable from a UI: the core learns every position from the server rows and from what it plays itself.
 - `downloads`: download, cancel, pause, resume, pauseAll, retryFailed, remove, removeAll, clearCache. Settable: cacheLimitMB, wifiOnly.
 
 Not on the whitelist, on purpose: `waitingForWifi`, `freeBytes`, `deviceBytes` (derived), `PlayerController::audioBecomingNoisy` and `mediaNext` / `mediaPrevious` (they belong to the core's own audio output and media session).

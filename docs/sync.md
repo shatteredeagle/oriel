@@ -76,3 +76,49 @@ Every decision is logged (persistent log on Android, `qInfo` on the desktop): so
 ## Extra request headers (groundwork)
 
 `OrielCore::setExtraHeaders("Name: value\n...")` stores a list of headers in the settings (`network/extraHeaders`, empty by default) and applies it to every HTTP request of the client, downloads and the websocket handshake. There is no UI yet. Not covered yet: the ExoPlayer streams (`UrlAuth.java`) and QML image loaders that use `?token=` URLs; a later Cloudflare Access feature has to add them there.
+
+## Listening and reading
+
+A title can exist twice on the server: an audiobook and an ebook (two items, merged into one library entry; `docs/ebook-reader.md`). Each has its own position. **Whichever format moved most recently is the truth, and the other one starts from there when you open it**: stop listening and open the ebook, and it is at the page the narrator reached; read in the restroom and press Listen, and the audio is where you stopped reading. Switch it off with Settings, "Continue between listening and reading" (on by default).
+
+### Which format moved last (`src/api/cross_format.*`, `src/app/cross_format_service.*`)
+
+The core keeps, per title, the last position it saw for each format and the server time it reached it (`cross-format.json` next to the other position files). Every server row (socket event, catch-up pull) and every position reached on this device goes through `observe`, with the same idea as the baseline rule above: a format only counts as **moved** when its position differs from the one seen before (audio: more than 1 s; ebook: another CFI). Another device's session sync or an unrelated `lastUpdate` bump on a row whose position did not change does not make that format look newer. Times are the server's clock (a local move is stamped with the device clock plus the measured skew). `CrossFormatPosition::decide` then says:
+
+| Situation | Result |
+|---|---|
+| neither format has progress | nothing to do |
+| only one has progress | that one is the truth (first time you read a book you only listened to, and the other way round) |
+| both, the moves differ by more than 30 s | the later one wins; the other format is converted to it |
+| both, within 30 s of each other | each keeps its own |
+| the winner is finished and the other is not | each keeps its own: a finished flag is a state, not a place |
+| no word map for the title | each keeps its own |
+| the user pressed Undo on this adoption | not offered again until that format moves again |
+
+Only the audio and the EPUB CFI are compared; the first time a title is seen both formats are stamped with their row's `lastUpdate`, so an unrelated bump that happened before this device first saw the title can still decide (it cannot afterwards).
+
+### Converting (`src/reader/position_converter.*`)
+
+The BookBridge word map (`docs/ebook-reader.md`) maps audio time to text offsets and an EPUB CFI. `PositionConverter` keeps a session of its own (word map, the EPUB the map was built from, the alignment tables) so it works for a title that is neither loaded in the player nor open in the reader. It refuses the conversion rather than guess: when the EPUB differs from the one the map was built for (`epub.sha256`), when BookBridge is not configured, and when the wanted place is in a **gap**. The tolerance is the nearest mapped point within 20 s of narration (`kNearSeconds`) or 2000 characters of text (`kNearChars`, about a page and a half); further away nothing is converted and the other format stays where it is.
+
+### Listen
+
+Listen, Resume, a tap on a tile (Home) and Read Along on a merged title load the book **parked** (`loadBookParked`: never starts playing, not even with auto-play on load). If the ebook position is the most current one, it is converted and the player jumps there with `adoptPosition`, paused, and the user sees "Resumed from where you stopped reading (<chapter>)" with **Undo**. Rules:
+
+- A book that is playing is never moved. A conversion that answers after the user pressed play is dropped.
+- The jump is **silent**: it is not reported to the server (no sync, no close with that position, no queue entry). Until the user plays or seeks, every report still carries the position the server holds, so an adoption nobody listens from changes nothing there, and the history does not count it as a move of the audio (so it cannot make the audio look newer than the ebook it came from). Playing from it is a normal move: the position is reported and the audio is now the most recent format.
+- Undo restores the position from before, silently while it is still only an adoption, and with a normal seek if the user already listened from it. It records the decline, so the same ebook position is not offered again until the reading moves.
+- Waiting for the word map and the EPUB the first time can take a few seconds; after 8 s Listen gives up and plays as before. The result is cached for the next time. No word map, a gap, no server, or a failed conversion: Listen behaves exactly as it did.
+- A chapter tapped in the book page is an explicit position and is never replaced.
+
+### Read
+
+Read (book page, the Read tile of Now Playing, the library menu) opens the reader as before; when the audio position is the most current one it is converted and the reader shows the matching place, with "Opened where you stopped listening" and **Undo** (back to the reader's own saved place). The reader does **not save** the adopted place (no `progressChanged`, no queue entry, no server write) until the user turns a page; a reader the user already used is never moved; the same page is not an adoption.
+
+### Where it runs
+
+The decision and the history live in the core (`CrossFormatService`; it is the one process that sees every row), the conversion and the reader in the UI process. They talk through the `cross` object of the core IPC (`docs/mobile/ipc-protocol.md`), so the Android UI and the desktop behave the same. `qml/components/Continuity.qml` is the one place that sequences it; `win.openBook`, `BookKit.listen/read`, `openBookPlayer` and the Read tile call it.
+
+### Not covered
+
+Play on the transport bar of a book that is already loaded does not look at the ebook (only Listen, Resume, tiles and Read Along do); media buttons and the car start a book as before; a title whose ebook is not an EPUB (PDF) is not converted.

@@ -29,6 +29,23 @@ MobileWindow {
     function scrollPage(y) { var p = currentStack.currentItem; if (p && p.flick) p.flick.contentY = y }
     function demoChoice() { openSheet(choiceC, { title: qsTr("Skip back"), options: [{ text: qsTr("10 seconds"), value: 10 }, { text: qsTr("15 seconds"), value: 15 }, { text: qsTr("30 seconds"), value: 30 }, { text: qsTr("45 seconds"), value: 45 }, { text: qsTr("60 seconds"), value: 60 }], current: 15 }) }
     function demoConfirm() { openSheet(confirmC, { title: qsTr("Remove all downloads?"), message: qsTr("The books stay in your library and on the server. You can download them again later."), confirmText: qsTr("Remove All") }) }
+    // continue between listening and reading: a merged title (Pride and Prejudice) whose ebook was read last / whose audio was played last
+    function demoContinue(readSide) {
+        var id = player.ids("Pride")
+        library.withEbookIds = [id]
+        reader.saveServer("http://bridge.local", "me", "pw")
+        reader.available = true
+        if (readSide) {
+            cross.answer = { winner: "audio", convert: true, margin: 3600000, audioSec: 20000, ebookLocation: "", reason: "audio-newer" }
+            reader.convertAnswer = { ok: true, cfi: "epubcfi(/6/6!/4/2/1:0)", chapter: "Chapter 12" }
+            continuity.read(id, id, "epub")
+            openReader(false)
+        } else {
+            cross.answer = { winner: "ebook", convert: true, margin: 3600000, audioSec: 100, ebookLocation: "epubcfi(/6/10!/4/2/1:5)", reason: "ebook-newer" }
+            reader.convertAnswer = { ok: true, sec: 21400, cfi: "", chapter: "Chapter 12" }
+            openBookPlayer(id)
+        }
+    }
     function demoSnackbar() { showSnackbar(qsTr("Removed Dracula"), qsTr("Undo"), function () {}) }
     function swipeFirstRow() { var p = currentStack.currentItem; if (p && p.list && p.list.itemAtIndex(0)) p.list.itemAtIndex(0).swipe.position = -0.4 }
     Component { id: choiceC; ChoiceSheet {} }

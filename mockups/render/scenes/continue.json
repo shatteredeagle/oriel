@@ -1,0 +1,5 @@
+{ "scenes": [
+  { "name": "mobile-continue-listen-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"call": "demoContinue", "args": [false]}, {"wait": 900} ] },
+  { "name": "mobile-continue-read-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"call": "demoContinue", "args": [true]}, {"wait": 900} ] },
+  { "name": "mobile-continue-settings-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}}, {"wait": 200}, {"call": "scrollPage", "args": [620]} ] }
+] }

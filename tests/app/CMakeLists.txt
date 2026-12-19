@@ -67,3 +67,11 @@ target_include_directories(tst_core_continue PRIVATE
 target_compile_definitions(tst_core_continue PRIVATE ABP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
 add_test(NAME core_continue COMMAND tst_core_continue)
 set_tests_properties(core_continue PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)
+
+# Live, opt-in (writes to a real server and puts the rows back): continue between listening and reading against Audiobookshelf + BookBridge.
+add_executable(tst_continue_live tst_continue_live.cpp)
+target_link_libraries(tst_continue_live PRIVATE oriel_core abp_reader Qt6::Test)
+target_include_directories(tst_continue_live PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
+add_test(NAME core_continue_live COMMAND tst_continue_live)
+set_tests_properties(core_continue_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 300)
