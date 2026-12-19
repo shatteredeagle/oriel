@@ -1,0 +1,53 @@
+# Building Oriel for Android
+
+Verified 2026-12-18 on Orion (EndeavourOS, x86_64) for arm64-v8a (a Samsung S26 Ultra, Android 17) and x86_64 (emulator, Android 14). No secrets in this file. Toolchain install (Qt 6.12.1 kits, NDK r30, JDK, OpenSSL 3): `docs/mobile/a0-setup.md`.
+
+## Environment
+
+    export ANDROID_SDK_ROOT=$HOME/Android/Sdk ANDROID_HOME=$ANDROID_SDK_ROOT
+    export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/30.0.16248370
+    export JAVA_HOME=$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2     # a JDK with javac, not a JRE
+    export PATH=$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH
+
+## Debug APK (arm64, for a phone)
+
+    Q=~/Qt/6.12.1
+    $Q/android_arm64_v8a/bin/qt-cmake -S . -B /tmp/oriel-build-arm64 -G Ninja \
+        -DQT_HOST_PATH=$Q/gcc_64 -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT -DANDROID_NDK_ROOT=$ANDROID_NDK_ROOT \
+        -DCMAKE_BUILD_TYPE=Debug -DABP_BUILD_TESTS=OFF -DABP_ANDROID_OPENSSL_DIR=$HOME/Android/openssl3
+    nice -n 19 ninja -C /tmp/oriel-build-arm64 -j3 apk
+    # -> /tmp/oriel-build-arm64/android-build/build/outputs/apk/debug/android-build-debug.apk (about 105 MB debug)
+
+For the emulator use `android_x86_64/bin/qt-cmake` and a second build directory. `-DABP_DEV_TOKEN=ON` adds the debug-only test hooks below; leave it off for anything you give to a person.
+
+    adb -s <serial> install -r <apk>
+    adb -s <serial> shell pm grant org.oriel.client android.permission.POST_NOTIFICATIONS   # optional, the app asks itself
+
+Application id `org.oriel.client`. Gradle needs a JDK with `javac` (the system OpenJDK here is a JRE) and takes about 40 s on first use, 5 s afterwards.
+
+## What is in the APK
+
+One native library (`liboriel_<abi>.so`), two processes, started by the manifest in `packaging/android/AndroidManifest.xml`:
+
+| Process | Components | `main()` branch |
+|---|---|---|
+| main (UI) | `QtActivity` | no `-service` argument: `QGuiApplication`, `RemoteAppContext`/`CoreClient`, the QML shell. Never a core: no `OrielCore`, no writer lock, no audio progress writes |
+| `:core` | `org.oriel.core.CoreService` (Qt, argument `-service`) and `org.oriel.PlaybackService` (Media3) | `-service`: `abp::android::runServiceMain`: plain `QCoreApplication`, `OrielCore` with `Media3AudioOutput`, `AndroidMediaSession` and the Keystore token store, then `CoreServer` on the socket below |
+
+Socket: `<Context.getFilesDir()>/core.sock` (`/data/user/0/org.oriel.client/files/core.sock`). `filesDir` is mode 0700 for the app's uid and the same path in both processes; the path is far below the 108 byte `sun_path` limit; the cache dir (used by the A0 spike) also works but is cleared by the system. The core process listens (`CoreServer::listen` removes a stale file), the UI process connects (`CoreClient`, retry 250 ms to 2 s). `abp::android::coreSocketPath()` is the one place that builds it.
+
+## Debug-only hooks (`-DABP_DEV_TOKEN=ON`)
+
+For tests on a phone that is locked or with nobody to type a password. Never compiled into a normal build.
+
+- `files/dev-seed.json` `{"server","user","token"}`: read once at core start, deleted, the token goes into the real Keystore store under the account `Session` uses, server and user into `core-session.ini`. Push it with `adb shell "run-as org.oriel.client sh -c 'cat > files/dev-seed.json'" < seed.json`.
+- `files/dev-cmd.txt`: the core polls it once a second and answers in `logcat -s ORIELDEV`. Commands: `status`, `books <maxMinutes>`, `play <bookId>`, `pause`, `resume`, `seek <sec>`, `rate <x>`, `sleep <min>`, `sleepch`, `cancelsleep`, `next`, `prev`, `stop`, `offline on|off` (every Qt request of the core goes to a dead proxy; Media3's stream is unaffected), `exit`.
+- With the phone locked Qt never reaches `main()` in the UI process (the Activity stays stopped), so start the core without a UI: `adb shell am start-foreground-service -n org.oriel.client/org.oriel.PlaybackService` (the shell is allowed to start a foreground service; `PlaybackService.onCreate` boots the core).
+
+## Desktop tests
+
+Unchanged: `cmake -S . -B build -G Ninja && ninja -C build && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ctest --test-dir build`, and `bash mockups/tests/run.sh`.
+
+## On-device checks without the app
+
+`android/a2-harness/` (media side) and `android/a2-harness/core/run-tests.sh` (core host, Keystore, the `QtService` workaround regression) are separate throwaway apps; they still work and are kept as regression tests for Qt upgrades.

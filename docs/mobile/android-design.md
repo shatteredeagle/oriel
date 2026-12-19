@@ -709,6 +709,10 @@ Deviations and notes:
 - Commands sent while disconnected are dropped, not queued.
 - Not covered on a device yet: S2's service hosts `CoreServer` on the Android socket path, and the UI process side is built but not yet run on the phone.
 
+### 15.7 As integrated (A2, 2026-12-18)
+
+The three pieces run together in the real app: see `a2-results.md` for the evidence and `../build-android.md` for the process layout and the socket (`<filesDir>/core.sock`). Deviations from the text above: `PlaybackService.onCreate` calls `CoreHost.ensureStarted` (a media button or the car must boot the core, not only the UI); the UI starts and binds `CoreService` through `org.oriel.UiLauncher` (the bind holds the core's priority while the UI is alive); a UI `player.loadBook` plays when loaded while the core's own restart paths only park the book; the core parks the last played book once the session is restored after a restart.
+
 ### 15.5 What this costs, summed
 
 | Item | Days |
