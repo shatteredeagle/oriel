@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "abs_item_source.h"
+#include "api/request_gate.h"
 #include "api/safe_redirect.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -126,6 +127,7 @@ void AbsItemSource::requestPlan(const QString &requested)
     connect(r, &QNetworkReply::finished, this, [this, r, requested, ebook] {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (RequestGate::instance().inspect(r)) { emit planFailed(requested, QString::fromLatin1(RequestGate::kBlockedMessage)); return; }
         if (r->error() != QNetworkReply::NoError && status == 0) {
             emit planFailed(requested, QStringLiteral("Server unreachable"));
             return;

@@ -34,6 +34,20 @@ public final class UrlAuth {
         return new String[] {out, token == null || token.isEmpty() ? null : token};
     }
 
+    /**
+     * The request properties for a stream: the bearer token (when the url carried one) and, behind Cloudflare Access, the
+     * service token headers. Blank id or secret means no gateway headers. Never logged.
+     */
+    public static java.util.Map<String, String> requestProperties(String token, String accessId, String accessSecret) {
+        java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+        if (token != null && !token.isEmpty()) m.put("Authorization", "Bearer " + token);
+        if (accessId != null && !accessId.isEmpty() && accessSecret != null && !accessSecret.isEmpty()) {
+            m.put("CF-Access-Client-Id", accessId);
+            m.put("CF-Access-Client-Secret", accessSecret);
+        }
+        return m;
+    }
+
     private static String percentDecode(String s) {
         try {
             return java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8");

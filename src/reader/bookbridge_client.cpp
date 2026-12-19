@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "bookbridge_client.h"
+#include "api/request_gate.h"
 #include "api/safe_redirect.h"
 #include <QCryptographicHash>
 #include <QDir>
@@ -15,7 +16,7 @@
 namespace abp {
 
 BookBridgeClient::BookBridgeClient(QObject *parent, QNetworkAccessManager *nam)
-    : QObject(parent), m_nam(nam ? nam : new QNetworkAccessManager(this)) {}
+    : QObject(parent), m_nam(nam ? nam : makeNam(this)) {}
 
 QString BookBridgeClient::md5Hex(const QString &password)
 {
@@ -34,6 +35,7 @@ void BookBridgeClient::configure(const QUrl &baseUrl, const QString &user, const
     u.setQuery(QString());
     u.setFragment(QString());
     m_base = u;
+    RequestGate::instance().setExtraHost(u.host());   // the Cloudflare Access token goes here too (same Access policy)
     m_user = user;
     m_key = password.isEmpty() ? QString() : md5Hex(password);
     m_books.clear();
@@ -60,9 +62,16 @@ QNetworkReply *BookBridgeClient::get(const QUrl &url, const QByteArray &etag)
     return r;
 }
 
+// 401/403 from the ebook server itself (a wrong password), not from the gateway in front of it.
+static bool authRefused(QNetworkReply *r, int status)
+{
+    return (status == 401 || status == 403) && !RequestGate::instance().inspect(r);
+}
+
 QString BookBridgeClient::errorText(QNetworkReply *r) const
 {
     const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (RequestGate::instance().inspect(r)) return QString::fromLatin1(RequestGate::kBlockedMessage);
     if (status) return QStringLiteral("Server returned HTTP %1").arg(status);
     return r->error() == QNetworkReply::OperationCanceledError ? QStringLiteral("Request timed out") : QStringLiteral("Cannot reach the ebook sync server");
 }
@@ -75,7 +84,7 @@ void BookBridgeClient::fetchManifest()
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (r->error() != QNetworkReply::NoError) {
-            emit failed(QStringLiteral("manifest"), {}, errorText(r), status == 401 || status == 403);
+            emit failed(QStringLiteral("manifest"), {}, errorText(r), authRefused(r, status));
             return;
         }
         const QJsonDocument doc = QJsonDocument::fromJson(r->readAll());
@@ -121,7 +130,7 @@ void BookBridgeClient::fetchEpub(const QString &absId)
     connect(r, &QNetworkReply::finished, this, [this, r, absId, file] {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (r->error() != QNetworkReply::NoError) { emit failed(QStringLiteral("epub"), absId, errorText(r), status == 401 || status == 403); return; }
+        if (r->error() != QNetworkReply::NoError) { emit failed(QStringLiteral("epub"), absId, errorText(r), authRefused(r, status)); return; }
         const QByteArray data = r->readAll();
         if (!file.isEmpty()) {
             QDir().mkpath(m_cacheDir);
@@ -162,7 +171,7 @@ void BookBridgeClient::fetchWordMapAttempt(const QString &absId, int attempt)
             QTimer::singleShot(qMin(delay, m_retryMax), this, [this, absId, attempt] { fetchWordMapAttempt(absId, attempt + 1); });
             return;
         }
-        if (r->error() != QNetworkReply::NoError) { emit failed(QStringLiteral("wordmap"), absId, errorText(r), status == 401 || status == 403); return; }
+        if (r->error() != QNetworkReply::NoError) { emit failed(QStringLiteral("wordmap"), absId, errorText(r), authRefused(r, status)); return; }
         const QByteArray data = r->readAll();
         if (!m_cacheDir.isEmpty()) {
             QDir().mkpath(m_cacheDir);

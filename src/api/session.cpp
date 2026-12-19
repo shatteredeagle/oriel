@@ -33,6 +33,51 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
         m_store->write(acct, access, [](const QString &) {});
         if (!refresh.isEmpty()) m_store->write(acct + QStringLiteral("#refresh"), refresh, [](const QString &) {});
     });
+    connect(&RequestGate::instance(), &RequestGate::accessChanged, this, &Session::accessChanged);
+    connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, &Session::accessChanged);
+}
+
+static void noteServerHost(const QString &base)
+{
+    RequestGate::instance().setServerHost(QUrl(base).host());
+}
+
+void Session::setRemoteAccess(const QString &idOrToken, const QString &secret)
+{
+    QString err;
+    const CfAccess a = CfAccess::parse(idOrToken, secret, &err);
+    if (!a.valid()) {
+        m_accessError = err;
+        emit accessChanged();
+        return;
+    }
+    m_accessError.clear();
+    RequestGate::instance().setAccess(a);   // in use at once (this emits accessChanged)
+    m_store->write(accessAccount(), a.joined(), [this](const QString &e) {
+        if (e.isEmpty()) return;
+        m_accessError = tr("Saved for this run, but the password store is unavailable, so you will need to enter it again next time.");
+        emit accessChanged();
+    });
+}
+
+void Session::clearRemoteAccess()
+{
+    m_accessError.clear();
+    RequestGate::instance().setAccess({});
+    m_store->remove(accessAccount(), [](const QString &) {});
+}
+
+// Reads the service token before anything else: the very first request (validating the stored token) already needs it.
+void Session::loadAccess(std::function<void()> then)
+{
+    if (RequestGate::instance().hasAccess()) { then(); return; }   // set this run (login screen) or by a test
+    m_store->read(accessAccount(), [this, then](const QString &v, const QString &) {
+        if (!v.isEmpty() && !RequestGate::instance().hasAccess()) {
+            const CfAccess a = CfAccess::parse(v);
+            if (a.valid()) RequestGate::instance().setAccess(a);
+        }
+        then();
+    });
 }
 
 void Session::set(bool loggedIn, bool busy, const QString &error)
@@ -52,6 +97,7 @@ void Session::login(const QString &url, const QString &user, const QString &pass
     }
     const int gen = ++m_gen;
     m_serverUrl = base;
+    noteServerHost(base);
     m_username = user.trimmed();
     m_client->setToken({});
     m_client->setServerUrl(QUrl(base));
@@ -101,6 +147,12 @@ void Session::logout()
 
 void Session::restore()
 {
+    const int gen = ++m_gen;
+    loadAccess([this, gen] { if (gen == m_gen) restoreWithAccess(); });
+}
+
+void Session::restoreWithAccess()
+{
     const QString url = m_settings->value("server/url").toString();
     const QString user = m_settings->value("server/username").toString();
     m_serverUrl = url;
@@ -110,6 +162,7 @@ void Session::restore()
         return;
     }
     const int gen = ++m_gen;
+    noteServerHost(url);
     set(false, true, {});
     m_store->read(account(url, user), [this, gen, url, user](const QString &token, const QString &err) {
         if (gen != m_gen)

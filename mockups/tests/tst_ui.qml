@@ -1282,6 +1282,55 @@ TestCase {
         compare(s.error, "")
     }
 
+    function test_remote_access_on_login_and_in_settings() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        var l = a.loginPage
+        var form = findByPredicate(l, function (x) { return x.commitIfFilled !== undefined })
+        verify(form); compare(form.expanded, false, "collapsed on the sign-in page")
+        compare(form.commitIfFilled(), true, "nothing typed: sign-in goes on")
+        // a token typed in the section is saved by Sign In
+        form.expanded = true
+        findByName(form, "Cloudflare Access Client ID", true).text = "0a1b2c3d4e5f.access:the-secret"
+        l.serverText = "https://abs.example.com"; l.userText = "reader"; l.passText = "x"
+        l.submit()
+        compare(s.remoteAccessConfigured, true, "Sign In saved the pending token first")
+        compare(s.remoteAccessHint, "4e5f")
+        s.error = ""
+        tryVerify(function () { return s.loggedIn }, 3000)
+        // a bad token stops sign-in and says why
+        s.loggedIn = false; s.clearRemoteAccess()
+        form.expanded = true
+        findByName(form, "Cloudflare Access Client ID", true).text = "just-an-id"
+        l.passText = "x"; l.submit()
+        verify(s.remoteAccessError.length > 0); verify(!s.busy)
+        s.loggedIn = true
+
+        // Settings: status, replace, clear
+        a.navigate("settings")
+        var sf = findByPredicate(a.contentItem, function (x) { return x.commitIfFilled !== undefined && x.collapsible === false })
+        verify(sf); compare(sf.expanded, true)
+        s.setRemoteAccess("0a1b2c3d4e5f.access", "sec")
+        compare(sf.configured, true); compare(sf.hint, "4e5f")
+        findByName(sf, "Cloudflare Access Client ID", true).text = "ffff0000.access:other"
+        findByName(sf, "Replace the access token", true).clicked()
+        compare(s.remoteAccessHint, "0000")
+        findByName(sf, "Remove the access token", true).clicked()
+        compare(s.remoteAccessConfigured, false)
+        // the one-line failure with a way to the section
+        s.remoteAccessBlocked = true
+        var banner = findByPredicate(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })
+        verify(banner); compare(banner.visible, true)
+        a.navigate("library")
+        findByPredicate(banner, function (x) { return x.text === "Open Settings" && x.clicked !== undefined }).clicked()
+        compare(a.page, "settings")
+    }
+    function findByPredicate(root, pred) {
+        var r = null
+        walkAll(root, function (it) { if (!r && it.children !== undefined && pred(it)) r = it })
+        return r
+    }
+
     function test_logout_returns_to_login() {
         var a = app()
         a.session.logout()

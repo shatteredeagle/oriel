@@ -16,6 +16,10 @@ public class OrielLogicTest {
             new double[] {0, 100, 250},
             new double[] {100, 0, 0},          // missing ends are taken from the next start / book length
             400);
+        java.util.Map<String, String> rp = UrlAuth.requestProperties("tok", "abc.access", "s3cret");
+        check("Bearer tok".equals(rp.get("Authorization")) && "abc.access".equals(rp.get("CF-Access-Client-Id")) && "s3cret".equals(rp.get("CF-Access-Client-Secret")), "request properties carry bearer and Access headers");
+        check(UrlAuth.requestProperties(null, "", "").isEmpty(), "no token and no Access token: no properties");
+        check(UrlAuth.requestProperties("tok", "abc.access", "").size() == 1, "half an Access token sends nothing");
         check(t.size() == 3, "three chapters");
         check(t.endSec(1) == 250 && t.endSec(2) == 400, "missing ends filled");
         check(t.indexAt(0) == 0 && t.indexAt(99.9) == 0, "index at start");

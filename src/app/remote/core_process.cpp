@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core_process.h"
+#include "api/request_gate.h"
 #include "core_server.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -17,6 +18,7 @@ QString socketNameFromEnv()
 int runCoreProcess(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+    abp::installRedactingLogHandler();
     QCoreApplication::setApplicationName("oriel");
     QCoreApplication::setOrganizationName("oriel");
     qRegisterMetaType<abp::PlaybackSession>();

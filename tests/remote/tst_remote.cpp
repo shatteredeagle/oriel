@@ -6,6 +6,7 @@
 #include "core_server.h"
 #include "fakes.h"
 #include "mock_server.h"
+#include "request_gate.h"
 #include <QCoreApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -132,7 +133,36 @@ class TstRemote : public QObject {
 
 private slots:
     void init() { QVERIFY(dir.isValid()); sockName = QStringLiteral("oriel-remote-test-%1-%2").arg(QCoreApplication::applicationPid()).arg(++serial); }
-    void cleanup() { QLocalServer::removeServer(sockName); store.tokens.clear(); }
+    void cleanup() { QLocalServer::removeServer(sockName); store.tokens.clear(); RequestGate::instance().resetForTest(); }
+
+    // The Cloudflare Access token is set from the UI, kept by the core (secure store) and mirrored back as plain status.
+    void remoteAccessIsSetThroughTheUiAndStoredByTheCore()
+    {
+        RequestGate::instance().resetForTest();
+        auto host = startHost("ra");
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        QVERIFY(!ui->session()->remoteAccessConfigured());
+        QSignalSpy changed(ui->session(), &RemoteSession::accessChanged);
+        ui->session()->setRemoteAccess(QStringLiteral("just-an-id"));
+        QTRY_VERIFY(!ui->session()->remoteAccessError().isEmpty());
+        ui->session()->setRemoteAccess(QStringLiteral("0a1b2c3d4e5f.access:the-secret-value"));
+        QTRY_VERIFY(ui->session()->remoteAccessConfigured());
+        QCOMPARE(ui->session()->remoteAccessHint(), QStringLiteral("4e5f"));
+        QVERIFY(ui->session()->remoteAccessError().isEmpty());
+        QVERIFY(changed.count() > 0);
+        QVERIFY(host->core->session()->remoteAccessConfigured());
+        QCOMPARE(store.tokens.value(QStringLiteral("oriel:cf-access")), QStringLiteral("0a1b2c3d4e5f.access:the-secret-value"));
+        // the UI process needs the token for covers: it comes with the auth token answer, never in the mirrored properties
+        QTRY_VERIFY(ui->isConnected());
+        ui->requestToken();
+        QTRY_COMPARE(RequestGate::instance().access().id, QStringLiteral("0a1b2c3d4e5f.access"));
+        QTest::qWait(300);   // replies still in flight would set the (shared, in this test) gate again
+        ui->session()->clearRemoteAccess();
+        QTRY_VERIFY(!ui->session()->remoteAccessConfigured());
+        QVERIFY(store.tokens.value(QStringLiteral("oriel:cf-access")).isEmpty());
+    }
 
     void signInAndLibraryReplica()
     {

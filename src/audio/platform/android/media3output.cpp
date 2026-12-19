@@ -35,8 +35,22 @@ Media3AudioOutput::Media3AudioOutput(QObject *parent) : IAudioOutput(parent)
 
 Media3AudioOutput::~Media3AudioOutput() = default;
 
+// ExoPlayer reads with its own data source (no Qt): hand it the gateway headers the url's host needs, or clear them.
+void Media3AudioOutput::pushHeaders(const QUrl &url)
+{
+    QString id, secret;
+    if (headers_)
+        for (const auto &h : headers_(url)) {
+            if (h.first.compare("CF-Access-Client-Id", Qt::CaseInsensitive) == 0) id = QString::fromLatin1(h.second);
+            else if (h.first.compare("CF-Access-Client-Secret", Qt::CaseInsensitive) == 0) secret = QString::fromLatin1(h.second);
+        }
+    QJniObject::callStaticMethod<void>(kBridge, "setAccessHeaders", "(Ljava/lang/String;Ljava/lang/String;)V",
+                                       QJniObject::fromString(id).object<jstring>(), QJniObject::fromString(secret).object<jstring>());
+}
+
 void Media3AudioOutput::setSource(const QUrl &url, qint64 startMs)
 {
+    pushHeaders(url);
     positionMs_ = startMs;
     QJniObject::callStaticMethod<void>(kBridge, "setSource", "(Ljava/lang/String;J)V",
                                        QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>(), jlong(startMs));
@@ -45,6 +59,7 @@ void Media3AudioOutput::setSource(const QUrl &url, qint64 startMs)
 void Media3AudioOutput::preload(const QUrl &url)
 {
     if (url.isEmpty()) return;
+    pushHeaders(url);
     callString("preload", url.toString(QUrl::FullyEncoded));
 }
 

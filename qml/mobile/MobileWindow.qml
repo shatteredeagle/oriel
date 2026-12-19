@@ -272,6 +272,12 @@ ApplicationWindow {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
+                RemoteAccessBanner {
+                    Layout.topMargin: Theme.safeTop + 4; Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter; Layout.bottomMargin: 4
+                    session: win.session
+                    touch: true
+                    onOpenRequested: win.selectTab(3)
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true

@@ -89,6 +89,7 @@ private:
     QJsonValue readProp(QObject *o, const QString &prop) const;
     void broadcast(const QJsonObject &m);
     void noteTokenChanged();
+    QString accessKey() const;
 
     OrielCore *m_core;
     QLocalServer m_server;

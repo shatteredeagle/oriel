@@ -23,6 +23,7 @@ Rectangle {
         if (!/^https?:\/\//i.test(url)) { localError = qsTr("The server address should start with http:// or https://"); urlField.forceActiveFocus(); return }
         if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
+        if (!access.commitIfFilled()) { access.open(); return }   // a token typed in the Remote access section is saved first
         session.login(url, userField.text.trim(), passField.text)
     }
     function fill() {
@@ -94,6 +95,9 @@ Rectangle {
                 onAccepted: root.submit()
             }
         }
+
+        RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true }
+        RemoteAccessBanner { session: root.session; suppress: root.shownError === qsTr("Remote access token rejected or missing"); actionText: qsTr("Show"); onOpenRequested: access.open() }
 
         // Inline error: text plus a bordered box, never colour alone.
         Rectangle {

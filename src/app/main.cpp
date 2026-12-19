@@ -20,6 +20,7 @@
 #include <QtQml>
 
 #include "app_context.h"
+#include "gated_nam_factory.h"
 #include "platform_services.h"
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
@@ -180,7 +181,9 @@ int runRemoteUi(QGuiApplication &app)
         ctx.client()->setVisible(st != Qt::ApplicationHidden && st != Qt::ApplicationSuspended);
     });
     abp::PlatformServices platform;
+    abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
@@ -218,6 +221,7 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--core") return abp::remote::runCoreProcess(argc, argv);
     QGuiApplication app(argc, argv);
+    abp::installRedactingLogHandler();   // the Cloudflare Access secret never reaches a log
     QGuiApplication::setApplicationName("oriel");
     QGuiApplication::setApplicationDisplayName("Oriel");
     QGuiApplication::setOrganizationName("oriel");
@@ -285,7 +289,9 @@ int main(int argc, char *argv[])
 #endif
     abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
     abp::PlatformServices platform;
+    abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it

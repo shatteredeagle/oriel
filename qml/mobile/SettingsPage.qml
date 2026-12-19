@@ -320,6 +320,15 @@ Rectangle {
                 onFlipped: v => root.win.prefs.readerKeepScreenOn = v
             }
 
+            // -------------------------------------------------------------- remote access
+            Section { text: qsTr("Remote access (Cloudflare Access)") }
+            RemoteAccessForm {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                session: root.session
+                touch: true
+            }
+
             // -------------------------------------------------------------- ebook sync
             Section { text: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }
             ColumnLayout {

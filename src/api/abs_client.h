@@ -8,6 +8,7 @@
 #include <QPair>
 #include <QSet>
 #include <QJsonDocument>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QUrl>
 #include <functional>
@@ -152,6 +153,7 @@ private:
         QJsonDocument doc;
         QString error;      // empty on success
         bool authFailed = false;
+        bool gateway = false;   // Cloudflare Access refused the request (authFailed is false then)
         QByteArray raw;     // body bytes (covers); doc is empty for non-JSON
         QString mime;
     };
@@ -168,6 +170,10 @@ private:
     void failOp(const QString &op, const Result &r);
 
     QNetworkAccessManager *m_nam;
+    // After the gateway (Cloudflare Access) refused us, further requests fail at once for a while, doubling from 10 s to 5 min:
+    // sync treats the server as offline instead of hammering the edge. A new credential or any real answer ends it.
+    QElapsedTimer m_gwHold;
+    int m_gwHoldMs = 0;
     QUrl m_base;
     QString m_token, m_refreshToken;
     Headers m_extraHeaders;

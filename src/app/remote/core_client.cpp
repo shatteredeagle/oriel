@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core_client.h"
+#include "api/request_gate.h"
 #include "api/catalog_search.h"
 #include "downloads/download_source.h"
 #include <QJsonDocument>
@@ -172,6 +173,7 @@ QAbstractItemModel *RemoteSession::libraries() const { return m_client->model(QS
 void RemoteSession::propsChanged(const QSet<QString> &s)
 {
     if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy"})) emit changed();
+    if (any(s, {"remoteAccessConfigured", "remoteAccessHint", "remoteAccessBlocked", "remoteAccessError"})) emit accessChanged();
     if (any(s, {"currentLibraryId"})) emit currentLibraryChanged();
 }
 
@@ -478,6 +480,15 @@ void CoreClient::onMessage(const QJsonObject &m)
         const auto deferred = std::exchange(m_deferredSets, {});
         for (const DeferredSet &d : deferred) sendSet(d.obj, d.prop, d.v);
     } else if (t == QLatin1String("token")) {
+        // The UI process loads covers itself: it needs the Access service token too (kept in memory only).
+        {
+            QString err;
+            const QString joined = m["access"].toString();
+            const CfAccess a = joined.isEmpty() ? CfAccess() : CfAccess::parse(joined, {}, &err);
+            RequestGate &g = RequestGate::instance();
+            if (a.joined() != g.access().joined()) g.setAccess(a);
+            g.setServerHost(QUrl(m["server"].toString()).host());
+        }
         const QString tk = m["token"].toString();
         if (tk != m_token) {
             m_token = tk;

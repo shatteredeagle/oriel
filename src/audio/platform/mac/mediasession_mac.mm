@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "mediasession_mac.h"
 
+#include "api/request_gate.h"
 #include <QFile>
 #include <QImage>
 #include <QNetworkAccessManager>
@@ -88,7 +89,7 @@ struct MacMediaSession::Impl {
             artwork = toNSImage(QImage(u.toLocalFile()));
             return;
         }
-        if (!nam) nam = new QNetworkAccessManager(q);
+        if (!nam) nam = abp::makeNam(q);
         QNetworkRequest req(u);
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         QNetworkReply *r = nam->get(req);

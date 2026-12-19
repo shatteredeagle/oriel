@@ -12,6 +12,25 @@ QtObject {
     property string error: ""
     property bool busy: false
 
+    // Remote access (Cloudflare Access service token). "bad" as the secret is refused, as a malformed token is by the real one.
+    property bool remoteAccessConfigured: false
+    property string remoteAccessHint: ""
+    property bool remoteAccessBlocked: false
+    property string remoteAccessError: ""
+    signal accessChanged()
+    function setRemoteAccess(idOrToken, secret) {
+        var id = idOrToken, sec = secret
+        if (sec === "" && idOrToken.indexOf(":") > 0) { id = idOrToken.split(":")[0]; sec = idOrToken.substring(idOrToken.indexOf(":") + 1) }
+        if (id === "" || sec === "" || sec === "bad") {
+            remoteAccessError = qsTr("Enter the Client ID and the Client Secret, or paste id:secret.")
+        } else {
+            remoteAccessError = ""; remoteAccessConfigured = true; remoteAccessBlocked = false
+            remoteAccessHint = id.replace(/\.access$/, "").slice(-4)
+        }
+        accessChanged()
+    }
+    function clearRemoteAccess() { remoteAccessConfigured = false; remoteAccessHint = ""; remoteAccessError = ""; accessChanged() }
+
     property bool multiLibrary: false           // the real test server has one library
     property string currentLibraryId: "books"
     property ListModel libraries: ListModel {}  // roles: id name

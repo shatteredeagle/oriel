@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include "request_gate.h"
 #include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <algorithm>
@@ -208,6 +209,7 @@ void RealtimeClient::scheduleReconnect()
     int ms = m_minBackoff;
     for (int i = 0; i < m_attempt && ms < m_maxBackoff; ++i) ms *= 2;
     ms = std::min(ms, m_maxBackoff);
+    if (RequestGate::instance().blocked()) ms = std::max(ms, m_blockedBackoff);   // the edge said no: do not knock every few seconds
     ms += int(QRandomGenerator::global()->bounded(std::max(1, ms / 5)));   // up to 20 % jitter: no thundering herd after a server restart
     if (m_attempt < 30) ++m_attempt;
     ++m_reconnects;

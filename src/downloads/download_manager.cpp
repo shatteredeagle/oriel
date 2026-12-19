@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "download_manager.h"
+#include "api/request_gate.h"
 #include "api/safe_redirect.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -48,7 +49,7 @@ QString DownloadManager::defaultRootDir()
 DownloadManager::DownloadManager(IDownloadSource *source, const QString &rootDir, QObject *parent, QNetworkAccessManager *nam)
     : QObject(parent), m_source(source), m_root(rootDir), m_nam(nam)
 {
-    if (!m_nam) { m_nam = new QNetworkAccessManager(this); m_ownNam = true; }
+    if (!m_nam) { m_nam = makeNam(this); m_ownNam = true; }
     m_freeSpace = [](const QString &path) { return storageBytes(path).free; };
     QDir().mkpath(m_root);
     connect(m_source, &IDownloadSource::planReady, this, &DownloadManager::onPlan);
@@ -631,6 +632,7 @@ void DownloadManager::onFinished(Book &b)
     const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QNetworkReply::NetworkError err = r->error();
     const QString errText = scrub(r->errorString());
+    const bool gateway = RequestGate::instance().inspect(r);   // Cloudflare Access refused us: wait, do not give up on the book
     b.reply = nullptr;
     r->deleteLater();
     if (b.file) { b.file->flush(); b.file->close(); delete b.file; b.file = nullptr; }
@@ -645,6 +647,11 @@ void DownloadManager::onFinished(Book &b)
         t.doneBytes = 0;
         if (!b.retriedFull) { b.retriedFull = true; next(b); return; }
         fail(b, QStringLiteral("The server rejected the byte range"));
+        return;
+    }
+    if (gateway) {
+        QFile::remove(coverPart);
+        transientFail(b, QString::fromLatin1(RequestGate::kBlockedMessage));
         return;
     }
     if (status >= 400 || err != QNetworkReply::NoError) {
