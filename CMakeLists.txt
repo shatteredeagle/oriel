@@ -56,7 +56,7 @@ else()
 endif()
 
 if(ABP_BUILD_TESTS)
-    foreach(lane api audio downloads reader qa e2e app)
+    foreach(lane api audio downloads reader qa e2e app remote)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${lane}/CMakeLists.txt")
             add_subdirectory(tests/${lane})
         endif()
