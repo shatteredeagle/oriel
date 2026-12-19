@@ -36,7 +36,10 @@ int main(int argc, char **argv)
     PlayerController::Options o;
     o.autoPlayOnLoad = false;
     o.syncIntervalMs = 30000;
-    auto *player = new PlayerController(backend, android::createMedia3AudioOutput(&root), o, &root);
+    IAudioOutput *output = android::createMedia3AudioOutput(&root);
+    static int reports = 0;
+    QObject::connect(output, &IAudioOutput::positionChanged, [](qint64) { ++reports; });
+    auto *player = new PlayerController(backend, output, o, &root);
     IPlatformMediaSession *ms = createPlatformMediaSession(&root);
     if (!ms || !ms->start()) L("media session start FAILED");
     new MediaSessionBridge(player, ms, &root);
@@ -59,8 +62,9 @@ int main(int argc, char **argv)
     QTimer posLog;
     posLog.setInterval(5000);
     QObject::connect(&posLog, &QTimer::timeout, [&] {
-        if (player->hasBook()) L(QString("tick pos=%1 playing=%2 buffering=%3 chapter=%4").arg(player->positionSec(), 0, 'f', 1)
-                                     .arg(player->playing()).arg(player->buffering()).arg(player->chapterIndex()));
+        if (player->hasBook()) L(QString("tick pos=%1 playing=%2 buffering=%3 chapter=%4 reports=%5").arg(player->positionSec(), 0, 'f', 1)
+                                     .arg(player->playing()).arg(player->buffering()).arg(player->chapterIndex()).arg(reports));
+        reports = 0;
     });
     posLog.start();
 

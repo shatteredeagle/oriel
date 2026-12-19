@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.service.notification.StatusBarNotification;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -54,6 +55,10 @@ public class PlaybackService extends MediaLibraryService {
         if (launch != null)
             sb.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         session = sb.build();
+        // Media3 registers a session with its service only when the first controller binds, and its notification
+        // manager ignores sessions that are not registered: that is why the A0 spike saw no promotion without a
+        // controller. Register it now.
+        addSession(session);
         Log.i(TAG, "onCreate pid=" + android.os.Process.myPid());
     }
 
@@ -72,11 +77,18 @@ public class PlaybackService extends MediaLibraryService {
      */
     @Override public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         int r = super.onStartCommand(intent, flags, startId);
-        Notification n = new Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(res("drawable", "ic_oriel_notification"))
-            .setContentTitle(getString(res("string", "oriel_app_name")))
-            .setCategory(Notification.CATEGORY_TRANSPORT)
-            .setOngoing(true).build();
+        // Media3 re-sends the start intent to itself when it wants the foreground; the notification it posted must
+        // survive that, so reuse the one that is showing and fall back to a placeholder only when there is none.
+        Notification n = null;
+        for (StatusBarNotification sbn : getSystemService(NotificationManager.class).getActiveNotifications())
+            if (sbn.getId() == NOTIFICATION_ID) n = sbn.getNotification();
+        if (n == null) {
+            n = new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(res("drawable", "ic_oriel_notification"))
+                .setContentTitle(getString(res("string", "oriel_app_name")))
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setOngoing(true).build();
+        }
         try {
             startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         } catch (RuntimeException e) {
@@ -85,6 +97,12 @@ public class PlaybackService extends MediaLibraryService {
         handler.removeCallbacks(idleCheck);
         handler.postDelayed(idleCheck, IDLE_GRACE_MS);
         return r;
+    }
+
+    @Override public void onUpdateNotification(MediaSession s, boolean startInForegroundRequired) {
+        Log.i(TAG, "onUpdateNotification startInForeground=" + startInForegroundRequired + " state=" + s.getPlayer().getPlaybackState()
+            + " playWhenReady=" + s.getPlayer().getPlayWhenReady());
+        super.onUpdateNotification(s, startInForegroundRequired);
     }
 
     @Override public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controllerInfo) { return session; }

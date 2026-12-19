@@ -36,5 +36,12 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <receiver android:name="org.oriel.harness.TestReceiver" android:process=":core" android:exported="true">
+            <intent-filter>
+                <action android:name="FOCUS" /><action android:name="FOCUS_T" /><action android:name="STATE" />
+                <action android:name="SEEK" /><action android:name="NEXT" /><action android:name="PREV" />
+                <action android:name="PLAY" /><action android:name="PAUSE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
