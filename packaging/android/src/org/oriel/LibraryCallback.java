@@ -66,7 +66,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         "com.android.bluetooth",                         // AVRCP browsing from car stereos
         "android"                                        // the framework: media buttons
     )));
-    /** Debug builds also accept the Media Controller Test app and this app's own harness (BrowseLogic.isDebugCaller). */
+    /** Debug builds also accept the Media Controller Test app, org.oriel.* test harnesses and any trusted controller. */
     static final String MEDIA_CONTROLLER_TEST = "com.android.mediacontrollertest";
 
     private final Context ctx;
@@ -98,8 +98,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     private boolean allowed(MediaLibrarySession s, MediaSession.ControllerInfo c) {
         String pkg = c.getPackageName();
         boolean ok = pkg.equals(appId) || ALLOWED_PACKAGES.contains(pkg) || c.getUid() == android.os.Process.SYSTEM_UID
-            || s.isAutoCompanionController(c) || (debuggable && pkg.equals(MEDIA_CONTROLLER_TEST))
-            || (debuggable && c.isTrusted());
+            || s.isAutoCompanionController(c) || (debuggable && (pkg.equals(MEDIA_CONTROLLER_TEST) || pkg.startsWith("org.oriel.") || c.isTrusted()));
         if (!ok) Log.w(TAG, "rejecting controller " + pkg + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
         return ok;
     }
