@@ -3,6 +3,7 @@
 // catalog load, the cold-start path (catalog and browse snapshot from disk before any network), and the single-writer rule.
 #include "browse_snapshot.h"
 #include "fakes.h"
+#include "mock_http.h"
 #include "mock_server.h"
 #include "oriel_core.h"
 #include <QCoreApplication>
@@ -19,6 +20,13 @@ struct MemoryStore : ITokenStore {
     void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(tokens.value(a), {}); }
     void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override { tokens.insert(a, t); cb({}); }
     void remove(const QString &a, std::function<void(const QString &)> cb) override { tokens.remove(a); cb({}); }
+};
+
+class OneFileSource : public IDownloadSource {
+public:
+    DownloadPlan plan;
+    void requestPlan(const QString &id) override { QTimer::singleShot(0, this, [this, id] { if (id == plan.bookId) emit planReady(plan); else emit planFailed(id, "no"); }); }
+    void authorize(QNetworkRequest &) const override {}
 };
 } // namespace
 
@@ -77,6 +85,44 @@ private slots:
         // QML-free search over the live catalog
         const QString first = core.library()->allBooks().first().title;
         QVERIFY(!core.catalog()->search(first).isEmpty());
+    }
+
+    // The car's Downloads tab: the snapshot is rewritten when a download finishes and when it is removed (the Java side
+    // watches browse.json and notifies the open lists).
+    void snapshotFollowsDownloadsCompleteAndRemove()
+    {
+        MockAbs mock;
+        MockHttp http;
+        const QByteArray body = MockHttp::pattern(50 * 1024, 5);
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OneFileSource src;
+        CoreOptions o = options(&out, "dl", s, ss);
+        o.downloadSource = &src;
+        OrielCore core(o);
+        core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core.library()->totalCount() > 0);
+        QTRY_VERIFY(QFile::exists(core.snapshotPath()));
+        const QString id = core.library()->allBooks().first().bookId;
+        http.routes["/f.mp3"].body = body;
+        src.plan.bookId = id; src.plan.title = "T"; src.plan.author = "A";
+        PlanTrack t;
+        t.track.index = 1; t.track.durationSec = 10; t.track.mime = "audio/mpeg";
+        t.track.url = QUrl(http.base() + "/f.mp3"); t.sizeBytes = body.size(); t.fileName = "f.mp3";
+        src.plan.tracks.push_back(t);
+        auto downloadsNode = [&] {
+            Snapshot snap;
+            if (!snapshotFromJson(readFile(core.snapshotPath()).toUtf8(), snap)) return QStringList{"<unreadable>"};
+            QStringList ids;
+            for (const SnapshotItem &i : snap.nodes["tab:downloads"].items) ids << i.id;
+            return ids;
+        };
+        QVERIFY(!downloadsNode().contains("book:" + id));
+        core.downloads()->download(id);
+        QTRY_VERIFY2_WITH_TIMEOUT(core.downloads()->stateOf(id) == "done", "download", 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(downloadsNode().contains("book:" + id), 10000);
+        core.downloads()->remove(id);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloadsNode().contains("book:" + id), 10000);
     }
 
     void coldStartServesCatalogAndSnapshotBeforeTheNetwork()

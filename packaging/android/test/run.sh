@@ -9,3 +9,5 @@ java -cp "$out" OrielLogicTest
 javac -d "$out" "$src/auto/MiniJson.java" "$src/auto/BrowseSnapshot.java" "$src/auto/BrowseLogic.java" \
     "$src/auto/SnapshotStore.java" "$src/auto/SessionProbe.java" "$here"/AutoLogicTest.java
 java -cp "$out" AutoLogicTest
+javac -d "$out" "$src/auto/MiniJson.java" "$src/auto/DownloadLogic.java" "$here"/DownloadLogicTest.java
+java -cp "$out" DownloadLogicTest

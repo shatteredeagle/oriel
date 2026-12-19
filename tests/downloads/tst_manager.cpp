@@ -21,6 +21,9 @@ public:
     QMap<QString, DownloadPlan> plans;
     QStringList asked;
     bool failPlans = false;
+    bool isReady = true;
+    bool ready() const override { return isReady; }
+    void setReady(bool r) { isReady = r; if (r) emit readyChanged(); }
     void requestPlan(const QString &id) override
     {
         asked << id;
@@ -280,18 +283,123 @@ private slots:
         route(id, 1).dropAfter = 100 * 1024;   // connection dies early
         auto m = mgr();
         m->setMinFreeBytes(0);
+        m->setRetryTiming(10, 10, 0);          // give up on the first drop: stalled, not failed
         m->enqueue(id);
-        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
-        QVERIFY(!m->info(id).error.isEmpty());
+        QVERIFY2(waitFor([&] { return m->info(id).state == DownloadInfo::Queued && m->info(id).error.contains("network"); }), qPrintable(QString::number(m->info(id).state) + " " + m->info(id).error));
         QVERIFY(!QFile::exists(m->bookDir(id) + "/track-000-1.mp3"));   // never finalized
         const qint64 part = QFileInfo(m->bookDir(id) + "/track-000-1.mp3.part").size();
         QVERIFY(part > 0 && part < t1.size());
         route(id, 1).dropAfter = -1;
         http->seen.clear();
-        m->resume(id);                           // retry
+        QTest::qWait(200);
+        QCOMPARE(http->seen.size(), 0);          // stalled: nothing is retried by itself any more
+        m->retryNow();                           // the network is back
         QVERIFY(waitState(*m, id, DownloadInfo::Done));
         QCOMPARE(slurp(m->bookDir(id) + "/track-000-1.mp3"), t1);
         QCOMPARE(http->seen.first().range, "bytes=" + QByteArray::number(part) + "-");
+    }
+
+    void networkLossRetriesWithBackoffAndResumes()
+    {
+        const QString id = newBook();
+        route(id, 2).dropAfter = 50 * 1024;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->setRetryTiming(40, 200, 60000);
+        QSignalSpy failed(m.get(), &DownloadManager::failed);
+        m->enqueue(id);
+        // track 1 completes, track 2 is cut: the book backs off (Queued, a reason) and tries again by itself
+        QVERIFY(waitFor([&] { return route(id, 2).body.size() > 0 && http->count(("/" + id + "/t2.mp3").toLatin1()) >= 3; }));
+        QVERIFY(m->info(id).state != DownloadInfo::Failed);
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(m->info(id).state == DownloadInfo::Queued || m->info(id).state == DownloadInfo::Downloading);
+        route(id, 2).dropAfter = -1;               // the network is back
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QCOMPARE(slurp(m->bookDir(id) + "/track-001-2.mp3"), t2);
+        QCOMPARE(slurp(m->bookDir(id) + "/track-000-1.mp3"), t1);
+        QCOMPARE(failed.count(), 0);
+        // every retry after the first cut asked for the rest, never the whole file again
+        int ranged = 0;
+        for (const auto &g : http->seen) ranged += g.path.endsWith("t2.mp3") && g.range.startsWith("bytes=") && !g.range.startsWith("bytes=0-");
+        QVERIFY(ranged >= 1);
+    }
+
+    void serverErrorsAreTransientButNotFoundFails()
+    {
+        const QString id = newBook();
+        route(id, 1).status = 503;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->setRetryTiming(30, 60, 60000);
+        m->enqueue(id);
+        QVERIFY(waitFor([&] { return http->count(("/" + id + "/t1.mp3").toLatin1()) >= 3; }));
+        QVERIFY(m->info(id).state != DownloadInfo::Failed);
+        route(id, 1).status = 0;
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        const QString id2 = newBook();
+        route(id2, 1).status = 404;
+        m->enqueue(id2);
+        QVERIFY(waitState(*m, id2, DownloadInfo::Failed));
+    }
+
+    void restartWaitsForTheSignInBeforeResuming()
+    {
+        const QString id = newBook();
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            src->failPlans = false;
+            route(id, 1).bytesPerTick = 1024;
+            m->enqueue(id);
+            QVERIFY(waitFor([&] { return m->info(id).bytesDone > 20 * 1024; }));
+        }                                                    // the process dies mid-download
+        route(id, 1).bytesPerTick = 0;
+        src->setReady(false);                                // restart: the token is not restored yet
+        http->seen.clear();
+        src->asked.clear();
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        QTest::qWait(300);
+        QCOMPARE(http->seen.size(), 0);                      // nothing asked of the server without credentials
+        QVERIFY(m2->info(id).state != DownloadInfo::Failed);
+        src->setReady(true);                                 // sign-in restored
+        QVERIFY(waitState(*m2, id, DownloadInfo::Done));
+        QCOMPARE(slurp(m2->bookDir(id) + "/track-000-1.mp3"), t1);
+        QVERIFY(http->seen.first().range.startsWith("bytes="));   // resumed with a Range, not from zero
+    }
+
+    void chaptersAreStoredAtDownloadTime()
+    {
+        const QString id = newBook();
+        DownloadPlan p = src->plans[id];
+        for (int i = 0; i < 3; ++i) { Chapter c; c.index = i; c.title = "Ch " + QString::number(i + 1); c.startSec = i * 60.0; c.endSec = (i + 1) * 60.0; p.chapters.push_back(c); }
+        src->plans[id] = p;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QVERIFY(QFile::exists(m->bookDir(id) + "/chapters.json"));
+        const PlaybackSession s = m->offlineSession(id);     // no server involved
+        QCOMPARE(s.chapters.size(), 3);
+        QCOMPARE(s.chapters[1].title, QString("Ch 2"));
+        QCOMPARE(s.chapters[2].startSec, 120.0);
+        // a second manager (a restart) still has them
+        auto m2 = mgr();
+        QCOMPARE(m2->offlineSession(id).chapters.size(), 3);
+    }
+
+    void storageBytesReadsTheVolume()
+    {
+        const StorageBytes sb = storageBytes(tmp.path() + "/does/not/exist/yet");   // nearest existing parent
+        QVERIFY(sb.free > 0);
+        QVERIFY(sb.total >= sb.free);
+        const QString id = newBook();
+        auto m = mgr();
+        m->setMinFreeBytes(qint64(1) << 60);   // more headroom than any disk has
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
+        QVERIFY(m->info(id).error.contains("Not enough storage"));
+        QVERIFY(m->info(id).error.contains("free"));
     }
 
     void serverSizeMismatchIsDetected()
@@ -372,7 +480,7 @@ private slots:
         http->seen.clear();
         m->enqueue(id2);
         QVERIFY(waitState(*m, id2, DownloadInfo::Failed));
-        QVERIFY(m->info(id2).error.contains("free space", Qt::CaseInsensitive));
+        QVERIFY(m->info(id2).error.contains("Not enough storage"));
         QCOMPARE(http->seen.size(), 0);
         QVERIFY(!QFile::exists(m->bookDir(id2) + "/track-000-1.mp3.part"));
         // freeing space then retrying works

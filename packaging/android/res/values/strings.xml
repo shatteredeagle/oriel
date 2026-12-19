@@ -2,6 +2,19 @@
 <resources>
     <string name="oriel_app_name">Oriel</string>
     <string name="oriel_playback_channel">Playback</string>
+    <!-- Download notifications (A5). -->
+    <string name="oriel_downloads_channel">Downloads</string>
+    <string name="oriel_downloads_done_channel">Download results</string>
+    <string name="oriel_dl_title_one">Downloading %1$s</string>
+    <string name="oriel_dl_title_many">Downloading %1$d books</string>
+    <string name="oriel_dl_progress">%1$d%%</string>
+    <string name="oriel_dl_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="oriel_dl_waiting_net">Waiting for the network</string>
+    <string name="oriel_dl_pause">Pause</string>
+    <string name="oriel_dl_cancel">Cancel</string>
+    <string name="oriel_dl_done">Downloaded %1$s</string>
+    <string name="oriel_dl_done_text">Ready to play without a connection.</string>
+    <string name="oriel_dl_failed">Download failed: %1$s</string>
     <!-- Android Auto and media notification buttons. Short: the car truncates labels. -->
     <string name="oriel_act_back30">Back 30 s</string>
     <string name="oriel_act_forward30">Forward 30 s</string>

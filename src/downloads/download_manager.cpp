@@ -13,7 +13,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
-#include <QStorageInfo>
 #include <QTimer>
 #include <QUrlQuery>
 
@@ -50,20 +49,13 @@ DownloadManager::DownloadManager(IDownloadSource *source, const QString &rootDir
     : QObject(parent), m_source(source), m_root(rootDir), m_nam(nam)
 {
     if (!m_nam) { m_nam = new QNetworkAccessManager(this); m_ownNam = true; }
-    m_freeSpace = [](const QString &path) {
-        QStorageInfo si(path);
-        return si.isValid() ? si.bytesAvailable() : qint64(-1);
-    };
+    m_freeSpace = [](const QString &path) { return storageBytes(path).free; };
     QDir().mkpath(m_root);
     connect(m_source, &IDownloadSource::planReady, this, &DownloadManager::onPlan);
     connect(m_source, &IDownloadSource::planFailed, this, &DownloadManager::onPlanFailed);
     load();
-    QTimer::singleShot(0, this, [this] {
-        if (!m_autoResume) return;
-        for (Book *b : std::as_const(m_books))
-            if (b->planPending && b->state == S::Queued) m_source->requestPlan(b->id);
-        pump();
-    });
+    connect(m_source, &IDownloadSource::readyChanged, this, [this] { if (m_autoResume && m_source->ready()) resumeAll(); });
+    QTimer::singleShot(0, this, [this] { if (m_autoResume && m_source->ready()) resumeAll(); });
 }
 
 DownloadManager::~DownloadManager()
@@ -276,6 +268,58 @@ bool DownloadManager::verify(const QString &id)
     return true;
 }
 
+void DownloadManager::saveChaptersFile(const QString &bookId, const QVector<Chapter> &chapters) const
+{
+    QJsonArray a;
+    for (const Chapter &ch : chapters)
+        a.append(QJsonObject{{"title", ch.title}, {"start", ch.startSec}, {"end", ch.endSec}});
+    QSaveFile f(QDir(bookDir(bookId)).filePath(QStringLiteral("chapters.json")));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(a).toJson(QJsonDocument::Compact));
+        f.commit();
+    }
+}
+
+QVector<Chapter> DownloadManager::chapters(const QString &bookId) const
+{
+    QVector<Chapter> out;
+    QFile f(QDir(bookDir(bookId)).filePath(QStringLiteral("chapters.json")));
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array()) {
+        const QJsonObject o = v.toObject();
+        Chapter ch;
+        ch.index = out.size();
+        ch.title = o.value("title").toString();
+        ch.startSec = o.value("start").toDouble();
+        ch.endSec = o.value("end").toDouble();
+        out.append(ch);
+    }
+    return out;
+}
+
+bool DownloadManager::hasWork() const
+{
+    for (const Book *b : m_books)
+        if (b->planPending || b->state == S::Downloading || b->state == S::Queued) return true;
+    return false;
+}
+
+void DownloadManager::resumeAll()
+{
+    for (Book *b : std::as_const(m_books))
+        if (b->planPending && b->state == S::Queued) m_source->requestPlan(b->id);
+    retryNow();
+}
+
+void DownloadManager::retryNow()
+{
+    for (Book *b : std::as_const(m_books)) {
+        b->notBefore = 0; b->stalled = false; b->retries = 0; b->firstFailAt = 0;
+        if (b->state == S::Queued && b->tracks.isEmpty() && !b->planPending) { b->planPending = true; m_source->requestPlan(b->id); }
+    }
+    pump();
+}
+
 // ---- commands ----------------------------------------------------------------------------------
 
 void DownloadManager::enqueue(const QString &id)
@@ -322,6 +366,10 @@ void DownloadManager::onPlan(const DownloadPlan &plan)
         ++n;
     }
     b->planPending = false;
+    if (!plan.chapters.isEmpty() && !isEbookKey(plan.bookId)) {
+        QDir().mkpath(bookDir(b->id));
+        saveChaptersFile(b->id, plan.chapters);
+    }
     sizeFromDisk(*b);
     if (b->state == S::Failed) { b->state = S::Queued; b->error.clear(); }
     QDir().mkpath(bookDir(b->id));
@@ -351,6 +399,7 @@ void DownloadManager::resume(const QString &id)
     Book *b = find(id);
     if (!b || (b->state != S::Paused && b->state != S::Failed)) return;
     b->retriedFull = false;
+    b->notBefore = 0; b->stalled = false; b->retries = 0; b->firstFailAt = 0;
     if (b->tracks.isEmpty()) {
         b->planPending = true;
         setState(*b, S::Queued);
@@ -398,20 +447,25 @@ void DownloadManager::setHold(bool hold)
             setState(*b, S::Queued);
         }
     } else {
+        for (Book *b : std::as_const(m_books)) { b->notBefore = 0; b->stalled = false; b->retries = 0; b->firstFailAt = 0; }
         pump();
     }
 }
 
 void DownloadManager::pump()
 {
-    if (m_hold) return;
+    if (m_hold || !m_source->ready()) return;
     const QStringList order = m_order;   // startBook may fail a book and re-enter pump
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    qint64 wake = 0;
     for (const QString &id : order) {
         if (activeCount() >= m_maxConcurrent) return;
         Book *b = find(id);
-        if (b && b->state == S::Queued && !b->planPending && !b->tracks.isEmpty())
-            startBook(*b);
+        if (!b || b->state != S::Queued || b->planPending || b->tracks.isEmpty() || b->stalled) continue;
+        if (b->notBefore > now) { wake = wake ? qMin(wake, b->notBefore) : b->notBefore; continue; }
+        startBook(*b);
     }
+    if (wake) QTimer::singleShot(int(qMax<qint64>(50, wake - now)), this, [this] { pump(); });
 }
 
 bool DownloadManager::enoughSpace(Book &b)
@@ -422,8 +476,10 @@ bool DownloadManager::enoughSpace(Book &b)
     QDir().mkpath(bookDir(b.id));
     const qint64 free = m_freeSpace(bookDir(b.id));
     if (free >= 0 && free < need + m_minFree) {
-        fail(b, QStringLiteral("Not enough free space: needs %1 MB, %2 MB available")
-                    .arg((need + m_minFree) / (1024 * 1024)).arg(free / (1024 * 1024)));
+        auto mb = [](qint64 v) { return v >= 1024LL * 1024 * 1024 ? QStringLiteral("%1 GB").arg(double(v) / (1024.0 * 1024 * 1024), 0, 'f', 1)
+                                                                  : QStringLiteral("%1 MB").arg(v / (1024 * 1024)); };
+        fail(b, QStringLiteral("Not enough storage: this needs %1 (including %2 kept free), the device has %3 free")
+                    .arg(mb(need + m_minFree), mb(m_minFree), mb(free)));
         return false;
     }
     return true;
@@ -542,6 +598,7 @@ void DownloadManager::onReadyRead(Book &b)
         fail(b, QStringLiteral("Cannot write to disk (is it full?)"));
         return;
     }
+    b.retries = 0; b.firstFailAt = 0;
     if (b.cur >= 0) {
         Track &t = b.tracks[b.cur];
         t.doneBytes += data.size();
@@ -591,7 +648,16 @@ void DownloadManager::onFinished(Book &b)
         return;
     }
     if (status >= 400 || err != QNetworkReply::NoError) {
-        if (b.cur == -2) { b.coverTried = true; QFile::remove(coverPart); next(b); return; }   // a missing cover is not fatal
+        // Connection-level errors (codes below 100: refused, closed, timeout, no host, network session lost ...) even after a 200 header,
+        // and the server-busy statuses. TLS failures and our own aborts are not transient.
+        const bool connError = err != QNetworkReply::NoError && int(err) < 100 && err != QNetworkReply::OperationCanceledError
+                               && err != QNetworkReply::SslHandshakeFailedError;
+        const bool transient = connError || status == 502 || status == 503 || status == 504 || status == 429;
+        if (b.cur == -2) {
+            if (transient && (status == 0 || connError)) { QFile::remove(coverPart); transientFail(b, errText); return; }   // the cover waits for the network too
+            b.coverTried = true; QFile::remove(coverPart); next(b); return;   // a missing cover is not fatal
+        }
+        if (transient) { transientFail(b, errText); return; }
         if (status >= 400) {
             const QString what = (status == 401 || status == 403) ? QStringLiteral("Not authorised (HTTP %1)") : QStringLiteral("Server error (HTTP %1)");
             fail(b, what.arg(status));
@@ -642,6 +708,26 @@ void DownloadManager::finishTrack(Book &b)
     save();
     emitProgress(b, true);
     next(b);
+}
+
+// The network went away or the server hiccuped: keep the .part file, try again later without bothering the user.
+void DownloadManager::transientFail(Book &b, const QString &why)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    stopTransfer(b);
+    sizeFromDisk(b);
+    if (!b.firstFailAt) b.firstFailAt = now;
+    ++b.retries;
+    if (now - b.firstFailAt >= m_giveUpMs) {
+        b.stalled = true;
+        setState(b, S::Queued, QStringLiteral("Waiting for the network"));
+        pump();
+        return;
+    }
+    const qint64 delay = qMin<qint64>(m_retryMax, qint64(m_retryBase) << qMin(b.retries - 1, 10));
+    b.notBefore = now + delay;
+    setState(b, S::Queued, QStringLiteral("Connection lost, retrying (%1)").arg(scrub(why)));
+    pump();
 }
 
 void DownloadManager::setState(Book &b, State s, const QString &err)
@@ -704,6 +790,7 @@ PlaybackSession DownloadManager::offlineSession(const QString &id) const
         s.durationSec = qMax(s.durationSec, t.startOffsetSec + t.durationSec);
     }
     s.coverUrl = localCoverUrl(id);
+    s.chapters = chapters(id);
     return s;
 }
 

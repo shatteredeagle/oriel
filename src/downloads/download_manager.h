@@ -6,6 +6,7 @@
 // stored with credentials stripped and auth is added per request by IDownloadSource::authorize().
 #pragma once
 #include "download_source.h"
+#include "storage_info.h"
 #include <QElapsedTimer>
 #include <QHash>
 #include <QNetworkAccessManager>
@@ -46,6 +47,17 @@ public:
     void setFreeSpaceProvider(std::function<qint64(const QString &)> f) { m_freeSpace = std::move(f); }
     void setAutoResume(bool on) { m_autoResume = on; }             // before the first event-loop turn
     void setStallTimeoutMs(int ms) { m_stallMs = ms; }
+    // Transient failures (the network dropped, a 5xx) do not fail a book: it goes back to Queued with its .part file, and is
+    // retried after 2 s, 4 s, 8 s ... capped at `maxMs`. When nothing arrives for `giveUpMs` in a row the book stops retrying
+    // ("stalled", still Queued, error "Waiting for the network") until retryNow() (a network change, a job wake-up, Wi-Fi back).
+    void setRetryTiming(int baseMs, int maxMs, int giveUpMs) { m_retryBase = baseMs; m_retryMax = maxMs; m_giveUpMs = giveUpMs; }
+    // Clears every backoff and stall and starts what can start. Safe to call at any time.
+    void retryNow();
+    void resumeAll();   // after the source became ready: ask for pending plans, then retryNow()
+    // True when something is queued or downloading (the Android foreground service lives exactly that long).
+    bool hasWork() const;
+    // chapters.json stored at download time (empty when the plan had none).
+    QVector<Chapter> chapters(const QString &bookId) const;
     // A hold (the Wi-Fi-only policy on a metered network): transfers stop and the books that were downloading go back to
     // Queued (their .part files stay), nothing new starts. Releasing it resumes them from where they stopped.
     void setHold(bool hold);
@@ -113,6 +125,10 @@ private:
         QFile *file = nullptr;
         int cur = -1;           // track being fetched, -2 = cover
         bool retriedFull = false;
+        int retries = 0;            // consecutive transient failures without receiving data
+        qint64 notBefore = 0;       // ms since epoch: do not start before (backoff)
+        qint64 firstFailAt = 0;     // ms since epoch of the first failure in the current streak
+        bool stalled = false;       // gave up retrying; waits for retryNow()
         bool headerChecked = false;
         qint64 existing = 0;    // bytes already in the .part file when the request started
         QElapsedTimer lastEmit;
@@ -138,6 +154,8 @@ private:
     void onFinished(Book &b);
     void finishTrack(Book &b);
     void fail(Book &b, const QString &msg);
+    void transientFail(Book &b, const QString &why);
+    void saveChaptersFile(const QString &bookId, const QVector<Chapter> &chapters) const;
     void setState(Book &b, State s, const QString &err = {});
     void stopTransfer(Book &b);
     qint64 bytesTotal(const Book &b) const;
@@ -156,6 +174,7 @@ private:
     int m_maxConcurrent = 2;
     qint64 m_minFree = 64LL * 1024 * 1024;
     int m_stallMs = 30000;
+    int m_retryBase = 2000, m_retryMax = 60000, m_giveUpMs = 15 * 60 * 1000;
     qint64 m_cap = 0;
     bool m_autoResume = true;
     std::function<qint64(const QString &)> m_freeSpace;

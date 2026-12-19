@@ -13,7 +13,8 @@ class AbsItemSource : public IDownloadSource {
 public:
     explicit AbsItemSource(QNetworkAccessManager *nam, QObject *parent = nullptr);
     void setServerUrl(const QUrl &url) { m_base = url; }      // "http(s)://host[:port][/prefix]"
-    void setToken(const QString &token) { m_token = token; } // memory only
+    void setToken(const QString &token) { const bool was = ready(); m_token = token; if (ready() != was) emit readyChanged(); } // memory only
+    bool ready() const override { return !m_token.isEmpty(); }
     void requestPlan(const QString &bookId) override;
     void authorize(QNetworkRequest &req) const override;
 
