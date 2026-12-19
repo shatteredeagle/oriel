@@ -90,7 +90,7 @@ Item {
                 spacing: 12
                 // covers overlap by 12 dp so three fit beside the text on a 360 dp screen
                 Item {
-                    Layout.preferredWidth: 44 + (row.modelData.strip.length - 1) * 16
+                    Layout.preferredWidth: 44 + (root.wide ? 3 : 2) * 16
                     Layout.preferredHeight: 44
                     Repeater {
                         model: row.modelData.strip

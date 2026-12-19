@@ -100,7 +100,7 @@ Item {
         items.onChanged: rebuild()
         Component.onCompleted: rebuild()
     }
-    readonly property var chapterList: detail && detail.chapters && detail.chapters.length ? detail.chapters : (loadedHere ? playerChapters : [])
+    readonly property var chapterList: ebookOnly ? [] : detail && detail.chapters && detail.chapters.length ? detail.chapters : (loadedHere ? playerChapters : [])
     readonly property string description: detail && detail.description ? detail.description : ""
     readonly property real positionSec: !known ? 0 : loadedHere ? player.positionSec : row.progress * row.durationSec
     readonly property int currentChapter: {
@@ -163,6 +163,7 @@ Item {
         property bool primary: false
         implicitHeight: primary ? 56 : 48
         font.weight: Font.DemiBold
+        font.pointSize: primary ? Theme.basePt * 1.1 : Theme.basePt
         background: Rectangle {
             radius: 12
             color: ab.primary ? (ab.pressed ? Qt.darker(Theme.highlight, 1.15) : Theme.highlight) : (ab.pressed ? Theme.hover : "transparent")
