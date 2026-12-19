@@ -108,7 +108,11 @@ TestCase {
         var s = scene(), p = s.player
         var l = byName(s.sheet, "bookProgress")
         verify(l, "whole-book progress line")
-        verify(walk(s.sheet, function (it) { return it.visible && it.text !== undefined && /^[\d:]+ of [\d:]+$/.test(it.text) }), "'X of Y' label")
+        verify(byName(s.sheet, "bookElapsed") && byName(s.sheet, "bookRemaining"), "book times")
+        var sc = scrubber(s)
+        var t = sc.touchSlider.mapToItem(s.sheet, 12, 0), b = l.mapToItem(s.sheet, 0, 0)
+        fuzzyCompare(b.x, t.x, 1, "book bar starts where the chapter track starts")
+        fuzzyCompare(l.width, sc.touchSlider.width - 24, 1, "same width as the chapter track")
     }
 
     // ---- transport ---------------------------------------------------------------
@@ -165,6 +169,19 @@ TestCase {
         verify(byText(s.sheet, qsTr("Read Along")))
         s.reader.available = false
         verify(!byText(s.sheet, qsTr("Read Along")))
+    }
+
+    function test_read_tile_only_with_an_ebook() {
+        var s = scene()
+        s.library.withEbookIds = []
+        s.player.loadBook(s.library.get(0).bookId)
+        verify(!byName(s.sheet, "readTile"), "no ebook, no Read tile")
+        s.library.withEbookIds = [s.player.bookId]
+        tryVerify(function () { return byName(s.sheet, "readTile") !== null }); var t = byName(s.sheet, "readTile"); waitForRendering(s)
+        verify(t, "Read tile")
+        verify(t.height >= 48 && t.width >= 48, "size " + t.width + "x" + t.height)
+        tap(t)
+        compare(s.reader.ebookOnly, true, "opened the ebook without following audio")
     }
 
     // ---- sheets ----------------------------------------------------------------------

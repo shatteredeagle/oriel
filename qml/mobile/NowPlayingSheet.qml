@@ -35,6 +35,15 @@ Rectangle {
     readonly property int gutter: Theme.gutter !== undefined ? Theme.gutter : 16
     readonly property bool hasWin: win !== null && win !== undefined
     readonly property bool readAlong: reader !== null && reader !== undefined && reader.available
+    // the loaded title also has an ebook: the Read tile shows (Read Along needs a word map on top of that)
+    readonly property bool hasEbook: !!library && !!player && player.hasBook && typeof library.hasEbook === "function" && library.hasEbook(player.bookId)
+    function readEbook() {
+        if (!hasEbook || !reader) return
+        var id = player.bookId
+        reader.openEbookItem(typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id,
+                             (typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
+        if (hasWin && typeof win.openReader === "function") win.openReader(false)
+    }
     readonly property real dragThreshold: 96
     property real dragY: 0
     Prefs { id: ownPrefs }
@@ -135,6 +144,9 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 text: tile.caption
                 elide: Text.ElideRight
+                maximumLineCount: 1
+                fontSizeMode: Text.HorizontalFit     // five tiles on 360 dp: shrink a long caption rather than clip it
+                minimumPointSize: 7
                 color: tile.lit ? Theme.highlight : Theme.secondaryText
                 font.pointSize: Theme.smallPt
                 font.features: { "tnum": 1 }
@@ -216,24 +228,49 @@ Rectangle {
             Layout.fillWidth: true
             text: root.player.chapterTitle
             color: Theme.secondaryText
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
         }
     }
+    // the whole-book bar: the same width as the chapter track above it, its own times underneath (quieter than the chapter's)
     component ProgressBlock: ColumnLayout {
-        spacing: 4
+        spacing: 2
         ThinProgress {
             objectName: "bookProgress"
             Layout.fillWidth: true
-            Layout.leftMargin: 12; Layout.rightMargin: 12
             value: root.player.durationSec > 0 ? root.player.positionSec / root.player.durationSec : 0
         }
-        Label {
-            Layout.alignment: Qt.AlignHCenter
-            text: qsTr("%1 of %2").arg(Fmt.clock(root.player.positionSec)).arg(Fmt.clock(root.player.durationSec))
-            color: Theme.secondaryText
-            font.pointSize: Theme.smallPt
-            font.features: { "tnum": 1 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                objectName: "bookElapsed"
+                text: Fmt.clock(root.player.positionSec)
+                color: Theme.secondaryText; opacity: 0.8
+                font.pointSize: Theme.smallPt - 1
+                font.features: { "tnum": 1 }
+                Accessible.ignored: true
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: qsTr("Book")
+                color: Theme.secondaryText; opacity: 0.6
+                font.pointSize: Theme.smallPt - 1
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.6
+                Accessible.ignored: true
+            }
+            Label {
+                objectName: "bookRemaining"
+                text: "-" + Fmt.clock(Math.max(0, root.player.durationSec - root.player.positionSec))
+                color: Theme.secondaryText; opacity: 0.8
+                font.pointSize: Theme.smallPt - 1
+                font.features: { "tnum": 1 }
+                Accessible.ignored: true
+            }
         }
     }
     component ActionRow: ColumnLayout {
@@ -249,7 +286,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 4
             ActionTile {
                 id: speedTile
                 objectName: "speedTile"
@@ -283,6 +320,15 @@ Rectangle {
                 caption: qsTr("Chapters")
                 Accessible.name: qsTr("Chapters and bookmarks")
                 onClicked: root.openChapters(0)
+            }
+            ActionTile {
+                id: readTile
+                objectName: "readTile"
+                visible: root.hasEbook
+                glyph: "ebook"
+                caption: qsTr("Read")
+                Accessible.name: qsTr("Read the ebook")
+                onClicked: root.readEbook()
             }
         }
     }
@@ -337,14 +383,14 @@ Rectangle {
             TitleBlock { Layout.fillWidth: true; Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter }
             Scrubber {
                 Layout.fillWidth: true
-                Layout.topMargin: 14
+                Layout.topMargin: 4
                 Layout.leftMargin: root.gutter - 12; Layout.rightMargin: root.gutter - 12
                 player: root.player
-                touch: true; chapterScale: true
+                touch: true; chapterScale: true; caption: qsTr("Chapter")
                 skipBack: root.p.skipBack; skipForward: root.p.skipForward
             }
             ProgressBlock { Layout.fillWidth: true; Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter }
-            TransportRow { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4 }
+            TransportRow { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 10 }
             ActionRow { Layout.fillWidth: true; Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter }
         }
     }
@@ -383,13 +429,13 @@ Rectangle {
                 TitleBlock { Layout.fillWidth: true }
                 Scrubber {
                     Layout.fillWidth: true
-                    Layout.topMargin: 14
+                    Layout.topMargin: 4
                     player: root.player
-                    touch: true; chapterScale: true
+                    touch: true; chapterScale: true; caption: qsTr("Chapter")
                     skipBack: root.p.skipBack; skipForward: root.p.skipForward
                 }
-                ProgressBlock { Layout.fillWidth: true }
-                TransportRow { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4 }
+                ProgressBlock { Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12 }
+                TransportRow { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 10 }
                 ActionRow { Layout.fillWidth: true }
             }
             ChapterSheet {

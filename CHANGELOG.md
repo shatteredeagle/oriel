@@ -8,6 +8,12 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 First development state. No release has been made. Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built. Builds are unsigned.
 
+### Changed
+
+- Phone: tapping a tile on Home (Continue, Downloaded) no longer starts the book. It loads the title paused at its saved position and opens the full-screen Now Playing (`win.openBookPlayer`); ebook-only titles still open their page. Cards are announced as "Open ...".
+- Phone Now Playing: new **Read** tile (fifth in the action row) whenever the loaded title has an ebook; it opens the reader at the reading position without following the audio (the wide Read Along button stays for titles with a word map). Tile captions shrink to fit instead of clipping.
+- Phone Now Playing: the chapter and whole-book bars read as one unit. Same width and edges, each with its own times (chapter: elapsed and remaining; book: quieter, with a Chapter / Book caption), tighter gap between the bars, more room before the transport row, and the chapter title can wrap to two lines.
+
 ### Fixed
 
 - Android: playback that sat in "playing" with a frozen clock, deaf to play and pause (found in a car on wireless Android Auto). The Media3 service, and with it the ExoPlayer, is destroyed a while after a pause, but the C++ core lives on and still believes its audio source is loaded; the next play from the car or the notification went to an empty new player. `PlayerBridge` now remembers the source and position across the service's life and puts it back on a new player (and tells the core when there is truly nothing to play). The service also goes foreground before queued commands run, so the audio focus request is made by a foreground app (Android 17 audio hardening ignores focus requests from background apps), and stays foreground for 10 minutes after a pause so Samsung's freezer does not freeze the core process before the head unit resumes. The UI now pings the core and reconnects (and restarts the core service) when it stays silent for 15 s instead of waiting for ever. The car browse root is allowed for every Android Auto / system caller and logged with its latency.

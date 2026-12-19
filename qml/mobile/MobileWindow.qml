@@ -14,7 +14,9 @@ import "../components"
 //                                   back and the scrim close it; returns the instance
 //   win.showSnackbar(text, actionText, actionCallback)
 //   win.openGroup(kind, name)       kind "series" | "author": push mobile/LibraryPage filtered to that group
-//   win.playBook(bookId)            start (or resume) playback at once, nothing is opened
+//   win.playBook(bookId)            start (or resume) playback at once, nothing is opened (media buttons, notification, Auto)
+//   win.openBookPlayer(bookId)      what tapping a tile does: load the title paused (position kept) and open Now Playing;
+//                                   an ebook-only title opens its page instead
 // Pages are plain Items with `required property` library, player, session, downloads, reader, win (this window).
 // A page may define scrollToTop() and focusSearch(): the shell calls them when the active tab is tapped again.
 ApplicationWindow {
@@ -184,6 +186,17 @@ ApplicationWindow {
         player.loadBook(bookId)
         player.setRate(prefs.defaultRate)
         player.play()
+    }
+
+    // A tap on a tile: load the title (resuming its saved position) WITHOUT playing and open the full-screen player.
+    // Already loaded: state untouched. Ebook-only titles have no player, so they open their page.
+    function openBookPlayer(bookId) {
+        if (!player || (library && typeof library.isEbookOnly === "function" && library.isEbookOnly(bookId))) { openBook(bookId); return }
+        if (!(player.hasBook && player.bookId === bookId)) {
+            player.loadBook(bookId)
+            player.setRate(prefs.defaultRate)
+        }
+        openNowPlaying()
     }
 
     // for tests and the render harness: every sheet and pushed page gone, Home showing

@@ -272,21 +272,29 @@ TestCase {
         }, 2000, "most recently listened comes first")
     }
 
-    function test_home_cover_tap_plays_text_tap_opens() {
+    function test_home_cover_tap_opens_now_playing_paused_text_tap_opens_book() {
         var a = app()
         var h = homePage(a)
         tryVerify(function () { return h.continueRows.length > 1 })
         var second = h.continueRows[1].bookId
-        var cover = find(h, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Play " + h.continueRows[1].title.replace(/\s*\(.*$/, "")) === 0 })
+        var t = h.continueRows[1].title.replace(/\s*\(.*$/, "")
+        var cover = find(h, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Open " + t + ",") === 0 })
         verify(cover, "cover button of the second Continue entry")
         verify(cover.width >= 48 && cover.height >= 48)
         a.player.pause()
         cover.clicked()
         compare(a.player.bookId, second)
+        compare(a.player.playing, false, "a tap never starts audio")
+        verify(a.nowPlayingSheet, "full-screen player opened")
+        compare(a.currentStack.depth, 1, "no page pushed")
+        // already loaded and playing: a tap keeps the state, does not toggle
+        a.closeSheet()
+        a.player.play()
+        cover.clicked()
         compare(a.player.playing, true)
-        compare(a.currentStack.depth, 1, "nothing opened")
         a.player.pause()
-        var text = find(h, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name === "Open " + h.continueRows[1].title.replace(/\s*\(.*$/, "") })
+        a.resetNavigation()
+        var text = find(h, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name === "Open " + t })
         verify(text, "text button")
         text.clicked()
         tryCompare(a.currentStack, "depth", 2)

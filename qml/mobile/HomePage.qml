@@ -90,7 +90,7 @@ Rectangle {
     Connections { target: root.player; ignoreUnknownSignals: true; function onBookIdChanged() { root.recompute() } }
 
     function cardStatus(r) { return St.status(r.progress, r.isFinished, r.durationSec, r.ebookProgress, r.hasEbook) }
-    function playOrOpen(r) { if (r.hasAudio) win.playBook(r.bookId); else win.openBook(r.bookId) }
+    function playOrOpen(r) { if (r.hasAudio) win.openBookPlayer(r.bookId); else win.openBook(r.bookId) }
 
     FontMetrics { id: fm; font.pointSize: Theme.basePt }
     FontMetrics { id: fmSmall; font.pointSize: Theme.smallPt }
@@ -190,7 +190,7 @@ Rectangle {
                 AbstractButton {
                     id: coverBtn
                     width: root.cardW; height: root.cardW
-                    Accessible.name: (card.hasAudio ? qsTr("Play %1") : qsTr("Open %1")).arg(Fmt.cleanTitle(card.title))
+                    Accessible.name: qsTr("Open %1").arg(Fmt.cleanTitle(card.title))
                                      + (card.status.length ? ", " + card.status : "") + (card.downloaded ? qsTr(", downloaded") : "")
                     Accessible.role: Accessible.Button
                     onClicked: card.play()
@@ -297,7 +297,7 @@ Rectangle {
                     downloaded: true
                     status: qsTr("Downloaded \u00b7 %1").arg(St.sizeText(modelData.sizeBytes))
                     hasAudio: !modelData.isEbook
-                    onPlay: if (modelData.isEbook) root.win.openBook(modelData.bookId); else root.win.playBook(modelData.bookId)
+                    onPlay: if (modelData.isEbook) root.win.openBook(modelData.bookId); else root.win.openBookPlayer(modelData.bookId)
                     onOpen: root.win.openBook(modelData.bookId)
                 }
             }

@@ -16,6 +16,7 @@ RowLayout {
     property int skipForward: 30
     property bool touch: Theme.isMobile === true
     property bool chapterScale: false
+    property string caption: ""          // touch: a small name between the two times ("Chapter"), hidden when there is no room
     spacing: 10
 
     // scale of the track, in book seconds
@@ -77,7 +78,7 @@ RowLayout {
         id: tbox
         visible: root.touch
         Layout.fillWidth: true
-        implicitHeight: 48 + 20
+        implicitHeight: 48 + 10
         Slider {
             id: tslider
             x: 0; y: 0
@@ -133,7 +134,8 @@ RowLayout {
             }
         }
         Label {
-            x: 12; y: 48
+            id: elapsedLabel
+            x: 12; y: 48 - 10
             text: Fmt.clock(root.elapsed)
             color: Theme.secondaryText
             font.pointSize: Theme.smallPt
@@ -141,11 +143,25 @@ RowLayout {
             Accessible.ignored: true
         }
         Label {
-            x: parent.width - width - 12; y: 48
+            id: remainingLabel
+            x: parent.width - width - 12; y: 48 - 10
             text: "-" + Fmt.clock(root.remaining)
             color: Theme.secondaryText
             font.pointSize: Theme.smallPt
             font.features: { "tnum": 1 }
+            Accessible.ignored: true
+        }
+        Label {
+            x: elapsedLabel.x + elapsedLabel.width + 8; y: elapsedLabel.y
+            width: remainingLabel.x - 8 - x
+            visible: root.caption.length > 0 && width >= implicitWidth
+            horizontalAlignment: Text.AlignHCenter
+            text: root.caption
+            color: Theme.secondaryText
+            opacity: 0.75
+            font.pointSize: Theme.smallPt
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 0.6
             Accessible.ignored: true
         }
     }

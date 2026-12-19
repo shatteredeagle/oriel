@@ -14,9 +14,12 @@ Item {
     property alias sheet: np
     property alias prefs: prefs
     property alias reader: reader
+    property alias library: lib
     property int closed: 0
     property var shell: null          // optional stand-in for MobileWindow
 
+    // the loaded title has an ebook: the Read tile shows
+    Connections { target: player; function onBookIdChanged() { Qt.callLater(function () { lib.withEbookIds = [player.bookId] }) } }
     Prefs { id: prefs }
     MockLibrary { id: lib; libraryId: "books" }
     MockReader { id: reader }
@@ -38,6 +41,7 @@ Item {
         id: np
         anchors.fill: parent
         player: player
+        library: lib
         prefs: prefs
         reader: reader
         win: scene.shell
