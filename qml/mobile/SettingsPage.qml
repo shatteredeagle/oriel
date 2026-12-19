@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+import "../components/Fmt.js" as Fmt
+import "Status.js" as St
+
+// Settings (android-design.md 4.7): Account, Playback, Downloads, Reader, Ebook sync server (BookBridge), Battery, About.
+// Rows are 56 dp and open a choice sheet or toggle in place; nothing here needs a hover or a right click.
+// Settings the backend does not apply yet are stored in Prefs and say so under the row.
+Rectangle {
+    id: root
+    required property var library
+    required property var player
+    required property var session
+    required property var downloads
+    required property var reader
+    required property var win
+    color: Theme.window
+
+    readonly property alias flick: scroller
+    property string sourceUrl: ""             // set when the project has a public repository to link
+    property string noticesText: ""
+    function scrollToTop() { scroller.contentY = 0 }
+    function sizeText(b) { return St.sizeText(b) }
+    function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
+    function loadNotices() {
+        if (noticesText.length) return
+        var text = ""
+        try {
+            var xhr = new XMLHttpRequest()
+            xhr.open("GET", "qrc:/legal/THIRD-PARTY-NOTICES.md", false)
+            xhr.send()
+            text = xhr.responseText
+        } catch (e) { }
+        noticesText = text.length ? text
+            : qsTr("The third-party notices are not bundled in this build. See THIRD-PARTY-NOTICES.md in the source repository.")
+    }
+    readonly property string mitText: qsTr("MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.")
+
+    // a choice sheet: options are [{text, value}]
+    function choose(title, options, current, apply) {
+        var s = win.openSheet(choiceC, { title: title, options: options, current: current })
+        if (s) s.picked.connect(apply)
+    }
+    Component { id: choiceC; ChoiceSheet {} }
+    Component { id: confirmC; ConfirmSheet {} }
+    Component {
+        id: legalC
+        Rectangle {
+            id: legal
+            property string heading
+            property string body
+            property bool markdown: false
+            property var nav
+            color: Theme.window
+            TopBar { id: lbar; width: parent.width; title: legal.heading; showBack: true; onBackClicked: legal.nav.handleBack() }
+            Flickable {
+                anchors.top: lbar.bottom; anchors.bottom: parent.bottom; width: parent.width
+                contentWidth: width
+                contentHeight: txt.implicitHeight + 2 * Theme.gutter + Theme.safeBottom
+                clip: true
+                ScrollBar.vertical: ScrollBar {}
+                Label {
+                    id: txt
+                    x: Theme.gutter; y: Theme.gutter
+                    width: parent.width - 2 * Theme.gutter
+                    wrapMode: Text.Wrap
+                    textFormat: legal.markdown ? Text.MarkdownText : Text.PlainText
+                    text: legal.body
+                    font.pointSize: Theme.smallPt
+                    color: Theme.text
+                }
+            }
+        }
+    }
+
+    TopBar { id: bar; width: parent.width; title: qsTr("Settings") }
+
+    Flickable {
+        id: scroller
+        anchors.top: bar.bottom
+        anchors.bottom: parent.bottom
+        width: parent.width
+        contentWidth: width
+        contentHeight: col.implicitHeight + 24
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: ScrollBar {}
+        // keep a focused text field above the keyboard
+        function ensureVisible(item) {
+            var p = item.mapToItem(contentItem, 0, 0)
+            var kb = Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
+            var viewH = height - kb
+            if (p.y < contentY) contentY = Math.max(0, p.y - 16)
+            else if (p.y + item.height > contentY + viewH) contentY = p.y + item.height - viewH + 16
+        }
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("Settings")
+
+        ColumnLayout {
+            id: col
+            width: Math.min(scroller.width, 640)
+            x: (scroller.width - width) / 2
+            spacing: 0
+
+            // -------------------------------------------------------------- building blocks
+            component Section: Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                Layout.topMargin: 24; Layout.bottomMargin: 4
+                font.weight: Font.DemiBold
+                font.pointSize: Theme.smallPt
+                color: Theme.highlight
+                Accessible.role: Accessible.Heading
+            }
+            // label with an optional value or note; tappable when `tappable`
+            component Row56: AbstractButton {
+                id: r
+                property string label
+                property string value
+                property string note
+                property bool tappable: true
+                property bool chevron: tappable
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(56, inner.implicitHeight + 16)
+                Accessible.name: [label, value, note].filter(function (x) { return x.length }).join(", ")
+                Accessible.role: tappable ? Accessible.Button : Accessible.StaticText
+                background: Rectangle { color: r.down && r.tappable ? Theme.hover : "transparent"; border.width: r.visualFocus ? 2 : 0; border.color: Theme.highlight }
+                contentItem: RowLayout {
+                    id: inner
+                    spacing: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Label { Layout.fillWidth: true; text: r.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                        Label { visible: r.value.length > 0; Layout.fillWidth: true; text: r.value; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { visible: r.note.length > 0; Layout.fillWidth: true; text: r.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                    }
+                    Glyph { visible: r.chevron; Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "chevron-right"; color: Theme.secondaryText }
+                }
+                leftPadding: Theme.gutter; rightPadding: Theme.gutter
+            }
+            component SwitchRow: AbstractButton {
+                id: sr
+                property string label
+                property string note
+                property bool on: false
+                signal flipped(bool value)
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(56, sinner.implicitHeight + 16)
+                leftPadding: Theme.gutter; rightPadding: Theme.gutter
+                Accessible.name: sr.label + (sr.note.length ? ", " + sr.note : "")
+                Accessible.role: Accessible.CheckBox
+                Accessible.checkable: true
+                Accessible.checked: sr.on
+                Accessible.onToggleAction: sr.flipped(!sr.on)
+                onClicked: sr.flipped(!sr.on)
+                background: Rectangle { color: sr.down ? Theme.hover : "transparent"; border.width: sr.visualFocus ? 2 : 0; border.color: Theme.highlight }
+                contentItem: RowLayout {
+                    id: sinner
+                    spacing: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Label { Layout.fillWidth: true; text: sr.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                        Label { visible: sr.note.length > 0; Layout.fillWidth: true; text: sr.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                    }
+                    // drawn switch: track plus knob, and the position is also the knob side (not colour alone)
+                    Rectangle {
+                        Layout.preferredWidth: 52; Layout.preferredHeight: 32; radius: 16
+                        color: sr.on ? Theme.highlight : Theme.separator
+                        border.width: 2; border.color: sr.on ? Theme.highlight : Theme.secondaryText
+                        Rectangle {
+                            width: 22; height: 22; radius: 11
+                            y: 5; x: sr.on ? 25 : 5
+                            color: sr.on ? Theme.highlightedText : Theme.secondaryText
+                            Behavior on x { NumberAnimation { duration: 100 } }
+                        }
+                    }
+                }
+            }
+            component Hairline: Rectangle { Layout.fillWidth: true; Layout.leftMargin: Theme.gutter; Layout.preferredHeight: 1; color: Theme.separator }
+            component Note: Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                Layout.topMargin: 4; Layout.bottomMargin: 8
+                wrapMode: Text.Wrap
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+            }
+
+            // -------------------------------------------------------------- account
+            Section { text: qsTr("Account") }
+            Row56 { label: qsTr("Server"); value: root.session ? root.session.serverUrl : ""; tappable: false }
+            Hairline {}
+            Row56 { label: qsTr("Signed in as"); value: root.session ? root.session.username : ""; tappable: false }
+            Hairline {}
+            Row56 {
+                label: qsTr("Sign Out")
+                chevron: false
+                onClicked: {
+                    var s = root.win.openSheet(confirmC, {
+                        title: qsTr("Sign out of %1?").arg(root.session.serverUrl.replace(/^https?:\/\//, "")),
+                        message: qsTr("Your listening progress is already on the server. Downloaded books stay on this device."),
+                        confirmText: qsTr("Sign Out") })
+                    if (s) s.confirmed.connect(function () { root.session.logout() })
+                }
+            }
+
+            // -------------------------------------------------------------- playback
+            Section { text: qsTr("Playback") }
+            Row56 {
+                label: qsTr("Default speed"); value: root.rateText(root.win.prefs.defaultRate)
+                onClicked: root.choose(qsTr("Default speed"), root.win.prefs.rates.map(function (r) { return { text: root.rateText(r), value: r } }),
+                                       root.win.prefs.rates[root.win.prefs.nearestRate(root.win.prefs.defaultRate)], function (v) { root.win.prefs.defaultRate = v })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Skip back"); value: qsTr("%1 seconds").arg(root.win.prefs.skipBack)
+                onClicked: root.choose(qsTr("Skip back"), root.win.prefs.skipChoices.map(function (s) { return { text: qsTr("%1 seconds").arg(s), value: s } }),
+                                       root.win.prefs.skipBack, function (v) { root.win.prefs.skipBack = v })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Skip forward"); value: qsTr("%1 seconds").arg(root.win.prefs.skipForward)
+                onClicked: root.choose(qsTr("Skip forward"), root.win.prefs.skipChoices.map(function (s) { return { text: qsTr("%1 seconds").arg(s), value: s } }),
+                                       root.win.prefs.skipForward, function (v) { root.win.prefs.skipForward = v })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Default sleep timer")
+                value: root.win.prefs.sleepMinutes === 0 ? qsTr("End of chapter") : qsTr("%1 minutes").arg(root.win.prefs.sleepMinutes)
+                onClicked: root.choose(qsTr("Default sleep timer"), root.win.prefs.sleepChoices.map(function (m) { return { text: m === 0 ? qsTr("End of chapter") : qsTr("%1 minutes").arg(m), value: m } }),
+                                       root.win.prefs.sleepMinutes, function (v) { root.win.prefs.sleepMinutes = v })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Next and previous buttons on headsets and cars")
+                value: root.win.prefs.headsetButtons === "chapter" ? qsTr("Chapter") : qsTr("Skip")
+                note: qsTr("Saved now; the playback service applies it in a later update.")
+                onClicked: root.choose(qsTr("Next and previous buttons"), [{ text: qsTr("Skip (default)"), value: "skip" }, { text: qsTr("Chapter"), value: "chapter" }],
+                                       root.win.prefs.headsetButtons, function (v) { root.win.prefs.headsetButtons = v })
+            }
+            Hairline {}
+            SwitchRow {
+                label: qsTr("Pause when headphones are unplugged")
+                note: qsTr("Saved now; the playback service applies it in a later update.")
+                on: root.win.prefs.pauseOnUnplug
+                onFlipped: v => root.win.prefs.pauseOnUnplug = v
+            }
+
+            // -------------------------------------------------------------- downloads
+            Section { text: qsTr("Downloads") }
+            SwitchRow {
+                label: qsTr("Download over Wi-Fi only")
+                note: qsTr("Saved now; downloads apply it in a later update.")
+                on: root.win.prefs.wifiOnly
+                onFlipped: v => root.win.prefs.wifiOnly = v
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Storage used")
+                value: root.downloads ? qsTr("%1, %2").arg(Fmt.plural(root.downloads.count, qsTr("book"), qsTr("books"))).arg(root.sizeText(root.downloads.totalBytes))
+                                      : qsTr("Not available in this version")
+                tappable: false
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Cache limit")
+                value: root.win.prefs.cacheLimitMB >= 1024 ? qsTr("%1 GB").arg(root.win.prefs.cacheLimitMB / 1024) : qsTr("%1 MB").arg(root.win.prefs.cacheLimitMB)
+                note: root.downloads ? qsTr("%1 used. Covers and the audio just ahead of the playhead; downloaded books are not part of it.").arg(root.sizeText(root.downloads.cacheBytes)) : ""
+                tappable: root.downloads !== null
+                onClicked: root.choose(qsTr("Cache limit"), root.win.prefs.cacheChoices.map(function (m) { return { text: m >= 1024 ? qsTr("%1 GB").arg(m / 1024) : qsTr("%1 MB").arg(m), value: m } }),
+                                       root.win.prefs.cacheLimitMB, function (v) { root.win.prefs.cacheLimitMB = v; if (root.downloads) root.downloads.cacheLimitMB = v })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Clear Cache")
+                chevron: false
+                tappable: root.downloads !== null && root.downloads.cacheBytes > 0
+                onClicked: { root.downloads.clearCache(); root.win.showSnackbar(qsTr("Cache cleared"), "", null) }
+            }
+
+            // -------------------------------------------------------------- reader
+            Section { text: qsTr("Reader") }
+            SwitchRow {
+                label: qsTr("Highlight the sentence being read")
+                on: root.reader !== null && root.reader.highlight === true
+                enabled: root.reader !== null
+                onFlipped: v => { if (root.reader) root.reader.highlight = v }
+            }
+            Hairline {}
+            Row56 { label: qsTr("Font and theme"); value: qsTr("Not available yet"); note: qsTr("Arrives with the phone reader."); tappable: false }
+            Hairline {}
+            Row56 { label: qsTr("Keep screen on while reading"); value: qsTr("Not available yet"); note: qsTr("Arrives with the phone reader."); tappable: false }
+
+            // -------------------------------------------------------------- ebook sync
+            Section { text: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }
+            ColumnLayout {
+                visible: root.reader !== null
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                spacing: 10
+                TextField {
+                    id: bbUrl
+                    Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
+                    text: root.reader ? root.reader.serverUrl : ""
+                    placeholderText: qsTr("http://host:5758/koreader")
+                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    onActiveFocusChanged: if (activeFocus) scroller.ensureVisible(bbUrl)
+                    Accessible.name: qsTr("Ebook sync server address")
+                }
+                TextField {
+                    id: bbUser
+                    Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
+                    text: root.reader ? root.reader.user : ""
+                    placeholderText: qsTr("User name")
+                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    onActiveFocusChanged: if (activeFocus) scroller.ensureVisible(bbUser)
+                    Accessible.name: qsTr("Ebook sync user name")
+                }
+                TextField {
+                    id: bbPass
+                    Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
+                    echoMode: TextInput.Password
+                    placeholderText: root.reader && root.reader.configured ? qsTr("Password (unchanged)") : qsTr("Password")
+                    onActiveFocusChanged: if (activeFocus) scroller.ensureVisible(bbPass)
+                    Accessible.name: qsTr("Ebook sync password")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.secondaryText
+                    font.pointSize: Theme.smallPt
+                    text: qsTr("Leave empty to keep the reader off. The password is kept in the system keystore, never in a settings file.")
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Button {
+                        text: qsTr("Save"); height: Theme.touchMin
+                        onClicked: { root.reader.saveServer(bbUrl.text, bbUser.text, bbPass.text); bbPass.text = "" }
+                        Accessible.name: qsTr("Save ebook sync settings")
+                    }
+                    Button {
+                        text: qsTr("Test Connection"); height: Theme.touchMin
+                        enabled: root.reader !== null && root.reader.configured
+                        onClicked: root.reader.testConnection()
+                        Accessible.name: qsTr("Test the ebook sync connection")
+                    }
+                    Button {
+                        text: qsTr("Remove"); height: Theme.touchMin
+                        enabled: root.reader !== null && root.reader.configured
+                        onClicked: { root.reader.clearServer(); bbUrl.text = ""; bbUser.text = ""; bbPass.text = "" }
+                        Accessible.name: qsTr("Remove the ebook sync server")
+                    }
+                }
+                Label {
+                    visible: text.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: root.reader ? root.reader.connectionStatus : ""
+                    color: Theme.secondaryText
+                    font.pointSize: Theme.smallPt
+                }
+            }
+
+            // -------------------------------------------------------------- battery
+            Section { text: qsTr("Battery") }
+            Note {
+                Layout.topMargin: 8
+                text: qsTr("Some phones stop apps that play in the background, which cuts a book off. If that happens, open the system settings for Oriel, choose Battery and set it to Unrestricted (the wording differs by maker).")
+            }
+            Row56 {
+                label: qsTr("Open system settings for Oriel")
+                note: qsTr("Needs a small platform hook that is not in this build yet.")
+                tappable: false
+                chevron: false
+            }
+
+            // -------------------------------------------------------------- about
+            Section { text: qsTr("About Oriel") }
+            Row56 {
+                label: qsTr("Version")
+                value: qsTr("%1 · Qt 6 on %2").arg(Qt.application.version.length ? Qt.application.version : qsTr("development build")).arg(Qt.platform.os)
+                tappable: false
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Licence")
+                value: qsTr("MIT License")
+                note: qsTr("Free software. No telemetry; the only network traffic goes to your own server.")
+                onClicked: root.win.currentStack.push(legalC, { heading: qsTr("MIT License"), body: root.mitText, nav: root.win })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Third-party licences")
+                onClicked: { root.loadNotices(); root.win.currentStack.push(legalC, { heading: qsTr("Third-party licences"), body: root.noticesText, markdown: true, nav: root.win }) }
+            }
+            Hairline {}
+            Row56 {
+                visible: root.sourceUrl.length > 0
+                label: qsTr("Source code"); value: root.sourceUrl
+                onClicked: Qt.openUrlExternally(root.sourceUrl)
+            }
+            Note {
+                Layout.topMargin: 12
+                text: qsTr("Oriel is an independent, unofficial client for Audiobookshelf servers. It is not affiliated with, endorsed by or sponsored by the Audiobookshelf project.")
+            }
+            Item { Layout.preferredHeight: 8 }
+        }
+    }
+}

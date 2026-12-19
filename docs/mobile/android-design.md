@@ -149,6 +149,21 @@ Tablet (600 dp and wider): the tab bar becomes a navigation rail on the left edg
 
 Hardware keyboards (tablets, Chromebooks): Space, arrows, `[` and `]` keep working through a small set of `Shortcut`s in `MobileWindow`; the full desktop list is not carried over.
 
+### As built in A4 (M1: shell, navigation, Home, Downloads, Settings, Login)
+
+Files are in `qml/mobile/`; `qml/Main.qml` picks `MobileWindow` on Android and iOS, or when the environment has `ORIEL_UI=mobile` (`main.cpp` publishes it as the context property `oriel_ui`; an `Instantiator` creates exactly one of `AppWindow` or `MobileWindow`). `qml/mock/MockMobileMain.qml` is the mobile twin of `MockMain.qml`: `qml qml/mock/MockMobileMain.qml` opens the phone shell on mock data in a desktop window, and `mockups/render-mobile.sh` renders it (`mockups/mobile/`, scenes are JSON in `mockups/render/scenes/`).
+
+- **Size classes.** `Theme.sizeClass` is `compact` under 600 dp, `medium` from 600, `expanded` from 840 (`Theme.windowWidth` follows the window). Compact has the bottom `PhoneTabBar` (it is not called `TabBar`: the Quick Controls type of that name would shadow it); medium and expanded have the `NavRail` and the MiniPlayer spanning the full width under it.
+- **Tabs.** Home, Library, Downloads, Settings (the fourth is labelled Settings, not More: it is the settings page). One `StackView` per tab, created once, so a tab keeps its place. Tapping the active tab pops to its root; at the root, scrolls to the top (`scrollToTop()` on the page); a second tap on Library within 1.5 s calls `focusSearch()`.
+- **Back.** `MobileWindow.handleBack()` closes the top sheet first, then pops the current tab's stack, and returns false at a tab root so the system leaves the app (playback continues in the service). A sheet is drawn above the page it belongs to, so it has to close before the page pops; this is the one deviation from the order written in section 3. It is wired to `Keys.onBackPressed` (Android's back button) and Escape (desktop window).
+- **Sheets.** `win.openSheet(component, props)` instantiates a `BottomSheet` root in the sheet host, opens it and destroys it after it closed. The scrim, a tap on the handle, a swipe down on the handle area and back close it. `ConfirmSheet` and `ChoiceSheet` replace modal dialogs and combo boxes on the phone. `win.showSnackbar(text, action, callback)` has one bar above the MiniPlayer.
+- **Theme.** `Theme.isMobile` (set by `MobileWindow`) switches every colour from `SystemPalette` to the explicit `lightTokens` / `darkTokens`, chosen by `Qt.styleHints.colorScheme` (or `MobileWindow.colorScheme`, which tests and renders force); the window palette is filled from the same tokens so Quick Controls match. Desktop never sets `isMobile`, so its colours, sizes and fonts do not change. `Theme.fontScale` (default 1.0, C++ can set it from Android's configuration) multiplies the base size; `MobileWindow.font` follows it. Tab labels cap at 1.3 x.
+- **Safe areas.** `shell.SafeArea.margins` (Qt 6.9 and later, present in 6.12) feeds `Theme.safeTop/Bottom/Left/Right`; top bars, the tab bar, sheets and the login form use them. `MobileWindow.insetsOverride` replaces them for renders and tests.
+- **Home** keeps its rows from the model roles only (a `DelegateModel`, like `AppWindow`'s counters): Continue (up to 10; the loaded book first, then by `updatedAt` when the model has that role, else model order), Downloaded, Recently added. Pull down or the Refresh button calls `session.refresh()`, else `library.refresh()`, else `session.selectLibrary(currentLibraryId)`.
+- **Downloads.** A removal (swipe, or the trash button) hides the row, shows "Removed X, Undo" and deletes after 8 s; a second removal commits the first. Remove All and Sign Out ask in a bottom sheet.
+- **Settings.** Rows are 56 dp. Skip back and forward, default speed, default sleep timer and cache limit are live. Headset next/previous mode, pause on unplug and Wi-Fi only are stored in `Prefs` (`headsetButtons`, `pauseOnUnplug`, `wifiOnly`) and say under the row that the service applies them later. Reader font, theme and keep-screen-on, and the battery settings button, are shown as not available yet.
+- **Needs C++** (none done in A4/M1): `session.refresh()` (or `LibraryCatalog.refresh()` published); a `lastUpdate`/`updatedAt` role on the library model for "most recent first"; `downloads.freeBytes`, `downloads.deviceBytes` and `downloads.waitingForWifi`; applying the three stored settings; `PlatformServices` hooks for the system app-info page and the font scale; the project's public source URL for About (`SettingsPage.sourceUrl`).
+
 ## 4. Screens
 
 ### 4.1 Sign in (`LoginView`, adapted)
@@ -205,6 +220,18 @@ Top to bottom: collapse handle, cover (shrinks on short screens), title and chap
 - Bookmark: one tap adds a server bookmark at the position (`addBookmark()`), with a snackbar offering Rename. The list is the second tab of the chapters sheet.
 - Read Along button appears here when the word map is ready, as on desktop.
 - Gestures: swipe down closes; double tap on the left or right half of the cover skips back or forward. No other hidden gestures.
+
+**As built (milestone A4, M3).** Files: `qml/mobile/NowPlayingSheet.qml`, `SpeedSheet.qml`, `SleepSheet.qml`, `ChapterSheet.qml`, `NpChip.qml` (48 dp choice chip); shared with the desktop: `components/ChapterList.qml`, `BookmarkList.qml` (extracted from `NowPlayingView`, same look and behaviour, plus a `touch` mode), and `Scrubber`, `GlyphButton`, `TransportControls` with a `touch` property (default `Theme.isMobile`; the desktop render is pixel-identical).
+
+- `NowPlayingSheet` takes `player`, `prefs`, `reader`, `library`, `downloads`, `session`, `win` and emits `closeRequested()` and `readAlongRequested()`. Sub sheets go through `win.openSheet(component, props)` and the snackbar through `win.showSnackbar(text, action, callback)`; without a shell (tests, renders) the sheet uses a small local host and snackbar.
+- Layout: a column of at most 480 dp under 840 dp (the cover takes the leftover height and stays square, minimum 96 dp); from 840 dp two columns, with `ChapterSheet` embedded on the right and its tabs switching in place.
+- Scrubber: chapter scale (`chapterScale`), 48 dp tall, thumb 20 dp (26 while dragging), time bubble above the thumb with the chapter-relative time, elapsed and remaining under the track. The player is seeked once, when the finger lifts. `Accessible.onIncreaseAction` / `onDecreaseAction` skip forward and back by the configured seconds.
+- Transport: previous chapter, skip back (shows the configured seconds), play/pause 72 dp, skip forward, next chapter; all at least 48 dp, pressed disc instead of hover, no tooltips on touch.
+- Double tap on the cover is timed with the wall clock (350 ms, same area), because `TapHandler.tapCount` follows event timestamps; a "+30 s" mark flashes on the tapped half. Swipe down works from the handle row and the cover only, so the scrubber and the lists keep their own drags; the handle row also has a close button.
+- Speed: `Prefs.rates` plus `Prefs.extraRates` (2.5, 3.0), a 0.5 to 3.0 slider in 0.05 steps, "Reset to default". The speed is stored per book in `Prefs.bookRates` (`rateFor` / `setRateFor`); the sheet re-applies it when the loaded book changes while it is alive.
+- Sleep: 15, 30, 45, 60 minutes, end of chapter, custom (1 to 600 minutes), Cancel while a timer runs; the button shows the time left.
+- Bookmark: one tap calls `addBookmark()` and shows "Bookmark added at m:ss" with Rename, which opens the Bookmarks tab with the new row in edit mode. Rows have a visible "more" button (go to, rename, delete); long press opens the same menu.
+- Not available from the player API: whether a running sleep timer is "end of chapter" (the sheet remembers what it started itself), and a per-book speed (kept in `Prefs`, so it is per device).
 
 ### 4.6 Downloads
 

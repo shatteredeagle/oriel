@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+import "../components/Fmt.js" as Fmt
+
+// Now Playing on the phone (design 4.5). Top to bottom: collapse handle, cover (shrinks on short
+// screens), title and chapter title, chapter scrubber, thin whole-book progress line, transport
+// row, then speed / sleep / bookmark / chapters. Swipe down on the handle or cover closes;
+// double tap on the left or right half of the cover skips back or forward.
+// From 840 dp wide: cover and actions on the left, chapters and bookmarks on the right.
+// The shell (MobileWindow) provides `win` with openSheet / showSnackbar / closeSheet; without it
+// (tests, renders) the sheet falls back to a tiny local host so it still works on its own.
+Rectangle {
+    id: root
+    property QtObject player
+    property QtObject prefs
+    property QtObject reader
+    property QtObject library
+    property QtObject downloads
+    property QtObject session
+    property var win: null
+    signal closeRequested()
+    signal readAlongRequested()
+    signal skipped(string text, bool onRight)   // double tap feedback
+
+    color: Theme.base
+    clip: true
+    Accessible.role: Accessible.Pane
+    Accessible.name: qsTr("Now Playing")
+
+    readonly property bool wide: width >= 840
+    readonly property QtObject p: prefs ? prefs : ownPrefs
+    readonly property int gutter: Theme.gutter !== undefined ? Theme.gutter : 16
+    readonly property bool hasWin: win !== null && win !== undefined
+    readonly property bool readAlong: reader !== null && reader !== undefined && reader.available
+    readonly property real dragThreshold: 96
+    property real dragY: 0
+    Prefs { id: ownPrefs }
+
+    // ---- sub sheets and snackbar: through the shell when there is one ----------
+    function openSub(comp, props) {
+        if (hasWin && typeof win.openSheet === "function") { win.openSheet(comp, props); return }
+        if (localItem) { localItem.destroy(); localItem = null }
+        localItem = comp.createObject(panel, props)
+        localItem.anchors.fill = panel
+        localItem.anchors.topMargin = 16
+        if (localItem.closeRequested) localItem.closeRequested.connect(function () { local.open = false })
+        local.open = true
+    }
+    property Item localItem: null
+    function closeSub() { local.open = false }
+    function snack(text, action, cb) {
+        if (hasWin && typeof win.showSnackbar === "function") { win.showSnackbar(text, action, cb); return }
+        localSnack.text = text; localSnack.action = action; localSnack.cb = cb; localSnack.visible = true; snackTimer.restart()
+    }
+    function openChapters(tab, renameNear) {
+        if (wide) {
+            side.tab = tab
+            if (renameNear !== undefined && renameNear >= 0) side.renameNearest(renameNear)
+        } else {
+            openSub(chapterSheetC, { player: root.player, win: root.win, tab: tab, renameNear: renameNear === undefined ? -1 : renameNear })
+        }
+    }
+    function addBookmark() {
+        var pos = player.positionSec
+        player.addBookmark()
+        snack(qsTr("Bookmark added at %1").arg(Fmt.clock(pos)), qsTr("Rename"), function () { root.openChapters(1, pos) })
+    }
+    // double tap on the cover: left half back, right half forward
+    function coverDoubleTap(x, w) {
+        if (x < w / 2) { player.skip(-p.skipBack); skipped(qsTr("-%1 s").arg(p.skipBack), false) }
+        else { player.skip(p.skipForward); skipped(qsTr("+%1 s").arg(p.skipForward), true) }
+    }
+    function finishDrag() {
+        if (dragY > dragThreshold) closeRequested()
+        dragY = 0
+    }
+    // the speed remembered for a book applies when it is loaded
+    Connections {
+        target: root.player
+        function onBookIdChanged() {
+            if (root.player.bookId && root.p.rateFor(root.player.bookId) !== root.player.rate)
+                root.player.setRate(root.p.rateFor(root.player.bookId))
+        }
+    }
+
+    Component { id: speedSheetC; SpeedSheet {} }
+    Component { id: sleepSheetC; SleepSheet {} }
+    Component { id: chapterSheetC; ChapterSheet {} }
+
+    // ---- one tile of the action row --------------------------------------------
+    component ActionTile: AbstractButton {
+        id: tile
+        property string glyph
+        property string caption
+        property string valueText          // shown instead of the glyph (the speed)
+        property bool lit: false
+        Layout.fillWidth: true
+        Layout.preferredHeight: 64
+        Layout.minimumWidth: 48
+        focusPolicy: Qt.StrongFocus
+        hoverEnabled: false
+        Accessible.role: Accessible.Button
+        Accessible.name: caption
+        background: Rectangle {
+            radius: 12
+            color: tile.down ? Qt.alpha(Theme.text, 0.12) : "transparent"
+        }
+        contentItem: ColumnLayout {
+            spacing: 2
+            Item {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 28; Layout.preferredHeight: 26
+                Glyph {
+                    visible: tile.valueText.length === 0
+                    anchors.centerIn: parent
+                    width: 24; height: 24
+                    name: tile.glyph
+                    color: tile.lit ? Theme.highlight : Theme.text
+                }
+                Label {
+                    visible: tile.valueText.length > 0
+                    anchors.centerIn: parent
+                    text: tile.valueText
+                    color: tile.lit ? Theme.highlight : Theme.text
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                }
+            }
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: tile.caption
+                elide: Text.ElideRight
+                color: tile.lit ? Theme.highlight : Theme.secondaryText
+                font.pointSize: Theme.smallPt
+                font.features: { "tnum": 1 }
+            }
+        }
+    }
+
+    // ---- the pieces, shared by both layouts ------------------------------------
+    // handle row: grabber in the middle, a close button for those who do not swipe
+    component HandleRow: Item {
+        implicitHeight: 48
+        Rectangle {
+            anchors.centerIn: parent
+            width: 40; height: 4; radius: 2
+            color: Theme.separator
+        }
+        GlyphButton {
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            touch: true
+            glyph: "down"; glyphSize: 22
+            tip: qsTr("Close Now Playing")
+            onClicked: root.closeRequested()
+        }
+    }
+    component CoverArea: Item {
+        id: ca
+        // the cover takes the space left over and stays square
+        CoverImage {
+            id: cover
+            objectName: "cover"
+            anchors.centerIn: parent
+            width: Math.max(0, Math.min(parent.width, parent.height)); height: width
+            title: root.player.title; author: root.player.author; source: root.player.coverUrl
+            radius: 8
+            TapHandler {
+                id: tapper
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                // own double tap timing (wall clock, 350 ms): tapCount follows event timestamps
+                property double lastTap: 0
+                property real lastX: -1000
+                onTapped: (point) => {
+                    var now = Date.now()
+                    if (now - lastTap < 350 && Math.abs(point.position.x - lastX) < 48) {
+                        lastTap = 0
+                        root.coverDoubleTap(point.position.x, cover.width)
+                    } else { lastTap = now; lastX = point.position.x }
+                }
+            }
+            Connections { target: root; function onSkipped(t, r) { flash.show(t, r) } }
+            // short-lived "+30 s" mark on the half that was double tapped
+            Label {
+                id: flash
+                property bool onRight: true
+                function show(t, r) { text = t; onRight = r; opacity = 1; fade.restart() }
+                visible: opacity > 0
+                opacity: 0
+                anchors.verticalCenter: parent.verticalCenter
+                x: onRight ? parent.width * 0.75 - width / 2 : parent.width * 0.25 - width / 2
+                padding: 10
+                color: "white"
+                font.weight: Font.DemiBold
+                background: Rectangle { radius: height / 2; color: Qt.alpha("black", 0.6) }
+                Accessible.ignored: true
+                NumberAnimation on opacity { id: fade; running: false; from: 1; to: 0; duration: 700; easing.type: Easing.InQuad }
+            }
+        }
+    }
+    component TitleBlock: ColumnLayout {
+        spacing: 2
+        Label {
+            Layout.fillWidth: true
+            text: Fmt.cleanTitle(root.player.title)
+            font.pointSize: Theme.basePt * 1.45
+            font.weight: Font.DemiBold
+            wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+        }
+        Label {
+            Layout.fillWidth: true
+            text: root.player.chapterTitle
+            color: Theme.secondaryText
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+    component ProgressBlock: ColumnLayout {
+        spacing: 4
+        ThinProgress {
+            objectName: "bookProgress"
+            Layout.fillWidth: true
+            Layout.leftMargin: 12; Layout.rightMargin: 12
+            value: root.player.durationSec > 0 ? root.player.positionSec / root.player.durationSec : 0
+        }
+        Label {
+            Layout.alignment: Qt.AlignHCenter
+            text: qsTr("%1 of %2").arg(Fmt.clock(root.player.positionSec)).arg(Fmt.clock(root.player.durationSec))
+            color: Theme.secondaryText
+            font.pointSize: Theme.smallPt
+            font.features: { "tnum": 1 }
+        }
+    }
+    component ActionRow: ColumnLayout {
+        spacing: 4
+        Button {
+            visible: root.readAlong
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            text: qsTr("Read Along")
+            hoverEnabled: false
+            Accessible.description: qsTr("Open the ebook and follow the audio")
+            onClicked: { root.readAlongRequested(); if (root.hasWin && typeof root.win.openReader === "function") root.win.openReader(true) }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            ActionTile {
+                id: speedTile
+                objectName: "speedTile"
+                valueText: (Math.round(root.player.rate * 100) / 100) + "×"
+                caption: qsTr("Speed")
+                lit: Math.abs(root.player.rate - 1) > 0.001
+                Accessible.name: qsTr("Playback speed %1").arg(valueText)
+                onClicked: root.openSub(speedSheetC, { player: root.player, prefs: root.p, win: root.win })
+            }
+            ActionTile {
+                id: sleepTile
+                objectName: "sleepTile"
+                glyph: "moon"
+                caption: root.player.sleepRemainingSec > 0 ? Fmt.clock(root.player.sleepRemainingSec) : qsTr("Sleep")
+                lit: root.player.sleepRemainingSec > 0
+                Accessible.name: root.player.sleepRemainingSec > 0 ? qsTr("Sleep timer, %1 left").arg(Fmt.clock(root.player.sleepRemainingSec)) : qsTr("Sleep timer")
+                onClicked: root.openSub(sleepSheetC, { player: root.player, prefs: root.p, win: root.win })
+            }
+            ActionTile {
+                id: bookmarkTile
+                objectName: "bookmarkTile"
+                glyph: "bookmark"
+                caption: qsTr("Bookmark")
+                Accessible.name: qsTr("Add bookmark at %1").arg(Fmt.clock(root.player.positionSec))
+                onClicked: root.addBookmark()
+            }
+            ActionTile {
+                id: chaptersTile
+                objectName: "chaptersTile"
+                glyph: "chapters"
+                caption: qsTr("Chapters")
+                Accessible.name: qsTr("Chapters and bookmarks")
+                onClicked: root.openChapters(0)
+            }
+        }
+    }
+    component TransportRow: TransportControls {
+        player: root.player
+        touch: true
+        chapterButtons: true
+        playSize: 72
+        skipBack: root.p.skipBack
+        skipForward: root.p.skipForward
+    }
+
+    // ---- nothing loaded ----------------------------------------------------------
+    EmptyState {
+        anchors.fill: parent
+        visible: !root.player.hasBook
+        heading: qsTr("Nothing is playing")
+        body: qsTr("Open a book from your library to start listening.")
+    }
+
+    // ---- compact and medium: one column ------------------------------------------
+    Item {
+        id: body
+        visible: root.player.hasBook && !root.wide
+        width: parent.width; height: parent.height
+        y: root.dragY
+        // a column of at most 480 dp, centred on a tablet in portrait
+        ColumnLayout {
+            anchors { top: parent.top; bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+            width: Math.min(parent.width, 480 + 2 * root.gutter)
+            anchors.leftMargin: root.gutter; anchors.rightMargin: root.gutter
+            anchors.bottomMargin: 8
+            spacing: 10
+            Item {                       // handle + cover: the swipe-down zone
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 96 + 48
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: root.gutter; anchors.rightMargin: root.gutter
+                    spacing: 6
+                    HandleRow { Layout.fillWidth: true }
+                    CoverArea { Layout.fillWidth: true; Layout.fillHeight: true }
+                }
+                DragHandler {
+                    target: null
+                    xAxis.enabled: false
+                    onTranslationChanged: root.dragY = Math.max(0, translation.y)
+                    onActiveChanged: if (!active) root.finishDrag()
+                }
+            }
+            TitleBlock { Layout.fillWidth: true; Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter }
+            Scrubber {
+                Layout.fillWidth: true
+                Layout.topMargin: 14
+                Layout.leftMargin: root.gutter - 12; Layout.rightMargin: root.gutter - 12
+                player: root.player
+                touch: true; chapterScale: true
+                skipBack: root.p.skipBack; skipForward: root.p.skipForward
+            }
+            ProgressBlock { Layout.fillWidth: true; Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter }
+            TransportRow { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4 }
+            ActionRow { Layout.fillWidth: true; Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter }
+        }
+    }
+
+    // ---- expanded: cover and actions left, chapters right -----------------------
+    Item {
+        visible: root.player.hasBook && root.wide
+        width: parent.width; height: parent.height
+        y: root.dragY
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: root.gutter
+            spacing: 32
+            ColumnLayout {
+                Layout.preferredWidth: Math.min(480, root.width * 0.46)
+                Layout.maximumWidth: 520
+                Layout.fillHeight: true
+                spacing: 10
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 96 + 48
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 6
+                        HandleRow { Layout.fillWidth: true }
+                        CoverArea { Layout.fillWidth: true; Layout.fillHeight: true }
+                    }
+                    DragHandler {
+                        target: null
+                        xAxis.enabled: false
+                        onTranslationChanged: root.dragY = Math.max(0, translation.y)
+                        onActiveChanged: if (!active) root.finishDrag()
+                    }
+                }
+                TitleBlock { Layout.fillWidth: true }
+                Scrubber {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 14
+                    player: root.player
+                    touch: true; chapterScale: true
+                    skipBack: root.p.skipBack; skipForward: root.p.skipForward
+                }
+                ProgressBlock { Layout.fillWidth: true }
+                TransportRow { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4 }
+                ActionRow { Layout.fillWidth: true }
+            }
+            ChapterSheet {
+                id: side
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.topMargin: 48
+                player: root.player
+                embedded: true
+            }
+        }
+    }
+
+    // ---- local fallbacks (no shell): sub sheet host and snackbar -----------------
+    Item {
+        id: local
+        property bool open: false
+        anchors.fill: parent
+        visible: open
+        z: 10
+        Rectangle { anchors.fill: parent; color: Qt.alpha("black", 0.5)
+            TapHandler { onTapped: local.open = false } }
+        Rectangle {
+            id: panel
+            width: Math.min(parent.width, 520)
+            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+            height: Math.min(parent.height * 0.85, (root.localItem ? root.localItem.implicitHeight : 0) + 16)
+            radius: 16
+            color: Theme.window
+            Rectangle { anchors { top: parent.top; topMargin: 6; horizontalCenter: parent.horizontalCenter } width: 36; height: 4; radius: 2; color: Theme.separator }
+        }
+    }
+    Rectangle {
+        id: localSnack
+        property string text
+        property string action
+        property var cb
+        visible: false
+        z: 11
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 }
+        height: 48; radius: 8
+        color: Theme.text
+        Label { anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } text: localSnack.text; color: Theme.base }
+        Button {
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            flat: true; text: localSnack.action; hoverEnabled: false
+            palette.buttonText: Qt.lighter(Theme.highlight, 1.6)
+            onClicked: { localSnack.visible = false; if (localSnack.cb) localSnack.cb() }
+        }
+        Timer { id: snackTimer; interval: 5000; onTriggered: localSnack.visible = false }
+    }
+}

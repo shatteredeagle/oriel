@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+
+// Sign in on a phone (android-design.md 4.1): address, user, password, Sign In. Same rules and the same four errors as
+// views/LoginView.qml, adapted for touch: labels above full-width 56 dp fields, URL input hints and no auto-capitalisation,
+// a line under the address when it starts with http://, and the form scrolls above the on-screen keyboard.
+Rectangle {
+    id: root
+    property QtObject session
+    color: Theme.window
+
+    property alias serverText: urlField.text
+    property alias userText: userField.text
+    property alias passText: passField.text
+    property string localError: ""
+    readonly property string shownError: localError.length ? localError : (session ? session.error : "")
+    readonly property bool plainHttp: /^http:\/\//i.test(urlField.text.trim())
+    readonly property bool busy: session ? session.busy : false
+
+    // How much of this page the on-screen keyboard covers (screen coordinates on both sides, so it is also right when
+    // the system already resized the window).
+    readonly property real keyboardOverlap: {
+        if (!Qt.inputMethod.visible) return 0
+        var bottom = root.mapToGlobal(0, root.height).y
+        return Math.max(0, bottom - Qt.inputMethod.keyboardRectangle.y)
+    }
+
+    function submit() {
+        var url = urlField.text.trim()
+        localError = ""
+        if (!url.length) { localError = qsTr("Enter the address of your server."); urlField.forceActiveFocus(); return }
+        if (!/^https?:\/\//i.test(url)) { localError = qsTr("The server address should start with http:// or https://"); urlField.forceActiveFocus(); return }
+        if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
+        if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
+        Qt.inputMethod.hide()
+        session.login(url, userField.text.trim(), passField.text)
+    }
+    function fill() {
+        passField.text = ""; localError = ""
+        if (!session) return
+        urlField.text = session.serverUrl
+        userField.text = session.username;
+        (session.serverUrl.length ? (session.username.length ? passField : userField) : urlField).forceActiveFocus()
+    }
+    Component.onCompleted: fill()
+    onVisibleChanged: if (visible) fill()
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        anchors.bottomMargin: root.keyboardOverlap
+        contentWidth: width
+        contentHeight: Math.max(height, form.implicitHeight + form.y + 24)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        interactive: contentHeight > height
+        function ensureVisible(item) {
+            var p = item.mapToItem(contentItem, 0, 0)
+            if (p.y < contentY + 8) contentY = Math.max(0, p.y - 24)
+            else if (p.y + item.height > contentY + height - 8) contentY = Math.min(contentHeight - height, p.y + item.height - height + 24)
+        }
+        // the keyboard needs a moment to appear; then keep the focused field above it
+        Timer { id: reveal; interval: 250; property Item target; onTriggered: if (target) flick.ensureVisible(target) }
+        function reveal(item) { reveal.target = item; reveal.restart() }
+        Connections { target: root; function onKeyboardOverlapChanged() { if (root.activeFocusItem) reveal.restart() } }
+
+        ColumnLayout {
+            id: form
+            width: Math.min(460, flick.width - 2 * Theme.gutter - Theme.safeLeft - Theme.safeRight)
+            x: (flick.width - width) / 2
+            y: Math.max(Theme.safeTop + 24, (flick.height - implicitHeight) / 3)
+            spacing: 12
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Connect to your server")
+                font.pointSize: Theme.titlePt
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+                color: Theme.text
+                Accessible.role: Accessible.Heading
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Sign in to the server that holds your audiobooks. Your password is only sent to that address.")
+                color: Theme.secondaryText
+                wrapMode: Text.Wrap
+            }
+
+            component FieldLabel: Label { Layout.topMargin: 4; color: Theme.text; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+
+            FieldLabel { text: qsTr("Server address") }
+            TextField {
+                id: urlField
+                Layout.fillWidth: true; Layout.minimumHeight: 56
+                placeholderText: "https://books.example.com"
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                EnterKey.type: Qt.EnterKeyNext
+                enabled: !root.busy
+                Accessible.name: qsTr("Server address")
+                onAccepted: userField.forceActiveFocus()
+                onActiveFocusChanged: if (activeFocus) flick.reveal(urlField)
+            }
+            // plain http: allowed (many servers are LAN-only), but say what it means. Text and a box, not colour alone.
+            Rectangle {
+                Layout.fillWidth: true
+                visible: root.plainHttp
+                implicitHeight: httpText.implicitHeight + 16
+                radius: 8
+                color: Qt.alpha(Theme.error, 0.10)
+                border.width: 1
+                border.color: Qt.alpha(Theme.error, 0.55)
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: httpText.text
+                Label {
+                    id: httpText
+                    anchors.fill: parent; anchors.margins: 8
+                    text: qsTr("This address is not encrypted (http://). Anyone on the network can read your password. That is usually fine for a server that is only reachable at home.")
+                    wrapMode: Text.Wrap
+                    color: Theme.text
+                    font.pointSize: Theme.smallPt
+                }
+            }
+
+            FieldLabel { text: qsTr("Username") }
+            TextField {
+                id: userField
+                Layout.fillWidth: true; Layout.minimumHeight: 56
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                EnterKey.type: Qt.EnterKeyNext
+                enabled: !root.busy
+                Accessible.name: qsTr("Username")
+                onAccepted: passField.forceActiveFocus()
+                onActiveFocusChanged: if (activeFocus) flick.reveal(userField)
+            }
+            FieldLabel { text: qsTr("Password") }
+            TextField {
+                id: passField
+                Layout.fillWidth: true; Layout.minimumHeight: 56
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                EnterKey.type: Qt.EnterKeyGo
+                enabled: !root.busy
+                Accessible.name: qsTr("Password")
+                onAccepted: root.submit()
+                onActiveFocusChanged: if (activeFocus) flick.reveal(passField)
+            }
+
+            // Inline error: text plus a bordered box, never colour alone.
+            Rectangle {
+                Layout.fillWidth: true
+                visible: root.shownError.length > 0
+                implicitHeight: errText.implicitHeight + 16
+                radius: 8
+                color: Qt.alpha(Theme.error, 0.10)
+                border.width: 1
+                border.color: Qt.alpha(Theme.error, 0.55)
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: root.shownError
+                Label {
+                    id: errText
+                    anchors.fill: parent; anchors.margins: 8
+                    text: root.shownError
+                    color: Theme.error
+                    wrapMode: Text.Wrap
+                }
+            }
+
+            Button {
+                id: signIn
+                Layout.fillWidth: true; Layout.topMargin: 8; Layout.minimumHeight: 56
+                text: root.busy ? qsTr("Connecting…") : qsTr("Sign In")
+                highlighted: true
+                enabled: !root.busy
+                font.weight: Font.DemiBold
+                Accessible.name: root.busy ? qsTr("Connecting") : qsTr("Sign in")
+                onClicked: root.submit()
+            }
+            Item { Layout.preferredHeight: 8 }
+        }
+    }
+}

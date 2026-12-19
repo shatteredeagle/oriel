@@ -1,0 +1,451 @@
+import QtQuick
+import QtQuick.Controls
+import QtTest
+import "../../qml/mock"
+import "../../qml/mobile"
+import "../../qml/components"
+
+// Phone shell tests (A4 M1): navigation, back order, MiniPlayer, sheet host, size classes, Home, Downloads, Settings, Login.
+TestCase {
+    id: tc
+    name: "MobileShell"
+    when: windowShown
+
+    Component { id: appC; MockMobileMain {} }
+    Component { id: sheetC; ChoiceSheet { title: "Pick"; options: [{ text: "A", value: 1 }, { text: "B", value: 2 }]; current: 1 } }
+
+    function app() {
+        var a = createTemporaryObject(appC, null)
+        verify(a, "mobile app created")
+        a.width = 360; a.height = 800
+        tryCompare(a, "tabIndex", 0)
+        waitForRendering(a.contentItem, 3000)     // a layout pass, so item positions are real
+        return a
+    }
+    function walk(item, fn) { fn(item); for (var i = 0; i < item.children.length; ++i) walk(item.children[i], fn) }
+    function find(item, pred) { var r = null; walk(item, function (x) { if (!r && pred(x)) r = x }); return r }
+
+    function test_sets_mobile_theme() {
+        var a = app()
+        compare(Theme.isMobile, true)
+        compare(Theme.touchMin, 48); compare(Theme.gutter, 16); compare(Theme.sheetRadius, 16)
+        a.colorScheme = "dark"
+        compare(Theme.isDark, true)
+        verify(Theme.window.hslLightness < 0.5)
+        a.colorScheme = "light"
+        compare(Theme.isDark, false)
+        verify(Theme.window.hslLightness > 0.5)
+    }
+
+    function test_size_class_breakpoints() {
+        var a = app()
+        var table = [[599, "compact"], [600, "medium"], [839, "medium"], [840, "expanded"], [360, "compact"], [1280, "expanded"]]
+        for (var i = 0; i < table.length; ++i) {
+            a.width = table[i][0]
+            tryCompare(Theme, "windowWidth", table[i][0])
+            compare(Theme.sizeClass, table[i][1], "width " + table[i][0])
+            compare(a.railMode, table[i][1] !== "compact")
+        }
+        a.width = 360
+        tryCompare(a.navRail, "visible", false)
+        tryCompare(a.tabBar, "visible", true)
+        a.width = 700
+        tryCompare(a.navRail, "visible", true)
+        tryCompare(a.tabBar, "visible", false)
+    }
+
+    function test_tab_switching() {
+        var a = app()
+        compare(a.currentTab, "home")
+        a.selectTab(1); compare(a.currentTab, "library")
+        a.selectTab(2); compare(a.currentTab, "downloads")
+        a.selectTab(3); compare(a.currentTab, "settings")
+        a.selectTab(0); compare(a.currentTab, "home")
+        // every tab has its own stack with its root page
+        compare(a.currentStack.depth, 1)
+        verify(a.currentStack.currentItem !== null)
+    }
+
+    function test_tab_buttons_click() {
+        var a = app()
+        var btn = find(a.tabBar, function (x) { return x.railStyle !== undefined && x.glyph === "download" })
+        verify(btn, "downloads tab button")
+        mouseClick(btn)
+        compare(a.currentTab, "downloads")
+        compare(btn.current, true)
+    }
+
+    function test_tab_has_download_badge() {
+        var a = app()
+        compare(a.downloadsBadge, String(a.downloads.activeCount))
+        verify(a.downloads.activeCount > 0)
+    }
+
+    function test_open_book_pushes_and_retap_pops() {
+        var a = app()
+        a.selectTab(1)
+        a.openBook(a.library.get(0).bookId)
+        tryCompare(a.currentStack, "depth", 2)
+        a.selectTab(1)                      // the active tab again: back to its root
+        tryCompare(a.currentStack, "depth", 1)
+        a.selectTab(0)
+        compare(a.stackDepth, 1)            // other tabs untouched
+    }
+
+    function test_open_group_pushes_filtered_library() {
+        var a = app()
+        a.openGroup("series", "Oz")
+        tryCompare(a.currentStack, "depth", 2)
+        compare(a.currentStack.currentItem.filterKind, "series")
+        compare(a.currentStack.currentItem.filterValue, "Oz")
+    }
+
+    function test_back_order_sheet_then_stack_then_leave() {
+        var a = app()
+        compare(a.handleBack(), false, "tab root: the system leaves the app")
+        a.openBook(a.library.get(0).bookId)
+        tryCompare(a.currentStack, "depth", 2)
+        var s = a.openSheet(sheetC, {})
+        verify(s, "sheet created")
+        tryCompare(s, "isOpen", true)
+        compare(a.handleBack(), true, "first back closes the sheet")
+        compare(a.currentStack.depth, 2, "the page is still there")
+        tryVerify(function () { return a.sheetHost.entries.length === 0 })
+        compare(a.handleBack(), true, "second back pops the page")
+        tryCompare(a.currentStack, "depth", 1)
+        compare(a.handleBack(), false, "third back leaves")
+    }
+
+    function test_back_closes_now_playing_first() {
+        var a = app()
+        a.openNowPlaying()
+        verify(a.nowPlayingSheet !== null)
+        tryCompare(a, "nowPlayingOpen", true)
+        compare(a.handleBack(), true)
+        tryCompare(a, "nowPlayingOpen", false)
+        tryVerify(function () { return a.sheetHost.entries.length === 0 })
+        a.openNowPlaying(); a.openNowPlaying()     // a second call does not stack another sheet
+        compare(a.sheetHost.entries.length, 1)
+    }
+
+    function test_mini_player_visibility() {
+        var a = app()
+        var mini = find(a.contentItem, function (x) { return x.skipForward !== undefined && x.openRequested !== undefined })
+        verify(mini, "mini player")
+        compare(mini.visible, true)
+        compare(mini.height, 64)
+        a.player.hasBook = false
+        compare(mini.visible, false)
+        a.player.hasBook = true
+        compare(mini.visible, true)
+    }
+
+    function test_mini_player_opens_now_playing_and_buttons_work() {
+        var a = app()
+        var mini = find(a.contentItem, function (x) { return x.skipForward !== undefined && x.openRequested !== undefined })
+        var pos = a.player.positionSec
+        var fwd = find(mini, function (x) { return x.glyph === "fwd" })
+        verify(fwd); compare(fwd.width, 48); compare(fwd.height, 48)
+        mouseClick(fwd)
+        compare(a.player.positionSec, pos + a.prefs.skipForward)
+        var play = find(mini, function (x) { return x.glyph === "play" })
+        verify(play)
+        mouseClick(play)
+        compare(a.player.playing, true)
+        a.player.pause()
+        mouseClick(mini, 100, 32)           // the text area opens Now Playing
+        tryCompare(a, "nowPlayingOpen", true)
+    }
+
+    function test_sheet_host_scrim_closes_and_destroys() {
+        var a = app()
+        var s = a.openSheet(sheetC, {})
+        tryCompare(s, "isOpen", true)
+        wait(300)
+        mouseClick(a.contentItem, 180, 40)  // the scrim above the sheet
+        tryVerify(function () { return a.sheetHost.entries.length === 0 })
+        compare(a.handleBack(), false)
+    }
+
+    function test_choice_sheet_picks_and_closes() {
+        var a = app()
+        var s = a.openSheet(sheetC, {})
+        var got = []
+        s.picked.connect(function (v) { got.push(v) })
+        wait(300)
+        var row = find(s, function (x) { return x.Accessible && x.Accessible.name === "B" })
+        verify(row, "row B")
+        mouseClick(row)
+        compare(got, [2])
+        tryVerify(function () { return a.sheetHost.entries.length === 0 })
+    }
+
+    function test_snackbar_action() {
+        var a = app()
+        var hit = 0
+        a.showSnackbar("Removed X", "Undo", function () { hit++ })
+        tryCompare(a.snackbar, "shown", true)
+        compare(a.snackbar.text, "Removed X")
+        var btn = find(a.snackbar, function (x) { return x.Accessible && x.Accessible.name === "Undo" })
+        verify(btn); verify(btn.height >= 48)
+        mouseClick(btn)
+        compare(hit, 1)
+        tryCompare(a.snackbar, "shown", false)
+        a.showSnackbar("Plain", "", null)
+        tryCompare(a.snackbar, "visible", true)
+        a.snackbar.dismiss()
+        tryCompare(a.snackbar, "visible", false)
+    }
+
+    function test_play_book_starts_playback_without_opening() {
+        var a = app()
+        var id = a.library.get(3).bookId
+        a.playBook(id)
+        compare(a.player.bookId, id)
+        compare(a.player.playing, true)
+        compare(a.currentStack.depth, 1)
+        compare(a.sheetHost.entries.length, 0)
+        a.player.pause()
+    }
+
+    function test_font_scale_applies() {
+        var a = app()
+        var base = Theme.basePt
+        a.fontScale = 2.0
+        tryCompare(Theme, "fontScale", 2.0)
+        fuzzyCompare(Theme.basePt, base * 2, 0.01)
+        a.fontScale = 1.0
+        tryCompare(Theme, "fontScale", 1.0)
+    }
+
+    function test_safe_area_override_reaches_theme() {
+        var a = app()
+        a.insetsOverride = { top: 30, bottom: 20, left: 5, right: 6 }
+        tryCompare(Theme, "safeTop", 30)
+        compare(Theme.safeBottom, 20); compare(Theme.safeLeft, 5); compare(Theme.safeRight, 6)
+        compare(a.tabBar.implicitHeight, Theme.tabBarHeight + 20)
+    }
+
+    // ------------------------------------------------------------------ Home
+    function homePage(a) { a.selectTab(0); return a.currentStack.currentItem }
+
+    function test_home_shelves() {
+        var a = app()
+        var h = homePage(a)
+        tryVerify(function () { return h.continueRows.length > 0 })
+        verify(h.continueRows.length <= 10)
+        for (var i = 0; i < h.continueRows.length; ++i)
+            verify((h.continueRows[i].progress > 0 || h.continueRows[i].ebookProgress > 0) && !h.continueRows[i].isFinished)
+        a.player.pause()
+        var other = h.continueRows[h.continueRows.length - 1].bookId
+        a.playBook(other)
+        tryVerify(function () { return h.continueRows[0].bookId === other }, 2000, "the loaded book is first")
+        a.player.pause()
+        verify(h.recentRows.length > 0 && h.recentRows.length <= 10)
+        for (var j = 1; j < h.recentRows.length; ++j) verify(h.recentRows[j - 1].addedAt >= h.recentRows[j].addedAt)
+        tryVerify(function () { return h.downloadedCount > 0 })
+        compare(h.cardStatus({ progress: 0.4, isFinished: false, durationSec: 3600, ebookProgress: 0.12, hasEbook: true }), "Listened 40% · Read 12%")
+    }
+
+    function test_home_cover_tap_plays_text_tap_opens() {
+        var a = app()
+        var h = homePage(a)
+        tryVerify(function () { return h.continueRows.length > 1 })
+        var second = h.continueRows[1].bookId
+        var cover = find(h, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Play " + h.continueRows[1].title.replace(/\s*\(.*$/, "")) === 0 })
+        verify(cover, "cover button of the second Continue entry")
+        verify(cover.width >= 48 && cover.height >= 48)
+        a.player.pause()
+        cover.clicked()
+        compare(a.player.bookId, second)
+        compare(a.player.playing, true)
+        compare(a.currentStack.depth, 1, "nothing opened")
+        a.player.pause()
+        var text = find(h, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name === "Open " + h.continueRows[1].title.replace(/\s*\(.*$/, "") })
+        verify(text, "text button")
+        text.clicked()
+        tryCompare(a.currentStack, "depth", 2)
+    }
+
+    function test_home_refresh() {
+        var a = app()
+        var h = homePage(a)
+        h.refresh()
+        compare(h.refreshing, true)
+        tryCompare(h, "refreshing", false)
+        h.scrollToTop()
+    }
+
+    // ------------------------------------------------------------------ Downloads
+    function test_downloads_remove_with_undo() {
+        var a = app()
+        a.selectTab(2)
+        var d = a.currentStack.currentItem
+        var n = a.downloads.count
+        tryCompare(d, "count", n)
+        var id = a.downloads.model.get(0).bookId
+        d.removeWithUndo(id, "Dracula")
+        compare(d.count, n - 1, "hidden at once")
+        compare(a.downloads.count, n, "not deleted yet")
+        tryCompare(a.snackbar, "shown", true)
+        var undo = find(a.snackbar, function (x) { return x.Accessible && x.Accessible.name === "Undo" })
+        mouseClick(undo)
+        compare(d.count, n)
+        compare(a.downloads.count, n)
+        // without Undo it is deleted
+        d.removeWithUndo(id, "Dracula")
+        d.commitPending()
+        compare(a.downloads.count, n - 1)
+        compare(d.count, n - 1)
+    }
+
+    function test_downloads_remove_all_confirm() {
+        var a = app()
+        a.selectTab(2)
+        var d = a.currentStack.currentItem
+        d.confirmRemoveAll()
+        wait(300)
+        var s = a.sheetHost.entries[0]
+        verify(s, "confirm sheet")
+        var ok = find(s, function (x) { return x.Accessible && x.Accessible.name === "Remove All" })
+        verify(ok); verify(ok.height >= 48)
+        mouseClick(ok)
+        tryCompare(a.downloads, "count", 0)
+        tryCompare(d, "count", 0)
+    }
+
+    function test_downloads_wifi_banner_and_retry() {
+        var a = app()
+        a.selectTab(2)
+        var d = a.currentStack.currentItem
+        compare(d.wifiWait, false)
+        a.downloads.waitingForWifi = true
+        compare(d.wifiWait, true)
+        var banner = find(d, function (x) { return x.Accessible && x.Accessible.role === Accessible.AlertMessage && x.visible })
+        verify(banner, "banner")
+        a.downloads.model.setProperty(0, "status", "failed")
+        a.downloads.revision++
+        var retry = null
+        waitForRendering(d.list)
+        tryVerify(function () { retry = find(d.list, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Retry download") === 0 }); return retry !== null })
+        tryVerify(function () { return retry.height >= 48 })
+        mouseClick(retry)
+        compare(a.downloads.stateOf(a.downloads.model.get(0).bookId), "queued")
+    }
+
+    function test_downloads_empty_state() {
+        var a = app()
+        a.selectTab(2)
+        var d = a.currentStack.currentItem
+        waitForRendering(d.list)
+        a.emptyDownloads()
+        compare(d.count, 0)
+        var es = find(d, function (x) { return x.heading !== undefined && x.actionText !== undefined })
+        verify(es && es.visible)
+        es.action()
+        compare(a.currentTab, "library")
+    }
+
+    // ------------------------------------------------------------------ Settings
+    function test_settings_choice_updates_prefs() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var row = find(st, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Skip back") === 0 })
+        verify(row, "skip back row")
+        verify(row.height >= 48)
+        row.clicked()
+        wait(300)
+        var s = a.sheetHost.entries[0]
+        verify(s, "choice sheet")
+        var r30 = find(s, function (x) { return x.Accessible && x.Accessible.name === "30 seconds" })
+        verify(r30)
+        mouseClick(r30)
+        compare(a.prefs.skipBack, 30)
+        tryVerify(function () { return a.sheetHost.entries.length === 0 })
+    }
+
+    function test_settings_switch_rows() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var sw = find(st, function (x) { return x.Accessible && x.Accessible.role === Accessible.CheckBox && x.Accessible.name.indexOf("Pause when headphones") === 0 })
+        verify(sw)
+        compare(a.prefs.pauseOnUnplug, true)
+        mouseClick(sw)
+        compare(a.prefs.pauseOnUnplug, false)
+        compare(sw.on, false)
+        mouseClick(sw)
+        compare(a.prefs.pauseOnUnplug, true)
+    }
+
+    function test_settings_sign_out_confirm() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var so = find(st, function (x) { return x.Accessible && x.Accessible.name === "Sign Out" })
+        verify(so)
+        so.clicked()
+        wait(300)
+        var ok = find(a.sheetHost.entries[0], function (x) { return x.Accessible && x.Accessible.name === "Sign Out" })
+        verify(ok)
+        mouseClick(ok)
+        compare(a.session.loggedIn, false)
+    }
+
+    function test_settings_licence_page_and_back() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var lic = find(st, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Licence, MIT License") === 0 })
+        verify(lic)
+        lic.clicked()
+        tryCompare(a.currentStack, "depth", 2)
+        verify(a.handleBack())
+        tryCompare(a.currentStack, "depth", 1)
+    }
+
+    // ------------------------------------------------------------------ Login
+    function test_login_page_shown_when_signed_out() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        verify(lp); compare(lp.visible, true)
+        var mini = find(a.contentItem, function (x) { return x.skipForward !== undefined && x.openRequested !== undefined })
+        compare(mini.visible, false, "no tabs and no MiniPlayer on the login page")
+        a.session.loggedIn = true
+        compare(lp.visible, false)
+    }
+
+    function test_login_http_warning_and_errors() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        lp.serverText = "https://abs.example.com"
+        compare(lp.plainHttp, false)
+        lp.serverText = "http://192.168.1.5:13378"
+        compare(lp.plainHttp, true)
+        lp.serverText = ""
+        lp.submit(); compare(lp.shownError, "Enter the address of your server.")
+        lp.serverText = "books.example.com"
+        lp.submit(); compare(lp.shownError, "The server address should start with http:// or https://")
+        lp.serverText = "https://books.example.com"; lp.userText = ""
+        lp.submit(); compare(lp.shownError, "Enter your username.")
+        lp.userText = "me"; lp.passText = ""
+        lp.submit(); compare(lp.shownError, "Enter your password.")
+        var urlField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Server address" && x.inputMethodHints !== undefined })
+        verify(urlField)
+        verify(urlField.inputMethodHints & Qt.ImhUrlCharactersOnly)
+        verify(urlField.inputMethodHints & Qt.ImhNoAutoUppercase)
+        verify(urlField.height >= 48)
+    }
+
+    function test_desktop_theme_unchanged_after_mobile_window_goes() {
+        var a = app()
+        compare(Theme.useTokens, true)
+        a.destroy()
+        wait(50)
+        compare(Theme.useTokens, Qt.platform.os === "android" || Qt.platform.os === "ios")
+        compare(Theme.fontScale, 1.0)
+    }
+}

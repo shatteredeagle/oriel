@@ -13,6 +13,10 @@ QtObject {
     property int revision: 0                   // bumped on every change; stateOf() bindings depend on it
     property double cacheBytes: 318 * 1048576
     property int cacheLimitMB: 2048
+    // device storage and the Wi-Fi rule, for the phone Downloads page (contract requests: not in the C++ controller yet)
+    property double freeBytes: 41.2e9
+    property double deviceBytes: 128e9
+    property bool waitingForWifi: false
     readonly property double totalBytes: { revision; var t = 0; for (var i = 0; i < model.count; ++i) if (model.get(i).status === "done") t += model.get(i).sizeBytes; return t }
     readonly property int activeCount: { revision; var n = 0; for (var i = 0; i < model.count; ++i) if (model.get(i).status === "queued" || model.get(i).status === "downloading") n++; return n }
 
