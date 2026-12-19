@@ -229,18 +229,21 @@ int main(int argc, char *argv[])
 
     // Native look: let Qt choose the platform style (macOS, Windows, KDE/Fusion), which follows
     // the system palette. QT_QUICK_CONTROLS_STYLE still overrides it for debugging.
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // the phone UI draws every control itself: always Basic, whatever an environment variable says
+    QQuickStyle::setStyle("Basic");
+#else
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
         QQuickStyle::setStyle(
 #if defined(Q_OS_MACOS)
             "macOS"
 #elif defined(Q_OS_WIN)
             "Windows"
-#elif defined(Q_OS_ANDROID)
-            "Basic"
 #else
             "Fusion"
 #endif
         );
+#endif
 
     qRegisterMetaType<abp::PlaybackSession>();
 

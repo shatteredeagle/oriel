@@ -95,7 +95,7 @@ Rectangle {
     FontMetrics { id: fm; font.pointSize: Theme.basePt }
     FontMetrics { id: fmSmall; font.pointSize: Theme.smallPt }
     // text area under a cover: title (2 lines) and status (2 lines), the same for every card so the shelf has one height
-    readonly property real textH: Math.max(Theme.touchMin, fm.lineSpacing * 2 + fmSmall.lineSpacing * 2 + 14)
+    readonly property real textH: Math.max(Theme.touchMin, fm.lineSpacing * 2 + fmSmall.lineSpacing + 12)
 
     TopBar {
         id: bar
@@ -160,7 +160,7 @@ Rectangle {
                 ListView {
                     id: strip
                     Layout.fillWidth: true
-                    Layout.preferredHeight: root.cardW + 8 + root.textH + 4
+                    Layout.preferredHeight: root.cardW + 8 + root.textH + 2
                     orientation: ListView.Horizontal
                     spacing: 12
                     leftMargin: Theme.gutter
@@ -248,7 +248,7 @@ Rectangle {
                             width: parent.width
                             text: card.status
                             font.pointSize: Theme.smallPt
-                            maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight
+                            maximumLineCount: 1; elide: Text.ElideRight
                             color: Theme.secondaryText
                             Accessible.ignored: true
                         }

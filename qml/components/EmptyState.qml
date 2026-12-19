@@ -33,6 +33,7 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 8
             visible: root.actionText.length > 0
+            Layout.minimumHeight: Theme.isMobile ? Theme.touchMin : 0
             text: root.actionText
             onClicked: root.action()
         }

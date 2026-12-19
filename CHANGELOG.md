@@ -10,6 +10,7 @@ First development state. No release has been made. Linux and macOS (Apple Silico
 
 ### Changed
 
+- Phone UI polish from the first look on a real phone: Now Playing no longer shows an empty strip under the status bar, the close chevron and the transport buttons no longer sit on grey squares (touch buttons hide the style's own plate; Android and iOS always use the Basic Quick Controls style), Home has no big gap between shelves (one status line under each cover), covers are requested at screen size from the server (`?width=`) with smoothing and mipmaps, the empty-state action is 48 dp tall, a selected library filter chip scrolls into view, and the unused `LibrarySwitcher` is gone (the Library page uses `LibrarySheet`).
 - The offline listening position is no longer kept in the settings file; it lives in the position queue (an older saved value is still read once).
 - The toolbar All / Audiobooks / Ebooks switch is gone (replaced by merged entries and `format:` search tokens). The menu entry "Play" is now "Listen".
 

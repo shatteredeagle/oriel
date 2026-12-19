@@ -361,6 +361,11 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.HorizontalFlick
+            function reveal(cx, cw) {
+                const right = cx + cw + 2 * root.gutter
+                if (cx < contentX) contentX = Math.max(0, cx)
+                else if (right > contentX + width) contentX = Math.max(0, Math.min(contentWidth - width, right - width))
+            }
             Row {
                 id: chips
                 x: root.gutter
@@ -375,6 +380,9 @@ Item {
                         label: modelData.label
                         checked: root.statusFilter === modelData.key
                         onClicked: root.statusFilter = modelData.key
+                        // a selected chip that sits (partly) outside the strip scrolls into view
+                        onCheckedChanged: if (checked) chipRow.reveal(x, width)
+                        Component.onCompleted: if (checked) Qt.callLater(chipRow.reveal, x, width)
                     }
                 }
             }
