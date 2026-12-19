@@ -1,0 +1,14 @@
+{ "scenes": [
+  { "name": "mobile-reader-page-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 500} ] },
+  { "name": "mobile-reader-clean-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 400}, {"on": "readerPage", "set": {"chromeShown": false}}, {"wait": 400} ] },
+  { "name": "mobile-reader-sepia-%2-light", "scheme": "light", "insets": [24, 16, 0, 0], "steps": [ {"on": "reader", "set": {"theme": "sepia"}}, {"call": "openReader", "args": [false]}, {"wait": 400}, {"on": "readerPage", "set": {"chromeShown": false}}, {"wait": 400} ] },
+  { "name": "mobile-reader-sepia-chrome-%2-light", "scheme": "light", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"on": "reader", "set": {"theme": "sepia"}}, {"call": "openReader", "args": [false]}, {"wait": 500} ] },
+  { "name": "mobile-reader-readalong-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"on": "reader", "set": {"available": true}}, {"call": "openReader", "args": [true]}, {"wait": 500} ] },
+  { "name": "mobile-reader-gap-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"on": "reader", "set": {"available": true}}, {"call": "openReader", "args": [true]}, {"wait": 300}, {"on": "reader", "set": {"audioInGap": true}}, {"on": "readerPage", "set": {"chromeShown": false}}, {"wait": 400} ] },
+  { "name": "mobile-reader-selection-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 300}, {"on": "readerPage", "set": {"chromeShown": false}}, {"on": "reader", "call": "selectWordAt", "args": [90, 70]}, {"wait": 500} ] },
+  { "name": "mobile-reader-contents-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 300}, {"on": "readerPage", "call": "openContents", "args": [0]}, {"wait": 500} ] },
+  { "name": "mobile-reader-settings-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 300}, {"on": "readerPage", "call": "openSettings"}, {"wait": 500} ] },
+  { "name": "mobile-reader-search-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 300}, {"on": "readerPage", "call": "runSearch", "args": ["door"]}, {"wait": 500} ] },
+  { "name": "mobile-reader-listen-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"on": "reader", "call": "openEbookItem", "args": ["e1", "epub"]}, {"call": "openReader", "args": [false]}, {"wait": 300}, {"on": "readerPage", "call": "openListen"}, {"wait": 500} ] },
+  { "name": "mobile-reader-landscape-%2-light", "scheme": "light", "sizes": [["phone", 800, 360], ["tablet", 1280, 800]], "insets": [24, 0, 0, 0], "steps": [ {"call": "openReader", "args": [false]}, {"wait": 400}, {"on": "readerPage", "set": {"chromeShown": false}}, {"wait": 400} ] }
+] }

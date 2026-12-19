@@ -7,5 +7,8 @@ QtObject {
     property bool canOpenAppInfo: true
     property int appInfoOpened: 0
     function openAppInfo() { appInfoOpened++ }
+    property bool keepScreenOn: false
+    property int keepScreenOnCalls: 0
+    function setKeepScreenOn(on) { keepScreenOn = on; keepScreenOnCalls++ }
     function refresh() {}
 }

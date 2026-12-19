@@ -14,6 +14,8 @@ MobileWindow {
     // Back to the demo state: used at start-up and by the render harness between scenes.
     function resetDemo() {
         resetNavigation()
+        if (reader) { reader.clearSelection(); reader.audioInGap = false; reader.ebookOnly = false; reader.available = false; reader.theme = "auto"
+                      reader.following = true; reader.page = 0; reader.chapterSpine = 1; reader.isOpen = false; reader.fontSize = 13 }
         player.setMuted(false); player.setVolume(1)
         session.multiLibrary = false
         dl.waitingForWifi = false

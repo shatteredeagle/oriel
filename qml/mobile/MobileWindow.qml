@@ -164,6 +164,12 @@ ApplicationWindow {
         var n = sheets.entries.length
         if (n > 0) sheets.entries[n - 1].close()
     }
+    // A6: the full-screen reader above the tabs and the MiniPlayer (mobile/ReaderPage). followAudio: opened by Read Along.
+    property bool readerOpen: false
+    property bool readerFollow: false
+    readonly property Item readerPage: readerHost.item     // the open ReaderPage, or null (tests, renders)
+    function openReader(followAudio) { if (!reader) return; readerFollow = followAudio === true; readerOpen = true }
+    function closeReader() { if (readerHost.item) readerHost.item.dropSheets(); readerOpen = false }
     function showSnackbar(text, actionText, actionCallback) { snack.show(text, actionText, actionCallback) }
     // Starts or resumes a book at once, like the desktop openBook(); nothing is opened.
     function playBook(bookId) {
@@ -176,6 +182,7 @@ ApplicationWindow {
 
     // for tests and the render harness: every sheet and pushed page gone, Home showing
     function resetNavigation() {
+        closeReader()
         for (var i = sheets.entries.length - 1; i >= 0; --i) sheets.entries[i].close()
         snack.dismiss()
         var all = [stackHome, stackLibrary, stackDownloads, stackSettings]
@@ -204,6 +211,7 @@ ApplicationWindow {
         for (var i = sheets.entries.length - 1; i >= 0; --i) {
             if (sheets.entries[i].shown) { sheets.entries[i].close(); return true }
         }
+        if (readerOpen) { if (!(readerHost.item && readerHost.item.handleBack())) closeReader(); return true }
         if (currentStack && currentStack.depth > 1) { currentStack.pop(); return true }
         return false
     }
@@ -240,7 +248,7 @@ ApplicationWindow {
         Item {
             id: app
             anchors.fill: parent
-            visible: win.loggedIn
+            visible: win.loggedIn && !win.readerOpen
 
             ColumnLayout {
                 anchors.fill: parent
@@ -298,6 +306,15 @@ ApplicationWindow {
             }
         }
 
+        Loader {
+            id: readerHost
+            property var host: win
+            anchors.fill: parent
+            z: 50
+            active: win.readerOpen && win.loggedIn
+            sourceComponent: readerPageC
+        }
+
         // sheets (and Now Playing) sit above everything, tab bar included
         Item {
             id: sheets
@@ -323,6 +340,7 @@ ApplicationWindow {
     Component { id: downloadsPageC; DownloadsPage {} }
     Component { id: settingsPageC; SettingsPage {} }
     Component { id: bookPageC; BookPage {} }
+    Component { id: readerPageC; ReaderPage { reader: readerHost.host.reader; player: readerHost.host.player; platform: readerHost.host.platform; prefs: readerHost.host.prefs; win: readerHost.host; followAudio: readerHost.host.readerFollow } }
     Component { id: nowPlayingC; NowPlayingHost {} }
     Component { id: sheetWrapC; SheetWrap {} }
 }

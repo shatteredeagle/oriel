@@ -20,6 +20,11 @@ QtObject {
     property bool pauseOnUnplug: true
     property bool wifiOnly: true
     property string bookRates: "{}"    // JSON {bookId: rate}: the speed remembered per book
+    // phone reader (mobile/ReaderPage.qml). Font size, family, theme and line spacing are the ReaderController's own
+    // persisted settings (shared with the desktop reader); these are the ones only the phone page has.
+    property bool readerKeepScreenOn: true      // screen stays on while Read Along follows the audio or Listen is speaking
+    property string readerMargin: "normal"      // "narrow" | "normal" | "wide": page margin
+    property bool readerTapForward: false       // only the left edge strip goes back; a tap anywhere else goes forward
 
     readonly property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     // the phone speed sheet also offers these
@@ -29,7 +34,7 @@ QtObject {
     readonly property var cacheChoices: [512, 1024, 2048, 5120, 10240]
 
     property var _store: null
-    readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending", "headsetButtons", "pauseOnUnplug", "wifiOnly", "bookRates"]
+    readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending", "headsetButtons", "pauseOnUnplug", "wifiOnly", "bookRates", "readerKeepScreenOn", "readerMargin", "readerTapForward"]
 
     function nearestRate(r) {
         var best = 0

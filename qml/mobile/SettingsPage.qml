@@ -292,9 +292,33 @@ Rectangle {
                 onFlipped: v => { if (root.reader) root.reader.highlight = v }
             }
             Hairline {}
-            Row56 { label: qsTr("Font and theme"); value: qsTr("Not available yet"); note: qsTr("Arrives with the phone reader."); tappable: false }
+            Row56 {
+                label: qsTr("Font size")
+                value: root.reader ? qsTr("%1 pt").arg(Math.round(root.reader.fontSize)) : ""
+                tappable: root.reader !== null
+                onClicked: root.choose(qsTr("Font size"), [10, 11, 12, 13, 14, 16, 18, 20, 24, 28].map(function (n) { return { text: qsTr("%1 pt").arg(n), value: n } }), Math.round(root.reader.fontSize), function (v) { root.reader.fontSize = v })
+            }
             Hairline {}
-            Row56 { label: qsTr("Keep screen on while reading"); value: qsTr("Not available yet"); note: qsTr("Arrives with the phone reader."); tappable: false }
+            Row56 {
+                label: qsTr("Typeface")
+                value: root.reader ? (root.reader.fontFamily === "sans" ? qsTr("Sans") : qsTr("Serif")) : ""
+                tappable: root.reader !== null
+                onClicked: root.choose(qsTr("Typeface"), [{ text: qsTr("Serif"), value: "serif" }, { text: qsTr("Sans"), value: "sans" }], root.reader.fontFamily, function (v) { root.reader.fontFamily = v })
+            }
+            Hairline {}
+            Row56 {
+                label: qsTr("Reader theme")
+                value: root.reader ? ({ auto: qsTr("Auto"), light: qsTr("Light"), sepia: qsTr("Sepia"), dark: qsTr("Dark") })[root.reader.theme] : ""
+                tappable: root.reader !== null
+                onClicked: root.choose(qsTr("Reader theme"), [{ text: qsTr("Auto (follows the app)"), value: "auto" }, { text: qsTr("Light"), value: "light" }, { text: qsTr("Sepia"), value: "sepia" }, { text: qsTr("Dark"), value: "dark" }], root.reader.theme, function (v) { root.reader.theme = v })
+            }
+            Hairline {}
+            SwitchRow {
+                label: qsTr("Keep screen on while reading")
+                note: qsTr("During Read Along and Listen. Plain reading uses the system timeout.")
+                on: root.win.prefs.readerKeepScreenOn
+                onFlipped: v => root.win.prefs.readerKeepScreenOn = v
+            }
 
             // -------------------------------------------------------------- ebook sync
             Section { text: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }

@@ -31,11 +31,14 @@ QtObject {
     property real fontSize: 13
     property string fontFamily: "serif"
     property string theme: "auto"
+    property int lineHeight: 135
     property bool systemDark: false
     property color pageColor: theme === "dark" || (theme === "auto" && systemDark) ? "#1d1e20" : theme === "sepia" ? "#f3ead7" : "#fdfdfc"
     property color textColor: theme === "dark" || (theme === "auto" && systemDark) ? "#d9d9d6" : "#1c1c1c"
     property int revision: 0
-    property string pageText: qsTr("Chapter %1, page %2. Mr. Alder opened the door. “Is anyone here?” he asked.").arg(chapterSpine).arg(page + 1)
+    // the first sentence is what the tests look for; the rest is filler so renders look like a page
+    property string pageText: qsTr("Chapter %1, page %2. Mr. Alder opened the door. “Is anyone here?” he asked.").arg(chapterSpine).arg(page + 1) + "\n\n" + filler
+    readonly property string filler: qsTr("The hall was cold and smelled of lamp oil and old paper. Somewhere above him a floorboard settled, and he stood still for the length of a breath, listening. Nothing answered. He set his hat on the table by the stairs, the way he had done every evening for eleven years, and found that his hand was not quite steady.\n\n“It is only the house,” he told himself, and was not comforted. The clock on the landing had stopped at a quarter past four. He wound it, as he always did, and it began again as though nothing had happened, and that was somehow worse.\n\nBy the time the kettle boiled the light in the windows had gone from grey to blue. He drank his tea standing, looking at the garden, at the pear tree his wife had planted the year they came, and thought about the letter in his coat pocket that he had not yet opened.")
     property int audioChapter: 1
     property int audioPage: 0
     property var requestedSeeks: []
