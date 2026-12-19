@@ -133,6 +133,29 @@ TestCase {
         tap(byName(s.sheet, qsTr("Skip forward %1 seconds").arg(s.prefs.skipForward)))
         fuzzyCompare(p.positionSec, t + s.prefs.skipForward, 0.5)
     }
+    // the style's own button plate must never show on a touch button (Basic draws a grey square)
+    function test_touch_buttons_hide_the_style_plate() {
+        var s = scene()
+        var close = byName(s.sheet, qsTr("Close Now Playing"))
+        verify(close)
+        verify(close.width >= 48 && close.height >= 48)
+        verify(close.background === null || close.background.visible === false, "style plate visible on the close button")
+        var names = [qsTr("Previous chapter"), qsTr("Skip back %1 seconds").arg(s.prefs.skipBack),
+                     qsTr("Skip forward %1 seconds").arg(s.prefs.skipForward), qsTr("Next chapter")]
+        var rects = []
+        for (var i = 0; i < names.length; ++i) {
+            var b = byName(s.sheet, names[i])
+            verify(b.background === null || b.background.visible === false, names[i] + " shows a style plate")
+            var o = b.mapToItem(tc, 0, 0); rects.push({ x: o.x, y: o.y, w: b.width, h: b.height })
+        }
+        var pb = byName(s.sheet, "play"), po = pb.mapToItem(tc, 0, 0)
+        rects.push({ x: po.x, y: po.y, w: pb.width, h: pb.height })
+        for (var a = 0; a < rects.length; ++a)
+            for (var c = a + 1; c < rects.length; ++c)
+                verify(rects[a].x + rects[a].w <= rects[c].x + 0.5 || rects[c].x + rects[c].w <= rects[a].x + 0.5 ||
+                       rects[a].y + rects[a].h <= rects[c].y + 0.5 || rects[c].y + rects[c].h <= rects[a].y + 0.5,
+                       "transport buttons " + a + " and " + c + " overlap")
+    }
     function test_four_actions_row() {
         var s = scene()
         var names = ["speedTile", "sleepTile", "bookmarkTile", "chaptersTile"]

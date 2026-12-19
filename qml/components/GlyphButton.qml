@@ -22,6 +22,9 @@ ToolButton {
     ToolTip.visible: hovered && tip.length > 0 && !touch
     ToolTip.delay: 600
     ToolTip.text: tip
+    // Touch: never show the style's own button plate (Basic draws a grey square for down/focus/hover states; native Android
+    // styles draw more). Only our round pressed disc below is visible, so the look is style-independent.
+    Binding { target: control.background; property: "visible"; value: false; when: control.touch && control.background !== null }
     // pressed feedback for fingers
     Rectangle {
         z: -1

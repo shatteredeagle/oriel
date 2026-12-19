@@ -10,6 +10,16 @@ Item {
     property string author
     property url source
     property real radius: 3
+    // Phone only: ask the server for a cover sized to the screen (ABS: /api/items/{id}/cover?width=N; the original can be
+    // huge, or a small one gets decoded at full size anyway), rounded up to 128 px steps so a card, the mini player and
+    // Now Playing do not each fetch a different size. Desktop keeps the plain URL.
+    readonly property real wantPx: Math.min(1600, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio / 128) * 128)
+    readonly property url requestSource: {
+        if (!Theme.isMobile || wantPx <= 0) return source
+        const u = source.toString()
+        if (u.indexOf("/api/items/") < 0 || u.indexOf("/cover") < 0 || /[?&]width=/.test(u)) return source
+        return u + (u.indexOf("?") < 0 ? "?" : "&") + "width=" + wantPx
+    }
     Accessible.role: Accessible.Graphic
     Accessible.name: qsTr("Cover of %1").arg(Fmt.cleanTitle(title))
 
@@ -64,7 +74,9 @@ Item {
     Image {
         id: img
         anchors.fill: parent
-        source: root.source
+        source: root.requestSource
+        smooth: true
+        mipmap: Theme.isMobile
         asynchronous: true
         fillMode: Image.PreserveAspectCrop
         visible: status === Image.Ready

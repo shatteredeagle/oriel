@@ -9,7 +9,7 @@ import "../components"
 //   TopBar { title: qsTr("Downloads"); showBack: stack.depth > 1; onBackClicked: ...
 //            Item { ... trailing buttons ... } }       // children go to the right end
 //
-// `titleItem` can replace the plain title (the Library page puts the LibrarySwitcher there). Nothing essential
+// `titleItem` can replace the plain title (the Library page draws its own title with the library drop-down, opening LibrarySheet). Nothing essential
 // lives only here: search and sort are the only top-bar actions (4.8).
 Rectangle {
     id: root

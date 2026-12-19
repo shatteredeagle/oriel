@@ -23,7 +23,8 @@ Item {
     property real contentHeight: -1          // natural content height; -1: measured from the children
     readonly property bool isOpen: shown
     property bool shown: false
-    readonly property real headerHeight: 24 + (title.length ? Theme.touchMin - 8 : 0)
+    // a full-screen sheet has no handle row of its own: its content brings one (otherwise an empty strip shows under the status bar)
+    readonly property real headerHeight: fullScreen ? 0 : 24 + (title.length ? Theme.touchMin - 8 : 0)
     readonly property real panelHeight: fullScreen ? height - Theme.safeTop
         : Math.min(height * maxHeightFraction, headerHeight + (contentHeight >= 0 ? contentHeight : body.childrenRect.height) + Theme.safeBottom + 8)
     signal closed()
