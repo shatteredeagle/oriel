@@ -32,11 +32,7 @@ void PositionConverter::useSession(const QString &absId, std::shared_ptr<WordMap
     s->absId = absId;
     s->map = std::move(map);
     s->book = std::move(book);
-    Session *raw = s.get();
-    s->align = std::make_unique<Alignment>(s->map, s->book.get(), [this, raw](int spine) -> const ChapterDocument * {
-        Q_UNUSED(raw)
-        return docFor(spine);
-    });
+    s->align = std::make_unique<Alignment>(s->map, s->book.get(), [this](int spine) -> const ChapterDocument * { return docFor(spine); });
     m_sess = std::move(s);
 }
 

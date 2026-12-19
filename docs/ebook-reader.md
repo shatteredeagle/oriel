@@ -40,6 +40,13 @@ the Audiobookshelf library item id) and fetches the word map. When the map is re
 Chapters that the word map does not cover fall back to matching chapter titles between the EPUB and the audiobook, which
 only moves the reader to the start of the right chapter.
 
+## Continue between listening and reading
+
+For a title with both an audiobook and an ebook, **Read** opens at the place where you stopped listening (and **Listen**
+starts where you stopped reading) when that was the most recent of the two, using the same word map. The reader opens there
+without saving it as a reading position until you turn a page, and a snackbar offers Undo. How "most recent" is decided,
+the 20 s / 2000 character tolerance for gaps in the map, and the setting that turns it off: `docs/sync.md`, "Listening and reading".
+
 ## Ebooks without audio
 
 An Audiobookshelf library can hold ebooks next to audiobooks (a book library whose folder has `.epub` files). An item that has an ebook and no audio files is an ebook item:
