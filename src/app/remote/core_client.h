@@ -149,7 +149,10 @@ public:
     void setVolume(double v);
     void setMuted(bool m);
 
-    Q_INVOKABLE void loadBook(const QString &bookId) { call("loadBook", {bookId}); }
+    Q_INVOKABLE void loadBook(const QString &bookId) { call("loadBook", {bookId}); }   // the core starts playing when it has loaded
+    Q_INVOKABLE void loadBookParked(const QString &bookId) { call("loadBookParked", {bookId}); }   // loads and stays paused
+    Q_INVOKABLE void adoptPosition(double sec) { call("adoptPosition", {sec}); }       // continue between listening and reading: silent, paused only
+    Q_INVOKABLE void undoAdoption(double prevSec) { call("undoAdoption", {prevSec}); }
     Q_INVOKABLE void togglePlay() { call("togglePlay"); }
     Q_INVOKABLE void play() { call("play"); }
     Q_INVOKABLE void pause() { call("pause"); }
@@ -286,6 +289,23 @@ protected:
     void propsChanged(const QSet<QString> &s) override;
 };
 
+// The core's CrossFormatService: the setting, "which format moved last?" and the Undo bookkeeping (docs/sync.md).
+class RemoteCross : public ProxyBase {
+    Q_OBJECT
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
+public:
+    RemoteCross(CoreClient *c, QObject *parent = nullptr);
+    bool enabled() const { return !m_p.contains("enabled") || flag("enabled"); }
+    void setEnabled(bool on);
+    Q_INVOKABLE void resolve(const QString &bookId, const QString &tag) { call("resolve", {bookId, tag}); }
+    Q_INVOKABLE void decline(const QString &bookId, const QString &winner) { call("decline", {bookId, winner}); }
+signals:
+    void enabledChanged();
+    void resolved(const QString &tag, const QVariantMap &result);
+protected:
+    void propsChanged(const QSet<QString> &s) override;
+};
+
 class RemoteCatalog : public ProxyBase {
     Q_OBJECT
     Q_PROPERTY(QString currentLibraryId READ currentLibraryId NOTIFY currentChanged)
@@ -344,6 +364,7 @@ public:
     LibraryModel *library() const { return m_library; }
     RemoteDownloads *downloads() const { return m_downloads; }
     RemoteCatalog *catalog() const { return m_catalog; }
+    RemoteCross *cross() const { return m_cross; }
 
     void start();                           // connect, and keep reconnecting until stop()
     void stop();
@@ -405,6 +426,7 @@ private:
     LibraryModel *m_library;
     RemoteDownloads *m_downloads;
     RemoteCatalog *m_catalog;
+    RemoteCross *m_cross;
     QHash<QString, RowsModel *> m_models;
     QVector<BookSummary> m_books;               // as replicated, without tokens
     friend class RemotePlayer;

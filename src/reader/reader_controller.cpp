@@ -35,6 +35,9 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_store = o.tokenStore ? o.tokenStore : new KeychainTokenStore(this);
     m_client = new BookBridgeClient(this, o.nam);
     m_client->setCacheDir(o.cacheDir.isEmpty() ? QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("reader")) : o.cacheDir);
+    m_conv = new PositionConverter(this, o.nam);
+    m_conv->client()->setCacheDir(m_client->cacheDir());
+    connect(m_conv, &PositionConverter::converted, this, &ReaderController::positionConverted);
     m_fontPt = qBound(8.0, m_settings->value(QStringLiteral("reader/fontPt"), 13.0).toDouble(), 40.0);
     m_family = m_settings->value(QStringLiteral("reader/family"), QStringLiteral("serif")).toString() == QLatin1String("sans") ? QStringLiteral("sans") : QStringLiteral("serif");
     const QString th = m_settings->value(QStringLiteral("reader/theme"), QStringLiteral("auto")).toString();
@@ -99,6 +102,7 @@ void ReaderController::loadServerSettings()
 void ReaderController::applyConfig(const QString &password)
 {
     m_client->configure(QUrl(m_url), m_user, password);
+    m_conv->client()->configureLike(*m_client);
     m_manifestAt = 0;
     emit serverChanged();
     if (!m_absId.isEmpty() && !m_available && !m_probing) startProbe();
@@ -132,6 +136,7 @@ void ReaderController::clearServer()
     m_user.clear();
     m_connection.clear();
     m_client->configure(QUrl(), QString(), QString());
+    m_conv->client()->configureLike(*m_client);
     reset();
     emit serverChanged();
     emit connectionStatusChanged();
@@ -171,6 +176,12 @@ void ReaderController::reset()
     m_ebookId.clear();
     m_startCfi.clear();
     m_lastSavedCfi.clear();
+    m_holdSave = false;
+    m_adopted = false;
+    m_navCount = 0;
+    m_pendingAdoptCfi.clear();
+    m_pendingAdoptChapter.clear();
+    m_ownCfi.clear();
     if (m_open) { m_open = false; emit openChanged(); }
     m_wantOpen = false;
     m_probing = false;
@@ -338,7 +349,13 @@ void ReaderController::closeReader()
 void ReaderController::openEbookItem(const QString &id, const QString &format)
 {
     if (id.isEmpty()) return;
-    if (m_ebookOnly && m_ebookId == id && m_book) { m_wantOpen = true; finishOpen(); return; }
+    if (m_ebookOnly && m_ebookId == id && m_book) {
+        m_wantOpen = true;
+        m_navCount = 0;                                  // a new visit: the conversion of the audio position may still move it
+        if (!m_holdSave) m_ownCfi = currentLocation();   // (while an adopted place is on show the own place is the one saved before)
+        finishOpen();
+        return;
+    }
     reset();
     m_ebookOnly = true;
     m_ebookId = id;
@@ -360,10 +377,90 @@ void ReaderController::onEbookData(const QString &id, const QByteArray &epub, co
     if (!book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(err), false); return; }
     m_book = std::move(book);
     m_startCfi = startCfi;
+    m_ownCfi = startCfi;
     buildToc();
     setStatus({}, false);
+    if (!m_pendingAdoptCfi.isEmpty()) {          // the conversion of the audio position was faster than the download
+        const QString c = m_pendingAdoptCfi, ch = m_pendingAdoptChapter;
+        m_pendingAdoptCfi.clear();
+        m_pendingAdoptChapter.clear();
+        int as = -1, os = -1;
+        const int ao = cfiOffset(c, &as), oo = cfiOffset(startCfi, &os);
+        if (as >= 0 && (os < 0 || os != as || qAbs(ao - oo) >= 600)) {   // not the same page or so: the audio's place wins
+            m_startCfi = c;
+            m_holdSave = true;
+            m_adopted = true;
+            emit locationAdopted(ch);
+        }
+    }
     if (m_wantOpen) finishOpen();
     else emit chapterChanged();
+}
+
+// ------------------------------------------------------------------ continue between listening and reading
+
+void ReaderController::convertPosition(const QString &token, const QString &absId, bool toAudio, const QString &cfi, double sec)
+{
+    if (toAudio) m_conv->toAudio(token, absId, cfi);
+    else m_conv->toText(token, absId, sec);
+}
+
+int ReaderController::cfiOffset(const QString &cfiStr, int *spine)
+{
+    *spine = -1;
+    if (!m_book) return 0;
+    const cfi::Parsed c = cfi::parse(cfiStr);
+    if (!c.valid() || c.spineIndex >= m_book->spine().size()) return 0;
+    *spine = c.spineIndex;
+    if (c.path.isEmpty()) return 0;
+    const ChapterDocument *d = docFor(c.spineIndex);
+    return d ? qMax(0, d->docOffsetNear(c.path)) : 0;
+}
+
+bool ReaderController::showCfi(const QString &cfiStr)
+{
+    int spine = -1;
+    const int off = cfiOffset(cfiStr, &spine);
+    if (spine < 0) return false;
+    return showChapter(spine, off);
+}
+
+bool ReaderController::adoptLocation(const QString &id, const QString &cfiStr, const QString &chapter)
+{
+    if (!m_ebookOnly || id != m_ebookId || m_navCount > 0 || cfiStr.isEmpty()) return false;   // never move a reader the user has used
+    if (!m_book) {                                // still downloading: applied when the book arrives
+        m_pendingAdoptCfi = cfiStr;
+        m_pendingAdoptChapter = chapter;
+        return true;
+    }
+    if (!m_open) { m_pendingAdoptCfi = cfiStr; m_pendingAdoptChapter = chapter; return true; }
+    int as = -1, os = -1;
+    const int ao = cfiOffset(cfiStr, &as);
+    const int oo = cfiOffset(currentLocation(), &os);
+    if (as < 0 || (os == as && qAbs(ao - oo) < 600)) return false;
+    if (!showCfi(cfiStr)) return false;
+    m_holdSave = true;
+    m_adopted = true;
+    emit locationAdopted(chapter);
+    return true;
+}
+
+void ReaderController::restoreOwnLocation()
+{
+    if (!m_ebookOnly || !m_book) return;
+    if (!m_ownCfi.isEmpty() ? showCfi(m_ownCfi) : showChapter(adjacentSpine(-1, 1), 0)) {
+        m_holdSave = true;            // the reader's own place: the server has it already, nothing to save until the user moves
+        m_adopted = false;
+    }
+}
+
+QString ReaderController::currentLocation() const
+{
+    if (!m_cur || m_curSpine < 0) return {};
+    int off = m_pager.pageStart(m_page);
+    const QString &t = m_cur->plainText();
+    while (off < t.size() && t[off].isSpace()) ++off;
+    return cfi::make(m_curSpine, m_cur->pathAt(off));
 }
 
 bool ReaderController::followRemoteCfi(const QString &id, const QString &cfi)
@@ -404,18 +501,15 @@ double ReaderController::readProgress() const
 
 void ReaderController::scheduleSave()
 {
-    if (m_ebookOnly && m_open) m_save.start();
+    if (m_ebookOnly && m_open && !m_holdSave) m_save.start();
 }
 
 void ReaderController::flushProgress()
 {
     m_save.stop();
     if (!m_ebookOnly || !m_cur || m_curSpine < 0 || m_ebookId.isEmpty()) return;
-    int off = m_pager.pageStart(m_page);
-    const QString &t = m_cur->plainText();
-    while (off < t.size() && t[off].isSpace()) ++off;
-    const QString path = m_cur->pathAt(off);
-    const QString loc = cfi::make(m_curSpine, path);
+    if (m_holdSave) return;           // an adopted place nobody has read from yet is not a reading position
+    const QString loc = currentLocation();
     const bool atEnd = adjacentSpine(m_curSpine, 1) < 0 && m_page >= m_pager.pageCount() - 1;
     if (loc == m_lastSavedCfi && !atEnd) return;
     m_lastSavedCfi = loc;
@@ -542,6 +636,8 @@ bool ReaderController::audioOnCurrentPage() const
 
 void ReaderController::userMoved()
 {
+    ++m_navCount;
+    if (m_holdSave) { m_holdSave = false; m_adopted = false; scheduleSave(); }   // read from here: now it is the reading position
     emit userNavigated();
     const bool was = m_following;
     m_following = audioOnCurrentPage();   // landing on the audio's page picks follow mode up again

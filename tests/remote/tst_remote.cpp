@@ -4,6 +4,7 @@
 // loop (the contract is the socket, not the thread), which keeps the mock server and the fake output single-threaded.
 #include "core_client.h"
 #include "core_server.h"
+#include "cross_format_service.h"
 #include "fakes.h"
 #include "mock_server.h"
 #include "request_gate.h"
@@ -695,6 +696,83 @@ private slots:
         raw.send({{"t", "call"}, {"id", "4"}, {"o", "player"}, {"m", "mediaNext"}, {"a", QJsonArray{}}});
         QTRY_COMPARE(raw.count("result"), 4);
         QCOMPARE(host->server->rejectedCommands() - rejected, 4);
+    }
+
+    // Continue between listening and reading across the socket: the setting, the "which format moved last" answer (an event), a parked
+    // load that does not start playing, a silent adoption and its Undo.
+    void continueBetweenListeningAndReading()
+    {
+        MockAbs mock;
+        auto host = startHost("cx");
+        signIn(*host, mock);
+        QVector<BookSummary> all = host->core->library()->allBooks();
+        BookSummary b;
+        b.bookId = "li_fixture_threefile"; b.title = "Fixture"; b.author = "A"; b.durationSec = 10000; b.hasAudio = true;
+        b.ebookItemId = "ebk-x"; b.ebookFormat = "epub";
+        all.push_back(b);
+        host->core->library()->setBooks(all);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch() + host->core->client()->skewMs();
+        BookProgress audio, ebook;
+        audio.currentSec = 4200.5; audio.lastUpdate = now - 3600 * 1000; audio.progress = 0.4;
+        ebook.ebookLocation = "epubcfi(/6/10!/4/2/1:5)"; ebook.ebookProgress = 0.3; ebook.lastUpdate = now - 60 * 1000;
+        host->core->applyRemoteProgress("li_fixture_threefile", audio, "pull", {}, true);
+        host->core->applyRemoteProgress("ebk-x", ebook, "pull", {}, true);
+
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        RemoteCross *x = ui->cross();
+        QVERIFY(x->enabled());
+        QSignalSpy res(x, &RemoteCross::resolved);
+        x->resolve("li_fixture_threefile", "t1");
+        QTRY_COMPARE(res.count(), 1);
+        QCOMPARE(res.at(0).at(0).toString(), QStringLiteral("t1"));
+        const QVariantMap r = res.at(0).at(1).toMap();
+        QCOMPARE(r.value("winner").toString(), QStringLiteral("ebook"));
+        QCOMPARE(r.value("convert").toBool(), true);
+        QCOMPARE(r.value("ebookLocation").toString(), QStringLiteral("epubcfi(/6/10!/4/2/1:5)"));
+        QCOMPARE(r.value("audioSec").toDouble(), 4200.5);
+
+        // the player: parked load stays paused (loadBook from a UI would start playing), adoption and Undo are core commands
+        RemotePlayer *p = ui->player();
+        p->loadBookParked("li_fixture_threefile");
+        QTRY_VERIFY(host->core->player()->hasBook());
+        QTest::qWait(200);
+        QVERIFY(!host->core->player()->playing());
+        const double own = host->core->player()->positionSec();
+        p->adoptPosition(1234);
+        QTRY_COMPARE(host->core->player()->positionSec(), 1234.0);
+        QVERIFY(host->core->player()->positionAdopted());
+        p->undoAdoption(own);
+        QTRY_COMPARE(host->core->player()->positionSec(), own);
+        QVERIFY(!host->core->player()->positionAdopted());
+        QTest::qWait(150);
+        QCOMPARE(mock.count("POST", "/api/session/li_fixture_threefile"), 0);   // none of it reached the server
+
+        x->decline("li_fixture_threefile", "ebook");
+        QTRY_VERIFY(!host->core->cross()->resolveNow("li_fixture_threefile").convert);
+
+        // the setting is written through and mirrored to another UI; the core stores it
+        auto other = makeClient();
+        other->start();
+        QTRY_VERIFY(other->isConnected());
+        x->setEnabled(false);
+        QTRY_VERIFY(!host->core->cross()->enabled());
+        QTRY_VERIFY(!other->cross()->enabled());
+        host->settings->sync();
+        QCOMPARE(host->settings->value("sync/continueBetweenFormats").toBool(), false);
+        x->setEnabled(true);
+        QTRY_VERIFY(host->core->cross()->enabled());
+        // a UI cannot make the core resolve anything else, or write what it may not
+        RawPeer raw(sockName);
+        QTRY_VERIFY(raw.sock.state() == QLocalSocket::ConnectedState);
+        raw.send({{"t", "hello"}, {"proto", kProtocol}, {"minProto", kMinProtocol}, {"visible", true}});
+        QTRY_COMPARE(raw.count("synced"), 1);
+        const int rejected = host->server->rejectedCommands();
+        raw.send({{"t", "call"}, {"id", "1"}, {"o", "cross"}, {"m", "resolveNow"}, {"a", QJsonArray{"x"}}});
+        raw.send({{"t", "call"}, {"id", "2"}, {"o", "cross"}, {"m", "noteLocalAudio"}, {"a", QJsonArray{"x", 1.0, false}}});
+        QTRY_COMPARE(raw.count("result"), 2);
+        QCOMPARE(host->server->rejectedCommands() - rejected, 2);
     }
 
     void downloadsAndModelsReplicate()

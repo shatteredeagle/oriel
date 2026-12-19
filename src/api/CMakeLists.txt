@@ -25,6 +25,7 @@ add_library(abp_api STATIC
     ebook_pending.h ebook_pending.cpp
     audio_pending.h audio_pending.cpp
     audio_sync.h audio_sync.cpp
+    cross_format.h cross_format.cpp
     realtime_client.h realtime_client.cpp
     request_gate.h request_gate.cpp
     stream_proxy.h stream_proxy.cpp

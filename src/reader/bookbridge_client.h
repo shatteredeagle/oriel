@@ -27,6 +27,8 @@ public:
 
     // baseUrl like "http://host:5758/koreader". Empty or invalid disables the client.
     void configure(const QUrl &baseUrl, const QString &user, const QString &password);
+    // Same server and credentials as `o` (the key is already hashed; the password is never held here).
+    void configureLike(const BookBridgeClient &o) { m_base = o.m_base; m_user = o.m_user; m_key = o.m_key; m_books.clear(); }
     bool isConfigured() const { return m_base.isValid() && !m_base.host().isEmpty() && !m_user.isEmpty() && !m_key.isEmpty(); }
     void setCacheDir(const QString &dir) { m_cacheDir = dir; }
     QString cacheDir() const { return m_cacheDir; }

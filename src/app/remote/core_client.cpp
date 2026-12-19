@@ -207,6 +207,18 @@ void RemoteDownloads::propsChanged(const QSet<QString> &s)
     if (any(s, {"waitingForWifi"})) emit waitingForWifiChanged();
 }
 
+// ---- RemoteCross --------------------------------------------------------------------------------------------------
+
+RemoteCross::RemoteCross(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("cross"), parent) {}
+void RemoteCross::propsChanged(const QSet<QString> &s) { if (any(s, {"enabled"})) emit enabledChanged(); }
+void RemoteCross::setEnabled(bool on)
+{
+    if (enabled() == on && m_p.contains("enabled")) return;
+    m_p["enabled"] = on;                    // optimistic; the core's echo confirms it
+    emit enabledChanged();
+    setRemote("enabled", on);
+}
+
 // ---- RemoteCatalog -----------------------------------------------------------------------------------------------
 
 RemoteCatalog::RemoteCatalog(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("catalog"), parent) {}
@@ -241,6 +253,7 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
     m_library = new LibraryModel(this);
     m_downloads = new RemoteDownloads(this, this);
     m_catalog = new RemoteCatalog(this, this);
+    m_cross = new RemoteCross(this, this);
     for (const char *n : {"chapters", "bookmarks", "libraries", "downloads"})
         m_models.insert(QString::fromLatin1(n), new RowsModel(this, this));
     connect(m_models["chapters"], &RowsModel::countChanged, m_player, &RemotePlayer::chaptersChanged);
@@ -288,6 +301,7 @@ ProxyBase *CoreClient::proxy(const QString &name) const
     if (name == QLatin1String("session")) return m_session;
     if (name == QLatin1String("downloads")) return m_downloads;
     if (name == QLatin1String("catalog")) return m_catalog;
+    if (name == QLatin1String("cross")) return m_cross;
     return nullptr;
 }
 
@@ -394,6 +408,7 @@ void CoreClient::resetAll()
     m_session->resetState();
     m_downloads->resetState();
     m_catalog->resetState();
+    m_cross->resetState();
     for (RowsModel *m : std::as_const(m_models)) m->clear();
     m_books.clear();
     m_library->setBooks({});
@@ -509,6 +524,9 @@ void CoreClient::onMessage(const QJsonObject &m)
         if (m["o"].toString() == QLatin1String("player")) {
             if (m["n"].toString() == QLatin1String("seeked")) emit m_player->seeked(m["a"].toArray().at(0).toDouble());
             else if (m["n"].toString() == QLatin1String("bookFinished")) emit m_player->bookFinished();
+        } else if (m["o"].toString() == QLatin1String("cross") && m["n"].toString() == QLatin1String("resolved")) {
+            const QJsonArray a = m["a"].toArray();
+            emit m_cross->resolved(a.at(0).toString(), a.at(1).toObject().toVariantMap());
         }
     } else if (t == QLatin1String("bye")) {
         m_sock.disconnectFromServer();

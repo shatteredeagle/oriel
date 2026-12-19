@@ -26,6 +26,8 @@ ApplicationWindow {
     property QtObject session
     property QtObject downloads
     property QtObject reader
+    property QtObject cross                 // continue between listening and reading (CrossFormatService); null when absent
+    readonly property alias continuity: continuityObj
     // `platform` (PlatformServices; null in mock mode): the system font scale and the app-info page
     property QtObject platform: null
     readonly property alias prefs: prefsObj
@@ -68,6 +70,13 @@ ApplicationWindow {
     font.pointSize: Theme.basePt
 
     Prefs { id: prefsObj }
+
+    // Listening and reading as one position (docs/sync.md): Listen, Resume, Read and the tiles start from the format used last
+    Continuity {
+        id: continuityObj
+        player: win.player; reader: win.reader; library: win.library; cross: win.cross
+        notify: function (text, action, cb) { win.showSnackbar(text, action, cb) }
+    }
 
     // Settings the backend applies itself (the playback service must honour them with no UI on screen): pushed on start and on
     // every change. Objects that lack a property (the mocks) are skipped; a remote proxy keeps a value written before the core
@@ -192,7 +201,8 @@ ApplicationWindow {
     // Already loaded: state untouched. Ebook-only titles have no player, so they open their page.
     function openBookPlayer(bookId) {
         if (!player || (library && typeof library.isEbookOnly === "function" && library.isEbookOnly(bookId))) { openBook(bookId); return }
-        if (!(player.hasBook && player.bookId === bookId)) {
+        if (continuity.active) continuity.listen(bookId, false, prefs.defaultRate)   // paused: where you stopped reading, when that is newer
+        else if (!(player.hasBook && player.bookId === bookId)) {
             player.loadBook(bookId)
             player.setRate(prefs.defaultRate)
         }

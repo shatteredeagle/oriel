@@ -19,6 +19,7 @@
 #include "chapter_fallback.h"
 #include "epub_book.h"
 #include "paginator.h"
+#include "position_converter.h"
 #include "sentence_index.h"
 #include "tts_engine.h"
 #include "tts_reader.h"
@@ -149,6 +150,18 @@ public:
     double readProgress() const;
     Q_INVOKABLE void openEbookItem(const QString &id, const QString &format = QStringLiteral("epub"));
 
+    // ---- continue between listening and reading (docs/sync.md)
+    // Converts a position of the audiobook `absId` (word map, own session: see PositionConverter) -> positionConverted(token, result).
+    //   toAudio false: audio second `sec` -> {ok, cfi, chapter};  true: EPUB CFI `cfi` -> {ok, sec, chapter}.
+    Q_INVOKABLE void convertPosition(const QString &token, const QString &absId, bool toAudio, const QString &cfi, double sec);
+    // Shows the ebook `id` (opening or open, nothing moved by the user since the open request) at `cfi`: the place where the user stopped
+    // listening. The position is NOT saved until the user turns a page. False: another book, the user already moved, or it is the same
+    // place anyway. Emits locationAdopted(chapter) when it moved the reader.
+    Q_INVOKABLE bool adoptLocation(const QString &id, const QString &cfi, const QString &chapter);
+    // Undo of adoptLocation: back to the reader's own saved place (also not saved until the user moves).
+    Q_INVOKABLE void restoreOwnLocation();
+    bool locationIsAdopted() const { return m_adopted; }
+
     // ---- search (Ctrl+F). Runs in short slices; results arrive while it runs. Case-insensitive, at least two characters.
     QString searchQuery() const { return m_search->query(); }
     QVariantList searchResults() const { return m_searchList; }
@@ -260,6 +273,8 @@ signals:
     void ebookOnlyChanged();
     void userNavigated();                   // the user turned the page or jumped (not the audio, not speech)
     void ebookRequested(const QString &id);
+    void positionConverted(const QString &token, const QVariantMap &result);
+    void locationAdopted(const QString &chapter);
     void progressChanged(const QString &id, const QString &cfi, double fraction, bool finished);
     void searchChanged();
     void selectionChanged();
@@ -309,6 +324,9 @@ private:
     void jumpTo(int spine, int offset, bool remember);
     void rememberPlace();
     int resolveOffset(int spine, const QString &cfi, int hint);
+    QString currentLocation() const;             // the CFI of the first character of the page on show
+    bool showCfi(const QString &cfi);
+    int cfiOffset(const QString &cfi, int *spine);
     void rebuildAnnotationCache();
     QString snippetAt(int spine, int off);
 
@@ -325,6 +343,12 @@ private:
     bool m_ebookOnly = false;
     QString m_ebookId, m_startCfi, m_lastSavedCfi;
     QTimer m_save;
+    PositionConverter *m_conv = nullptr;
+    bool m_holdSave = false;                // an adopted location is on show: nothing is saved until the user moves
+    bool m_adopted = false;                 // the reader shows a location adopted from the audio
+    int m_navCount = 0;                     // user navigations since the ebook was requested
+    QString m_pendingAdoptCfi, m_pendingAdoptChapter;   // the conversion answered before the EPUB arrived
+    QString m_ownCfi;                       // the reader's own saved place (what the host passed for this open)
     QTimer m_relayout;
     bool m_probing = false;
     bool m_available = false, m_busy = false, m_open = false, m_wantOpen = false;

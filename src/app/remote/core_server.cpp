@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core_server.h"
+#include "cross_format_service.h"
 #include "api/request_gate.h"
 #include <QAbstractItemModel>
 #include <QCryptographicHash>
@@ -109,7 +110,7 @@ void CoreServer::setupMirrors()
         {"positionSec"},
         {"loadBook", "togglePlay", "play", "pause", "seek", "skip", "setRate", "toggleMute", "nextChapter", "prevChapter",
          "seekToChapter", "startSleep", "startSleepEndOfChapter", "cancelSleep", "addBookmark", "removeBookmark",
-         "renameBookmark", "stop"},
+         "renameBookmark", "stop", "loadBookParked", "adoptPosition", "undoAdoption"},
         {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate"}};
     PropMirror session{"session", m_core->session(),
         {"serverUrl", "username", "loggedIn", "error", "busy", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
@@ -124,7 +125,9 @@ void CoreServer::setupMirrors()
     // The book list is the `books` stream; the model's own extras are commands: itemDetail answers with a `detail` message
     // (now when cached, else when the core's fetch finishes), refresh reloads the catalog.
     PropMirror library{"library", m_core->library(), {}, {}, {"itemDetail", "refresh"}, {}};
-    m_objs = {player, session, downloads, catalog, library};
+    // Continue between listening and reading: the setting, the "which format moved last" question, and the Undo bookkeeping.
+    PropMirror cross{"cross", m_core->cross(), {"enabled"}, {}, {"resolve", "decline"}, {"enabled"}};
+    m_objs = {player, session, downloads, catalog, library, cross};
     for (const PropMirror &o : std::as_const(m_objs)) watch(o.obj, o.props);
 
     m_models = {{"chapters", pl->chapters(), false, true, {}},
@@ -161,6 +164,9 @@ void CoreServer::setupMirrors()
     connect(lib, &LibraryModel::itemDetailFailed, this, [this, detailMsg](const QString &id) { broadcast(detailMsg(id, false)); });
 
     connect(pl, &PlayerController::seeked, this, [this](double s) { broadcast({{"t", "event"}, {"o", "player"}, {"n", "seeked"}, {"a", QJsonArray{s}}}); });
+    connect(m_core->cross(), &CrossFormatService::resolved, this, [this](const QString &tag, const QVariantMap &r) {
+        broadcast({{"t", "event"}, {"o", "cross"}, {"n", "resolved"}, {"a", QJsonArray{tag, QJsonObject::fromVariantMap(r)}}});
+    });
     connect(pl, &PlayerController::bookFinished, this, [this] { broadcast({{"t", "event"}, {"o", "player"}, {"n", "bookFinished"}, {"a", QJsonArray{}}}); });
     connect(m_core->client(), &AbsClient::tokenRefreshed, this, [this] { noteTokenChanged(); });
     connect(m_core->session(), &Session::changed, this, [this] { noteTokenChanged(); });

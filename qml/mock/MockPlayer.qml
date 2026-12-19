@@ -53,6 +53,20 @@ QtObject {
         hasBook = true
         updateChapter()
     }
+    // continue between listening and reading: parked loads and silent adoption (the real player never reports an adoption nobody listened from)
+    property int adoptions: 0
+    property var adoptedFrom: []
+    property bool adopted: false
+    property double _restore: 0
+    function loadBookParked(id) { loadBook(id); playing = false }
+    function adoptPosition(sec) {
+        if (!hasBook || playing) return false
+        if (!adopted) { adopted = true; _restore = positionSec }
+        adoptedFrom = adoptedFrom.concat([sec]); ++adoptions
+        seek(sec)
+        return true
+    }
+    function undoAdoption(prev) { adopted = false; seek(prev) }
     function buildChapters(total, seed) {
         chapters.clear()
         var n = Math.max(6, Math.round(total / 2700)), h = Fmt.hash(seed), w = [], sum = 0, i

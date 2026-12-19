@@ -46,6 +46,28 @@ QtObject {
     property int closes: 0
     property var viewport: [0, 0, 1]
     signal seekRequested(double sec)
+    // continue between listening and reading (the real reader converts through the word map; here the answer is scripted)
+    signal positionConverted(string token, var result)
+    signal locationAdopted(string chapter)
+    property var conversions: []            // {token, absId, toAudio, cfi, sec} of every convertPosition call
+    property var convertAnswer: ({ ok: true, sec: 1234, cfi: "epubcfi(/6/6!/4/2/1:0)", chapter: "Chapter 7" })
+    property bool convertManually: false    // true: the test calls answerConversion() itself
+    property var adoptedAt: []              // cfi of every accepted adoptLocation
+    property int ownRestores: 0
+    property int userNavs: 0
+    function convertPosition(token, absId, toAudio, cfi, sec) {
+        conversions = conversions.concat([{ token: token, absId: absId, toAudio: toAudio, cfi: cfi, sec: sec }])
+        if (!convertManually) answerConversion(token)
+    }
+    function answerConversion(token) { var t = token; Qt.callLater(function () { positionConverted(t, convertAnswer) }) }
+    function adoptLocation(id, cfi, chapter) {
+        if (!ebookOnly || id !== _ebookId || userNavs > 0) return false
+        adoptedAt = adoptedAt.concat([cfi])
+        chapterSpine = 2; page = 0
+        locationAdopted(chapter)
+        return true
+    }
+    function restoreOwnLocation() { ++ownRestores; chapterSpine = 1; page = 0 }
     signal externalLinkRequested(string url)
     signal footnoteRequested(string text)
     signal highlightActivated(string id)
@@ -184,7 +206,7 @@ QtObject {
         else if (chapterSpine > 1) { chapterSpine = 1; page = pageCount - 1 }
         userMoved()
     }
-    function userMoved() { if (ebookOnly) { ++revision; return } following = chapterSpine === audioChapter && page === audioPage; ++revision }
+    function userMoved() { ++userNavs; if (ebookOnly) { ++revision; return } following = chapterSpine === audioChapter && page === audioPage; ++revision }
     function goToToc(i) { chapterSpine = toc[i].spine; page = 0; userMoved() }
     // the audio reaches a page; follow mode goes there
     function audioAt(chapter, p) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "app_context.h"
+#include "cross_format_service.h"
 #include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
@@ -32,6 +33,7 @@ void AppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("player"), player());
     ctx->setContextProperty(QStringLiteral("downloads"), downloads());
     ctx->setContextProperty(QStringLiteral("reader"), m_reader);
+    ctx->setContextProperty(QStringLiteral("cross"), m_core->cross());
 }
 
 void AppContext::setupReader(const AppOptions &o)
@@ -75,6 +77,7 @@ void AppContext::setupReader(const AppOptions &o)
         // Kept on disk first: if the server cannot be reached the position still survives and is uploaded later.
         ebookPositions()->put({id, cfi, fraction, finished ? 1 : -1, QDateTime::currentMSecsSinceEpoch(), true});
         client()->saveEbookProgress(id, cfi, fraction, finished ? 1 : -1);
+        m_core->cross()->noteLocalEbook(id, cfi, finished);   // read here: counts as the most recent move of the ebook
         // ebook-only entries show reading progress as their progress; entries with audio keep it next to the audio's
         if (library()->isEbookOnly(id)) library()->updateProgress(id, fraction, finished);
         else library()->updateEbookProgress(id, fraction);

@@ -58,3 +58,12 @@ target_compile_definitions(tst_remote_access PRIVATE
     ABP_JAVA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../packaging/android/src")
 add_test(NAME core_remote_access COMMAND tst_remote_access)
 set_tests_properties(core_remote_access PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)
+
+# Continue between listening and reading: which format moved last, silent adoption on the audio side, Undo, the setting.
+add_executable(tst_core_continue tst_core_continue.cpp)
+target_link_libraries(tst_core_continue PRIVATE oriel_core Qt6::Test)
+target_include_directories(tst_core_continue PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
+target_compile_definitions(tst_core_continue PRIVATE ABP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
+add_test(NAME core_continue COMMAND tst_core_continue)
+set_tests_properties(core_continue PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)

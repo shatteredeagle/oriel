@@ -250,6 +250,15 @@ Rectangle {
                 on: root.win.prefs.pauseOnUnplug
                 onFlipped: v => root.win.prefs.pauseOnUnplug = v
             }
+            Hairline { visible: !!root.win.cross }
+            SwitchRow {
+                objectName: "continueSwitch"
+                visible: !!root.win.cross
+                label: qsTr("Continue between listening and reading")
+                note: qsTr("Listen starts where you stopped reading, and Read opens where you stopped listening, whichever you used last. Needs the ebook sync server. Nothing moves while a book is playing.")
+                on: root.win.cross ? root.win.cross.enabled : true
+                onFlipped: v => { if (root.win.cross) root.win.cross.enabled = v }
+            }
 
             // -------------------------------------------------------------- downloads
             Section { text: qsTr("Downloads") }

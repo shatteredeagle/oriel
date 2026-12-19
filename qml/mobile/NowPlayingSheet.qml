@@ -40,8 +40,10 @@ Rectangle {
     function readEbook() {
         if (!hasEbook || !reader) return
         var id = player.bookId
-        reader.openEbookItem(typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id,
-                             (typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
+        var eid = typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id
+        var fmt = (typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub"
+        if (hasWin && win.continuity && win.continuity.active) win.continuity.read(id, eid, fmt)
+        else reader.openEbookItem(eid, fmt)
         if (hasWin && typeof win.openReader === "function") win.openReader(false)
     }
     readonly property real dragThreshold: 96

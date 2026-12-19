@@ -54,6 +54,9 @@ QtObject {
     function listen(id, startSec) {
         if (!player) return
         if (ebookOnlyBook(id)) { read(id); return }
+        if (startSec === undefined || startSec < 0) {          // no explicit place: continue from the format used last (docs/sync.md)
+            if (win && win.continuity && win.continuity.active) { win.continuity.listen(id, true, prefs ? prefs.defaultRate : 0); return }
+        }
         if (!isLoaded(id)) {
             player.loadBook(id)
             if (prefs) player.setRate(prefs.defaultRate)
@@ -63,7 +66,8 @@ QtObject {
     }
     function read(id) {
         if (!reader) return
-        reader.openEbookItem(ebookItemOf(id), ebookFormatOf(id))
+        if (win && win.continuity && win.continuity.active) win.continuity.read(id, ebookItemOf(id), ebookFormatOf(id))
+        else reader.openEbookItem(ebookItemOf(id), ebookFormatOf(id))
         if (win && typeof win.openReader === "function") win.openReader()
     }
     function readAlong(id) {

@@ -20,6 +20,7 @@ QtObject {
     // not published by main.cpp yet (docs/contract-requests.md): the UI copes with null
     readonly property QtObject dls: typeof downloads !== "undefined" ? downloads : null
     readonly property QtObject rdr: typeof reader !== "undefined" ? reader : null
+    readonly property QtObject crs: typeof cross !== "undefined" ? cross : null
     readonly property QtObject plat: typeof platform !== "undefined" ? platform : null
     readonly property bool mobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
                                    || (typeof oriel_ui !== "undefined" && oriel_ui === "mobile")
@@ -32,6 +33,7 @@ QtObject {
             session: root.ses
             downloads: root.dls
             reader: root.rdr
+            cross: root.crs
         }
     }
     property Instantiator mobileShell: Instantiator {
@@ -42,6 +44,7 @@ QtObject {
             session: root.ses
             downloads: root.dls
             reader: root.rdr
+            cross: root.crs
             platform: root.plat
         }
     }

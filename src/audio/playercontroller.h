@@ -117,6 +117,14 @@ public:
     // Another device moved the book that is parked here: jump there without syncing (the server already holds it). False when
     // nothing was moved: no book, playing, or already there.
     bool followRemotePosition(double sec);
+    // Continue between listening and reading (docs/sync.md): park the paused book at a position derived from where the user
+    // stopped READING, without telling the server. Until the user plays or seeks, every report to the server (pause, close,
+    // the final sync) still carries the position the server holds, so an adoption nobody listens from changes nothing there.
+    Q_INVOKABLE bool adoptPosition(double sec);
+    // Undo of an adoption: back to the position before it, silently while it is still an adoption; if the user already played from
+    // it, a normal seek to `prevSec`.
+    Q_INVOKABLE void undoAdoption(double prevSec);
+    bool positionAdopted() const { return adopted_; }
     void postNotice(const QString &text);   // shown for a few seconds, then cleared
     bool loading() const { return !pendingBookId_.isEmpty(); }
 
@@ -151,6 +159,7 @@ public:
 
 public slots:
     Q_INVOKABLE void loadBook(const QString &bookId);
+    Q_INVOKABLE void loadBookParked(const QString &bookId);   // like loadBook but never starts playing (not even with autoPlayOnLoad)
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
@@ -214,6 +223,7 @@ private:
     void setPlaying(bool on);
     void setError(const QString &e);
     void jumpTo(double sec, bool emitSeeked);
+    void startLoading(const QString &bookId, bool parked);
     int trackIndexFor(double sec) const;
     int chapterIndexFor(double sec) const;
     void updateChapter();
@@ -251,6 +261,9 @@ private:
     double volume_ = 1.0;
     bool muted_ = false;
     bool wantPlay_ = false;
+    bool parkOnLoad_ = false;       // the session being started is a parked load: do not play when it arrives
+    bool adopted_ = false;          // positionSec_ came from adoptPosition(): not yet listened from, not yet known to the server
+    double adoptRestore_ = 0;       // the position the server holds, reported while adopted_
     bool buffering_ = false;
     QString error_;
     QString notice_;

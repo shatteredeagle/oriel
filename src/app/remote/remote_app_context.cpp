@@ -73,6 +73,7 @@ void RemoteAppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("player"), m_core->player());
     ctx->setContextProperty(QStringLiteral("downloads"), m_core->downloads());
     ctx->setContextProperty(QStringLiteral("reader"), m_reader);
+    ctx->setContextProperty(QStringLiteral("cross"), m_core->cross());
 }
 
 } // namespace abp::remote

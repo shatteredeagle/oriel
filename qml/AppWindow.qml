@@ -19,6 +19,9 @@ ApplicationWindow {
     property QtObject session
     property QtObject downloads            // contract request; null in builds that lack it
     property QtObject reader               // ebook reader (abp::ReaderController); null when absent
+    property QtObject cross                // continue between listening and reading (CrossFormatService); null when absent
+    readonly property alias continuity: continuityObj
+    readonly property alias undoNotice: undoBar         // the one-line notice with Undo (tests)
     readonly property alias prefs: prefsObj
     readonly property alias sidebar: sidebarBox      // for tests
 
@@ -58,6 +61,42 @@ ApplicationWindow {
          : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Library")
 
     Prefs { id: prefsObj }
+
+    // Listening and reading as one position: Listen / Read start from wherever the other format was used last (docs/sync.md)
+    Continuity {
+        id: continuityObj
+        player: win.player; reader: win.reader; library: win.library; cross: win.cross
+        notify: function (text, action, cb) { undoBar.show(text, action, cb) }
+    }
+    Pane {
+        id: undoBar
+        objectName: "undoBar"
+        property string text: ""
+        property string action: ""
+        property var callback: null
+        function show(t, a, cb) { text = t; action = a; callback = cb; visible = true; hideTimer.restart() }
+        function dismiss() { hideTimer.stop(); visible = false }
+        parent: Overlay.overlay
+        visible: false
+        anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+        y: parent ? parent.height - height - 72 : 0
+        padding: 10
+        z: 101
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
+        Timer { id: hideTimer; interval: 9000; onTriggered: undoBar.visible = false }
+        RowLayout {
+            spacing: 12
+            Label { text: undoBar.text; wrapMode: Text.Wrap; Layout.maximumWidth: win.width - 160 }
+            Button {
+                objectName: "undoButton"
+                visible: undoBar.action.length > 0
+                text: undoBar.action
+                flat: true
+                onClicked: { var cb = undoBar.callback; undoBar.dismiss(); if (cb) cb() }
+            }
+        }
+    }
 
     // --- stats for sidebar badges (computed from model roles only) ---
     DelegateModel {
@@ -104,7 +143,7 @@ ApplicationWindow {
     function readBook(id, format) {
         if (!reader) return
         var eid = library && typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id
-        reader.openEbookItem(eid, format || (library && typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
+        continuity.read(id, eid, format || (library && typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub")
         if (page !== "reader") { if (page !== "nowplaying") lastPage = page; page = "reader" }
     }
     // Listen and follow along: plays the audio and shows the reader, which follows the narration.
@@ -118,10 +157,8 @@ ApplicationWindow {
             readBook(id, library.ebookFormat(id))
             return
         }
-        if (player.hasBook && player.bookId !== undefined && player.bookId === id) { player.play(); return }
-        player.loadBook(id)
-        player.setRate(prefs.defaultRate)
-        player.play()
+        // (a book that is loaded and paused goes through here too: reading may have moved on since it was parked)
+        continuity.listen(id, true, prefs.defaultRate)
     }
     function setSort(key, descending) {
         sortKey = key; sortDescending = descending
@@ -427,7 +464,7 @@ ApplicationWindow {
                     onReadBook: id => win.readBook(id, "epub")
                     onBrowse: win.navigate("library")
                 }
-                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader }
+                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader; cross: win.cross }
                 NowPlayingView {
                     player: win.player; downloads: win.downloads; reader: win.reader; library: win.library
                     onReadRequested: win.page = "reader"

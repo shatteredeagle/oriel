@@ -3,6 +3,7 @@
 #include "api/audio_sync.h"
 #include "api/request_gate.h"
 #include "api/stream_proxy.h"
+#include "cross_format_service.h"
 #include "audio/platform/mediasession.h"
 #ifdef Q_OS_ANDROID
 #include "audio/platform/android/media3output.h"
@@ -83,6 +84,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
     if (o.minFreeBytes > 0) m_dlManager->setMinFreeBytes(o.minFreeBytes);
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
+    m_cross = new CrossFormatService(QDir(dlRoot).filePath(QStringLiteral("cross-format.json")), m_library, m_client, m_settings, this);
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_downloads->setNetworkMonitor(o.networkMonitor ? o.networkMonitor : createNetworkMonitor(this));
     m_backend = new OfflineBackend(m_client, m_dlManager, m_settings, this);
@@ -270,6 +272,8 @@ void OrielCore::noteListening(bool finished)
     if (id.isEmpty()) return;
     const double dur = m_player->durationSec();
     const double p = dur > 0 ? std::clamp(m_player->positionSec() / dur, 0.0, 1.0) : 0.0;
+    // Continue between listening and reading: this book was really listened to (an adoption nobody played from never gets here).
+    if (m_writer && m_cross && m_player->hasBook()) m_cross->noteLocalAudio(id, m_player->positionSec(), finished || p >= 0.999);
     m_library->updateProgress(id, finished ? 1.0 : p, finished || p >= 0.999, QDateTime::currentMSecsSinceEpoch() + m_client->skewMs());
 }
 
@@ -442,6 +446,7 @@ void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, c
 {
     if (!m_writer || id.isEmpty()) return;
     if (!batch) m_client->noteRemoteProgress(id, bp);   // a pull replaced the cache as a whole already
+    if (m_cross) m_cross->observeRow(id, bp);           // which format moved last (continue between listening and reading)
     const BookSummary *known = nullptr;
     for (const BookSummary &b : m_library->allBooks()) if (b.bookId == id) { known = &b; break; }
     const bool ebookOnly = known && !known->hasAudio;

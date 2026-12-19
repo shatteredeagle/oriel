@@ -16,6 +16,11 @@ namespace abp {
 
 // An audio stretch with no map point for longer than this (seconds) is a gap: the reader holds its place there.
 constexpr double kGapSeconds = 20.0;
+// Conversions between audio time and text (continue between listening and reading) accept the nearest mapped point when it is at most
+// this far from the wanted place: 20 s of narration, or 2000 characters of text (about a page and a half, a couple of minutes of speech).
+// Further away the position is "in a gap" of the map and nothing is converted.
+constexpr double kNearSeconds = kGapSeconds;
+constexpr int kNearChars = 2000;
 
 struct TextPosition {
     enum Kind { Exact, BeforeStart, AfterEnd, Unavailable };
@@ -37,6 +42,10 @@ public:
     int offsetAt(double sec) const;
     // Time of the last point whose offset is <= offset (the first point's time when offset precedes them all).
     double secondsAt(int offset) const;
+    // Like offsetAt/secondsAt, but only for a point within `tol` of the wanted place: the last point at or before it, else the first
+    // one after it, else nothing (-1). `dist` receives how far the point used is from the wanted place.
+    int offsetNear(double sec, double tolSec, double *dist = nullptr) const;
+    double secondsNear(int offset, int tolChars, int *dist = nullptr) const;
     double firstSeconds() const { return m_secs.isEmpty() ? 0 : m_secs.first(); }
     double lastSeconds() const { return m_secs.isEmpty() ? 0 : m_secs.last(); }
     int firstOffset() const { return m_offs.isEmpty() ? 0 : m_offs.first(); }
@@ -69,6 +78,9 @@ public:
     double secondsFor(int spineIndex, int offset);
     // First audio second of a spine chapter (its first point), -1 when not covered.
     double chapterStartSeconds(int spineIndex);
+    // Tolerant conversions (see kNearSeconds / kNearChars). Unavailable / -1 when the place is not covered or lies in a gap.
+    TextPosition locateNear(double sec, double tolSec = kNearSeconds);
+    double secondsForNear(int spineIndex, int offset, int tolChars = kNearChars);
     int droppedPoints() const { return m_dropped; }
 
 private:

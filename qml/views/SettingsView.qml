@@ -14,6 +14,7 @@ Rectangle {
     property QtObject prefs
     property QtObject downloads
     property QtObject reader               // ebook reader controller; null hides its settings
+    property QtObject cross                // continue between listening and reading; null hides its setting
     color: Theme.base
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Settings")
@@ -166,6 +167,18 @@ Rectangle {
             FormRow {
                 label: qsTr("Progress")
                 Note { Layout.topMargin: 6; text: qsTr("Synced to your server every 15 seconds while playing, and on pause and seek.") }
+            }
+            FormRow {
+                visible: root.cross !== null
+                label: qsTr("Continue")
+                CheckBox {
+                    objectName: "continueSwitch"
+                    text: qsTr("Continue between listening and reading")
+                    checked: root.cross ? root.cross.enabled : true
+                    onToggled: root.cross.enabled = checked
+                    Accessible.name: qsTr("Continue between listening and reading")
+                }
+                Note { text: qsTr("Listen starts where you stopped reading, and Read opens where you stopped listening, whichever you used last. Needs the ebook sync server below. Nothing moves while a book is playing.") }
             }
 
             // ------------------------------------------------------ remote access

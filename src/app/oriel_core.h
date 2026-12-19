@@ -39,6 +39,7 @@ namespace abp {
 class MediaSessionBridge;
 class IPlatformMediaSession;
 class AudioPositionSync;
+class CrossFormatService;
 class ReachabilityWatcher;
 
 struct CoreOptions {
@@ -85,6 +86,7 @@ public:
     OfflineBackend *backend() const { return m_backend; }
     PlayerController *player() const { return m_player; }
     EbookPendingStore *ebookPositions() const { return m_pending; }
+    CrossFormatService *cross() const { return m_cross; }
     QSettings *settings() const { return m_settings; }
     QString dataDir() const { return m_dataDir; }
     QString catalogPath() const;
@@ -155,6 +157,7 @@ private:
     IPlaybackBackend *m_playBackend;          // m_backend for the writer, a guard around it otherwise
     PlayerController *m_player;
     EbookPendingStore *m_pending = nullptr;
+    CrossFormatService *m_cross = nullptr;
     QTimer m_pendingTimer;
     QTimer m_snapshotTimer;
     QString m_dataDir;

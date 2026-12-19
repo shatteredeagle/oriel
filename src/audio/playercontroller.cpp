@@ -182,12 +182,16 @@ double PlayerController::chapterEndSec() const
 
 // ---- loading -------------------------------------------------------------
 
-void PlayerController::loadBook(const QString &bookId)
+void PlayerController::loadBookParked(const QString &bookId) { startLoading(bookId, true); }
+void PlayerController::loadBook(const QString &bookId) { startLoading(bookId, false); }
+
+void PlayerController::startLoading(const QString &bookId, bool parked)
 {
     if (!backend_) return;
     if (hasSession_) shutdown();   // closes the previous session with its final position
     setError({});
     pendingBookId_ = bookId;
+    parkOnLoad_ = parked;
     emit loadingChanged();
     backend_->startSession(bookId);
 }
@@ -233,7 +237,8 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     preloadedTrack_ = -1;
     trackIdx_ = trackIndexFor(positionSec_);
     chapterIdx_ = chapterIndexFor(positionSec_);
-    wantPlay_ = opts_.autoPlayOnLoad;
+    wantPlay_ = opts_.autoPlayOnLoad && !parkOnLoad_;
+    parkOnLoad_ = false;
     buffering_ = false;
     setFade(1.0);
     applyOutputGain();
@@ -279,6 +284,7 @@ void PlayerController::play()
 {
     if (!hasSession_ || wantPlay_) return;
     accrue();
+    adopted_ = false;   // listening from here makes it the real position
     setError({});
     lastSyncMs_ = opts_.clock();
     // Restarting a finished book starts from the top.
@@ -301,6 +307,7 @@ void PlayerController::togglePlay() { wantPlay_ ? pause() : play(); }
 void PlayerController::seek(double sec)
 {
     if (!hasSession_) return;
+    adopted_ = false;
     jumpTo(sec, true);
     sync(false);
 }
@@ -391,6 +398,7 @@ void PlayerController::shutdown()
 void PlayerController::resetState()
 {
     hasSession_ = false;
+    adopted_ = false;
     session_ = {};
     chapters_.clear();
     chapterModel_->setChapters({});
@@ -432,8 +440,28 @@ void PlayerController::setError(const QString &e)
 bool PlayerController::followRemotePosition(double sec)
 {
     if (!hasSession_ || wantPlay_ || std::isnan(sec) || std::fabs(positionSec_ - sec) < 1.0) return false;
+    adopted_ = false;    // the server's position is the truth again
     jumpTo(sec, true);   // no sync(): the server holds this position already
     return true;
+}
+
+bool PlayerController::adoptPosition(double sec)
+{
+    if (!hasSession_ || wantPlay_ || std::isnan(sec) || std::fabs(positionSec_ - sec) < 1.0) return false;
+    if (!adopted_) { adopted_ = true; adoptRestore_ = positionSec_; }
+    jumpTo(sec, true);   // no sync(): the server must not learn a position nobody has listened from
+    return true;
+}
+
+void PlayerController::undoAdoption(double prevSec)
+{
+    if (!hasSession_ || std::isnan(prevSec)) return;
+    if (adopted_ && !wantPlay_) {
+        adopted_ = false;
+        if (std::fabs(positionSec_ - adoptRestore_) >= 0.5) jumpTo(adoptRestore_, true);   // the server holds it: no sync
+        return;
+    }
+    seek(prevSec);       // already listened from: a real move, uploaded like any seek
 }
 
 void PlayerController::postNotice(const QString &text)
@@ -576,8 +604,9 @@ void PlayerController::sync(bool close)
     const double listened = listenedSec_;
     listenedSec_ = 0;
     lastSyncMs_ = opts_.clock();
-    if (close) backend_->closeSession(session_.sessionId, positionSec_, listened);
-    else backend_->syncSession(session_.sessionId, positionSec_, listened);
+    const double reported = adopted_ ? adoptRestore_ : positionSec_;   // an adoption nobody listened from is not reported
+    if (close) backend_->closeSession(session_.sessionId, reported, listened);
+    else backend_->syncSession(session_.sessionId, reported, listened);
 }
 
 void PlayerController::tick()

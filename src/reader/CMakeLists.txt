@@ -13,6 +13,7 @@ add_library(abp_reader STATIC
     chapter_document.h chapter_document.cpp
     word_map.h word_map.cpp
     alignment.h alignment.cpp
+    position_converter.h position_converter.cpp
     bookbridge_client.h bookbridge_client.cpp
     paginator.h paginator.cpp
     chapter_fallback.h chapter_fallback.cpp

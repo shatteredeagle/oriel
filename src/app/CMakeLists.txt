@@ -7,6 +7,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network Qml)
 
 add_library(oriel_core STATIC
     oriel_core.h oriel_core.cpp
+    cross_format_service.h cross_format_service.cpp
     app_session.h app_session.cpp
     downloads_controller.h downloads_controller.cpp
     offline_backend.h offline_backend.cpp
