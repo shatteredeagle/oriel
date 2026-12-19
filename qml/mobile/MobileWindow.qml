@@ -114,6 +114,13 @@ ApplicationWindow {
     function openSheet(component, props) {
         var s = component.createObject(sheets, props || {})
         if (!s) { console.warn("openSheet: cannot create", component.errorString()); return null }
+        // a plain content Item (not a BottomSheet): host it in a wrapper sheet
+        if (s.closed === undefined) {
+            var w = sheetWrapC.createObject(sheets, {})
+            if (!w) { console.warn("openSheet: cannot wrap", sheetWrapC.errorString()); s.destroy(); return null }
+            w.inner = s
+            s = w
+        }
         sheets.entries.push(s)
         s.closed.connect(function () {
             var i = sheets.entries.indexOf(s)
@@ -123,6 +130,10 @@ ApplicationWindow {
         })
         s.open()
         return s
+    }
+    function closeSheet() {
+        var n = sheets.entries.length
+        if (n > 0) sheets.entries[n - 1].close()
     }
     function showSnackbar(text, actionText, actionCallback) { snack.show(text, actionText, actionCallback) }
     // Starts or resumes a book at once, like the desktop openBook(); nothing is opened.
@@ -283,5 +294,6 @@ ApplicationWindow {
     Component { id: downloadsPageC; DownloadsPage {} }
     Component { id: settingsPageC; SettingsPage {} }
     Component { id: bookPageC; BookPage {} }
-    Component { id: nowPlayingC; NowPlayingSheet {} }
+    Component { id: nowPlayingC; NowPlayingHost {} }
+    Component { id: sheetWrapC; SheetWrap {} }
 }
