@@ -114,6 +114,7 @@ public:
     void setSettings(QSettings *settings);
 
     bool sleepActive() const { return sleepMode_ != SleepOff; }
+    bool sleepEndOfChapter() const { return sleepMode_ == SleepChapter; }
 
 public slots:
     Q_INVOKABLE void loadBook(const QString &bookId);

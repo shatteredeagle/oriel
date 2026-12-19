@@ -2,4 +2,17 @@
 <resources>
     <string name="oriel_app_name">Oriel</string>
     <string name="oriel_playback_channel">Playback</string>
+    <!-- Android Auto and media notification buttons. Short: the car truncates labels. -->
+    <string name="oriel_act_back30">Back 30 s</string>
+    <string name="oriel_act_forward30">Forward 30 s</string>
+    <string name="oriel_act_speed">Speed %1$s</string>
+    <string name="oriel_act_sleep">Sleep timer</string>
+    <string name="oriel_act_sleep_min">Sleep in %1$d min</string>
+    <string name="oriel_act_sleep_chapter">Sleep after chapter</string>
+    <string name="oriel_act_bookmark">Bookmark</string>
+    <string name="oriel_act_bookmarked">Bookmarked</string>
+    <!-- Messages shown on the car screen (design 16.5, quality item VI-1). -->
+    <string name="oriel_err_signin">Sign in to Oriel on your phone. Only look at your phone when it is safe to do so.</string>
+    <string name="oriel_err_network">Can\'t reach your Audiobookshelf server. Downloaded books play without a connection.</string>
+    <string name="oriel_err_generic">Playback problem: %1$s</string>
 </resources>

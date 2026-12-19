@@ -3,5 +3,5 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$(mktemp -d)}
-javac -d "$out" "$here"/../src/org/oriel/ChapterTimeline.java "$here"/../src/org/oriel/UrlAuth.java "$here"/OrielLogicTest.java
+javac -d "$out" "$here"/../src/org/oriel/ChapterTimeline.java "$here"/../src/org/oriel/UrlAuth.java "$here"/../src/org/oriel/ActionLogic.java "$here"/OrielLogicTest.java
 java -cp "$out" OrielLogicTest

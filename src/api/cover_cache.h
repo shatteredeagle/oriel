@@ -26,6 +26,9 @@ public:
     Q_INVOKABLE QUrl url(const QString &bookId, int width = 0);
     Q_INVOKABLE void request(const QString &bookId, int width = 0);   // download if missing -> coverReady
     Q_INVOKABLE void clear();
+    // Copies a cover that already exists on disk (a downloaded book's own cover) into the cache slot for (bookId, width)
+    // so file readers that only know the cache layout (Android's CoverProvider) find it offline. True when the slot is filled.
+    bool adopt(const QString &bookId, int width, const QString &localFile);
 
 signals:
     void coverReady(const QString &bookId, int width, const QUrl &fileUrl);

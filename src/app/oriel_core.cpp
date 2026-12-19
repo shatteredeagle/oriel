@@ -189,8 +189,35 @@ bool OrielCore::writeBrowseSnapshot()
     if (!writeSnapshotFile(snapshotPath(), snapshotToJson(s))) return false;
     m_lastSnapshotKey = snapshotStructureKey(s);
     m_lastSnapshotWrite = QDateTime::currentMSecsSinceEpoch();
+    prefetchSnapshotCovers(s);
     emit snapshotWritten();
     return true;
+}
+
+void OrielCore::prefetchSnapshotCovers(const Snapshot &s)
+{
+    constexpr int kWidth = 512, kMaxRequests = 60;   // 512 px is what CoverProvider serves and the car shows
+    int requests = 0;
+    QSet<QString> seen;
+    QStringList order = {QStringLiteral("tab:continue"), QStringLiteral("tab:recent"), QStringLiteral("tab:downloads")};
+    for (auto it = s.nodes.constBegin(); it != s.nodes.constEnd(); ++it)
+        if (!order.contains(it.key())) order << it.key();
+    for (const QString &key : std::as_const(order)) {
+        const auto node = s.nodes.constFind(key);
+        if (node == s.nodes.constEnd()) continue;
+        for (const SnapshotItem &item : node->items) {
+            if (item.browsable || !item.id.startsWith(QLatin1String("book:"))) continue;
+            const QString id = item.id.mid(5);
+            if (seen.contains(id)) continue;
+            seen.insert(id);
+            if (m_covers->cachedUrl(id, kWidth).isValid()) continue;
+            const QUrl own = m_dlManager->localCoverUrl(id);   // a downloaded book keeps its own cover: offline needs no network
+            if (own.isLocalFile() && m_covers->adopt(id, kWidth, own.toLocalFile())) continue;
+            if (requests >= kMaxRequests) return;
+            ++requests;
+            m_covers->request(id, kWidth);
+        }
+    }
 }
 
 void OrielCore::scheduleSnapshot()

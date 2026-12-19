@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT
+     Declares Oriel as a media app for Android Auto (design 16.2). Referenced by the com.google.android.gms.car.application
+     meta-data in AndroidManifest.xml. -->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

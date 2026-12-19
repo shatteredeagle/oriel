@@ -36,6 +36,14 @@ bool AndroidMediaSession::start()
         case Command::CmdPrevious: emit previousRequested(); break;
         case Command::CmdSeekTo: emit seekRequested(arg); break;
         case Command::CmdSeekBy: emit seekByRequested(arg); break;
+        case Command::CmdSetRate: if (player_) player_->setRate(arg); break;
+        case Command::CmdSleep:   // > 0 minutes, < 0 end of chapter, 0 cancel
+            if (!player_) break;
+            if (arg > 0) player_->startSleep(int(arg));
+            else if (arg < 0) player_->startSleepEndOfChapter();
+            else player_->cancelSleep();
+            break;
+        case Command::CmdBookmark: if (player_) player_->addBookmark(); break;
         default: break;
         }
     }, Qt::QueuedConnection);
@@ -52,7 +60,45 @@ void AndroidMediaSession::attachPlayer(PlayerController *player)
     player_ = player;
     connect(player, &PlayerController::chaptersChanged, this, &AndroidMediaSession::pushChapters);
     connect(player, &PlayerController::hasBookChanged, this, &AndroidMediaSession::pushChapters);
+    // Car extras: the book id (cover and browse-item match), the sleep timer label, errors and the end of the book.
+    connect(player, &PlayerController::bookIdChanged, this, &AndroidMediaSession::pushBookId);
+    connect(player, &PlayerController::sleepChanged, this, &AndroidMediaSession::pushSleep);
+    connect(player, &PlayerController::errorChanged, this, &AndroidMediaSession::pushError);
+    connect(player, &PlayerController::bookFinished, this, [] {
+        QJniObject::callStaticMethod<void>(kSession, "setEnded", "(Z)V", jboolean(true));
+    });
+    connect(player, &PlayerController::playingChanged, this, [this] {
+        if (player_ && player_->playing()) QJniObject::callStaticMethod<void>(kSession, "setEnded", "(Z)V", jboolean(false));
+    });
     pushChapters();
+    pushBookId();
+    pushSleep();
+    pushError();
+}
+
+void AndroidMediaSession::pushBookId()
+{
+    if (!player_) return;
+    QJniObject::callStaticMethod<void>(kSession, "setBookId", "(Ljava/lang/String;)V", jstr(player_->bookId()).object<jstring>());
+    QJniObject::callStaticMethod<void>(kSession, "setEnded", "(Z)V", jboolean(false));
+}
+
+void AndroidMediaSession::pushSleep()
+{
+    if (!player_) return;
+    const int mode = !player_->sleepActive() ? 0 : player_->sleepEndOfChapter() ? 2 : 1;
+    const int remaining = mode == 1 ? player_->sleepRemainingSec() : 0;
+    // The countdown ticks every second; the car label only needs the minute.
+    const int key = mode * 100000 + (remaining + 59) / 60;
+    if (key == lastSleepKey_) return;
+    lastSleepKey_ = key;
+    QJniObject::callStaticMethod<void>(kSession, "setSleep", "(II)V", jint(mode), jint(remaining));
+}
+
+void AndroidMediaSession::pushError()
+{
+    if (!player_) return;
+    QJniObject::callStaticMethod<void>(kSession, "setError", "(Ljava/lang/String;)V", jstr(player_->error()).object<jstring>());
 }
 
 void AndroidMediaSession::pushChapters()

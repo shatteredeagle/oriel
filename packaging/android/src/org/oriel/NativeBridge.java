@@ -14,7 +14,8 @@ public final class NativeBridge {
 
     // Command codes, keep in sync with jni_bridge.h.
     public static final int CMD_PLAY = 0, CMD_PAUSE = 1, CMD_TOGGLE = 2, CMD_STOP = 3, CMD_NEXT = 4,
-        CMD_PREVIOUS = 5, CMD_SEEK_TO = 6, CMD_SEEK_BY = 7;
+        CMD_PREVIOUS = 5, CMD_SEEK_TO = 6, CMD_SEEK_BY = 7,
+        CMD_SET_RATE = 8, CMD_SLEEP = 9 /* arg: minutes, -1 end of chapter, 0 off */, CMD_BOOKMARK = 10;
     // System pause reasons, keep in sync with jni_bridge.h.
     public static final int PAUSE_FOCUS_LOSS = 1, PAUSE_BECOMING_NOISY = 2, PAUSE_OTHER = 3;
 

@@ -435,6 +435,26 @@ private slots:
         cache.clear();
         QCOMPARE(cache.totalBytes(), 0);
     }
+    void coverCacheAdoptsALocalCover()
+    {
+        // A downloaded book's own cover is copied into the cache slot so file readers (Android's CoverProvider) find it offline.
+        QTemporaryDir dir, src;
+        QFile orig(src.filePath("cover.jpg"));
+        QVERIFY(orig.open(QIODevice::WriteOnly));
+        orig.write("jpegbytes");
+        orig.close();
+        CoverCache cache(c, dir.path());
+        QVERIFY(!cache.cachedUrl("bookA", 512).isValid());
+        QVERIFY(cache.adopt("bookA", 512, orig.fileName()));
+        const QUrl u = cache.cachedUrl("bookA", 512);
+        QVERIFY(u.isLocalFile());
+        QFile got(u.toLocalFile());
+        QVERIFY(got.open(QIODevice::ReadOnly));
+        QCOMPARE(got.readAll(), QByteArray("jpegbytes"));
+        QVERIFY(cache.adopt("bookA", 512, orig.fileName()));                 // already there: still true
+        QVERIFY(!cache.adopt("../bad", 512, orig.fileName()));              // unsafe id
+        QVERIFY(!cache.adopt("bookB", 512, src.filePath("missing.jpg")));   // missing source
+    }
     void coverCacheRejectsUnsafeIds()
     {
         QTemporaryDir dir;

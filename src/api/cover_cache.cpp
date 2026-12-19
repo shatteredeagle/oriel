@@ -75,6 +75,23 @@ QUrl CoverCache::cachedUrl(const QString &bookId, int width)
     return QUrl::fromLocalFile(p);
 }
 
+bool CoverCache::adopt(const QString &bookId, int width, const QString &localFile)
+{
+    const QString p = pathFor(bookId, width);
+    if (p.isEmpty() || localFile.isEmpty() || !QFileInfo::exists(localFile))
+        return false;
+    if (QFileInfo::exists(p))
+        return true;
+    QDir().mkpath(QFileInfo(p).absolutePath());
+    if (!QFile::copy(localFile, p + QStringLiteral(".part")))
+        return false;
+    QFile::remove(p);
+    if (!QFile::rename(p + QStringLiteral(".part"), p))
+        return false;
+    trim();
+    return true;
+}
+
 void CoverCache::request(const QString &bookId, int width)
 {
     if (!m_client || pathFor(bookId, width).isEmpty())

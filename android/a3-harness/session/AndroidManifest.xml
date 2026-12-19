@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Throwaway test client for Oriel's media session (A3b): a MediaBrowser that logs what Android Auto would see.
+     Debug only, never shipped. Driven by `am start-foreground-service -n org.oriel.a3probe/.Probe with an extra named cmd`, output in logcat tag A3PROBE. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.oriel.a3probe">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries><package android:name="org.oriel.client" /></queries>
+    <application android:label="a3probe" android:debuggable="true">
+        <service android:name=".Probe" android:exported="true" android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

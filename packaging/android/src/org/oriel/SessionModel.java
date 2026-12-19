@@ -15,6 +15,12 @@ final class SessionModel {
     int status = STOPPED;
     double rate = 1.0;
     boolean canNext, canPrevious;
+    String bookId = "";                      // for the cover uri and the browse item match
+    int sleepMode;                           // 0 off, 1 minutes, 2 end of chapter
+    int sleepRemainingSec;
+    int sleepSelectedMin;                    // the last minutes option chosen from the car (0 unknown)
+    String error = "";                       // the core's last playback error, "" when none
+    boolean ended;                           // the book was played to its end
 
     private double posSec;
     private long posStampNs = System.nanoTime();
