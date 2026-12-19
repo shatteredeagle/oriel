@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "audio_sync.h"
 #include <QDateTime>
+#include <cmath>
 
 namespace abp {
 
@@ -9,6 +10,7 @@ AudioPositionSync::AudioPositionSync(AbsClient *client, const QString &file, QOb
 {
     connect(m_client, &AbsClient::progressFetched, this, &AudioPositionSync::onFetched);
     connect(m_client, &AbsClient::audioPositionUploaded, this, [this](const QString &id, double pos, double listened) {
+        qInfo("sync: queue book=%s uploaded position %.1f", qPrintable(id), pos);
         m_store->markUploaded(id, pos, listened);
         settle(id);
     });
@@ -57,6 +59,79 @@ void AudioPositionSync::upload(const AudioPosition &p, double positionSec, bool 
     m_client->uploadAudioPosition(u);
 }
 
+AudioPositionSync::RemoteResult AudioPositionSync::applyRemote(const QString &bookId, double serverSec, qint64 serverLastUpdate, const char *source,
+                                                               bool playing, double liveSec, bool persist)
+{
+    RemoteResult out;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const AudioPosition p = m_store->get(bookId);
+    double known = 0;
+    const bool haveKnown = m_store->knownServerValue(bookId, &known);
+    out.usedSec = p.positionSec;
+    auto log = [&](const char *outcome, bool quiet = false) {
+        if (quiet) { qDebug("sync: %s book=%s -> %s", source, qPrintable(bookId), outcome); return; }
+        qInfo("sync: %s book=%s local=%.1f server=%.1f base=%s -> %s", source, qPrintable(bookId), playing ? liveSec : p.positionSec, serverSec,
+              haveKnown ? qPrintable(QString::number(known, 'f', 1)) : "?", outcome);
+    };
+    if (playing) {
+        // The live position is the truth on this device. An event equal to what we last sent is our own echo.
+        if (haveKnown && std::fabs(known - serverSec) <= 1.0) { log("echo, ignored", true); return out; }
+        out.action = RemoteResult::AlternateOnly;
+        out.otherSec = serverSec;
+        out.usedSec = liveSec;
+        out.localWon = true;
+        out.conflict = true;
+        out.significant = std::fabs(liveSec - serverSec) > 60.0;
+        m_store->setAlternate(bookId, serverSec, serverLastUpdate, false, now);
+        log("playing here, kept as alternate");
+        if (out.significant) emit conflictResolved(bookId, true, liveSec, serverSec, serverLastUpdate, true);
+        return out;
+    }
+    if (!p.dirty) {   // nothing unsynced to protect: the server's position is the truth (a queued listening time stays queued)
+        const bool same = p.baseKnown && std::fabs(p.baseSec - serverSec) <= 1.0 && std::fabs(p.positionSec - serverSec) <= 1.0;
+        if (same) {
+            log("no change", true);
+            return out;
+        }
+        if (!m_store->has(bookId) && serverSec <= 1.0) { log("nothing to adopt", true); return out; }
+        m_store->adopt(bookId, serverSec, now, persist);
+        out.action = RemoteResult::Adopted;
+        out.usedSec = serverSec;
+        log("adopted (no local move)");
+        emit positionAdopted(bookId, serverSec);
+        return out;
+    }
+    const AudioResolution r = AudioPendingStore::resolve(p, true, serverSec, serverLastUpdate, m_client->skewMs());
+    out.conflict = r.conflict;
+    out.significant = r.significant;
+    out.localWon = r.localWins;
+    out.usedSec = r.usedSec;
+    out.otherSec = r.otherSec;
+    if (r.conflict) {
+        m_store->setAlternate(bookId, r.otherSec, r.otherAtMs, !r.localWins, now);
+        emit conflictResolved(bookId, r.localWins, r.usedSec, r.otherSec, r.otherAtMs, r.significant);
+    }
+    switch (r.action) {
+    case AudioResolution::Upload:
+        out.action = RemoteResult::KeptLocal;
+        log(r.conflict ? "conflict, local is later: keeping ours, uploading" : "server unchanged: keeping ours, uploading");
+        syncBook(bookId);
+        break;
+    case AudioResolution::Adopt:
+        m_store->adopt(bookId, r.usedSec, now, persist);
+        out.action = RemoteResult::Adopted;
+        log(r.conflict ? "conflict, server is later: adopted theirs" : "adopted (only the server moved)");
+        emit positionAdopted(bookId, r.usedSec);
+        break;
+    case AudioResolution::Synced:
+        m_store->adopt(bookId, r.usedSec, now, persist);
+        log("both already agree");
+        if (p.listenedDirty) syncBook(bookId);
+        break;
+    }
+    return out;
+}
+
 void AudioPositionSync::onFetched(const QString &bookId, int status, const BookProgress &bp)
 {
     if (!m_busy.contains(bookId)) return;          // somebody else's request (the UI, the ebook path)
@@ -70,6 +145,10 @@ void AudioPositionSync::onFetched(const QString &bookId, int status, const BookP
         return upload(p, found ? bp.currentSec : p.positionSec, !found);
     }
     const AudioResolution r = AudioPendingStore::resolve(p, found, bp.currentSec, bp.lastUpdate, m_client->skewMs());
+    qInfo("sync: queue book=%s local=%.1f server=%s -> %s%s", qPrintable(bookId), p.positionSec,
+          found ? qPrintable(QString::number(bp.currentSec, 'f', 1)) : "none",
+          r.action == AudioResolution::Upload ? "upload" : r.action == AudioResolution::Adopt ? "adopt server" : "already equal",
+          r.conflict ? (r.localWins ? " (conflict, local later)" : " (conflict, server later)") : "");
     if (r.conflict) {
         // Nothing is lost silently: the loser stays on disk for 7 days.
         m_store->setAlternate(bookId, r.otherSec, r.otherAtMs, !r.localWins, now);

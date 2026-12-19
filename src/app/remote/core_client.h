@@ -98,6 +98,7 @@ class RemotePlayer : public ProxyBase {
     Q_PROPERTY(int sleepRemainingSec READ sleepRemainingSec NOTIFY sleepChanged)
     Q_PROPERTY(QAbstractItemModel *chapters READ chapters CONSTANT)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString bookId READ bookId NOTIFY bookIdChanged)
     Q_PROPERTY(QAbstractItemModel *bookmarks READ bookmarks CONSTANT)
@@ -129,6 +130,7 @@ public:
     int sleepRemainingSec() const { return integer("sleepRemainingSec"); }
     QAbstractItemModel *chapters() const;
     QString error() const { return str("error"); }
+    QString notice() const { return str("notice"); }
     bool loading() const { return flag("loading"); }
     QString bookId() const { return str("bookId"); }
     QAbstractItemModel *bookmarks() const;
@@ -181,6 +183,7 @@ signals:
     void bufferingChanged();
     void sleepChanged();
     void errorChanged();
+    void noticeChanged();
     void loadingChanged();
     void bookIdChanged();
     void defaultSleepMinutesChanged();

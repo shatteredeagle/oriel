@@ -2,6 +2,7 @@
 #include "app_context.h"
 #include <QDateTime>
 #include <QFile>
+#include <QGuiApplication>
 #include <QQmlContext>
 
 namespace abp {
@@ -10,6 +11,10 @@ AppContext::AppContext(const AppOptions &o, QObject *parent) : QObject(parent)
 {
     m_core = new OrielCore(o, this);
     setupReader(o);
+    connect(m_core, &OrielCore::ebookFollowed, m_reader, [this](const QString &id, const QString &cfi, double) { m_reader->followRemoteCfi(id, cfi); });
+    // Coming back to the window: one catch-up pull for whatever the socket could not tell us (docs/sync.md).
+    if (qGuiApp)
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, m_core, [c = m_core](Qt::ApplicationState st) { c->noteForeground(st == Qt::ApplicationActive); });
 }
 
 AppContext::~AppContext() { shutdown(); }

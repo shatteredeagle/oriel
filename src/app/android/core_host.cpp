@@ -52,6 +52,8 @@ void persistentHandler(QtMsgType type, const QMessageLogContext &ctx, const QStr
     if (g_prevHandler) g_prevHandler(type, ctx, msg);   // logcat as before
     static thread_local bool inHandler = false;           // JNI itself may log
     if (inHandler || type == QtDebugMsg) return;
+    // Qt prints these for every locale-aware sort on Android; they say nothing and flooded the persistent log.
+    if (msg.contains(QLatin1String("posix collation implementation")) || msg.contains(QLatin1String("Numeric mode unsupported"))) return;
     inHandler = true;
     const int level = type == QtInfoMsg ? 1 : type == QtWarningMsg ? 2 : type == QtCriticalMsg ? 3 : 4;
     QJniObject::callStaticMethod<void>("org/oriel/OrielLog", "fromNative", "(ILjava/lang/String;)V", jint(level),
@@ -91,6 +93,8 @@ CoreOptions serviceCoreOptions(const QString &dataDir, const CoreParts &parts, Q
     o.persistCatalog = true;
     o.player.headsetMode = QStringLiteral("skip");   // headset / car next and previous skip by seconds until the settings say otherwise (design 4.7)
     o.minFreeBytes = 500LL * 1024 * 1024;   // a phone keeps 500 MB free (design 6); a book that would eat into it fails with a clear message
+    o.idleDisconnectMs = 10 * 60 * 1000;   // the realtime socket closes after 10 min with no playback and no visible UI (battery); a car, the UI or the network brings it back
+    o.uiVisible = false;                    // the service starts with no UI; CoreServer reports the UI's visibility
     o.player.autoPlayOnLoad = false;   // nothing starts by itself: a restart or a resume parks the book, play() is explicit
     return o;
 }
@@ -368,6 +372,7 @@ int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplicat
         QObject::connect(&server, &abp::remote::CoreServer::visibilityChanged, &app, [](bool v) {
             setUiClientVisible(v);
             logi(QStringLiteral("ui visible: %1").arg(v));
+            if (core()) core()->noteForeground(v);   // a visible UI: socket on, one catch-up pull
         });
         QObject::connect(&server, &abp::remote::CoreServer::clientConnected, &app, [&server] { logi(QStringLiteral("ui client connected (%1)").arg(server.clientCount())); });
         QObject::connect(&server, &abp::remote::CoreServer::clientDisconnected, &app, [&server] { logi(QStringLiteral("ui client gone (%1)").arg(server.clientCount())); });

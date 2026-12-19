@@ -429,6 +429,26 @@ void PlayerController::setError(const QString &e)
     emit errorChanged();
 }
 
+bool PlayerController::followRemotePosition(double sec)
+{
+    if (!hasSession_ || wantPlay_ || std::isnan(sec) || std::fabs(positionSec_ - sec) < 1.0) return false;
+    jumpTo(sec, true);   // no sync(): the server holds this position already
+    return true;
+}
+
+void PlayerController::postNotice(const QString &text)
+{
+    if (!noticeTimer_) {
+        noticeTimer_ = new QTimer(this);
+        noticeTimer_->setSingleShot(true);
+        noticeTimer_->setInterval(6000);
+        connect(noticeTimer_, &QTimer::timeout, this, [this] { notice_.clear(); emit noticeChanged(); });
+    }
+    notice_ = text;
+    emit noticeChanged();
+    noticeTimer_->start();
+}
+
 int PlayerController::trackIndexFor(double sec) const
 {
     int idx = 0;

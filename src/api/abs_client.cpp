@@ -12,6 +12,7 @@
 #include <QNetworkRequest>
 #include <QUrlQuery>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace abp {
@@ -88,6 +89,31 @@ QString AbsClient::scrub(QString text) const
     return text;
 }
 
+void AbsClient::applyExtraHeaders(QNetworkRequest &req) const
+{
+    for (const auto &h : m_extraHeaders)
+        req.setRawHeader(h.first, h.second);
+}
+
+AbsClient::Headers AbsClient::parseHeaderLines(const QString &text)
+{
+    Headers out;
+    static const QByteArray kTokenChars = QByteArrayLiteral("!#$%&'*+-.^_`|~");
+    for (const QString &raw : text.split('\n')) {
+        const QString line = raw.trimmed();
+        const int c = line.indexOf(':');
+        if (c <= 0) continue;
+        const QByteArray name = line.left(c).trimmed().toLatin1();
+        const QByteArray value = line.mid(c + 1).trimmed().toLatin1();
+        bool ok = !name.isEmpty();
+        for (char ch : name)
+            if (!(std::isalnum(static_cast<unsigned char>(ch)) || kTokenChars.contains(ch))) ok = false;
+        if (name.compare("authorization", Qt::CaseInsensitive) == 0 || name.compare("host", Qt::CaseInsensitive) == 0) ok = false;   // ours or the transport's
+        if (ok && !value.contains('\r')) out.append({name, value});
+    }
+    return out;
+}
+
 void AbsClient::noteServerDate(const QByteArray &date)
 {
     if (date.isEmpty()) return;
@@ -110,6 +136,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
     prepareRedirects(req);
     if (auth && !m_token.isEmpty())
         req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    applyExtraHeaders(req);
     for (const auto &h : hdrs)
         req.setRawHeader(h.first, h.second);
     QByteArray payload;
@@ -258,6 +285,26 @@ void AbsClient::fetchMe()
         setBookmarks(parse::bookmarks(r.doc.object().value("bookmarks").toArray()));
         emit progressReady(m_progress);
     });
+}
+
+void AbsClient::pullProgress()
+{
+    send("GET", "/api/me", nullptr, [this](const Result &r) {
+        if (!r.error.isEmpty())
+            return failOp("pull", r);
+        m_progress = parse::mediaProgress(r.doc.object().value("mediaProgress").toArray());
+        setBookmarks(parse::bookmarks(r.doc.object().value("bookmarks").toArray()));
+        emit progressPulled(m_progress);
+    });
+}
+
+void AbsClient::noteRemoteProgress(const QString &bookId, const BookProgress &bp)
+{
+    if (bookId.isEmpty()) return;
+    BookProgress &c = m_progress[bookId];
+    const QString keepId = bp.id.isEmpty() ? c.id : bp.id;
+    c = bp;
+    c.id = keepId;
 }
 
 void AbsClient::fetchItems(const QString &libraryId)

@@ -26,6 +26,7 @@ QtObject {
     property bool muted: false
     property bool playing: false
     property bool buffering: false
+    property string notice: ""
     property int sleepRemainingSec: 0
     // settings the real core applies (headset buttons, unplug, default speed); the mock only keeps them
     property string headsetMode: "chapter"

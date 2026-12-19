@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Server layer: HTTP client, models, session. Qt Core + Network only (plus QtKeychain). No GUI dependency.
-find_package(Qt6 REQUIRED COMPONENTS Core Network)
+# Server layer: HTTP client, realtime socket, models, session. Qt Core + Network only (plus QtKeychain). No GUI dependency.
+find_package(Qt6 REQUIRED COMPONENTS Core Network WebSockets)
 if(NOT ANDROID)   # no QtKeychain on Android; KeychainTokenStore forwards to the Keystore-backed store (platform/android)
     find_package(Qt6Keychain REQUIRED)
 endif()
@@ -25,11 +25,12 @@ add_library(abp_api STATIC
     ebook_pending.h ebook_pending.cpp
     audio_pending.h audio_pending.cpp
     audio_sync.h audio_sync.cpp
+    realtime_client.h realtime_client.cpp
 )
 set_target_properties(abp_api PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(abp_api PUBLIC cxx_std_17)
 target_include_directories(abp_api PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(abp_api PUBLIC Qt6::Core Qt6::Network)
+target_link_libraries(abp_api PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets)
 if(NOT ANDROID)
     target_link_libraries(abp_api PUBLIC Qt6Keychain::Qt6Keychain)
 else()

@@ -90,6 +90,12 @@ ApplicationWindow {
         function onSleepMinutesChanged() { if (prefsObj.sleepMinutes > 0) win.pushSetting(win.player, "defaultSleepMinutes", prefsObj.sleepMinutes) }
         function onWifiOnlyChanged() { win.pushSetting(win.downloads, "wifiOnly", prefsObj.wifiOnly) }
     }
+    // "Position updated from <device>": another device moved the book that is parked here (docs/sync.md)
+    Connections {
+        target: win.player
+        ignoreUnknownSignals: true
+        function onNoticeChanged() { if (win.player && win.player.notice) win.showSnackbar(win.player.notice, "", null) }
+    }
     Component.onCompleted: Qt.callLater(applyBackendSettings)
     onPlayerChanged: Qt.callLater(applyBackendSettings)
     onDownloadsChanged: Qt.callLater(applyBackendSettings)

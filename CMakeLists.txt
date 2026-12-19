@@ -16,7 +16,7 @@ set(ABP_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string shown in the a
 option(ABP_DEV_TOKEN "Enable the ABP_DEV_TOKEN_FILE sign-in override (development builds only)" OFF)
 option(ABP_BUILD_TESTS "Build the QtTest suites and register them with ctest" ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia WebSockets)
 if(ABP_BUILD_TESTS)
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
     enable_testing()
@@ -76,7 +76,7 @@ qt_add_executable(oriel ${ABP_APP_SOURCES})
 target_compile_definitions(oriel PRIVATE ABP_VERSION="${ABP_VERSION}")
 target_include_directories(oriel PRIVATE src)
 target_link_libraries(oriel PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
+    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::WebSockets)
 
 target_link_libraries(oriel PRIVATE abp_app abp_remote_app oriel_remote abp_api abp_audio abp_downloads abp_reader)
 if(ANDROID)

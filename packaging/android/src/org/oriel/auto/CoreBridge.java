@@ -38,6 +38,14 @@ public final class CoreBridge {
         }
     }
 
+    /** A car connected: the core pulls the other devices' positions now. Fire and forget; a no-op when the core is not up. */
+    private static native void nativeCarConnected();
+
+    public static void carConnected() {
+        try { nativeCarConnected(); }
+        catch (UnsatisfiedLinkError e) { Log.w(TAG, "natives missing: " + e.getMessage()); }
+    }
+
     public static boolean loadBook(String bookId, boolean play) {
         try { return nativeLoadBook(bookId, play); }
         catch (UnsatisfiedLinkError e) { Log.w(TAG, "natives missing: " + e.getMessage()); return false; }

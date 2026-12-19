@@ -68,6 +68,14 @@ jboolean nLoadBook(JNIEnv *env, jclass, jstring jid, jboolean play)
     return JNI_TRUE;
 }
 
+// A car connected (CarState, :core process): pull the other devices' positions now, so "press play" resumes where the laptop stopped.
+void nCarConnected(JNIEnv *, jclass)
+{
+    OrielCore *c = core();
+    if (!c) return;
+    QMetaObject::invokeMethod(c, [c] { c->noteCarConnected(); }, Qt::QueuedConnection);
+}
+
 } // namespace
 
 void registerAutoBridge()
@@ -75,6 +83,7 @@ void registerAutoBridge()
     static const JNINativeMethod methods[] = {
         {"nativeSearch", "(Ljava/lang/String;I)[Ljava/lang/String;", reinterpret_cast<void *>(nSearch)},
         {"nativeLoadBook", "(Ljava/lang/String;Z)Z", reinterpret_cast<void *>(nLoadBook)},
+        {"nativeCarConnected", "()V", reinterpret_cast<void *>(nCarConnected)},
     };
     QJniEnvironment env;
     if (!env.registerNativeMethods("org/oriel/auto/CoreBridge", methods, int(sizeof(methods) / sizeof(methods[0]))))

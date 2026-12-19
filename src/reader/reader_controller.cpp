@@ -366,6 +366,19 @@ void ReaderController::onEbookData(const QString &id, const QByteArray &epub, co
     else emit chapterChanged();
 }
 
+bool ReaderController::followRemoteCfi(const QString &id, const QString &cfi)
+{
+    if (!m_ebookOnly || !m_open || !m_book || id != m_ebookId || cfi.isEmpty() || cfi == m_lastSavedCfi) return false;
+    const cfi::Parsed c = cfi::parse(cfi);
+    if (!c.valid() || c.spineIndex >= m_book->spine().size()) return false;
+    int anchor = 0;
+    if (!c.path.isEmpty())
+        if (const ChapterDocument *d = docFor(c.spineIndex)) anchor = qMax(0, d->docOffsetNear(c.path));
+    m_lastSavedCfi = cfi;   // it is the server's already: do not save it back
+    showChapter(c.spineIndex, anchor);
+    return true;
+}
+
 void ReaderController::onEbookFailed(const QString &id, const QString &error)
 {
     if (!m_ebookOnly || id != m_ebookId) return;

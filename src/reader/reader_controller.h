@@ -239,6 +239,8 @@ public:
 public slots:
     void onAudioPosition(double sec);
     void onEbookData(const QString &id, const QByteArray &epub, const QString &startCfi);
+    // Another device moved the reading position of the ebook that is open: show that place. False: not this book, not open, or already there.
+    bool followRemoteCfi(const QString &id, const QString &cfi);
     void onEbookFailed(const QString &id, const QString &error);
 
 signals:

@@ -28,3 +28,20 @@ target_include_directories(tst_core_host PRIVATE
 target_compile_definitions(tst_core_host PRIVATE ABP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
 add_test(NAME core_host COMMAND tst_core_host)
 set_tests_properties(core_host PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)
+
+# Cross-device position sync (socket, pulls, baseline rule, catch-up triggers): ctest -R '^core_sync'
+add_executable(tst_core_sync tst_core_sync.cpp)
+target_link_libraries(tst_core_sync PRIVATE oriel_core Qt6::Test)
+target_include_directories(tst_core_sync PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
+target_compile_definitions(tst_core_sync PRIVATE ABP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
+add_test(NAME core_sync COMMAND tst_core_sync)
+set_tests_properties(core_sync PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)
+
+# Live socket test against a real server (skipped unless ABP_LIVE_SERVER / ABP_LIVE_USER / ABP_LIVE_TOKEN_FILE are set).
+add_executable(tst_core_sync_live tst_core_sync_live.cpp)
+target_link_libraries(tst_core_sync_live PRIVATE oriel_core Qt6::Test)
+target_include_directories(tst_core_sync_live PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../api ${CMAKE_CURRENT_SOURCE_DIR}/../audio ${CMAKE_CURRENT_SOURCE_DIR}/../downloads)
+add_test(NAME core_sync_live COMMAND tst_core_sync_live)
+set_tests_properties(core_sync_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 120)

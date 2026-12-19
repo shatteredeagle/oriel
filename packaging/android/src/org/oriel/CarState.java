@@ -50,12 +50,23 @@ public final class CarState {
         if (receiver != null) return;
         final Context app = ctx.getApplicationContext();
         receiver = new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { OrielLog.i(TAG, "car connection now " + query(app) + " (0 none, 1 native, 2 projection)"); }
+            @Override public void onReceive(Context c, Intent i) {
+                final int now = query(app);
+                OrielLog.i(TAG, "car connection now " + now + " (0 none, 1 native, 2 projection)");
+                if (now == PROJECTION || now == NATIVE) notifyCore();
+            }
         };
         try {
             app.registerReceiver(receiver, new IntentFilter(ACTION), Context.RECEIVER_EXPORTED);
         } catch (RuntimeException e) { OrielLog.w(TAG, "register failed: " + e); receiver = null; }
-        OrielLog.i(TAG, "car connection " + query(app));
+        final int first = query(app);
+        OrielLog.i(TAG, "car connection " + first);
+        if (first == PROJECTION || first == NATIVE) notifyCore();
+    }
+
+    /** Tells the C++ core a car is here (pull the other devices' positions). Off the receiver's thread: the core may still be booting. */
+    private static void notifyCore() {
+        new Thread(() -> org.oriel.auto.CoreBridge.carConnected(), "oriel-car-sync").start();
     }
 
     public static synchronized void stop(Context ctx) {

@@ -22,6 +22,18 @@ public:
     void syncAll();                       // every dirty book; no-op while signed out
     void syncBook(const QString &bookId); // -> bookSettled(bookId) when this attempt is over, whatever the outcome
 
+    // What a server position that arrived by push or pull (not through this class's own fetch) did. The baseline rule is the
+    // same one syncBook applies (AudioPendingStore::resolve); `source` ("socket", "pull") is for the log only.
+    struct RemoteResult {
+        enum Action { NoChange, Adopted, KeptLocal, AlternateOnly } action = NoChange;
+        bool conflict = false, significant = false, localWon = false;
+        double usedSec = 0, otherSec = 0;
+    };
+    // `playing`: this book is playing on this device right now: its live position is `liveSec`, nothing is adopted, the
+    // other device's position is kept as the alternate. `persist` false: the caller flushes the store after a batch.
+    RemoteResult applyRemote(const QString &bookId, double serverSec, qint64 serverLastUpdate, const char *source, bool playing = false,
+                             double liveSec = 0, bool persist = true);
+
 signals:
     // Both sides moved since the baseline. `significant`: more than 60 s apart, show the one-line notice.
     void conflictResolved(const QString &bookId, bool localWon, double usedSec, double otherSec, qint64 otherAtMs, bool significant);

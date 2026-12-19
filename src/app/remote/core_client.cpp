@@ -155,6 +155,7 @@ void RemotePlayer::propsChanged(const QSet<QString> &s)
     if (any(s, {"buffering"})) emit bufferingChanged();
     if (any(s, {"sleepRemainingSec"})) emit sleepChanged();
     if (any(s, {"error"})) emit errorChanged();
+    if (any(s, {"notice"})) emit noticeChanged();
     if (any(s, {"loading"})) emit loadingChanged();
     if (any(s, {"bookId"})) emit bookIdChanged();
     if (any(s, {"defaultSleepMinutes"})) emit defaultSleepMinutesChanged();

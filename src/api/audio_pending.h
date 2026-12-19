@@ -67,7 +67,10 @@ public:
     // The server accepted `positionSec` (and `listenedSec` of the session). Clears only what is still equal.
     void markUploaded(const QString &id, double positionSec, double listenedSec);
     // The server holds `sec` and it is the truth (we took it, or both agree).
-    void adopt(const QString &id, double sec, qint64 nowMs);
+    void adopt(const QString &id, double sec, qint64 nowMs, bool persist = true);
+    // The last position the server is known to hold: the entry's baseline, else what was seen this run. False: never seen.
+    bool knownServerValue(const QString &id, double *sec) const;
+    void flush() { if (m_dirtyFile) save(); }   // after a batch of adopt(..., false)
     void setAlternate(const QString &id, double sec, qint64 atMs, bool isLocal, qint64 nowMs);
     void drop(const QString &id);
 
@@ -81,6 +84,7 @@ private:
     QString m_file;
     QHash<QString, AudioPosition> m_all;
     QHash<QString, double> m_seen;   // id -> last server value, memory only
+    mutable bool m_dirtyFile = false;
 };
 
 } // namespace abp

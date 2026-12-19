@@ -24,6 +24,7 @@ void AbsItemSource::authorize(QNetworkRequest &req) const
 {
     if (!m_token.isEmpty())
         req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    for (const auto &h : m_extra) req.setRawHeader(h.first, h.second);
 }
 
 DownloadPlan AbsItemSource::parseItem(const QJsonObject &item, const QUrl &base, QString *error)

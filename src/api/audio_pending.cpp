@@ -97,7 +97,17 @@ void AudioPendingStore::markUploaded(const QString &id, double positionSec, doub
     save();
 }
 
-void AudioPendingStore::adopt(const QString &id, double sec, qint64 nowMs)
+bool AudioPendingStore::knownServerValue(const QString &id, double *sec) const
+{
+    const auto it = m_all.constFind(id);
+    if (it != m_all.constEnd() && it->baseKnown) { *sec = it->baseSec; return true; }
+    const auto s = m_seen.constFind(id);
+    if (s == m_seen.constEnd()) return false;
+    *sec = *s;
+    return true;
+}
+
+void AudioPendingStore::adopt(const QString &id, double sec, qint64 nowMs, bool persist)
 {
     AudioPosition &p = entry(id);
     p.positionSec = sec;
@@ -105,7 +115,8 @@ void AudioPendingStore::adopt(const QString &id, double sec, qint64 nowMs)
     p.baseKnown = true;
     p.dirty = false;
     p.savedAt = nowMs;
-    save();
+    m_seen.insert(id, sec);
+    if (persist) save(); else m_dirtyFile = true;
 }
 
 void AudioPendingStore::setAlternate(const QString &id, double sec, qint64 atMs, bool isLocal, qint64 nowMs)
@@ -179,6 +190,7 @@ void AudioPendingStore::load()
 
 void AudioPendingStore::save() const
 {
+    m_dirtyFile = false;
     QJsonArray arr;
     for (const AudioPosition &p : m_all)
         arr.append(QJsonObject{{"id", p.id}, {"pos", p.positionSec}, {"dur", p.durationSec}, {"savedAt", double(p.savedAt)},

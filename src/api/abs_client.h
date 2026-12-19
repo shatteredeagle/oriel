@@ -41,6 +41,16 @@ public:
     // one retry. Empty (a legacy long-lived token, an API key): a 401 goes straight to requestFailed.
     void setRefreshToken(const QString &t) { m_refreshToken = t; }
     QString refreshToken() const { return m_refreshToken; }   // never log it
+    // Extra request headers (a gateway such as Cloudflare Access needs them): applied to every HTTP request this client
+    // makes, the websocket handshake included. Empty by default. Values may be secrets: never logged.
+    using Headers = QList<QPair<QByteArray, QByteArray>>;
+    void setExtraHeaders(const Headers &h) { m_extraHeaders = h; }
+    const Headers &extraHeaders() const { return m_extraHeaders; }
+    void applyExtraHeaders(QNetworkRequest &req) const;
+    // Parses "Name: value" lines (one per line, blank and malformed lines skipped). Names are checked as HTTP tokens.
+    static Headers parseHeaderLines(const QString &text);
+    // A fresh access token (POST /auth/refresh, once for all waiters). done(false) when there is no refresh token or it failed.
+    void refreshAccessToken(std::function<void(bool)> done) { if (m_refreshToken.isEmpty()) return done(false); refreshAccess(std::move(done)); }
     // Server clock minus device clock in ms, smoothed from the HTTP Date header of every reply. 0 until one is seen.
     qint64 skewMs() const { return m_skewMs; }
     // Fire-and-forget safety valve for tests/slow links. Default 20 s.
@@ -54,6 +64,11 @@ public:
     void ping();
     void fetchLibraries();
     void fetchMe();                              // refreshes the progress cache
+    // One batched GET /api/me: every progress row, applied by the caller through the baseline rule. Does not touch the
+    // sign-in flow (no progressReady). -> progressPulled, or requestFailed("pull").
+    void pullProgress();
+    // Records a position that arrived by push (socket) or pull in the cache; -> remoteProgress.
+    void noteRemoteProgress(const QString &bookId, const BookProgress &bp);
     void fetchItems(const QString &libraryId);   // fetches /api/me first so progress is merged
     void fetchItemDetail(const QString &bookId);
 
@@ -103,6 +118,7 @@ signals:
     void itemsReady(const QString &libraryId, const QVector<abp::BookSummary> &books);
     void itemDetailReady(const abp::BookDetail &detail);
     void progressReady(const QHash<QString, abp::BookProgress> &progress);
+    void progressPulled(const QHash<QString, abp::BookProgress> &progress);   // the whole /api/me answer (cache already replaced)
     void progressReset(const QString &bookId);
     void bookmarksReady(const QString &bookId, const QVector<abp::Bookmark> &bookmarks);   // sorted by time
     void ebookReady(const QString &bookId, const QByteArray &epub);
@@ -140,7 +156,6 @@ private:
         QString mime;
     };
     using Callback = std::function<void(const Result &)>;
-    using Headers = QList<QPair<QByteArray, QByteArray>>;
     void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true,
               int timeoutMs = 0, const Headers &hdrs = {}, bool retried = false);
     void refreshAccess(std::function<void(bool)> done);
@@ -155,6 +170,7 @@ private:
     QNetworkAccessManager *m_nam;
     QUrl m_base;
     QString m_token, m_refreshToken;
+    Headers m_extraHeaders;
     qint64 m_skewMs = 0;
     bool m_haveSkew = false;
     bool m_refreshing = false;

@@ -4,6 +4,7 @@
 #include "audio/platform/mediasession.h"
 #include "audio/platform/mediasessionbridge.h"
 #include "audio/qtaudiooutput.h"
+#include "reachability.h"
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -12,6 +13,7 @@
 #include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cmath>
 #include <QTimer>
 
 namespace abp {
@@ -79,8 +81,10 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_downloads->setNetworkMonitor(o.networkMonitor ? o.networkMonitor : createNetworkMonitor(this));
     m_backend = new OfflineBackend(m_client, m_dlManager, m_settings, this);
-    if (m_writer)   // a read-only core never queues or uploads positions
-        m_backend->setAudioSync(new AudioPositionSync(m_client, QDir(dlRoot).filePath(QStringLiteral("audio-positions.json")), this));
+    if (m_writer) {   // a read-only core never queues or uploads positions
+        m_audioSync = new AudioPositionSync(m_client, QDir(dlRoot).filePath(QStringLiteral("audio-positions.json")), this);
+        m_backend->setAudioSync(m_audioSync);
+    }
     m_playBackend = m_writer ? static_cast<IPlaybackBackend *>(m_backend) : new WriterGuard(m_backend, this);
 
     m_player = new PlayerController(m_playBackend, o.output ? o.output : new QtAudioOutput(this), o.player, this);
@@ -88,10 +92,49 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_player->setSettings(m_settings);
 
     wireLibrary();
+    m_visible = o.uiVisible;
+    setExtraHeaders(m_settings->value(QStringLiteral("network/extraHeaders")).toString());
     connect(m_session, &Session::changed, this, &OrielCore::onSessionChanged);
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
 
     if (m_writer) {
+        // Cross-device sync (docs/sync.md): a socket for the live case, batched pulls for what it cannot cover.
+        connect(m_client, &AbsClient::progressPulled, this, [this](const QHash<QString, BookProgress> &all) {
+            m_pulling = false;
+            onPulled(all, m_pullWhy);
+            if (m_pullAgain) { m_pullAgain = false; catchUp("socket"); }
+        });
+        connect(m_client, &AbsClient::progressReady, this, [this](const QHash<QString, BookProgress> &all) { onPulled(all, "login"); });
+        connect(m_client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &, bool) {
+            if (op != QLatin1String("pull")) return;
+            m_pulling = false;
+            if (m_pullAgain) { m_pullAgain = false; catchUp("socket"); }
+        });
+        connect(m_audioSync, &AudioPositionSync::conflictResolved, this, [this](const QString &, bool localWon, double usedSec, double otherSec, qint64, bool significant) {
+            if (!significant) return;
+            auto hms = [](double s) { const int t = int(s); return QStringLiteral("%1:%2:%3").arg(t / 3600).arg(t / 60 % 60, 2, 10, QLatin1Char('0')).arg(t % 60, 2, 10, QLatin1Char('0')); };
+            m_player->postNotice(localWon ? tr("Kept this device's position (%1); another device was at %2").arg(hms(usedSec), hms(otherSec))
+                                          : tr("Continuing from another device at %1 (this one was at %2)").arg(hms(usedSec), hms(otherSec)));
+        });
+        if (o.realtime) {
+            m_realtime = new RealtimeClient(m_client, this);
+            connect(m_realtime, &RealtimeClient::progressUpdated, this, [this](const QString &id, const BookProgress &bp, const QString &device) {
+                applyRemoteProgress(id, bp, "socket", device);
+            });
+            connect(m_realtime, &RealtimeClient::progressListUpdated, this, [this](const QHash<QString, BookProgress> &all) { onPulled(all, "socket", true); });
+            connect(m_realtime, &RealtimeClient::onlineChanged, this, [this](bool on) { if (on) catchUp("socket"); });   // whatever happened while it was down
+            connect(m_player, &PlayerController::playingChanged, this, &OrielCore::evaluateRealtime);
+            m_idleTimer.setSingleShot(true);
+            connect(&m_idleTimer, &QTimer::timeout, this, [this] {
+                if (busy() || !m_realtime->isRunning()) return;
+                qInfo("realtime: idle for %d s in the background, disconnecting (battery)", m_opts.idleDisconnectMs / 1000);
+                m_realtime->stop();
+            });
+        }
+        if (o.watchNetwork) {
+            m_reach = new ReachabilityWatcher(this);
+            connect(m_reach, &ReachabilityWatcher::regained, this, &OrielCore::noteNetworkRegained);
+        }
         m_pendingTimer.setInterval(60000);
         connect(&m_pendingTimer, &QTimer::timeout, this, &OrielCore::syncPendingEbookPositions);
         m_pendingTimer.start();
@@ -154,7 +197,9 @@ void OrielCore::onSessionChanged()
             m_itemSource->setToken(m_client->token());
         }
         if (!m_wasLoggedIn) { m_catalog->refresh(); syncPendingEbookPositions(); }
+        evaluateRealtime();
     } else if (m_wasLoggedIn) {
+        if (m_realtime) { m_realtime->stop(); m_idleTimer.stop(); }
         m_player->stop();
         m_library->setBooks({});
         if (m_itemSource) m_itemSource->setToken({});
@@ -289,6 +334,132 @@ void OrielCore::setupMediaSession()
     };
     m_bridge->setArtUrlResolver(resolve);
     connect(m_covers, &CoverCache::coverReady, this, [this, resolve] { m_bridge->setArtUrlResolver(resolve); });
+}
+
+
+// ---- cross-device position sync (docs/sync.md) ----
+
+bool OrielCore::busy() const { return m_visible || m_player->playing(); }
+
+void OrielCore::evaluateRealtime()
+{
+    if (!m_realtime) return;
+    if (!m_session->loggedIn()) { m_realtime->stop(); m_idleTimer.stop(); return; }
+    if (m_opts.idleDisconnectMs <= 0 || busy()) {
+        m_idleTimer.stop();
+        if (!m_realtime->isRunning()) { qInfo("realtime: starting"); m_realtime->start(); }
+    } else if (!m_idleTimer.isActive() && m_realtime->isRunning()) {
+        m_idleTimer.start(m_opts.idleDisconnectMs);   // went idle: the socket may stay a while for a quick glance at the car
+    }
+}
+
+void OrielCore::noteForeground(bool visible)
+{
+    m_visible = visible;
+    evaluateRealtime();
+    if (visible) catchUp("foreground");
+}
+
+void OrielCore::noteCarConnected()
+{
+    qInfo("sync: car connected");
+    if (m_realtime && m_session->loggedIn()) {
+        if (!m_realtime->isRunning()) m_realtime->start();
+        if (m_opts.idleDisconnectMs > 0 && !busy()) m_idleTimer.start(m_opts.idleDisconnectMs);
+    }
+    catchUp("car");
+}
+
+void OrielCore::noteNetworkRegained()
+{
+    if (!m_writer || !m_session->loggedIn() || !m_client->hasToken()) return;
+    qInfo("sync: network regained, uploading the queue and catching up");
+    if (m_audioSync) m_audioSync->syncAll();   // now, not on the 60 s timer or the job scheduler
+    syncPendingEbookPositions();
+    if (m_realtime) {
+        if (m_realtime->isRunning()) m_realtime->reconnectNow();
+        else evaluateRealtime();
+    }
+    catchUp("network");
+}
+
+void OrielCore::catchUp(const char *why)
+{
+    if (!m_writer || !m_session->loggedIn() || !m_client->hasToken()) return;
+    if (m_pulling) { m_pullAgain = true; return; }
+    m_pulling = true;
+    m_pullWhy = why;
+    qInfo("sync: catch-up pull (%s)", why);
+    m_client->pullProgress();
+}
+
+void OrielCore::onPulled(const QHash<QString, BookProgress> &all, const char *source, bool updateCache)
+{
+    if (!m_writer) return;
+    for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
+        if (updateCache) m_client->noteRemoteProgress(it.key(), it.value());
+        applyRemoteProgress(it.key(), it.value(), source, {}, true);
+    }
+    if (m_audioSync) m_audioSync->store()->flush();
+}
+
+void OrielCore::setExtraHeaders(const QString &lines)
+{
+    const AbsClient::Headers h = AbsClient::parseHeaderLines(lines);
+    m_client->setExtraHeaders(h);
+    if (m_itemSource) m_itemSource->setExtraHeaders(h);
+    if (lines.trimmed().isEmpty()) m_settings->remove(QStringLiteral("network/extraHeaders"));
+    else m_settings->setValue(QStringLiteral("network/extraHeaders"), lines);
+    if (m_realtime && m_realtime->isRunning()) m_realtime->reconnectNow();
+}
+
+void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, const char *source, const QString &device, bool batch)
+{
+    if (!m_writer || id.isEmpty()) return;
+    if (!batch) m_client->noteRemoteProgress(id, bp);   // a pull replaced the cache as a whole already
+    const BookSummary *known = nullptr;
+    for (const BookSummary &b : m_library->allBooks()) if (b.bookId == id) { known = &b; break; }
+    const bool ebookOnly = known && !known->hasAudio;
+    const bool loaded = m_player->hasBook() && m_player->bookId() == id;
+    const bool playing = loaded && m_player->playing();
+
+    if (!ebookOnly && m_audioSync) {
+        const auto r = m_audioSync->applyRemote(id, bp.currentSec, bp.lastUpdate, source, playing, m_player->positionSec(), !batch);
+        if (r.action == AudioPositionSync::RemoteResult::Adopted || (r.action == AudioPositionSync::RemoteResult::NoChange && !playing)) {
+            if (known && (std::fabs(known->progress - bp.progress) > 0.0005 || known->isFinished != bp.isFinished || bp.lastUpdate > known->lastUpdate))
+                m_library->updateProgress(id, bp.progress, bp.isFinished, bp.lastUpdate);
+        }
+        if (r.action == AudioPositionSync::RemoteResult::Adopted && loaded && !playing && m_player->followRemotePosition(r.usedSec)) {
+            qInfo("sync: %s book=%s loaded and paused here, moved to %.1f", source, qPrintable(id), r.usedSec);
+            m_player->postNotice(tr("Position updated from %1").arg(device.isEmpty() ? tr("another device") : device));
+        }
+    }
+
+    if (!bp.ebookLocation.isEmpty() && m_pending) {
+        const EbookPosition local = m_pending->get(id);
+        bool adopt = false;
+        if (local.valid() && local.dirty) {
+            const auto d = EbookPendingStore::decide(local, bp.ebookLocation, bp.lastUpdate, m_client->skewMs());
+            qInfo("sync: %s ebook book=%s server moved, local unsynced -> %s", source, qPrintable(id),
+                  d == EbookPendingStore::Decision::UseServer ? "adopt server" : d == EbookPendingStore::Decision::AlreadyEqual ? "already equal" : "upload ours");
+            if (d == EbookPendingStore::Decision::UseServer) adopt = true;
+            else if (d == EbookPendingStore::Decision::AlreadyEqual) m_pending->markSynced(id, local.cfi);
+            else syncPendingEbookPositions();
+        } else if (!local.valid() || local.cfi != bp.ebookLocation) {
+            adopt = true;
+            qInfo("sync: %s ebook book=%s adopted the server's reading position", source, qPrintable(id));
+        }
+        if (adopt) {
+            EbookPosition p;
+            p.id = id; p.cfi = bp.ebookLocation; p.fraction = bp.ebookProgress; p.finished = -1;
+            p.savedAt = bp.lastUpdate > 0 ? bp.lastUpdate - m_client->skewMs() : QDateTime::currentMSecsSinceEpoch();
+            m_pending->put(p);
+            m_pending->markSynced(id, p.cfi);
+            emit ebookFollowed(id, p.cfi, p.fraction);
+        }
+        if (ebookOnly) m_library->updateProgress(id, bp.ebookProgress, bp.isFinished, bp.lastUpdate);
+        else m_library->updateEbookProgress(id, bp.ebookProgress);
+    }
 }
 
 } // namespace abp

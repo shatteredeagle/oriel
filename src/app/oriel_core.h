@@ -19,6 +19,7 @@
 #include "api/ebook_pending.h"
 #include "api/library_catalog.h"
 #include "api/library_model.h"
+#include "api/realtime_client.h"
 #include "api/token_store.h"
 #include "app_session.h"
 #include "audio/playercontroller.h"
@@ -37,6 +38,8 @@ namespace abp {
 
 class MediaSessionBridge;
 class IPlatformMediaSession;
+class AudioPositionSync;
+class ReachabilityWatcher;
 
 struct CoreOptions {
     enum class WriterMode {
@@ -59,6 +62,11 @@ struct CoreOptions {
     bool persistCatalog = true;              // keep the merged library on disk (catalog.json) and load it at start
     bool browseSnapshot = false;             // write browse.json (Android Auto tree); the Android service turns this on
     WriterMode writerMode = WriterMode::Always;
+    // Realtime channel (socket.io): follows the other devices' positions. On by default for the writer core.
+    bool realtime = true;
+    int idleDisconnectMs = 0;                // > 0 (Android: 10 min): close the socket when nothing is playing and no UI is visible for this long
+    bool watchNetwork = true;                // react to "network regained" (QNetworkInformation); tests turn it off and call noteNetworkRegained()
+    bool uiVisible = true;                   // initial foreground state (the Android service starts with no UI)
 };
 
 class OrielCore : public QObject {
@@ -99,11 +107,27 @@ public:
     bool writeBrowseSnapshot();
     // Android Auto reads covers from disk by book id (CoverProvider): make sure the books of the snapshot have one.
     void prefetchSnapshotCovers(const Snapshot &s);
+    // --- cross-device position sync (docs/sync.md) ---
+    RealtimeClient *realtime() const { return m_realtime; }
+    AudioPositionSync *audioSync() const { return m_audioSync; }
+    // One batched GET /api/me, applied through the baseline rule. `why`: "network", "foreground", "car", "socket" (log only).
+    void catchUp(const char *why);
+    // The network came back (or changed): upload queued positions now, reconnect the socket, catch up.
+    void noteNetworkRegained();
+    void noteForeground(bool visible);       // a UI became visible / hidden
+    void noteCarConnected();                 // Android Auto / a car connected: the next thing is likely "press play"
+    // Extra HTTP headers for a gateway in front of the server ("Name: value" per line); stored in the settings, applied to
+    // HTTP, downloads and the websocket handshake. Empty clears them. No UI yet.
+    void setExtraHeaders(const QString &lines);
+    // A server position arrived (push or pull): the baseline rule, then the catalog, the player and the reader follow.
+    void applyRemoteProgress(const QString &bookId, const BookProgress &bp, const char *source, const QString &device = {}, bool batch = false);
     // Final sync and session close; call before the event loop ends.
     void shutdown();
 
 signals:
     void snapshotWritten();
+    // The reading position of an ebook moved on another device and was adopted here (the open reader follows).
+    void ebookFollowed(const QString &bookId, const QString &cfi, double fraction);
 
 private:
     void onSessionChanged();
@@ -111,6 +135,9 @@ private:
     void wireLibrary();
     void noteListening(bool finished);
     void scheduleSnapshot();
+    void evaluateRealtime();
+    bool busy() const;
+    void onPulled(const QHash<QString, BookProgress> &all, const char *source, bool updateCache = false);
     class WriterGuard;                       // IPlaybackBackend that drops progress for a read-only core
 
     CoreOptions m_opts;
@@ -137,6 +164,13 @@ private:
     bool m_writer = true;
     MediaSessionBridge *m_bridge = nullptr;
     bool m_wasLoggedIn = false;
+    AudioPositionSync *m_audioSync = nullptr;
+    RealtimeClient *m_realtime = nullptr;
+    ReachabilityWatcher *m_reach = nullptr;
+    QTimer m_idleTimer;
+    bool m_visible = true;
+    bool m_pulling = false, m_pullAgain = false;
+    const char *m_pullWhy = "";
 };
 
 } // namespace abp

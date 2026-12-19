@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: MIT
+// Cross-device position sync in OrielCore: a server position that arrives by push (socket) or pull (GET /api/me) goes through
+// the baseline rule: adopted when this device has no unsynced move, a conflict when it has, a move of the parked book when it
+// is loaded and paused, only an alternate while it plays. Plus the catch-up triggers and the extra-header plumbing.
+#include "fake_socketio.h"
+#include "fakes.h"
+#include "mock_server.h"
+#include "audio_sync.h"
+#include "oriel_core.h"
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace abp;
+
+namespace {
+struct MemoryStore : ITokenStore {
+    QHash<QString, QString> tokens;
+    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(tokens.value(a), {}); }
+    void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override { tokens.insert(a, t); cb({}); }
+    void remove(const QString &a, std::function<void(const QString &)> cb) override { tokens.remove(a); cb({}); }
+};
+constexpr const char *kLibBook = "dc203264-9cec-5164-95fb-ee1df9462ecd";   // in fixtures/library-items.json and me.json (25 %)
+constexpr const char *kPlayBook = "li_fixture_threefile";                   // what the mock's /play answers with
+}
+
+class TstCoreSync : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+    MemoryStore store;
+    MockAbs *mock = nullptr;
+    abptest::FakeOutput *out = nullptr;
+    OrielCore *core = nullptr;
+
+    static BookProgress prog(double sec, qint64 lastUpdate, double of = 10000)
+    {
+        BookProgress p;
+        p.currentSec = sec; p.progress = sec / of; p.lastUpdate = lastUpdate; p.id = "mp";
+        return p;
+    }
+    qint64 serverNow() const { return QDateTime::currentMSecsSinceEpoch() + core->client()->skewMs(); }
+    AudioPendingStore *st() const { return core->audioSync()->store(); }
+
+private slots:
+    void init()
+    {
+        QVERIFY(dir.isValid());
+        mock = new MockAbs(this);
+        out = new abptest::FakeOutput(this);
+        auto *s = new QSettings(dir.filePath("app.ini"), QSettings::IniFormat, this);
+        auto *ss = new QSettings(dir.filePath("session.ini"), QSettings::IniFormat, this);
+        CoreOptions o;
+        o.output = out;
+        o.tokenStore = &store;
+        o.settings = s;
+        o.sessionSettings = ss;
+        o.downloadsDir = dir.filePath("data");
+        o.coversDir = dir.filePath("covers");
+        o.mediaSession = false;
+        o.player.tickIntervalMs = 0;
+        o.player.autoPlayOnLoad = false;
+        o.watchNetwork = false;   // the tests call noteNetworkRegained() themselves
+        core = new OrielCore(o, this);
+        core->session()->login(mock->url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY2(core->session()->loggedIn(), qPrintable(core->session()->error()));
+        QTRY_VERIFY(core->library()->totalCount() > 0);
+    }
+    void cleanup()
+    {
+        delete core;
+        delete out;
+        delete mock;
+        core = nullptr;
+        QDir(dir.path()).removeRecursively();
+        QDir().mkpath(dir.path());
+        store.tokens.clear();
+    }
+
+    void adoptsTheServerPositionWhenThisDeviceHasNoUnsyncedMove()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        core->applyRemoteProgress(kLibBook, prog(5000, serverNow()), "socket", "Chrome");
+        const AudioPosition p = st()->get(kLibBook);
+        QCOMPARE(p.positionSec, 5000.0);
+        QCOMPARE(p.baseSec, 5000.0);
+        QVERIFY(!p.dirty);
+        QVERIFY(p.baseKnown);
+        // Home / Resume read the library model
+        bool found = false;
+        for (const BookSummary &b : core->library()->allBooks())
+            if (b.bookId == kLibBook) { found = true; QCOMPARE(b.progress, 0.5); }
+        QVERIFY(found);
+        QCOMPARE(core->client()->progressFor(kLibBook).currentSec, 5000.0);   // the client's cache follows too
+    }
+
+    void ourOwnEchoChangesNothing()
+    {
+        st()->adopt(kLibBook, 700, 1);
+        QSignalSpy adopted(core->audioSync(), &AudioPositionSync::positionAdopted);
+        core->applyRemoteProgress(kLibBook, prog(700.4, serverNow()), "socket");
+        QCOMPARE(adopted.count(), 0);
+        QCOMPARE(st()->get(kLibBook).positionSec, 700.0);
+    }
+
+    void conflictServerLaterWinsAndTellsTheUser()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        st()->record(kLibBook, 300, 10000, QDateTime::currentMSecsSinceEpoch() - 60000);   // we moved offline a minute ago
+        QSignalSpy conflict(core->audioSync(), &AudioPositionSync::conflictResolved);
+        core->applyRemoteProgress(kLibBook, prog(900, serverNow()), "socket");   // the other device moved later
+        QCOMPARE(conflict.count(), 1);
+        QCOMPARE(conflict.at(0).at(1).toBool(), false);   // local did not win
+        QCOMPARE(conflict.at(0).at(5).toBool(), true);    // 600 s apart: significant
+        const AudioPosition p = st()->get(kLibBook);
+        QCOMPARE(p.positionSec, 900.0);
+        QVERIFY(!p.dirty);
+        QCOMPARE(p.altSec, 300.0);                         // our move is kept for 7 days
+        QVERIFY(p.altIsLocal);
+        QVERIFY(core->player()->notice().contains("another device"));
+    }
+
+    void conflictLocalLaterKeepsOursAndUploads()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        st()->record(kLibBook, 300, 10000, QDateTime::currentMSecsSinceEpoch());
+        QSignalSpy conflict(core->audioSync(), &AudioPositionSync::conflictResolved);
+        core->applyRemoteProgress(kLibBook, prog(900, serverNow() - 3600 * 1000), "socket");
+        QCOMPARE(conflict.count(), 1);
+        QCOMPARE(conflict.at(0).at(1).toBool(), true);
+        const AudioPosition p = st()->get(kLibBook);
+        QCOMPARE(p.positionSec, 300.0);
+        QCOMPARE(p.altSec, 900.0);
+        QVERIFY(!p.altIsLocal);
+        QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);   // and the queue uploads it
+    }
+
+    void onlyTheServerMovedAdoptsWithoutANotice()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        st()->record(kLibBook, 100, 10000, 1);   // dirty but still at the baseline
+        QSignalSpy conflict(core->audioSync(), &AudioPositionSync::conflictResolved);
+        core->applyRemoteProgress(kLibBook, prog(4000, serverNow()), "pull");
+        QCOMPARE(conflict.count(), 0);
+        QCOMPARE(st()->get(kLibBook).positionSec, 4000.0);
+        QVERIFY(core->player()->notice().isEmpty());
+    }
+
+    void aParkedBookFollowsTheOtherDevice()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        QVERIFY(!core->player()->playing());
+        const double before = core->player()->positionSec();
+        core->applyRemoteProgress(kPlayBook, prog(3100, serverNow() + 5000), "socket", "Orion (Firefox)");
+        QCOMPARE(core->player()->positionSec(), 3100.0);
+        QVERIFY(before != 3100.0);
+        QCOMPARE(core->player()->notice(), QStringLiteral("Position updated from Orion (Firefox)"));
+        QCOMPARE(st()->get(kPlayBook).positionSec, 3100.0);
+        // no upload was triggered by the move: the server already holds it
+        QCOMPARE(mock->count("PATCH", "/api/me/progress/"), 0);
+    }
+
+    void aPlayingBookIsNeverSeekedOnlyRecorded()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        core->player()->seek(500);
+        core->player()->play();
+        QVERIFY(core->player()->playing());
+        st()->noteServerValue(kPlayBook, 500);
+        QSignalSpy conflict(core->audioSync(), &AudioPositionSync::conflictResolved);
+        core->applyRemoteProgress(kPlayBook, prog(2000, serverNow() + 1000), "socket", "Pixel");
+        QCOMPARE(core->player()->positionSec(), 500.0);   // not moved under the listener
+        QVERIFY(core->player()->notice().contains("Kept this device's position"));   // the existing conflict notice, not "Position updated"
+        QCOMPARE(st()->get(kPlayBook).altSec, 2000.0);
+        QCOMPARE(conflict.count(), 1);                    // 1500 s apart: the existing notice rule
+        QCOMPARE(conflict.at(0).at(1).toBool(), true);
+        // an echo of our own last sync is ignored
+        core->applyRemoteProgress(kPlayBook, prog(500.3, serverNow()), "socket");
+        QCOMPARE(conflict.count(), 1);
+    }
+
+    void readingPositionIsAdoptedAndTheReaderIsTold()
+    {
+        QSignalSpy followed(core, &OrielCore::ebookFollowed);
+        BookProgress bp = prog(22326.175, serverNow());   // the row's audio position is what me.json said: only the reading moved
+        bp.ebookLocation = "epubcfi(/6/10!/4/2:5)";
+        bp.ebookProgress = 0.4;
+        core->applyRemoteProgress(kLibBook, bp, "socket");
+        QCOMPARE(followed.count(), 1);
+        QCOMPARE(followed.at(0).at(1).toString(), QStringLiteral("epubcfi(/6/10!/4/2:5)"));
+        const EbookPosition p = core->ebookPositions()->get(kLibBook);
+        QCOMPARE(p.cfi, QStringLiteral("epubcfi(/6/10!/4/2:5)"));
+        QVERIFY(!p.dirty);
+        // the same event again (our own echo, or a replay) is silent
+        core->applyRemoteProgress(kLibBook, bp, "socket");
+        QCOMPARE(followed.count(), 1);
+    }
+
+    void readingConflictLaterWins()
+    {
+        EbookPosition mine;
+        mine.id = kLibBook; mine.cfi = "epubcfi(/6/2)"; mine.fraction = 0.1; mine.savedAt = QDateTime::currentMSecsSinceEpoch() - 120000;
+        core->ebookPositions()->put(mine);
+        core->ebookPositions()->setBaseline(kLibBook, "epubcfi(/6/1)");
+        BookProgress bp = prog(22326.175, serverNow());
+        bp.ebookLocation = "epubcfi(/6/20)";
+        bp.ebookProgress = 0.7;
+        core->applyRemoteProgress(kLibBook, bp, "pull");
+        QCOMPARE(core->ebookPositions()->get(kLibBook).cfi, QStringLiteral("epubcfi(/6/20)"));
+        QVERIFY(!core->ebookPositions()->get(kLibBook).dirty);
+    }
+
+    void socketEventEndToEnd()
+    {
+        FakeSocketIo fake;
+        core->client()->setServerUrl(fake.httpUrl());   // from here on the "server" is the fake socket endpoint
+        core->client()->setToken(QStringLiteral("GOOD"));
+        core->realtime()->reconnectNow();
+        QTRY_VERIFY(core->realtime()->isOnline());
+        st()->noteServerValue(kLibBook, 10);
+        fake.progressEvent(kLibBook, 6000, serverNow(), "Orion (Firefox)");
+        QTRY_COMPARE(st()->get(kLibBook).positionSec, 6000.0);
+    }
+
+    void userUpdatedFromAPatchIsAppliedLikeAPull()
+    {
+        FakeSocketIo fake;
+        core->client()->setServerUrl(fake.httpUrl());
+        core->client()->setToken(QStringLiteral("GOOD"));
+        core->realtime()->reconnectNow();
+        QTRY_VERIFY(core->realtime()->isOnline());
+        st()->noteServerValue(kLibBook, 10);
+        fake.userUpdatedEvent(QJsonArray{QJsonObject{{"id", "mp1"}, {"libraryItemId", kLibBook}, {"episodeId", QJsonValue::Null}, {"currentTime", 7000.0},
+                                                      {"progress", 0.7}, {"lastUpdate", double(serverNow())}}});
+        QTRY_COMPARE(st()->get(kLibBook).positionSec, 7000.0);
+        QCOMPARE(core->client()->progressFor(kLibBook).currentSec, 7000.0);
+    }
+
+    void catchUpIsOneBatchedGetOfApiMe()
+    {
+        const int before = mock->count("GET", "/api/me");
+        QSignalSpy pulled(core->client(), &AbsClient::progressPulled);
+        core->catchUp("test");
+        core->catchUp("test");   // coalesced: one in flight, one more after it
+        QTRY_VERIFY(pulled.count() >= 1);
+        QTRY_COMPARE(mock->count("GET", "/api/me") - before, 2);
+        // me.json says 25 % for kLibBook: adopted into the store without anybody opening the book
+        QCOMPARE(st()->get(kLibBook).positionSec, 22326.175);
+    }
+
+    void networkRegainedUploadsTheQueueAtOnce()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        st()->record(kLibBook, 4321, 89304.7, QDateTime::currentMSecsSinceEpoch());
+        QVERIFY(st()->get(kLibBook).dirty);
+        const int gets = mock->count("GET", "/api/me");
+        core->noteNetworkRegained();
+        QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);
+        QVERIFY(mock->count("GET", "/api/me") > gets);   // and the catch-up pull
+        QTRY_VERIFY(!st()->get(kLibBook).dirty);
+    }
+
+    void foregroundAndCarCatchUp()
+    {
+        int n = mock->count("GET", "/api/me");
+        core->noteForeground(true);
+        QTRY_VERIFY(mock->count("GET", "/api/me") > n);
+        n = mock->count("GET", "/api/me");
+        core->noteCarConnected();
+        QTRY_VERIFY(mock->count("GET", "/api/me") > n);
+    }
+
+    void extraHeadersReachHttpAndSurviveInTheSettings()
+    {
+        core->setExtraHeaders(QStringLiteral("CF-Access-Client-Id: abc\nCF-Access-Client-Secret: def"));
+        mock->seen.clear();
+        core->catchUp("test");
+        QTRY_VERIFY(mock->count("GET", "/api/me") >= 1);
+        for (const SeenRequest &r : std::as_const(mock->seen)) {
+            QCOMPARE(r.headers.value("cf-access-client-id"), QByteArray("abc"));
+            QCOMPARE(r.headers.value("cf-access-client-secret"), QByteArray("def"));
+        }
+        QCOMPARE(core->settings()->value("network/extraHeaders").toString(), QStringLiteral("CF-Access-Client-Id: abc\nCF-Access-Client-Secret: def"));
+        core->setExtraHeaders({});
+        QVERIFY(core->client()->extraHeaders().isEmpty());
+        QVERIFY(!core->settings()->contains("network/extraHeaders"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstCoreSync)
+#include "tst_core_sync.moc"

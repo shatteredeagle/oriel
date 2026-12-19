@@ -460,6 +460,18 @@ ApplicationWindow {
 
     onDrawerOpenChanged: if (drawerOpen && compact) drawer.open(); else drawer.close()
 
+    // "Position updated from <device>" (docs/sync.md): one line, a few seconds
+    Pane {
+        id: noticeBar
+        parent: Overlay.overlay
+        visible: !!win.player && win.player.notice !== undefined && win.player.notice.length > 0
+        anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+        y: parent ? parent.height - height - 72 : 0
+        padding: 10
+        z: 100
+        Label { text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }
+    }
+
     Drawer {
         id: drawer
         edge: Qt.LeftEdge

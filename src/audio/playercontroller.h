@@ -55,6 +55,7 @@ class PlayerController : public QObject {
     Q_PROPERTY(QAbstractItemModel *chapters READ chapters CONSTANT)
     // Additions beyond SPEC.md (allowed: lanes may add):
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)             // a one-line, transient message ("Position updated from ...")
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     // Id of the loaded book ("" when none), for "now playing" marks and reopening without a reload.
     Q_PROPERTY(QString bookId READ bookId NOTIFY bookIdChanged)
@@ -112,6 +113,11 @@ public:
     int sleepRemainingSec() const { return sleepRemaining_; }
     QAbstractItemModel *chapters() const;
     QString error() const { return error_; }
+    QString notice() const { return notice_; }
+    // Another device moved the book that is parked here: jump there without syncing (the server already holds it). False when
+    // nothing was moved: no book, playing, or already there.
+    bool followRemotePosition(double sec);
+    void postNotice(const QString &text);   // shown for a few seconds, then cleared
     bool loading() const { return !pendingBookId_.isEmpty(); }
 
     QString bookId() const { return hasSession_ ? session_.bookId : QString(); }
@@ -182,6 +188,7 @@ signals:
     void bufferingChanged();
     void sleepChanged();
     void errorChanged();
+    void noticeChanged();
     void loadingChanged();
     void bookIdChanged();
     void defaultSleepMinutesChanged();
@@ -246,6 +253,8 @@ private:
     bool wantPlay_ = false;
     bool buffering_ = false;
     QString error_;
+    QString notice_;
+    QTimer *noticeTimer_ = nullptr;
 
     qint64 lastTickMs_ = 0;
     qint64 lastSyncMs_ = 0;

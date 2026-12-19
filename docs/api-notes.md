@@ -51,6 +51,7 @@ header `Authorization: Bearer` -> 206; `?token=` -> 206; neither -> 401. Cover: 
 | `POST /api/session/local` | VERIFIED-LIVE 2026-12-18 | offline session upload, see `docs/mobile/android-design.md` section 8; idempotent per `id`; `lastUpdate` afterwards is off by the server's UTC offset, so PATCH after it |
 | `POST /api/session/{id}/sync` on a closed or unknown session | VERIFIED-LIVE 2026-12-18 | 404 `Not Found` |
 | `POST /auth/refresh` | exists (401 `Invalid refresh token` for a bad token); success path UNVERIFIED | header `x-refresh-token`; refresh token from `/login` with `x-return-tokens: true`. Server 2.39.0 still accepts the legacy token. |
+| `GET /socket.io/?EIO=4&transport=websocket` | VERIFIED-LIVE 2026-12-19 (2.39.0) | engine.io v4: `0{sid,pingInterval:25000,pingTimeout:20000}`, client `40`, server `40{sid}`, client `42["auth",<access token>]`, server `42["init",...]`. A session sync or close emits `42["user_item_progress_updated",{id,sessionId,deviceDescription,data:{...progress row...}}]` (`deviceDescription` is `"null null / null"` for a client that sent no device info); `PATCH /api/me/progress` emits `42["user_updated",{...user incl. token and the whole mediaProgress...}]` instead. See `docs/sync.md`. |
 | `POST /login` | mock only (live uses an API key) | body `{"username","password"}`; 401 plain text on bad credentials |
 
 Sync cadence is the player's job (SPEC: every 15 s while playing, plus pause/seek/close). `AbsClient` clamps negative values to 0 and does no scheduling.
