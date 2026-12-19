@@ -91,6 +91,7 @@ private slots:
     void highlightCanBeTurnedOff();
     void highlightIsDrawn();
     void fontChangeKeepsPlace();
+    void lineHeightAndPageText();
     void tocNavigation();
     void closeSendsSyncNow();
     void warnsWhenEpubDiffers();
@@ -351,6 +352,23 @@ void TstController::fontChangeKeepsPlace()
     m_r->setViewport(400, 300, 1);
     QTRY_VERIFY(m_r->pageCount() < pages + 20);
     QCOMPARE(m_r->currentSentence(), sentence);
+}
+
+void TstController::lineHeightAndPageText()
+{
+    openOnFixture();
+    QCOMPARE(m_r->lineHeight(), 135);
+    const QString before = m_r->pageText();
+    QVERIFY(!before.isEmpty());
+    QVERIFY(m_r->chapterText().contains(before.left(12)));       // the page text is a slice of the chapter text
+    const int pages = m_r->pageCount();
+    m_r->setLineHeight(500);
+    QCOMPARE(m_r->lineHeight(), 200);                            // clamped
+    QVERIFY(m_r->pageCount() >= pages);                          // looser lines never make more room
+    m_r->setLineHeight(135);
+    QCOMPARE(m_settings->value(QStringLiteral("reader/lineHeight")).toInt(), 135);
+    m_r->closeReader();
+    QVERIFY(m_r->pageText().isEmpty());
 }
 
 void TstController::tocNavigation()

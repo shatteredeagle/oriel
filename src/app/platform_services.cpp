@@ -31,6 +31,16 @@ void PlatformServices::openAppInfo()
 #endif
 }
 
+void PlatformServices::setKeepScreenOn(bool on)
+{
+    if (on == m_keepOn) return;
+    m_keepOn = on;
+#ifdef Q_OS_ANDROID
+    android::setKeepScreenOn(on);
+#endif
+    emit keepScreenOnChanged();
+}
+
 void PlatformServices::refresh()
 {
 #ifdef Q_OS_ANDROID

@@ -58,6 +58,8 @@ class ReaderController : public QObject {
     Q_PROPERTY(bool highlight READ highlight WRITE setHighlight NOTIFY displayChanged)
     Q_PROPERTY(double fontSize READ fontSize WRITE setFontSize NOTIFY displayChanged)   // points, 8..40
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY displayChanged)   // "serif" | "sans"
+    Q_PROPERTY(int lineHeight READ lineHeight WRITE setLineHeight NOTIFY displayChanged)   // percent of the font size, 110..200 (default 135)
+    Q_PROPERTY(QString pageText READ pageText NOTIFY revisionChanged)       // plain text of the page on show (screen readers)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY displayChanged)   // "auto" | "light" | "dark" | "sepia"
     Q_PROPERTY(bool systemDark READ systemDark WRITE setSystemDark NOTIFY displayChanged)
     Q_PROPERTY(QColor pageColor READ pageColor NOTIFY displayChanged)
@@ -205,6 +207,9 @@ public:
     Q_INVOKABLE void stepFont(int dir) { setFontSize(m_fontPt + dir * 1.0); }
     QString fontFamily() const { return m_family; }
     void setFontFamily(const QString &f);
+    int lineHeight() const { return m_lineHeight; }
+    void setLineHeight(int percent);
+    QString pageText() const;
     QString theme() const { return m_theme; }
     void setTheme(const QString &t);
     bool systemDark() const { return m_systemDark; }
@@ -362,6 +367,7 @@ private:
 
     bool m_highlight = true;
     double m_fontPt = 13;
+    int m_lineHeight = 135;
     QString m_family = QStringLiteral("serif"), m_theme = QStringLiteral("auto");
     bool m_systemDark = false;
     QSizeF m_viewport{600, 800};

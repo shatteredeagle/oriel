@@ -49,4 +49,17 @@ bool openAppInfo()
     return !clearException();
 }
 
+// Activity.getWindow().addFlags / clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON = 0x80), on the Android UI thread.
+void setKeepScreenOn(bool on)
+{
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([on]() {
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (!activity.isValid()) return;
+        const QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+        if (!window.isValid() || clearException()) return;
+        window.callMethod<void>(on ? "addFlags" : "clearFlags", "(I)V", jint(0x80));
+        clearException();
+    });
+}
+
 } // namespace abp::android

@@ -40,6 +40,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     const QString th = m_settings->value(QStringLiteral("reader/theme"), QStringLiteral("auto")).toString();
     m_theme = (th == QLatin1String("light") || th == QLatin1String("dark") || th == QLatin1String("sepia")) ? th : QStringLiteral("auto");
     m_highlight = m_settings->value(QStringLiteral("reader/highlight"), true).toBool();
+    m_lineHeight = qBound(110, m_settings->value(QStringLiteral("reader/lineHeight"), 135).toInt(), 200);
 
     connect(this, &ReaderController::followingChanged, this, &ReaderController::updateGapState);
     m_tts = new TtsReader(this, m_settings, std::unique_ptr<TtsEngine>(o.ttsEngine));   // BEGIN/END tts: one line, the rest is in tts_reader.cpp
@@ -429,6 +430,7 @@ RenderOptions ReaderController::renderOptions() const
     RenderOptions o;
     o.font = baseFont();
     o.viewport = textSize();
+    o.lineHeightPercent = m_lineHeight;
     return o;
 }
 
@@ -744,6 +746,24 @@ void ReaderController::setFontSize(double pt)
     m_settings->setValue(QStringLiteral("reader/fontPt"), pt);
     emit displayChanged();
     if (m_cur) relayout();
+}
+
+void ReaderController::setLineHeight(int percent)
+{
+    percent = qBound(110, percent, 200);
+    if (percent == m_lineHeight) return;
+    m_lineHeight = percent;
+    m_settings->setValue(QStringLiteral("reader/lineHeight"), percent);
+    emit displayChanged();
+    if (m_cur) relayout();
+}
+
+QString ReaderController::pageText() const
+{
+    if (!m_open || !m_cur) return {};
+    const QString &t = m_cur->plainText();
+    const int a = m_pager.pageStart(m_page), b = m_pager.pageEnd(m_page);
+    return b > a ? t.mid(a, b - a).trimmed() : QString();
 }
 
 void ReaderController::setFontFamily(const QString &f)
