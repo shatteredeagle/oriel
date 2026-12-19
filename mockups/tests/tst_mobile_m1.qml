@@ -218,6 +218,15 @@ TestCase {
         tryCompare(Theme, "fontScale", 1.0)
     }
 
+    function test_platform_font_scale_reaches_theme() {
+        var a = app()
+        compare(Theme.fontScale, 1.0)
+        a.platform.fontScale = 1.4
+        tryCompare(Theme, "fontScale", 1.4)
+        a.platform.fontScale = 1.0
+        tryCompare(Theme, "fontScale", 1.0)
+    }
+
     function test_safe_area_override_reaches_theme() {
         var a = app()
         a.insetsOverride = { top: 30, bottom: 20, left: 5, right: 6 }
@@ -245,6 +254,22 @@ TestCase {
         for (var j = 1; j < h.recentRows.length; ++j) verify(h.recentRows[j - 1].addedAt >= h.recentRows[j].addedAt)
         tryVerify(function () { return h.downloadedCount > 0 })
         compare(h.cardStatus({ progress: 0.4, isFinished: false, durationSec: 3600, ebookProgress: 0.12, hasEbook: true }), "Listened 40% · Read 12%")
+    }
+
+    function test_home_orders_continue_by_last_update() {
+        var a = app()
+        var h = homePage(a)
+        tryVerify(function () { return h.continueRows.length > 2 })
+        var loaded = String(a.player.bookId)
+        var ids = h.continueRows.map(function (r) { return r.bookId }).filter(function (id) { return id !== loaded })
+        var older = ids[0], newer = ids[1]
+        var m = {}
+        m[older] = 1700000000000; m[newer] = 1700000900000       // newer was listened to later
+        a.library.lastUpdateById = m
+        tryVerify(function () {
+            var now = h.continueRows.map(function (r) { return r.bookId }).filter(function (id) { return id !== loaded })
+            return now.indexOf(newer) >= 0 && now.indexOf(newer) < now.indexOf(older)
+        }, 2000, "most recently listened comes first")
     }
 
     function test_home_cover_tap_plays_text_tap_opens() {
@@ -377,6 +402,40 @@ TestCase {
         compare(sw.on, false)
         mouseClick(sw)
         compare(a.prefs.pauseOnUnplug, true)
+    }
+
+    // the rows that used to say "saved now, applied later" reach the backend objects
+    function test_settings_reach_the_backend() {
+        var a = app()
+        tryCompare(a.player, "headsetMode", "skip")                  // Prefs default pushed on start
+        compare(a.player.skipBackSec, 15); compare(a.player.skipForwardSec, 30)
+        compare(a.player.pauseOnUnplug, true); compare(a.downloads.wifiOnly, true)
+        a.prefs.headsetButtons = "chapter"; tryCompare(a.player, "headsetMode", "chapter")
+        a.prefs.pauseOnUnplug = false; tryCompare(a.player, "pauseOnUnplug", false)
+        a.prefs.skipForward = 45; tryCompare(a.player, "skipForwardSec", 45)
+        a.prefs.skipBack = 10; tryCompare(a.player, "skipBackSec", 10)
+        a.prefs.defaultRate = 1.25; tryCompare(a.player, "defaultRate", 1.25)
+        a.prefs.sleepMinutes = 45; tryCompare(a.player, "defaultSleepMinutes", 45)
+        a.prefs.sleepMinutes = 0; wait(50); compare(a.player.defaultSleepMinutes, 45)       // "end of chapter" is not a minutes value
+        a.prefs.wifiOnly = false; tryCompare(a.downloads, "wifiOnly", false)
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var notes = find(st, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("later update") >= 0 })
+        compare(notes, null)
+    }
+
+    function test_settings_battery_row_opens_app_info() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var row = find(st, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Open system settings for Oriel") === 0 })
+        verify(row, "battery row")
+        compare(row.tappable, true)
+        compare(a.platform.appInfoOpened, 0)
+        row.clicked()
+        compare(a.platform.appInfoOpened, 1)
+        a.platform.canOpenAppInfo = false
+        compare(row.tappable, false)
     }
 
     function test_settings_sign_out_confirm() {

@@ -24,6 +24,8 @@ ApplicationWindow {
     property QtObject session
     property QtObject downloads
     property QtObject reader
+    // `platform` (PlatformServices; null in mock mode): the system font scale and the app-info page
+    property QtObject platform: null
     readonly property alias prefs: prefsObj
     readonly property alias snackbar: snack
     readonly property alias sheetHost: sheets
@@ -34,8 +36,8 @@ ApplicationWindow {
     property string colorScheme: "system"
     // null, or { top, bottom, left, right } in dp: tests and renders without a real status bar
     property var insetsOverride: null
-    // Android's font scale (Qt.application.font ignores it, A0): C++ can set Theme.fontScale itself; this is for renders and tests
-    property real fontScale: 1.0
+    // Android's font scale (Qt.application.font ignores it, A0): follows platform.fontScale; renders and tests may set it
+    property real fontScale: platform && platform.fontScale > 0 ? platform.fontScale : 1.0
 
     readonly property bool loggedIn: session ? session.loggedIn : false
     readonly property string sizeClass: Theme.sizeClass
@@ -64,6 +66,33 @@ ApplicationWindow {
     font.pointSize: Theme.basePt
 
     Prefs { id: prefsObj }
+
+    // Settings the backend applies itself (the playback service must honour them with no UI on screen): pushed on start and on
+    // every change. Objects that lack a property (the mocks) are skipped; a remote proxy keeps a value written before the core
+    // is reachable and sends it on connect. Keys and units: docs/mobile/ipc-protocol.md.
+    function pushSetting(obj, prop, v) { if (obj && obj[prop] !== undefined) obj[prop] = v }
+    function applyBackendSettings() {
+        pushSetting(player, "headsetMode", prefsObj.headsetButtons)
+        pushSetting(player, "skipBackSec", prefsObj.skipBack)
+        pushSetting(player, "skipForwardSec", prefsObj.skipForward)
+        pushSetting(player, "pauseOnUnplug", prefsObj.pauseOnUnplug)
+        pushSetting(player, "defaultRate", prefsObj.defaultRate)
+        if (prefsObj.sleepMinutes > 0) pushSetting(player, "defaultSleepMinutes", prefsObj.sleepMinutes)
+        pushSetting(downloads, "wifiOnly", prefsObj.wifiOnly)
+    }
+    Connections {
+        target: prefsObj
+        function onHeadsetButtonsChanged() { win.pushSetting(win.player, "headsetMode", prefsObj.headsetButtons) }
+        function onSkipBackChanged() { win.pushSetting(win.player, "skipBackSec", prefsObj.skipBack) }
+        function onSkipForwardChanged() { win.pushSetting(win.player, "skipForwardSec", prefsObj.skipForward) }
+        function onPauseOnUnplugChanged() { win.pushSetting(win.player, "pauseOnUnplug", prefsObj.pauseOnUnplug) }
+        function onDefaultRateChanged() { win.pushSetting(win.player, "defaultRate", prefsObj.defaultRate) }
+        function onSleepMinutesChanged() { if (prefsObj.sleepMinutes > 0) win.pushSetting(win.player, "defaultSleepMinutes", prefsObj.sleepMinutes) }
+        function onWifiOnlyChanged() { win.pushSetting(win.downloads, "wifiOnly", prefsObj.wifiOnly) }
+    }
+    Component.onCompleted: Qt.callLater(applyBackendSettings)
+    onPlayerChanged: Qt.callLater(applyBackendSettings)
+    onDownloadsChanged: Qt.callLater(applyBackendSettings)
     readonly property var pageProps: ({ library: library, player: player, session: session, downloads: downloads, reader: reader, win: win })
 
     // ---------------------------------------------------------------- theme bindings (desktop never runs these)

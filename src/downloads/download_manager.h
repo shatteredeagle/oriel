@@ -46,6 +46,11 @@ public:
     void setFreeSpaceProvider(std::function<qint64(const QString &)> f) { m_freeSpace = std::move(f); }
     void setAutoResume(bool on) { m_autoResume = on; }             // before the first event-loop turn
     void setStallTimeoutMs(int ms) { m_stallMs = ms; }
+    // A hold (the Wi-Fi-only policy on a metered network): transfers stop and the books that were downloading go back to
+    // Queued (their .part files stay), nothing new starts. Releasing it resumes them from where they stopped.
+    void setHold(bool hold);
+    bool held() const { return m_hold; }
+    QString rootDir() const { return m_root; }
     // Diagnostics/tests only: fetch at most this many bytes of each file (Range: bytes=0-(n-1)) and treat
     // that as the file's size. The result is a truncated file; never enable it in the app. 0 = off.
     void setByteCapForTests(qint64 n) { m_cap = n; }
@@ -143,6 +148,7 @@ private:
 
     IDownloadSource *m_source;
     QString m_root;
+    bool m_hold = false;
     QNetworkAccessManager *m_nam;
     bool m_ownNam = false;
     QHash<QString, Book *> m_books;   // pointers stay valid while transfers hold them

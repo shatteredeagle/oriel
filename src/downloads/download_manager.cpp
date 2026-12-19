@@ -385,8 +385,26 @@ int DownloadManager::activeCount() const
     return n;
 }
 
+void DownloadManager::setHold(bool hold)
+{
+    if (hold == m_hold) return;
+    m_hold = hold;
+    if (hold) {
+        const QStringList order = m_order;
+        for (const QString &id : order) {
+            Book *b = find(id);
+            if (!b || b->state != S::Downloading) continue;
+            stopTransfer(*b);
+            setState(*b, S::Queued);
+        }
+    } else {
+        pump();
+    }
+}
+
 void DownloadManager::pump()
 {
+    if (m_hold) return;
     const QStringList order = m_order;   // startBook may fail a book and re-enter pump
     for (const QString &id : order) {
         if (activeCount() >= m_maxConcurrent) return;

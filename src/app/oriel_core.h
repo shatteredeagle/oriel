@@ -50,6 +50,7 @@ struct CoreOptions {
     QString downloadsDir;                    // empty: DownloadManager::defaultRootDir()
     QString coversDir;                       // empty: CoverCache default
     QString dataDir;                         // catalog.json, browse.json, writer lock; empty: downloadsDir when set, else the app data dir
+    INetworkMonitor *networkMonitor = nullptr;   // metered-network source for the Wi-Fi-only policy; null: the platform one (createNetworkMonitor); the caller keeps ownership
     IDownloadSource *downloadSource = nullptr;   // null: AbsItemSource against the signed-in server
     PlayerController::Options player;
     bool mediaSession = true;                // publish to MPRIS / Now Playing / SMTC
@@ -104,6 +105,8 @@ signals:
 private:
     void onSessionChanged();
     void setupMediaSession();
+    void wireLibrary();
+    void noteListening(bool finished);
     void scheduleSnapshot();
     class WriterGuard;                       // IPlaybackBackend that drops progress for a read-only core
 

@@ -25,6 +25,26 @@ struct MemoryStore : ITokenStore {
     void remove(const QString &a, std::function<void(const QString &)> cb) override { tokens.remove(a); cb({}); }
 };
 
+// A download source with one book ("dl1") whose file is never fetched in the tests that hold it back.
+class OneBookSource : public IDownloadSource {
+public:
+    void requestPlan(const QString &id) override
+    {
+        QTimer::singleShot(0, this, [this, id] {
+            if (id != QLatin1String("dl1")) { emit planFailed(id, "no such book"); return; }
+            DownloadPlan p;
+            p.bookId = id; p.title = "Dl One"; p.author = "A";
+            PlanTrack t;
+            t.track.index = 1; t.track.durationSec = 10; t.track.mime = "audio/mpeg";
+            t.track.url = QUrl("http://127.0.0.1:9/never.mp3");
+            t.sizeBytes = 1000; t.fileName = "p.mp3";
+            p.tracks.push_back(t);
+            emit planReady(p);
+        });
+    }
+    void authorize(QNetworkRequest &) const override {}
+};
+
 // A bare protocol peer: sees exactly what goes over the wire.
 class RawPeer : public QObject {
 public:
@@ -58,6 +78,8 @@ class TstRemote : public QObject {
     struct Host {                 // one core plus its server
         abptest::FakeOutput out;
         QSettings *settings = nullptr, *sessionSettings = nullptr;
+        OneBookSource source;
+        UnmeteredNetworkMonitor net;     // the test decides whether the network is metered
         std::unique_ptr<OrielCore> core;
         std::unique_ptr<CoreServer> server;
     };
@@ -70,6 +92,8 @@ class TstRemote : public QObject {
         h->sessionSettings = new QSettings(dir.filePath(tag + "-session.ini"), QSettings::IniFormat, this);
         CoreOptions o;
         o.output = &h->out;
+        o.networkMonitor = &h->net;
+        o.downloadSource = &h->source;
         o.tokenStore = &store;
         o.settings = h->settings;
         o.sessionSettings = h->sessionSettings;
@@ -449,6 +473,174 @@ private slots:
         ui->reportUnauthorized();
         QTRY_COMPARE(reported.count(), 1);
         QTRY_VERIFY(mock.count("GET", "/api/me") > me);          // the core re-checked with the server itself
+    }
+
+    // The `library` object's extras (item detail, loading/error/refresh, lastUpdate) behave the same in the core and in the UI process.
+    void libraryExtrasReplicate()
+    {
+        MockAbs mock;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        LibraryModel *core = host->core->library(), *rep = ui->library();
+        QTRY_COMPARE(rep->totalCount(), core->totalCount());
+        const auto isNull = [](const QVariant &v) { return v.metaType() == QMetaType::fromType<std::nullptr_t>(); };
+
+        // item detail: null first, then itemDetailReady, then the same map as the core's; the second ask is served from the cache
+        const QString id = QStringLiteral("li_fixture_threefile");
+        QSignalSpy ready(rep, &LibraryModel::itemDetailReady);
+        QVERIFY(isNull(rep->itemDetail(id)));
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(ready.first().at(0).toString(), id);
+        const QVariantMap d = rep->itemDetail(id).toMap();
+        QVERIFY(!d.value("description").toString().isEmpty());
+        const QVariantList chs = d.value("chapters").toList();
+        QVERIFY(chs.size() > 1);
+        QVERIFY(chs.first().toMap().contains("title") && chs.first().toMap().contains("startSec") && chs.first().toMap().contains("endSec"));
+        QCOMPARE(d, core->cachedItemDetail(id));
+        const int gets = mock.count("GET", "/api/items/li_fixture_threefile");
+        QVERIFY(!isNull(rep->itemDetail(id)));
+        // a second UI asks for a title the core already holds: answered at once, no new server request
+        auto ui2 = makeClient();
+        ui2->start();
+        QTRY_VERIFY(ui2->isConnected());
+        QSignalSpy ready2(ui2->library(), &LibraryModel::itemDetailReady);
+        QVERIFY(isNull(ui2->library()->itemDetail(id)));
+        QTRY_COMPARE(ready2.count(), 1);
+        QCOMPARE(mock.count("GET", "/api/items/li_fixture_threefile"), gets);
+        // an unknown item fails and may be asked again
+        QSignalSpy failed(rep, &LibraryModel::itemDetailFailed);
+        QVERIFY(isNull(rep->itemDetail("li_nope")));
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(isNull(rep->itemDetail("li_nope")));
+        QTRY_COMPARE(failed.count(), 2);
+
+        // loading, error and refresh
+        QSignalSpy loading(rep, &LibraryModel::loadingChanged);
+        const int lists = mock.count("GET", "/api/libraries/");
+        rep->refresh();
+        QTRY_VERIFY(mock.count("GET", "/api/libraries/") > lists);
+        QTRY_VERIFY(loading.count() >= 2);                         // true, then false
+        QTRY_VERIFY(!rep->loading() && !core->loading());
+        QVERIFY(rep->error().isEmpty());
+        QVERIFY(isNull(rep->itemDetail(id)));                      // refresh dropped the cached detail
+        mock.validToken = "other";                                 // the server turns the token down: the next load fails
+        QSignalSpy err(rep, &LibraryModel::errorChanged);
+        host->core->catalog()->reloadItems();
+        QTRY_VERIFY(err.count() >= 1);
+        QCOMPARE(rep->error(), core->error());
+        QVERIFY(!rep->error().isEmpty());
+    }
+
+    // lastUpdate ("most recent first" on Home): the core stamps the entry when listening starts, pauses and ends, and the UI's
+    // replica gets it through the progress-only `books` message (its row order does not reset).
+    void listeningMovesLastUpdate()
+    {
+        MockAbs mock;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        LibraryModel *core = host->core->library(), *rep = ui->library();
+        const QString id = QStringLiteral("li_fixture_threefile");
+        BookSummary mine;                                          // the mock's playable item is not in its library list: add it
+        mine.bookId = id; mine.title = "Three Files"; mine.durationSec = 900;
+        QVector<BookSummary> all = core->allBooks();
+        all.push_back(mine);
+        core->setBooks(all);
+        QTRY_COMPARE(rep->totalCount(), core->totalCount());
+        const auto stamp = [&](LibraryModel *m) { return m->data(m->index(m->indexOfBook(id)), LibraryModel::LastUpdateRole).toLongLong(); };
+        QVERIFY(m_hasBook(core, id));
+        const qint64 before = stamp(core);
+        QCOMPARE(stamp(rep), before);
+        QSignalSpy resets(rep, &QAbstractItemModel::modelReset);
+        ui->player()->loadBook(id);
+        QTRY_VERIFY2(host->core->player()->hasBook(), qPrintable(host->core->player()->error()));
+        host->core->player()->play();
+        QTRY_VERIFY(host->core->player()->playing());
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        QTRY_VERIFY(stamp(core) >= now - 5000);
+        QTRY_COMPARE(stamp(rep), stamp(core));
+        host->core->player()->seek(60);
+        host->core->player()->pause();
+        QTRY_VERIFY(core->data(core->index(core->indexOfBook(id)), LibraryModel::ProgressRole).toDouble() > 0);
+        QTRY_COMPARE(rep->data(rep->index(rep->indexOfBook(id)), LibraryModel::ProgressRole), core->data(core->index(core->indexOfBook(id)), LibraryModel::ProgressRole));
+        QCOMPARE(stamp(rep), stamp(core));
+        QCOMPARE(resets.count(), 0);                               // progress-only updates never reset the replica
+    }
+    static bool m_hasBook(LibraryModel *m, const QString &id) { return m->indexOfBook(id) >= 0; }
+
+    // Playback settings and the Wi-Fi-only policy: written by the UI, applied and remembered by the core, shown back to every UI.
+    void settingsAreAppliedByTheCore()
+    {
+        MockAbs mock;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->player()->setHeadsetMode("skip");                       // written before the core is reachable: kept and sent on connect
+        ui->downloads()->setWifiOnly(false);
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        PlayerController *core = host->core->player();
+        QTRY_COMPARE(core->headsetMode(), QStringLiteral("skip"));
+        QTRY_VERIFY(!host->core->downloads()->wifiOnly());
+        // defaults the UI sees before it writes anything
+        auto fresh = makeClient();
+        fresh->start();
+        QTRY_VERIFY(fresh->isConnected());
+        QCOMPARE(fresh->player()->headsetMode(), QStringLiteral("skip"));
+        QVERIFY(fresh->player()->pauseOnUnplug());
+        QCOMPARE(fresh->player()->skipBackSec(), 15);
+        QCOMPARE(fresh->player()->skipForwardSec(), 30);
+        QCOMPARE(fresh->player()->defaultRate(), 0.0);
+
+        RemotePlayer *p = ui->player();
+        p->setSkipBackSec(20); p->setSkipForwardSec(45); p->setPauseOnUnplug(false); p->setDefaultRate(1.5);
+        QTRY_COMPARE(core->skipBackSec(), 20);
+        QTRY_COMPARE(core->skipForwardSec(), 45);
+        QTRY_VERIFY(!core->pauseOnUnplug());
+        QTRY_COMPARE(core->defaultRate(), 1.5);
+        QTRY_COMPARE(fresh->player()->skipForwardSec(), 45);          // the other UI follows
+        QTRY_COMPARE(fresh->player()->defaultRate(), 1.5);
+        p->setHeadsetMode("bogus");                                   // the core refuses it and the echo corrects the optimistic value
+        QTRY_COMPARE(p->headsetMode(), QStringLiteral("skip"));
+        host->settings->sync();
+        QCOMPARE(host->settings->value("player/headsetMode").toString(), QStringLiteral("skip"));   // documented keys
+        QCOMPARE(host->settings->value("player/skipForwardSec").toInt(), 45);
+        QCOMPARE(host->settings->value("player/pauseOnUnplug").toBool(), false);
+        QCOMPARE(host->settings->value("downloads/wifiOnly").toBool(), false);
+
+        // downloads: storage numbers and the policy
+        RemoteDownloads *d = ui->downloads();
+        QTRY_VERIFY(d->deviceBytes() > 0);
+        QCOMPARE(d->deviceBytes(), host->core->downloads()->deviceBytes());
+        QVERIFY(d->freeBytes() > 0 && d->freeBytes() <= d->deviceBytes());
+        QVERIFY(!d->waitingForWifi());
+        d->setWifiOnly(true);
+        host->net.setMetered(true);
+        QTRY_VERIFY(host->core->downloads()->wifiOnly());
+        d->download("dl1");
+        QTRY_VERIFY(host->core->downloads()->waitingForWifi());
+        QTRY_VERIFY(d->waitingForWifi());
+        QTRY_VERIFY(fresh->downloads()->waitingForWifi());
+        QCOMPARE(d->stateOf("dl1"), QStringLiteral("queued"));
+        d->setWifiOnly(false);                                        // release: no longer waiting
+        QTRY_VERIFY(!d->waitingForWifi());
+        // read-only for UIs, like the other derived values
+        RawPeer raw(sockName);
+        QTRY_VERIFY(raw.sock.state() == QLocalSocket::ConnectedState);
+        raw.send({{"t", "hello"}, {"proto", kProtocol}, {"minProto", kMinProtocol}, {"visible", true}});
+        QTRY_COMPARE(raw.count("synced"), 1);
+        const int rejected = host->server->rejectedCommands();
+        raw.send({{"t", "set"}, {"id", "1"}, {"o", "downloads"}, {"p", "waitingForWifi"}, {"v", false}});
+        raw.send({{"t", "set"}, {"id", "2"}, {"o", "downloads"}, {"p", "freeBytes"}, {"v", 1}});
+        raw.send({{"t", "call"}, {"id", "3"}, {"o", "player"}, {"m", "audioBecomingNoisy"}, {"a", QJsonArray{}}});
+        raw.send({{"t", "call"}, {"id", "4"}, {"o", "player"}, {"m", "mediaNext"}, {"a", QJsonArray{}}});
+        QTRY_COMPARE(raw.count("result"), 4);
+        QCOMPARE(host->server->rejectedCommands() - rejected, 4);
     }
 
     void downloadsAndModelsReplicate()

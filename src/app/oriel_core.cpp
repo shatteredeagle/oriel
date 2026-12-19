@@ -11,6 +11,7 @@
 #include <QLockFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <algorithm>
 #include <QTimer>
 
 namespace abp {
@@ -75,6 +76,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
+    m_downloads->setNetworkMonitor(o.networkMonitor ? o.networkMonitor : createNetworkMonitor(this));
     m_backend = new OfflineBackend(m_client, m_dlManager, m_settings, this);
     if (m_writer)   // a read-only core never queues or uploads positions
         m_backend->setAudioSync(new AudioPositionSync(m_client, QDir(dlRoot).filePath(QStringLiteral("audio-positions.json")), this));
@@ -84,6 +86,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_player->setBookmarkClient(m_client);
     m_player->setSettings(m_settings);
 
+    wireLibrary();
     connect(m_session, &Session::changed, this, &OrielCore::onSessionChanged);
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
 
@@ -156,6 +159,47 @@ void OrielCore::onSessionChanged()
         if (m_itemSource) m_itemSource->setToken({});
     }
     m_wasLoggedIn = in;
+}
+
+namespace {
+QVariantMap detailToMap(const BookDetail &d)
+{
+    QVariantList chs;
+    for (const Chapter &c : d.chapters)
+        chs.push_back(QVariantMap{{QStringLiteral("title"), c.title}, {QStringLiteral("startSec"), c.startSec}, {QStringLiteral("endSec"), c.endSec}});
+    return {{QStringLiteral("description"), d.description}, {QStringLiteral("chapters"), chs}};
+}
+}
+
+// The `library` object's QML-visible extras (itemDetail, loading, error, refresh, lastUpdate), served from the catalog and the client.
+// CoreServer mirrors the same calls for a UI process, so both paths expose one API.
+void OrielCore::wireLibrary()
+{
+    connect(m_catalog, &LibraryCatalog::loadingChanged, m_library, [this] { m_library->setLoading(m_catalog->loading()); });
+    connect(m_catalog, &LibraryCatalog::errorChanged, m_library, [this] { m_library->setError(m_catalog->error()); });
+    m_library->setLoading(m_catalog->loading());
+    m_library->setError(m_catalog->error());
+    connect(m_library, &LibraryModel::refreshRequested, m_catalog, &LibraryCatalog::refresh);
+    connect(m_library, &LibraryModel::itemDetailRequested, m_client, &AbsClient::fetchItemDetail);
+    connect(m_client, &AbsClient::itemDetailReady, m_library, [this](const BookDetail &d) {
+        if (!d.summary.bookId.isEmpty()) m_library->setItemDetail(d.summary.bookId, detailToMap(d));
+    });
+    connect(m_client, &AbsClient::requestFailed, m_library, [this](const QString &op, const QString &, bool) {
+        if (op == QLatin1String("item")) m_library->failPendingDetails();
+    });
+    // Listening moves the entry up the Continue shelf: progress and lastUpdate follow the player (the server does the same).
+    // Only at play, pause and the end, not while playing: a sort by progress or a filter would rebuild the list under the user's finger.
+    connect(m_player, &PlayerController::playingChanged, this, [this] { noteListening(false); });
+    connect(m_player, &PlayerController::bookFinished, this, [this] { noteListening(true); });
+}
+
+void OrielCore::noteListening(bool finished)
+{
+    const QString id = m_player->bookId();
+    if (id.isEmpty()) return;
+    const double dur = m_player->durationSec();
+    const double p = dur > 0 ? std::clamp(m_player->positionSec() / dur, 0.0, 1.0) : 0.0;
+    m_library->updateProgress(id, finished ? 1.0 : p, finished || p >= 0.999, QDateTime::currentMSecsSinceEpoch() + m_client->skewMs());
 }
 
 void OrielCore::syncPendingEbookPositions()

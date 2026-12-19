@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "downloads_controller.h"
+#include <QStorageInfo>
 
 namespace abp {
 
@@ -82,7 +83,10 @@ DownloadsController::DownloadsController(DownloadManager *mgr, AbsClient *client
                                          QSettings *settings, QObject *parent)
     : QObject(parent), m_mgr(mgr), m_covers(covers), m_settings(settings), m_model(mgr, client, this)
 {
-    auto bump = [this] { ++m_revision; emit revisionChanged(); };
+    if (settings) m_wifiOnly = settings->value(QStringLiteral("downloads/wifiOnly"), true).toBool();
+    m_netPoll.setInterval(10000);
+    connect(&m_netPoll, &QTimer::timeout, this, [this] { if (m_net) m_net->recheck(); });
+    auto bump = [this] { ++m_revision; applyPolicy(); emit revisionChanged(); emit storageChanged(); };
     connect(mgr, &DownloadManager::bookAdded, this, bump);
     connect(mgr, &DownloadManager::bookRemoved, this, bump);
     connect(mgr, &DownloadManager::bookChanged, this, bump);
@@ -92,6 +96,46 @@ DownloadsController::DownloadsController(DownloadManager *mgr, AbsClient *client
         connect(covers, &CoverCache::coverReady, this, &DownloadsController::cacheChanged);
         connect(covers, &CoverCache::maxBytesChanged, this, &DownloadsController::cacheChanged);
     }
+}
+
+void DownloadsController::refreshStorage() const
+{
+    if (m_storageAge.isValid() && m_storageAge.elapsed() < 2000) return;
+    m_storageAge.start();
+    const QStorageInfo si(m_mgr->rootDir());
+    m_free = si.isValid() ? double(si.bytesAvailable()) : 0;
+    m_device = si.isValid() ? double(si.bytesTotal()) : 0;
+}
+
+void DownloadsController::setWifiOnly(bool on)
+{
+    if (on == m_wifiOnly) return;
+    m_wifiOnly = on;
+    if (m_settings) m_settings->setValue(QStringLiteral("downloads/wifiOnly"), on);
+    emit wifiOnlyChanged();
+    applyPolicy();
+}
+
+void DownloadsController::setNetworkMonitor(INetworkMonitor *m)
+{
+    if (m_net) m_net->disconnect(this);
+    m_net = m;
+    if (m) connect(m, &INetworkMonitor::meteredChanged, this, &DownloadsController::applyPolicy);
+    applyPolicy();
+}
+
+// Holds the transfers while the policy says wait, releases them when it stops saying so. Idempotent; runs on every list change.
+void DownloadsController::applyPolicy()
+{
+    const bool hold = m_wifiOnly && m_net && m_net->metered();
+    m_mgr->setHold(hold);
+    const bool waiting = hold && activeCount() > 0;
+    // While something waits, look at the network now and then (the monitor never polls by itself).
+    if (waiting && !m_netPoll.isActive()) m_netPoll.start();
+    else if (!waiting && m_netPoll.isActive()) m_netPoll.stop();
+    if (waiting == m_waiting) return;
+    m_waiting = waiting;
+    emit waitingForWifiChanged();
 }
 
 double DownloadsController::totalBytes() const

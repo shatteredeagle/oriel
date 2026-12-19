@@ -27,6 +27,13 @@ QtObject {
     property bool playing: false
     property bool buffering: false
     property int sleepRemainingSec: 0
+    // settings the real core applies (headset buttons, unplug, default speed); the mock only keeps them
+    property string headsetMode: "chapter"
+    property int skipBackSec: 15
+    property int skipForwardSec: 30
+    property bool pauseOnUnplug: true
+    property double defaultRate: 0
+    property int defaultSleepMinutes: 30
 
     property ListModel chapters: ListModel {}      // roles: title startSec endSec index
     property ListModel bookmarks: ListModel {}     // roles: title timeSec  (contract request: + addBookmark removeBookmark renameBookmark)

@@ -29,6 +29,7 @@ PlayerController::PlayerController(IPlaybackBackend *backend, IAudioOutput *outp
       chapterModel_(new ChapterModel(this))
 {
     if (!opts_.clock) opts_.clock = steadyMs;
+    headsetMode_ = opts_.headsetMode;
     lastTickMs_ = lastSyncMs_ = opts_.clock();
 
     connect(backend_, &IPlaybackBackend::sessionStarted, this, &PlayerController::onSessionStarted);
@@ -62,6 +63,13 @@ void PlayerController::setSettings(QSettings *settings)
     settings_ = settings;
     if (!settings_) return;
     defaultSleepMinutes_ = std::clamp(settings_->value(QStringLiteral("player/sleepMinutes"), defaultSleepMinutes_).toInt(), 1, 600);
+    const QString hm = settings_->value(QStringLiteral("player/headsetMode"), headsetMode_).toString();
+    if (hm == QLatin1String("skip") || hm == QLatin1String("chapter")) headsetMode_ = hm;
+    skipBackSec_ = std::clamp(settings_->value(QStringLiteral("player/skipBackSec"), skipBackSec_).toInt(), 1, 600);
+    skipForwardSec_ = std::clamp(settings_->value(QStringLiteral("player/skipForwardSec"), skipForwardSec_).toInt(), 1, 600);
+    pauseOnUnplug_ = settings_->value(QStringLiteral("player/pauseOnUnplug"), pauseOnUnplug_).toBool();
+    const double dr = settings_->value(QStringLiteral("player/defaultRate"), defaultRate_).toDouble();
+    defaultRate_ = dr > 0 ? std::clamp(dr, 0.5, 3.0) : 0;
     const double r = std::clamp(settings_->value(QStringLiteral("player/rate"), rate_).toDouble(), 0.5, 3.0);
     if (!qFuzzyCompare(r, rate_)) {
         rate_ = r;
@@ -85,6 +93,66 @@ void PlayerController::setDefaultSleepMinutes(int m)
     defaultSleepMinutes_ = m;
     if (settings_) settings_->setValue(QStringLiteral("player/sleepMinutes"), m);
     emit defaultSleepMinutesChanged();
+}
+
+void PlayerController::setHeadsetMode(const QString &mode)
+{
+    if ((mode != QLatin1String("skip") && mode != QLatin1String("chapter")) || mode == headsetMode_) return;
+    headsetMode_ = mode;
+    if (settings_) settings_->setValue(QStringLiteral("player/headsetMode"), mode);
+    emit headsetModeChanged();
+}
+
+void PlayerController::setSkipBackSec(int s)
+{
+    s = std::clamp(s, 1, 600);
+    if (s == skipBackSec_) return;
+    skipBackSec_ = s;
+    if (settings_) settings_->setValue(QStringLiteral("player/skipBackSec"), s);
+    emit skipSecondsChanged();
+}
+
+void PlayerController::setSkipForwardSec(int s)
+{
+    s = std::clamp(s, 1, 600);
+    if (s == skipForwardSec_) return;
+    skipForwardSec_ = s;
+    if (settings_) settings_->setValue(QStringLiteral("player/skipForwardSec"), s);
+    emit skipSecondsChanged();
+}
+
+void PlayerController::setPauseOnUnplug(bool on)
+{
+    if (on == pauseOnUnplug_) return;
+    pauseOnUnplug_ = on;
+    if (settings_) settings_->setValue(QStringLiteral("player/pauseOnUnplug"), on);
+    emit pauseOnUnplugChanged();
+}
+
+void PlayerController::setDefaultRate(double r)
+{
+    r = r > 0 ? std::clamp(r, 0.5, 3.0) : 0.0;
+    if (qFuzzyCompare(r + 1.0, defaultRate_ + 1.0)) return;
+    defaultRate_ = r;
+    if (settings_) settings_->setValue(QStringLiteral("player/defaultRate"), r);
+    emit defaultRateChanged();
+}
+
+void PlayerController::mediaNext()
+{
+    if (headsetMode_ == QLatin1String("skip")) skip(skipForwardSec_);
+    else nextChapter();
+}
+
+void PlayerController::mediaPrevious()
+{
+    if (headsetMode_ == QLatin1String("skip")) skip(-skipBackSec_);
+    else prevChapter();
+}
+
+void PlayerController::audioBecomingNoisy()
+{
+    if (pauseOnUnplug_ && wantPlay_) pause();
 }
 
 void PlayerController::addBookmark()
@@ -169,7 +237,10 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     buffering_ = false;
     setFade(1.0);
     applyOutputGain();
+    const bool newRate = defaultRate_ > 0 && !qFuzzyCompare(rate_, defaultRate_);
+    if (newRate) rate_ = defaultRate_;       // a book starts at the default speed (not remembered as the last used one)
     out_->setRate(rate_);
+    if (newRate) emit rateChanged();
 
     if (bookmarks_) bookmarks_->setBookId(session_.bookId);
     emit bookIdChanged();

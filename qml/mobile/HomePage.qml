@@ -55,16 +55,16 @@ Rectangle {
             var r = { bookId: m.bookId, title: m.title, author: m.author, coverUrl: m.coverUrl, progress: m.progress,
                       isFinished: m.isFinished, addedAt: m.addedAt, durationSec: m.durationSec,
                       ebookProgress: m.ebookProgress || 0, hasEbook: m.hasEbook === true, hasAudio: m.hasAudio !== false,
-                      updatedAt: m.updatedAt || 0 }
+                      lastUpdate: m.lastUpdate || 0 }
             rows.push(r); map[r.bookId] = r
         }
         var loaded = player && player.hasBook ? String(player.bookId) : ""
         var cont = rows.filter(function (r) { return (r.progress > 0 || r.ebookProgress > 0) && !r.isFinished })
-        // most recent first: the book that is loaded, then by last update when the model has it, else model order
+        // most recent first: the book that is loaded, then by the model's lastUpdate role (ms; 0 = unknown, keeps model order)
         cont.sort(function (a, b) {
             if (a.bookId === loaded) return -1
             if (b.bookId === loaded) return 1
-            return b.updatedAt - a.updatedAt
+            return b.lastUpdate - a.lastUpdate
         })
         continueRows = cont.slice(0, shelfLimit)
         recentRows = rows.slice().sort(function (a, b) { return b.addedAt - a.addedAt }).slice(0, shelfLimit)

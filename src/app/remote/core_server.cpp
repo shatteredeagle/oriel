@@ -103,22 +103,26 @@ void CoreServer::setupMirrors()
     PropMirror player{"player", pl,
         {"hasBook", "title", "author", "narrator", "coverUrl", "chapterTitle", "chapterIndex", "chapterCount", "positionSec",
          "durationSec", "chapterStartSec", "chapterEndSec", "rate", "volume", "muted", "playing", "buffering",
-         "sleepRemainingSec", "error", "loading", "bookId", "defaultSleepMinutes"},
+         "sleepRemainingSec", "error", "loading", "bookId", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec",
+         "pauseOnUnplug", "defaultRate"},
         {"positionSec"},
         {"loadBook", "togglePlay", "play", "pause", "seek", "skip", "setRate", "toggleMute", "nextChapter", "prevChapter",
          "seekToChapter", "startSleep", "startSleepEndOfChapter", "cancelSleep", "addBookmark", "removeBookmark",
          "renameBookmark", "stop"},
-        {"volume", "muted", "defaultSleepMinutes"}};
+        {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate"}};
     PropMirror session{"session", m_core->session(),
         {"serverUrl", "username", "loggedIn", "error", "busy", "currentLibraryId"}, {},
         {"login", "logout", "restore", "selectLibrary"}, {}};
     PropMirror downloads{"downloads", m_core->downloads(),
-        {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB"}, {},
-        {"download", "cancel", "remove", "removeAll", "clearCache"}, {"cacheLimitMB"}};
+        {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB", "freeBytes", "deviceBytes", "wifiOnly", "waitingForWifi"}, {},
+        {"download", "cancel", "remove", "removeAll", "clearCache"}, {"cacheLimitMB", "wifiOnly"}};
     PropMirror catalog{"catalog", m_core->catalog(),
         {"currentLibraryId", "currentLibraryName", "currentIndex", "loading", "error", "fromCache", "preferredLibraryId"}, {},
         {"refresh", "selectLibrary", "selectIndex", "reloadItems"}, {"preferredLibraryId"}};
-    m_objs = {player, session, downloads, catalog};
+    // The book list is the `books` stream; the model's own extras are commands: itemDetail answers with a `detail` message
+    // (now when cached, else when the core's fetch finishes), refresh reloads the catalog.
+    PropMirror library{"library", m_core->library(), {}, {}, {"itemDetail", "refresh"}, {}};
+    m_objs = {player, session, downloads, catalog, library};
     for (const PropMirror &o : std::as_const(m_objs)) watch(o.obj, o.props);
 
     m_models = {{"chapters", pl->chapters(), false, true, {}},
@@ -145,6 +149,14 @@ void CoreServer::setupMirrors()
     connect(lib, &QAbstractItemModel::dataChanged, this, markBooks);
     connect(lib, &QAbstractItemModel::layoutChanged, this, markBooks);
     connect(lib, &LibraryModel::countChanged, this, markBooks);
+
+    auto detailMsg = [this](const QString &id, bool ok) {
+        QJsonObject m{{"t", "detail"}, {"id", id}, {"ok", ok}};
+        if (ok) m["d"] = QJsonObject::fromVariantMap(m_core->library()->cachedItemDetail(id));
+        return m;
+    };
+    connect(lib, &LibraryModel::itemDetailReady, this, [this, detailMsg](const QString &id) { broadcast(detailMsg(id, true)); });
+    connect(lib, &LibraryModel::itemDetailFailed, this, [this, detailMsg](const QString &id) { broadcast(detailMsg(id, false)); });
 
     connect(pl, &PlayerController::seeked, this, [this](double s) { broadcast({{"t", "event"}, {"o", "player"}, {"n", "seeked"}, {"a", QJsonArray{s}}}); });
     connect(pl, &PlayerController::bookFinished, this, [this] { broadcast({{"t", "event"}, {"o", "player"}, {"n", "bookFinished"}, {"a", QJsonArray{}}}); });
@@ -292,6 +304,13 @@ void CoreServer::onCall(Peer *p, const QJsonObject &m)
         else ok = invokeByName(mir->obj, name, m["a"].toArray(), &err);
     }
     if (!ok) ++m_rejected;
+    // The writer's UI may have shown the value at once (optimistic): send it the core's real value even if the core kept the old one.
+    if (isSet && mir && mir->writable.contains(name)) { p->props.remove(on + QLatin1Char('.') + name); scheduleFlush(); }
+    if (ok && !isSet && on == QLatin1String("library") && name == QLatin1String("itemDetail")) {
+        const QString id = m["a"].toArray().at(0).toString();
+        const QVariantMap d = m_core->library()->cachedItemDetail(id);
+        if (!d.isEmpty()) send(p, {{"t", "detail"}, {"id", id}, {"ok", true}, {"d", QJsonObject::fromVariantMap(d)}});
+    }
     if (ok && !isSet && on == QLatin1String("player") && name == QLatin1String("loadBook")) playWhenLoaded(m["a"].toArray().at(0).toString());
     if (m.contains("id")) send(p, {{"t", "result"}, {"id", m["id"]}, {"ok", ok}, {"error", ok ? QString() : err}});
 }
@@ -416,9 +435,9 @@ void CoreServer::sendBooks(Peer *p)
         for (int i = 0; i < m_books.size() && onlyProgress; ++i) {
             if (p->books[i] == m_books[i]) continue;
             QJsonObject a = p->books[i], b = m_books[i];
-            for (const char *k : {"prog", "fin", "eprog"}) { a.remove(QLatin1String(k)); b.remove(QLatin1String(k)); }
+            for (const char *k : {"prog", "fin", "eprog", "upd"}) { a.remove(QLatin1String(k)); b.remove(QLatin1String(k)); }
             if (a != b) { onlyProgress = false; break; }
-            items.append(QJsonObject{{"id", m_books[i]["id"]}, {"prog", m_books[i]["prog"]}, {"fin", m_books[i]["fin"]}, {"eprog", m_books[i]["eprog"]}});
+            items.append(QJsonObject{{"id", m_books[i]["id"]}, {"prog", m_books[i]["prog"]}, {"fin", m_books[i]["fin"]}, {"eprog", m_books[i]["eprog"]}, {"upd", m_books[i]["upd"]}});
         }
     }
     if (onlyProgress) {

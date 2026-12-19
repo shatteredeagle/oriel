@@ -63,6 +63,17 @@ class PlayerController : public QObject {
     Q_PROPERTY(QAbstractItemModel *bookmarks READ bookmarks CONSTANT)
     // Last minutes value passed to startSleep(); remembered in the settings given to setSettings().
     Q_PROPERTY(int defaultSleepMinutes READ defaultSleepMinutes WRITE setDefaultSleepMinutes NOTIFY defaultSleepMinutesChanged)
+    // Playback settings applied in the core (the phone's Settings page sets them over the IPC; each is remembered under "player/"):
+    // headsetMode "skip" | "chapter": what the next/previous media buttons (headset, car, MPRIS) do, skip by skipForwardSec /
+    // skipBackSec or go to the next / previous chapter. Built-in default "chapter" (the desktop behaviour); the Android
+    // service core starts with "skip" (Options::headsetMode).
+    Q_PROPERTY(QString headsetMode READ headsetMode WRITE setHeadsetMode NOTIFY headsetModeChanged)
+    Q_PROPERTY(int skipBackSec READ skipBackSec WRITE setSkipBackSec NOTIFY skipSecondsChanged)
+    Q_PROPERTY(int skipForwardSec READ skipForwardSec WRITE setSkipForwardSec NOTIFY skipSecondsChanged)
+    // Pause when the audio route turns noisy (headphones pulled, Bluetooth gone): the audio output calls audioBecomingNoisy().
+    Q_PROPERTY(bool pauseOnUnplug READ pauseOnUnplug WRITE setPauseOnUnplug NOTIFY pauseOnUnplugChanged)
+    // The speed a book starts at when it is loaded; 0 (the default) keeps the last used speed.
+    Q_PROPERTY(double defaultRate READ defaultRate WRITE setDefaultRate NOTIFY defaultRateChanged)
 
 public:
     struct Options {
@@ -73,6 +84,7 @@ public:
         bool autoPlayOnLoad = true;
         double preloadLeadSec = 5.0;  // warm up the next file this early
         std::function<qint64()> clock; // monotonic ms; default steady_clock
+        QString headsetMode = QStringLiteral("chapter");   // "skip" | "chapter" until the settings say otherwise
     };
 
     PlayerController(IPlaybackBackend *backend, IAudioOutput *output,
@@ -106,6 +118,21 @@ public:
     QAbstractItemModel *bookmarks() const { return bookmarks_; }
     int defaultSleepMinutes() const { return defaultSleepMinutes_; }
     void setDefaultSleepMinutes(int m);
+    QString headsetMode() const { return headsetMode_; }
+    void setHeadsetMode(const QString &mode);             // anything but "skip" / "chapter" is ignored
+    int skipBackSec() const { return skipBackSec_; }
+    int skipForwardSec() const { return skipForwardSec_; }
+    void setSkipBackSec(int s);
+    void setSkipForwardSec(int s);
+    bool pauseOnUnplug() const { return pauseOnUnplug_; }
+    void setPauseOnUnplug(bool on);
+    double defaultRate() const { return defaultRate_; }
+    void setDefaultRate(double r);                        // 0 = off, else 0.5..3
+    // The next / previous media button (not the on-screen chapter buttons): follows headsetMode.
+    void mediaNext();
+    void mediaPrevious();
+    // The audio route became noisy (the output reports it): pauses when pauseOnUnplug is on.
+    void audioBecomingNoisy();
 
     // Bookmarks are served by the ABS client (GET/POST/PATCH/DELETE /api/me/item/{id}/bookmark).
     void setBookmarkClient(AbsClient *client);
@@ -157,6 +184,10 @@ signals:
     void loadingChanged();
     void bookIdChanged();
     void defaultSleepMinutesChanged();
+    void headsetModeChanged();
+    void skipSecondsChanged();
+    void pauseOnUnplugChanged();
+    void defaultRateChanged();
     void seeked(double sec);       // explicit jumps only, for MPRIS Seeked
     void bookFinished();           // played to the very end
 
@@ -194,6 +225,10 @@ private:
     BookmarkModel *bookmarks_ = nullptr;
     QSettings *settings_ = nullptr;
     int defaultSleepMinutes_ = 30;
+    QString headsetMode_;
+    int skipBackSec_ = 15, skipForwardSec_ = 30;
+    bool pauseOnUnplug_ = true;
+    double defaultRate_ = 0;
     QTimer *timer_ = nullptr;
 
     PlaybackSession session_;

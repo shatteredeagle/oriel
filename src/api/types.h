@@ -36,6 +36,7 @@ struct BookSummary {
     double ebookProgress = 0;   // 0..1 reading progress (shown as `progress` when there is no audio)
     QString ebookLocation;      // EPUB CFI of the reading position, "" when never opened
     QString ebookItemId;        // ABS item that holds the ebook: the companion's id, or bookId when this item has the ebook itself
+    qint64 lastUpdate = 0;      // ms since epoch (server clock): when the progress last moved; 0 = never opened. "Most recent first" for Continue
 };
 
 struct PlaybackSession {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "fakes.h"
+#include "platform/mediasessionbridge.h"
 #include "playercontroller.h"
 #include <QAudio>
 #include <QSignalSpy>
@@ -30,6 +31,17 @@ PlaybackSession makeSession(double start = 0, const QString &bookId = QStringLit
     s.chapters = {{0, "One", 0, 500}, {1, "Two", 500, 1100}, {2, "Three", 1100, 1500}};
     return s;
 }
+
+// Records what the bridge tells the OS; the test emits the OS-side requests.
+struct FakeSession : IPlatformMediaSession {
+    bool canNext = false, canPrev = false;
+    bool start() override { return true; }
+    void updateMetadata(const MediaMetadata &) override {}
+    void updatePlayback(PlaybackStatus, double) override {}
+    void updatePosition(double) override {}
+    void notifySeeked(double) override {}
+    void setCapabilities(bool n, bool p) override { canNext = n; canPrev = p; }
+};
 } // namespace
 
 class TstPlayer : public QObject {
@@ -426,6 +438,99 @@ private slots:
         load(0);
         QVERIFY(qAbs(out->volume - curve(0.4)) < 1e-6);
         QVERIFY(out->muted);
+    }
+
+    // ---- playback settings the phone's Settings page applies in the core ----
+    void headsetButtonsFollowTheMode()
+    {
+        FakeSession session;
+        MediaSessionBridge bridge(pc, &session);
+        QCOMPARE(pc->headsetMode(), QStringLiteral("chapter"));      // the desktop behaviour stays the built-in default
+        load(600);
+        emit session.nextRequested();
+        QCOMPARE(pc->positionSec(), 1100.0);                         // chapter mode: next chapter
+        emit session.previousRequested();
+        QCOMPARE(pc->positionSec(), 500.0);                          // at a chapter start, previous goes to the one before
+        pc->seek(600);
+        QSignalSpy mode(pc, &PlayerController::headsetModeChanged);
+        pc->setHeadsetMode("skip");
+        pc->setHeadsetMode("skip");
+        pc->setHeadsetMode("bogus");                                 // ignored
+        QCOMPARE(mode.count(), 1);
+        QCOMPARE(pc->headsetMode(), QStringLiteral("skip"));
+        emit session.nextRequested();
+        QCOMPARE(pc->positionSec(), 630.0);                          // skip mode: +30 s by default
+        emit session.previousRequested();
+        QCOMPARE(pc->positionSec(), 615.0);                          // -15 s
+        pc->setSkipForwardSec(45);
+        pc->setSkipBackSec(10);
+        emit session.nextRequested();
+        QCOMPARE(pc->positionSec(), 660.0);
+        emit session.previousRequested();
+        QCOMPARE(pc->positionSec(), 650.0);
+        pc->seek(1490);                                              // last chapter: next still works as a skip
+        QVERIFY(session.canNext);
+        pc->setHeadsetMode("chapter");
+        QVERIFY(!session.canNext);                                   // no next chapter any more
+    }
+    void pauseOnUnplugAndDefaultRate()
+    {
+        load(0);
+        QVERIFY(pc->pauseOnUnplug());                                // on by default
+        QVERIFY(pc->playing());
+        pc->setPauseOnUnplug(false);
+        pc->audioBecomingNoisy();
+        QVERIFY(pc->playing());
+        pc->setPauseOnUnplug(true);
+        pc->audioBecomingNoisy();
+        QVERIFY(!pc->playing());
+        pc->audioBecomingNoisy();                                    // already paused: nothing
+        QVERIFY(!pc->playing());
+
+        QCOMPARE(pc->defaultRate(), 0.0);                            // off: the last used speed is kept
+        pc->setRate(1.5);
+        load(0);
+        QCOMPARE(pc->rate(), 1.5);
+        QSignalSpy rate(pc, &PlayerController::rateChanged);
+        pc->setDefaultRate(1.25);
+        load(0);
+        QCOMPARE(pc->rate(), 1.25);                                  // a loaded book starts at the default
+        QCOMPARE(out->rate, 1.25);
+        QVERIFY(rate.count() >= 1);
+        pc->setRate(2.0);
+        QCOMPARE(pc->rate(), 2.0);                                   // changing it mid-book still works
+    }
+    void playbackSettingsPersist()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("s.ini"));
+        {
+            QSettings st(path, QSettings::IniFormat);
+            pc->setSettings(&st);
+            pc->setHeadsetMode("skip");
+            pc->setSkipBackSec(20);
+            pc->setSkipForwardSec(40);
+            pc->setPauseOnUnplug(false);
+            pc->setDefaultRate(1.75);
+            st.sync();
+        }
+        cleanup();
+        build();
+        QSettings st(path, QSettings::IniFormat);
+        pc->setSettings(&st);
+        QCOMPARE(pc->headsetMode(), QStringLiteral("skip"));
+        QCOMPARE(pc->skipBackSec(), 20);
+        QCOMPARE(pc->skipForwardSec(), 40);
+        QVERIFY(!pc->pauseOnUnplug());
+        QCOMPARE(pc->defaultRate(), 1.75);
+    }
+    void headsetModeOptionIsTheStartDefault()
+    {
+        cleanup();
+        be = new FakeBackend(this); out = new FakeOutput(this);
+        opts = {}; opts.tickIntervalMs = 0; opts.headsetMode = "skip";
+        pc = new PlayerController(be, out, opts, this);
+        QCOMPARE(pc->headsetMode(), QStringLiteral("skip"));
     }
 
     void volumeAndMutePersist()

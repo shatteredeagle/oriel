@@ -8,7 +8,8 @@ import "Status.js" as St
 
 // Settings (android-design.md 4.7): Account, Playback, Downloads, Reader, Ebook sync server (BookBridge), Battery, About.
 // Rows are 56 dp and open a choice sheet or toggle in place; nothing here needs a hover or a right click.
-// Settings the backend does not apply yet are stored in Prefs and say so under the row.
+// Playback and download settings are stored in Prefs and pushed to the backend by MobileWindow (applyBackendSettings), which
+// applies them in the playback service; the battery row opens the system app-info page through `platform`.
 Rectangle {
     id: root
     required property var library
@@ -239,14 +240,13 @@ Rectangle {
             Row56 {
                 label: qsTr("Next and previous buttons on headsets and cars")
                 value: root.win.prefs.headsetButtons === "chapter" ? qsTr("Chapter") : qsTr("Skip")
-                note: qsTr("Saved now; the playback service applies it in a later update.")
+                note: qsTr("Skip jumps by your skip times; Chapter goes to the next or previous chapter.")
                 onClicked: root.choose(qsTr("Next and previous buttons"), [{ text: qsTr("Skip (default)"), value: "skip" }, { text: qsTr("Chapter"), value: "chapter" }],
                                        root.win.prefs.headsetButtons, function (v) { root.win.prefs.headsetButtons = v })
             }
             Hairline {}
             SwitchRow {
                 label: qsTr("Pause when headphones are unplugged")
-                note: qsTr("Saved now; the playback service applies it in a later update.")
                 on: root.win.prefs.pauseOnUnplug
                 onFlipped: v => root.win.prefs.pauseOnUnplug = v
             }
@@ -255,7 +255,7 @@ Rectangle {
             Section { text: qsTr("Downloads") }
             SwitchRow {
                 label: qsTr("Download over Wi-Fi only")
-                note: qsTr("Saved now; downloads apply it in a later update.")
+                note: qsTr("Downloads wait for Wi-Fi when you are on mobile data.")
                 on: root.win.prefs.wifiOnly
                 onFlipped: v => root.win.prefs.wifiOnly = v
             }
@@ -374,10 +374,12 @@ Rectangle {
                 text: qsTr("Some phones stop apps that play in the background, which cuts a book off. If that happens, open the system settings for Oriel, choose Battery and set it to Unrestricted (the wording differs by maker).")
             }
             Row56 {
+                readonly property bool available: root.win.platform !== null && root.win.platform.canOpenAppInfo === true
                 label: qsTr("Open system settings for Oriel")
-                note: qsTr("Needs a small platform hook that is not in this build yet.")
-                tappable: false
-                chevron: false
+                note: available ? "" : qsTr("Only available on Android.")
+                tappable: available
+                chevron: available
+                onClicked: root.win.platform.openAppInfo()
             }
 
             // -------------------------------------------------------------- about

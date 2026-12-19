@@ -20,6 +20,7 @@
 #include <QtQml>
 
 #include "app_context.h"
+#include "platform_services.h"
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
 #include "reader/reader_image_provider.h"
@@ -177,8 +178,10 @@ int runRemoteUi(QGuiApplication &app)
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &ctx, [&ctx](Qt::ApplicationState st) {
         ctx.client()->setVisible(st != Qt::ApplicationHidden && st != Qt::ApplicationSuspended);
     });
+    abp::PlatformServices platform;
     QQmlApplicationEngine engine;
     ctx.publish(engine.rootContext());
+    engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
@@ -273,8 +276,10 @@ int main(int argc, char *argv[])
     }
 #endif
     abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
+    abp::PlatformServices platform;
     QQmlApplicationEngine engine;
     ctx.publish(engine.rootContext());
+    engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());

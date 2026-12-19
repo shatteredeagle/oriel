@@ -102,6 +102,11 @@ class RemotePlayer : public ProxyBase {
     Q_PROPERTY(QString bookId READ bookId NOTIFY bookIdChanged)
     Q_PROPERTY(QAbstractItemModel *bookmarks READ bookmarks CONSTANT)
     Q_PROPERTY(int defaultSleepMinutes READ defaultSleepMinutes WRITE setDefaultSleepMinutes NOTIFY defaultSleepMinutesChanged)
+    Q_PROPERTY(QString headsetMode READ headsetMode WRITE setHeadsetMode NOTIFY headsetModeChanged)
+    Q_PROPERTY(int skipBackSec READ skipBackSec WRITE setSkipBackSec NOTIFY skipSecondsChanged)
+    Q_PROPERTY(int skipForwardSec READ skipForwardSec WRITE setSkipForwardSec NOTIFY skipSecondsChanged)
+    Q_PROPERTY(bool pauseOnUnplug READ pauseOnUnplug WRITE setPauseOnUnplug NOTIFY pauseOnUnplugChanged)
+    Q_PROPERTY(double defaultRate READ defaultRate WRITE setDefaultRate NOTIFY defaultRateChanged)
 public:
     RemotePlayer(CoreClient *c, QObject *parent = nullptr);
     bool hasBook() const { return flag("hasBook"); }
@@ -129,6 +134,16 @@ public:
     QAbstractItemModel *bookmarks() const;
     int defaultSleepMinutes() const { return m_p.contains("defaultSleepMinutes") ? integer("defaultSleepMinutes") : 30; }
     void setDefaultSleepMinutes(int m);
+    QString headsetMode() const { return m_p.contains("headsetMode") ? str("headsetMode") : QStringLiteral("chapter"); }
+    int skipBackSec() const { return m_p.contains("skipBackSec") ? integer("skipBackSec") : 15; }
+    int skipForwardSec() const { return m_p.contains("skipForwardSec") ? integer("skipForwardSec") : 30; }
+    bool pauseOnUnplug() const { return m_p.contains("pauseOnUnplug") ? flag("pauseOnUnplug") : true; }
+    double defaultRate() const { return num("defaultRate"); }
+    void setHeadsetMode(const QString &mode);
+    void setSkipBackSec(int s);
+    void setSkipForwardSec(int s);
+    void setPauseOnUnplug(bool on);
+    void setDefaultRate(double r);
     void setVolume(double v);
     void setMuted(bool m);
 
@@ -169,6 +184,10 @@ signals:
     void loadingChanged();
     void bookIdChanged();
     void defaultSleepMinutesChanged();
+    void headsetModeChanged();
+    void skipSecondsChanged();
+    void pauseOnUnplugChanged();
+    void defaultRateChanged();
     void seeked(double sec);
     void bookFinished();
 protected:
@@ -213,6 +232,10 @@ class RemoteDownloads : public ProxyBase {
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     Q_PROPERTY(double cacheBytes READ cacheBytes NOTIFY cacheChanged)
     Q_PROPERTY(int cacheLimitMB READ cacheLimitMB WRITE setCacheLimitMB NOTIFY cacheChanged)
+    Q_PROPERTY(double freeBytes READ freeBytes NOTIFY storageChanged)
+    Q_PROPERTY(double deviceBytes READ deviceBytes NOTIFY storageChanged)
+    Q_PROPERTY(bool wifiOnly READ wifiOnly WRITE setWifiOnly NOTIFY wifiOnlyChanged)
+    Q_PROPERTY(bool waitingForWifi READ waitingForWifi NOTIFY waitingForWifiChanged)
 public:
     RemoteDownloads(CoreClient *c, QObject *parent = nullptr);
     QAbstractItemModel *model() const;
@@ -223,6 +246,11 @@ public:
     double cacheBytes() const { return num("cacheBytes"); }
     int cacheLimitMB() const { return integer("cacheLimitMB"); }
     void setCacheLimitMB(int mb);
+    double freeBytes() const { return num("freeBytes"); }
+    double deviceBytes() const { return num("deviceBytes"); }
+    bool wifiOnly() const { return m_p.contains("wifiOnly") ? flag("wifiOnly") : true; }
+    void setWifiOnly(bool on);
+    bool waitingForWifi() const { return flag("waitingForWifi"); }
     Q_INVOKABLE void download(const QString &bookId) { call("download", {bookId}); }
     Q_INVOKABLE void cancel(const QString &bookId) { call("cancel", {bookId}); }
     Q_INVOKABLE void remove(const QString &bookId) { call("remove", {bookId}); }
@@ -233,6 +261,9 @@ public:
 signals:
     void revisionChanged();
     void cacheChanged();
+    void storageChanged();
+    void wifiOnlyChanged();
+    void waitingForWifiChanged();
 protected:
     void propsChanged(const QSet<QString> &s) override;
 };
@@ -343,6 +374,8 @@ private:
     bool m_running = false, m_synced = false, m_incompatible = false, m_visible = true, m_welcomed = false;
     int m_proto = 0, m_nextId = 1, m_posFrames = 0;
     QString m_epoch, m_lastEpoch, m_token;
+    struct DeferredSet { QString obj, prop; QJsonValue v; };
+    QHash<QString, DeferredSet> m_deferredSets;   // "object.property" -> settings written while disconnected
     QHash<QString, QString> m_pendingCalls;     // id -> "object.method"
     RemotePlayer *m_player;
     RemoteSession *m_session;

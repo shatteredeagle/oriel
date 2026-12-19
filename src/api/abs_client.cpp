@@ -285,6 +285,7 @@ void AbsClient::fetchItems(const QString &libraryId)
                     b.ebookLocation = it->ebookLocation;
                     b.progress = b.hasAudio ? it->progress : it->ebookProgress;   // ebook-only items track only reading progress
                     b.isFinished = it->isFinished;
+                    b.lastUpdate = it->lastUpdate;
                 }
                 out.push_back(b);
             }

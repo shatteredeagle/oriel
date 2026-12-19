@@ -115,6 +115,7 @@ QVector<BookSummary> mergeEditions(const QVector<BookSummary> &items)
             b.ebookFormat = e.ebookFormat;
             b.ebookProgress = e.ebookProgress;
             b.ebookLocation = e.ebookLocation;
+            b.lastUpdate = std::max(b.lastUpdate, e.lastUpdate);
             if (b.series.isEmpty()) b.series = e.series;
         } else if (!b.ebookFormat.isEmpty()) {
             b.ebookItemId = b.bookId;

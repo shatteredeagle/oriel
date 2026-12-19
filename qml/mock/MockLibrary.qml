@@ -18,6 +18,14 @@ ListModel {
     property var withEbookIds: []            // audiobooks that also have an ebook
     function isEbookOnly(id) { return ebookOnlyIds.indexOf(id) >= 0 }
     function hasEbook(id) { return ebookOnlyIds.indexOf(id) >= 0 || withEbookIds.indexOf(id) >= 0 || companionIds[id] !== undefined }
+    property var lastUpdateById: ({})        // book id -> ms since epoch: "most recent first" on Home (0 = never)
+    // catalog state, as on the real model: refresh() flips `loading` for a moment (a render or test may set either)
+    property bool loading: false
+    property string error: ""
+    signal itemDetailReady(string bookId)
+    signal refreshed()
+    function refresh() { loading = true; refreshTimer.restart() }
+    property Timer refreshTimer: Timer { interval: 600; onTriggered: { model.loading = false; model.refreshed() } }
     property var companionIds: ({})          // audiobook id -> id of the separate ebook item that was merged into it
     property var ebookProgressById: ({})     // ebook item id (or entry id) -> reading progress 0..1
     function ebookItemIdOf(id) { return companionIds[id] !== undefined ? companionIds[id] : id }
@@ -52,7 +60,8 @@ ListModel {
                 coverUrl: b.hasCover ? Qt.resolvedUrl("../../mockups/covers/" + b.bookId + ".jpg").toString() : "",
                 progress: b.progress, isFinished: b.isFinished, addedAt: b.addedAt,
                 hasAudio: ebookOnlyIds.indexOf(b.bookId) < 0, hasEbook: hasEbook(b.bookId),
-                ebookItemId: ebookItemIdOf(b.bookId), ebookProgress: ebookProgressById[ebookItemIdOf(b.bookId)] || 0
+                ebookItemId: ebookItemIdOf(b.bookId), ebookProgress: ebookProgressById[ebookItemIdOf(b.bookId)] || 0,
+                lastUpdate: lastUpdateById[b.bookId] || 0
             })
         }
         rows.sort(_cmp)
@@ -65,6 +74,7 @@ ListModel {
     onEbookOnlyIdsChanged: rebuild()
     onWithEbookIdsChanged: rebuild()
     onCompanionIdsChanged: rebuild()
+    onLastUpdateByIdChanged: rebuild()
     onEbookProgressByIdChanged: rebuild()
     Component.onCompleted: rebuild()
 
