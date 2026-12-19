@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core_host.h"
+#include "auto_bridge.h"
 #include "audio/audiooutput.h"
 #include "audio/platform/mediasession.h"
 #include "remote/core_server.h"
@@ -131,7 +132,9 @@ int startCore(const QString &dataDir)
     seedDevToken(p.tokenStore, dataDir.isEmpty() ? defaultDataDir() : dataDir);
 #endif
     p.mediaSession = createAndroidMediaSession(QCoreApplication::instance());
-    return startCoreWith(dataDir, p);
+    const int rc = startCoreWith(dataDir, p);
+    if (rc == 0) registerAutoBridge();   // org.oriel.auto.CoreBridge natives (search, load book) for the car browse side
+    return rc;
 }
 #else
 int startCore(const QString &) { return 1; }   // Android only; desktop code uses startCoreWith

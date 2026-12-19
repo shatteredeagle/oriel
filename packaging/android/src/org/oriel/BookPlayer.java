@@ -45,7 +45,10 @@ final class BookPlayer extends SimpleBasePlayer {
         Player.Commands.Builder cmds = new Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
             Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-            Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_TO_MEDIA_ITEM);
+            Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+            // A3a: a car selecting a book (play from media id / search) arrives as setMediaItems; LibraryCallback has already
+            // resolved it and told the core to load it, so the player itself has nothing to do (see handleSetMediaItems).
+            Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_PREPARE);
         if (m.canNext) cmds.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM);
         if (m.canPrevious) cmds.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM);
 
@@ -107,6 +110,14 @@ final class BookPlayer extends SimpleBasePlayer {
         NativeBridge.command(playWhenReady ? NativeBridge.CMD_PLAY : NativeBridge.CMD_PAUSE, 0);
         return Futures.immediateVoidFuture();
     }
+
+    // A3a: the queue is the book's chapters, owned by the core. A library selection is applied by LibraryCallback
+    // (CoreBridge.loadBook); the items it returns only exist so the session accepts the request.
+    @Override protected ListenableFuture<?> handleSetMediaItems(List<MediaItem> mediaItems, int startIndex, long startPositionMs) {
+        return Futures.immediateVoidFuture();
+    }
+
+    @Override protected ListenableFuture<?> handlePrepare() { return Futures.immediateVoidFuture(); }
 
     @Override protected ListenableFuture<?> handleStop() {
         NativeBridge.command(NativeBridge.CMD_STOP, 0);

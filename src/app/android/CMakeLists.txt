@@ -5,6 +5,7 @@
 add_library(oriel_core_host STATIC
     core_host.h core_host.cpp
     last_played.h last_played.cpp
+    auto_bridge.h auto_bridge.cpp
 )
 set_target_properties(oriel_core_host PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(oriel_core_host PUBLIC cxx_std_17)
