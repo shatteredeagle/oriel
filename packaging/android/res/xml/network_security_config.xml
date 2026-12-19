@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Audiobookshelf servers are very often plain http on a LAN, and ExoPlayer's HTTP stack enforces this policy
+     (Qt's own sockets do not). Revisit with the sign-in work (design section 7): user-chosen cleartext hosts. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

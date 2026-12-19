@@ -9,6 +9,9 @@
 #if defined(ABP_HAVE_SMTC)
 #include "win/smtc.h"
 #endif
+#if defined(ABP_HAVE_ANDROID_AUDIO)
+#include "android/platform_android.h"
+#endif
 
 namespace abp {
 
@@ -20,6 +23,8 @@ IPlatformMediaSession *createPlatformMediaSession(QObject *parent)
     return new MacMediaSession(parent);
 #elif defined(ABP_HAVE_SMTC)
     return new SmtcMediaSession(parent);
+#elif defined(ABP_HAVE_ANDROID_AUDIO)
+    return android::createAndroidMediaSession(parent);
 #else
     Q_UNUSED(parent);
     return nullptr;

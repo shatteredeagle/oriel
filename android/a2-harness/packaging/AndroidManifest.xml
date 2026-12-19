@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<!-- THROWAWAY A2 harness manifest. Same service layout as packaging/android/AndroidManifest.xml. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.oriel.a2harness"
+    android:installLocation="auto"
+    android:versionCode="-- %%INSERT_VERSION_CODE%% --"
+    android:versionName="-- %%INSERT_VERSION_NAME%% --">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- %%INSERT_PERMISSIONS -->
+    <!-- %%INSERT_FEATURES -->
+    <application
+        android:name="org.qtproject.qt.android.bindings.QtApplication"
+        android:label="-- %%INSERT_APP_NAME%% --"
+        android:icon="-- %%INSERT_APP_ICON%% --"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:debuggable="true">
+        <service
+            android:name="org.oriel.harness.HarnessQtService"
+            android:process=":core"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+            <meta-data android:name="android.app.arguments" android:value="-service" />
+        </service>
+        <service
+            android:name="org.oriel.PlaybackService"
+            android:process=":core"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <receiver android:name="org.oriel.harness.TestReceiver" android:process=":core" android:exported="true">
+            <intent-filter>
+                <action android:name="FOCUS" /><action android:name="FOCUS_T" /><action android:name="STATE" />
+                <action android:name="SEEK" /><action android:name="NEXT" /><action android:name="PREV" />
+                <action android:name="PLAY" /><action android:name="PAUSE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

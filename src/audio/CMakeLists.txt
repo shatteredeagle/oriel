@@ -56,3 +56,26 @@ if(WIN32 AND MSVC)
     target_link_libraries(abp_audio PUBLIC WindowsApp)
     target_compile_definitions(abp_audio PUBLIC ABP_HAVE_SMTC)
 endif()
+# Android: ExoPlayer in the Media3 playback service (Java in packaging/android), reached through JNI.
+# Replaces QtAudioOutput and the OS session of the desktop builds; see docs/mobile/android-design.md section 5.
+if(ANDROID)
+    target_sources(abp_audio PRIVATE
+        platform/android/platform_android.h
+        platform/android/jni_bridge.h platform/android/jni_bridge.cpp
+        platform/android/media3output.h platform/android/media3output.cpp
+        platform/android/mediasession_android.h platform/android/mediasession_android.cpp)
+    target_compile_definitions(abp_audio PUBLIC ABP_HAVE_ANDROID_AUDIO)
+endif()
+
+# Pure-Java logic of the Android side (chapter timeline, token-to-header split) runs on a desktop JDK.
+if(NOT ANDROID AND ABP_BUILD_TESTS)
+    find_package(Java COMPONENTS Development QUIET)
+    if(Java_FOUND)
+        add_test(NAME tst_android_java_logic
+            COMMAND ${CMAKE_COMMAND} -E env JAVA_HOME=${Java_JAVA_HOME} PATH=$ENV{PATH}
+                    sh ${CMAKE_SOURCE_DIR}/packaging/android/test/run.sh ${CMAKE_CURRENT_BINARY_DIR}/android-java-test)
+        set_tests_properties(tst_android_java_logic PROPERTIES TIMEOUT 120 PASS_REGULAR_EXPRESSION "ALL PASSED")
+    else()
+        message(STATUS "No JDK with javac: tst_android_java_logic skipped")
+    endif()
+endif()
