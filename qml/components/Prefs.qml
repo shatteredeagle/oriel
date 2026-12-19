@@ -14,6 +14,11 @@ QtObject {
     property int cacheLimitMB: 2048
     property int sortKey: 0            // 0 title 1 author 2 series 3 added 4 progress 5 duration
     property bool sortDescending: false
+    // phone settings (mobile/SettingsPage.qml). Stored here so the playback service can read them from the same
+    // settings group later; QML alone does not apply them yet.
+    property string headsetButtons: "skip"    // "skip" | "chapter": what the next/previous buttons of headsets and cars do
+    property bool pauseOnUnplug: true
+    property bool wifiOnly: true
 
     readonly property var rates: [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     readonly property var skipChoices: [10, 15, 30, 45, 60]
@@ -21,7 +26,7 @@ QtObject {
     readonly property var cacheChoices: [512, 1024, 2048, 5120, 10240]
 
     property var _store: null
-    readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending"]
+    readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending", "headsetButtons", "pauseOnUnplug", "wifiOnly"]
 
     function nearestRate(r) {
         var best = 0

@@ -55,7 +55,8 @@ AbstractButton {
             text: root.text
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            font.pointSize: Theme.smallPt * 0.92
+            // bars cap their label scale at 1.3 (Material does the same): four labels must fit one line
+            font.pointSize: Theme.smallPt * 0.92 * Math.min(1, 1.3 / Theme.fontScale)
             font.weight: root.current ? Font.DemiBold : Font.Normal
             color: root.current ? Theme.text : Theme.secondaryText
             Accessible.ignored: true

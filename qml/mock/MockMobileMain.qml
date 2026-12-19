@@ -15,10 +15,20 @@ MobileWindow {
         resetNavigation()
         player.setMuted(false); player.setVolume(1)
         session.multiLibrary = false
+        dl.waitingForWifi = false
+        session.loggedIn = true; session.error = ""
         session.currentLibraryId = "books"
         dl.seed([player.ids("Dracula"), player.ids("Frankenstein"), player.ids("Pride and Prejudice"), player.ids("The Time Machine"), player.ids("Alice")])
     }
     function emptyDownloads() { dl.removeAll() }
+    // helpers for the render harness (scenes call them by name)
+    function scrollPage(y) { var p = currentStack.currentItem; if (p && p.flick) p.flick.contentY = y }
+    function demoChoice() { openSheet(choiceC, { title: qsTr("Skip back"), options: [{ text: qsTr("10 seconds"), value: 10 }, { text: qsTr("15 seconds"), value: 15 }, { text: qsTr("30 seconds"), value: 30 }, { text: qsTr("45 seconds"), value: 45 }, { text: qsTr("60 seconds"), value: 60 }], current: 15 }) }
+    function demoConfirm() { openSheet(confirmC, { title: qsTr("Remove all downloads?"), message: qsTr("The books stay in your library and on the server. You can download them again later."), confirmText: qsTr("Remove All") }) }
+    function demoSnackbar() { showSnackbar(qsTr("Removed Dracula"), qsTr("Undo"), function () {}) }
+    function swipeFirstRow() { var p = currentStack.currentItem; if (p && p.list && p.list.itemAtIndex(0)) p.list.itemAtIndex(0).swipe.position = -0.4 }
+    Component { id: choiceC; ChoiceSheet {} }
+    Component { id: confirmC; ConfirmSheet {} }
     player: MockPlayer {
         library: lib
         Component.onCompleted: {

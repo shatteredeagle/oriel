@@ -67,23 +67,16 @@ Rectangle {
                 Accessible.ignored: true
             }
         }
-        AbstractButton {
-            id: playBtn
-            Layout.preferredWidth: Theme.touchMin; Layout.preferredHeight: Theme.touchMin
-            Accessible.name: root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
-            Accessible.role: Accessible.Button
+        IconButton {
+            glyph: root.player && root.player.playing ? "pause" : "play"
+            glyphSize: 28
+            tip: root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
             onClicked: root.player.togglePlay()
-            contentItem: Glyph { name: root.player && root.player.playing ? "pause" : "play"; color: Theme.text; implicitWidth: 28; implicitHeight: 28 }
-            background: Rectangle { radius: width / 2; color: playBtn.down ? Theme.hover : "transparent" }
         }
-        AbstractButton {
-            id: fwdBtn
-            Layout.preferredWidth: Theme.touchMin; Layout.preferredHeight: Theme.touchMin
-            Accessible.name: qsTr("Skip forward %1 seconds").arg(root.skipForward)
-            Accessible.role: Accessible.Button
+        IconButton {
+            glyph: "fwd"; badge: String(root.skipForward); glyphSize: 30
+            tip: qsTr("Skip forward %1 seconds").arg(root.skipForward)
             onClicked: root.player.skip(root.skipForward)
-            contentItem: Glyph { name: "fwd"; badge: String(root.skipForward); color: Theme.text; implicitWidth: 28; implicitHeight: 28 }
-            background: Rectangle { radius: width / 2; color: fwdBtn.down ? Theme.hover : "transparent" }
         }
     }
 }

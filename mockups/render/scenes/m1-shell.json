@@ -1,6 +1,22 @@
 { "scenes": [
-  { "name": "mobile-shell-home-%2-%1", "insets": [24, 16, 0, 0], "steps": [] },
+  { "name": "mobile-shell-home-%2-%1", "insets": [24, 16, 0, 0] },
   { "name": "mobile-shell-library-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 1}} ] },
   { "name": "mobile-shell-downloads-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 2}} ] },
-  { "name": "mobile-shell-settings-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}} ] }
+  { "name": "mobile-shell-downloads-wifi-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"on": "downloads", "set": {"waitingForWifi": true}}, {"set": {"tabIndex": 2}} ] },
+  { "name": "mobile-shell-downloads-empty-%2-light", "scheme": "light", "insets": [24, 16, 0, 0], "steps": [ {"call": "emptyDownloads"}, {"set": {"tabIndex": 2}} ] },
+  { "name": "mobile-shell-downloads-swipe-%2-light", "scheme": "light", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 2}}, {"wait": 400}, {"call": "swipeFirstRow"} ] },
+  { "name": "mobile-shell-downloads-undo-%2-light", "scheme": "light", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 2}}, {"call": "demoSnackbar"} ] },
+  { "name": "mobile-shell-downloads-confirm-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 2}}, {"call": "demoConfirm"} ] },
+  { "name": "mobile-shell-settings-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}} ] },
+  { "name": "mobile-shell-settings-scrolled-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}}, {"wait": 200}, {"call": "scrollPage", "args": [900]} ] },
+  { "name": "mobile-shell-settings-scrolled2-%2-light", "scheme": "light", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}}, {"wait": 200}, {"call": "scrollPage", "args": [1900]} ] },
+  { "name": "mobile-shell-settings-choice-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}}, {"call": "demoChoice"} ] },
+  { "name": "mobile-shell-nowplaying-%2-%1", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"call": "openNowPlaying"} ] },
+  { "name": "mobile-shell-login-%2-%1", "insets": [24, 16, 0, 0], "steps": [ {"on": "session", "set": {"serverUrl": "", "username": ""}}, {"on": "session", "set": {"loggedIn": false}} ] },
+  { "name": "mobile-shell-login-error-%2-light", "scheme": "light", "only": "phone", "insets": [24, 16, 0, 0], "steps": [ {"on": "session", "set": {"serverUrl": "http://192.168.1.20:13378", "username": "reader", "error": "The server rejected that username or password."}}, {"on": "session", "set": {"loggedIn": false}} ] },
+  { "name": "mobile-shell-home-font13-%2-light", "scheme": "light", "only": "phone", "fontScale": 1.3, "insets": [24, 16, 0, 0] },
+  { "name": "mobile-shell-home-font20-%2-light", "scheme": "light", "only": "phone", "fontScale": 2.0, "insets": [24, 16, 0, 0] },
+  { "name": "mobile-shell-downloads-font20-%2-light", "scheme": "light", "only": "phone", "fontScale": 2.0, "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 2}} ] },
+  { "name": "mobile-shell-settings-font20-%2-light", "scheme": "light", "only": "phone", "fontScale": 2.0, "insets": [24, 16, 0, 0], "steps": [ {"set": {"tabIndex": 3}} ] },
+  { "name": "mobile-shell-home-medium-%2-light", "scheme": "light", "sizes": [["medium", 700, 1000]], "insets": [24, 16, 0, 0] }
 ] }

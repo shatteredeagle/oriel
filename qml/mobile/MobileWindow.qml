@@ -68,6 +68,12 @@ ApplicationWindow {
 
     // ---------------------------------------------------------------- theme bindings (desktop never runs these)
     Binding { target: Theme; property: "isMobile"; value: true }
+    // a Binding on a singleton does not hand the old value back when it goes (tests create and destroy windows)
+    Component.onDestruction: {
+        Theme.isMobile = Qt.platform.os === "android" || Qt.platform.os === "ios"
+        Theme.fontScale = 1.0; Theme.windowWidth = 360; Theme.schemeOverride = "system"
+        Theme.safeTop = 0; Theme.safeBottom = 0; Theme.safeLeft = 0; Theme.safeRight = 0
+    }
     Binding { target: Theme; property: "fontScale"; value: win.fontScale; when: win.fontScale !== 1.0 }
     Binding { target: Theme; property: "windowWidth"; value: win.width }
     Binding { target: Theme; property: "schemeOverride"; value: win.colorScheme }
@@ -101,7 +107,8 @@ ApplicationWindow {
         currentStack.push(libraryPageC, Object.assign({ filterKind: kind, filterValue: name }, pageProps))
     }
     function openNowPlaying() {
-        if (nowPlayingOpen || !player || !player.hasBook) return
+        if (!player || !player.hasBook) return
+        if (nowPlayingSheet) { if (!nowPlayingSheet.shown) nowPlayingSheet.open(); return }   // one at a time; reopen if it is closing
         nowPlayingSheet = openSheet(nowPlayingC, pageProps)
     }
     function openSheet(component, props) {

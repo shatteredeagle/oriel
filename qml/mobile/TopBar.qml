@@ -29,14 +29,10 @@ Rectangle {
         anchors.leftMargin: root.showBack ? 4 : Theme.gutter
         anchors.rightMargin: 4
         spacing: 4
-        AbstractButton {
+        IconButton {
             visible: root.showBack
-            Layout.preferredWidth: Theme.touchMin; Layout.preferredHeight: Theme.touchMin
-            Accessible.name: qsTr("Back")
-            Accessible.role: Accessible.Button
+            glyph: "arrow-left"; tip: qsTr("Back")
             onClicked: root.backClicked()
-            contentItem: Glyph { name: "arrow-left"; color: Theme.text; implicitWidth: 24; implicitHeight: 24 }
-            background: Rectangle { radius: width / 2; color: parent.down ? Theme.hover : "transparent" }
         }
         Label {
             id: plain
