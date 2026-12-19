@@ -23,7 +23,7 @@ import org.qtproject.qt.android.QtServiceBase;
  * playing, and the process stays alive through it. When nothing plays Android may reclaim the process; the next
  * media button, browse bind or launch calls ensureStarted again and the core restores the last book without playing.
  */
-public class OrielQtService extends QtServiceBase {
+public class CoreService extends QtServiceBase {
     static final String TAG = "OrielCore";
 
     private final IBinder binder = new Binder();
@@ -33,7 +33,7 @@ public class OrielQtService extends QtServiceBase {
 
     @Override
     public void onCreate() {
-        Log.i(TAG, "OrielQtService.onCreate on " + Thread.currentThread().getName() + ", booting Qt on its own thread");
+        Log.i(TAG, "CoreService.onCreate on " + Thread.currentThread().getName() + ", booting Qt on its own thread");
         CoreHost.onServiceCreated();
         bootThread = new Thread(() -> {
             try {

@@ -46,6 +46,7 @@ namespace {
 //   String write(Context, String account, String t) "" on success, else an error message (no secret in it)
 //   String remove(Context, String account)          "" on success, else an error message
 constexpr const char *kClass = "org/oriel/core/TokenVault";
+bool jniFailed() { QJniEnvironment env; return env.checkAndClearExceptions(); }
 
 class JniVault : public IVault {
 public:
@@ -55,7 +56,7 @@ public:
         QJniObject r = QJniObject::callStaticObjectMethod(kClass, "read",
             "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;", ctx().object(),
             QJniObject::fromString(account).object<jstring>());
-        if (QJniEnvironment::checkAndClearExceptions()) { *error = QStringLiteral("token vault JNI error"); return false; }
+        if (jniFailed()) { *error = QStringLiteral("token vault JNI error"); return false; }
         *token = r.isValid() ? r.toString() : QString();
         return true;
     }
@@ -84,7 +85,7 @@ private:
     }
     static bool finish(const QJniObject &r, QString *error)
     {
-        if (QJniEnvironment::checkAndClearExceptions()) { *error = QStringLiteral("token vault JNI error"); return false; }
+        if (jniFailed()) { *error = QStringLiteral("token vault JNI error"); return false; }
         const QString s = r.isValid() ? r.toString() : QStringLiteral("token vault returned null");
         if (!s.isEmpty()) { *error = s; return false; }
         return true;

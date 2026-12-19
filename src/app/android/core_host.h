@@ -3,7 +3,7 @@
 // plain QCoreApplication (no QGuiApplication, no QtQuick), living in the service process next to the Media3 service.
 //
 // Lifecycle
-//   Java  CoreHost.ensureStarted(ctx) -> OrielQtService (own thread runs QtServiceBase.onCreate) -> native main()
+//   Java  CoreHost.ensureStarted(ctx) -> CoreService (own thread runs QtServiceBase.onCreate) -> native main()
 //   main  returns runServiceMain(argc, argv) when argv holds "-service": QCoreApplication, startCore(dataDir),
 //         JNI CoreHost.onNativeReady(true) once the event loop runs, app.exec(), stopCore().
 // startCore may also be called by a host that already owns a QCoreApplication (tests, other entry points).
@@ -12,6 +12,8 @@
 #include "app/oriel_core.h"
 #include <QString>
 #include <functional>
+
+class QCoreApplication;
 
 namespace abp {
 class IAudioOutput;
@@ -60,7 +62,8 @@ void stopCore();
 
 #ifdef Q_OS_ANDROID
 // main() of the headless process: returns the exit code. Call when argv contains "-service".
-int runServiceMain(int argc, char **argv);
+// `onStarted` (optional) runs once on the Qt thread after the core exists; test harnesses use it to add command hooks.
+int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplication &)> &onStarted = {});
 #endif
 
 } // namespace abp::android

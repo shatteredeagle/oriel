@@ -64,7 +64,7 @@ public final class CoreHost {
             startedAt = SystemClock.elapsedRealtime();
             readyAfterMs = -1;
         }
-        Intent i = new Intent(app, OrielQtService.class);
+        Intent i = new Intent(app, CoreService.class);
         boolean started = false;
         try {
             started = app.startService(i) != null;
@@ -160,7 +160,7 @@ public final class CoreHost {
         @Override public String toString() { return "LastPlayed{" + bookId + " " + (long) positionSec + "/" + (long) durationSec + "s}"; }
     }
 
-    // ---- called by OrielQtService and by native code (core_host.cpp) ----
+    // ---- called by CoreService and by native code (core_host.cpp) ----
 
     static void onServiceCreated() {
         synchronized (LOCK) {

@@ -152,10 +152,11 @@ static void notifyJava(bool ok, const QString &msg)
 {
     QJniObject::callStaticMethod<void>("org/oriel/core/CoreHost", "onNativeReady", "(ZLjava/lang/String;)V",
                                        jboolean(ok), QJniObject::fromString(msg).object<jstring>());
-    QJniEnvironment::checkAndClearExceptions();
+    QJniEnvironment env;
+    env.checkAndClearExceptions();
 }
 
-int runServiceMain(int argc, char **argv)
+int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplication &)> &onStarted)
 {
     QElapsedTimer boot;
     boot.start();
@@ -167,6 +168,7 @@ int runServiceMain(int argc, char **argv)
         notifyJava(false, QStringLiteral("startCore failed with code %1").arg(rc));
         return rc;
     }
+    if (onStarted) onStarted(app);
     // Ready means: constructed and the event loop is running.
     QTimer::singleShot(0, &app, [&boot] {
         logi(QStringLiteral("core ready, %1 ms since main()").arg(boot.elapsed()));
