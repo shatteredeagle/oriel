@@ -393,6 +393,7 @@ TestCase {
     function test_settings_switch_rows() {
         var a = app()
         a.selectTab(3)
+        waitForRendering(a.contentItem, 3000)   // the page is long: let the layout settle before clicking a row
         var st = a.currentStack.currentItem
         var sw = find(st, function (x) { return x.Accessible && x.Accessible.role === Accessible.CheckBox && x.Accessible.name.indexOf("Pause when headphones") === 0 })
         verify(sw)
@@ -497,6 +498,69 @@ TestCase {
         verify(urlField.inputMethodHints & Qt.ImhUrlCharactersOnly)
         verify(urlField.inputMethodHints & Qt.ImhNoAutoUppercase)
         verify(urlField.height >= 48)
+    }
+
+    // ------------------------------------------------------------------ Remote access (Cloudflare Access), 360 dp
+    function named(root, name) { return find(root, function (x) { return x.Accessible && x.Accessible.name === name && x.visible }) }
+
+    function test_remote_access_section_on_the_phone_login() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        var form = find(lp, function (x) { return x.commitIfFilled !== undefined })
+        verify(form, "the sign-in page has the Remote access section")
+        compare(form.touch, true)
+        compare(form.expanded, false, "collapsed until asked for")
+        verify(!named(form, "Cloudflare Access Client ID"), "fields hidden while collapsed")
+        form.expanded = true
+        var id = named(form, "Cloudflare Access Client ID"), secret = named(form, "Cloudflare Access Client Secret")
+        verify(id && secret)
+        verify(id.height >= 56 && secret.height >= 56, "touch-size fields")
+        verify(secret.echoMode === TextInput.Password, "the secret is masked")
+        waitForRendering(a.contentItem, 2000)
+        verify(form.width <= 360 && id.mapToItem(null, id.width, 0).x <= 360, "fits a 360 dp phone: " + form.width + " / " + id.mapToItem(null, id.width, 0).x)
+        var paste = named(form, "Paste the access token from the clipboard and save it")
+        verify(paste && paste.height >= 48, "one-tap clipboard import is there")
+        var save = named(form, "Save the access token")
+        verify(save && !save.enabled, "nothing to save yet")
+
+        id.text = "just-an-id"; save = named(form, "Save the access token"); verify(save.enabled)
+        save.clicked()
+        verify(a.session.remoteAccessError.length > 0)
+        compare(a.session.remoteAccessConfigured, false)
+        verify(find(form, function (x) { return x.Accessible && x.Accessible.role === Accessible.AlertMessage && x.visible }), "the reason is shown")
+
+        id.text = "0a1b2c3d4e5f.access:the-secret"; secret.text = ""
+        named(form, "Save the access token").clicked()
+        compare(a.session.remoteAccessConfigured, true)
+        compare(a.session.remoteAccessHint, "4e5f")
+        compare(id.text, ""); compare(secret.text, "", "the secret is not kept in the field")
+        verify(named(form, "Remove the access token"), "clear is offered once configured")
+        named(form, "Remove the access token").clicked()
+        compare(a.session.remoteAccessConfigured, false)
+    }
+
+    function test_remote_access_refusal_opens_the_section_and_shows_one_line() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        var form = find(lp, function (x) { return x.commitIfFilled !== undefined })
+        compare(form.expanded, false)
+        a.session.remoteAccessBlocked = true
+        compare(form.expanded, true, "the gateway said no: the fix is shown")
+        a.session.remoteAccessBlocked = false
+        a.session.loggedIn = true
+        a.session.remoteAccessBlocked = true
+        var banner = find(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })
+        verify(banner); compare(banner.visible, true)
+        compare(banner.Accessible.name, "Remote access token rejected or missing")
+        var go = find(banner, function (x) { return x.text === "Open Settings" && x.clicked !== undefined })
+        waitForRendering(a.contentItem, 2000)
+        verify(go.height >= 48, "touch-size button, got " + go.height)
+        go.clicked()
+        compare(a.currentTab, "settings")
+        a.session.remoteAccessBlocked = false
+        compare(banner.visible, false)
     }
 
     function test_desktop_theme_unchanged_after_mobile_window_goes() {

@@ -12,7 +12,8 @@ Rectangle {
     property bool touch: false
     property string actionText: qsTr("Open Settings")
     signal openRequested()
-    visible: session ? session.remoteAccessBlocked : false
+    property bool suppress: false         // the page already shows the same sentence as its error
+    visible: session ? (session.remoteAccessBlocked && !suppress) : false
     Layout.fillWidth: true
     implicitHeight: row.implicitHeight + (touch ? 16 : 12)
     color: Qt.alpha(Theme.error, 0.10)
@@ -36,7 +37,7 @@ Rectangle {
         }
         Button {
             text: root.actionText
-            implicitHeight: root.touch ? 48 : implicitHeight
+            Layout.preferredHeight: root.touch ? 48 : -1
             Accessible.name: root.actionText
             onClicked: root.openRequested()
         }

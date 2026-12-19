@@ -121,6 +121,16 @@ int main(int argc, char **argv)
             {"error", "The server rejected that username or password."} }, {}, {} },
         { "login-dark", "dark", 900, 640, { {"page","library"} },
           { {"loggedIn", false}, {"serverUrl", ""}, {"username", ""}, {"error", ""} }, {}, {} },
+        { "login-remote-light", "light", 900, 760, { {"page","library"} },
+          { {"loggedIn", false}, {"serverUrl", "https://abs.example.com"}, {"username", "reader"}, {"error", "Remote access token rejected or missing"},
+            {"remoteAccessBlocked", true} }, {}, {} },
+        { "login-remote-dark", "dark", 900, 760, { {"page","library"} },
+          { {"loggedIn", false}, {"serverUrl", "https://abs.example.com"}, {"username", "reader"}, {"error", ""},
+            {"remoteAccessConfigured", true}, {"remoteAccessHint", "4e5f"}, {"remoteAccessError", "Enter the Client ID and the Client Secret, or paste id:secret."} }, {}, {} },
+        { "settings-remote-light", "light", 1120, 1280, { {"page","settings"} },
+          { {"remoteAccessConfigured", true}, {"remoteAccessHint", "4e5f"}, {"remoteAccessBlocked", true} }, {}, {} },
+        { "settings-remote-dark", "dark", 1120, 1280, { {"page","settings"} },
+          { {"remoteAccessConfigured", false} }, {}, {} },
         { "small-window-narrow", "light", 520, 760, { {"page","library"}, {"viewMode","grid"} }, {}, {}, {} },
         { "small-window-480", "light", 480, 640, { {"page","library"}, {"viewMode","list"} }, {}, {}, {} },
         { "small-window-narrow-dark", "dark", 520, 760, { {"page","nowplaying"} }, {}, {}, {} },
@@ -130,7 +140,8 @@ int main(int argc, char **argv)
     };
 
     // restore state the login scenes touch
-    const QVariantMap sessionDefault{ {"loggedIn", true}, {"serverUrl", "https://abs.example.com"}, {"username", "reader"}, {"error", ""}, {"multiLibrary", false} };
+    const QVariantMap sessionDefault{ {"loggedIn", true}, {"serverUrl", "https://abs.example.com"}, {"username", "reader"}, {"error", ""}, {"multiLibrary", false},
+                                      {"remoteAccessConfigured", false}, {"remoteAccessHint", ""}, {"remoteAccessBlocked", false}, {"remoteAccessError", ""} };
 
     for (Scene s : scenes) {
         if (s.scheme != "any" && s.scheme != scheme) continue;

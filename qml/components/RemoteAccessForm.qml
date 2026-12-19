@@ -44,6 +44,10 @@ ColumnLayout {
         }
     }
     function open() { expanded = true }
+    // when the gateway refuses us the sign-in page opens the section by itself: that is where the fix is
+    readonly property bool refused: session ? session.remoteAccessBlocked : false
+    onRefusedChanged: if (refused) expanded = true
+    Component.onCompleted: if (refused) expanded = true
 
     // ---------------------------------------------------------------- heading row (sign-in page)
     AbstractButton {
@@ -141,31 +145,35 @@ ColumnLayout {
             Label { id: failText; anchors.fill: parent; anchors.margins: 8; text: root.failure; color: Theme.error; wrapMode: Text.Wrap }
         }
 
-        Flow {
+        RowLayout {
             Layout.fillWidth: true
             spacing: 8
             Button {
                 visible: root.paste
+                Layout.fillWidth: root.touch
                 text: qsTr("Paste token")
-                implicitHeight: root.touch ? 48 : implicitHeight
+                Layout.preferredHeight: root.touch ? 48 : -1
                 Accessible.name: qsTr("Paste the access token from the clipboard and save it")
                 onClicked: { idField.text = ""; secretField.text = ""; idField.paste(); root.save() }
             }
             Button {
-                text: root.configured ? qsTr("Replace") : qsTr("Save")
+                Layout.fillWidth: root.touch
+                text: root.configured ? qsTr("Replace token") : qsTr("Save token")
                 highlighted: true
                 enabled: root.filled
-                implicitHeight: root.touch ? 48 : implicitHeight
+                Layout.preferredHeight: root.touch ? 48 : -1
                 Accessible.name: root.configured ? qsTr("Replace the access token") : qsTr("Save the access token")
                 onClicked: root.save()
             }
             Button {
                 visible: root.configured
+                Layout.fillWidth: root.touch
                 text: qsTr("Clear")
-                implicitHeight: root.touch ? 48 : implicitHeight
+                Layout.preferredHeight: root.touch ? 48 : -1
                 Accessible.name: qsTr("Remove the access token")
                 onClicked: { if (root.session) root.session.clearRemoteAccess() }
             }
+            Item { Layout.fillWidth: !root.touch }
         }
     }
 }
