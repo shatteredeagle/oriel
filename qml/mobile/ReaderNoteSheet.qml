@@ -53,7 +53,7 @@ BottomSheet {
             }
             Item { Layout.fillWidth: true }
             Button { Layout.minimumHeight: Theme.touchMin; text: qsTr("Cancel"); flat: true; onClicked: root.close() }
-            Button { objectName: "noteSave"; Layout.minimumHeight: Theme.touchMin; text: qsTr("Save"); highlighted: true; onClicked: { root.saved(field.text); root.close() } }
+            Button { objectName: "noteSave"; Layout.minimumHeight: Theme.touchMin; text: qsTr("Save"); highlighted: true; palette.dark: Theme.highlight; onClicked: { root.saved(field.text); root.close() } }
         }
     }
 }

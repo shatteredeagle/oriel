@@ -32,6 +32,7 @@ BottomSheet {
             Layout.minimumHeight: Theme.touchMin
             text: root.confirmText
             highlighted: true
+            palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
             Accessible.name: root.confirmText
             onClicked: { root.confirmed(); root.close() }
         }
