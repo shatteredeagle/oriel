@@ -106,6 +106,15 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     IAudioOutput *out = o.output ? o.output : new AvPlayerAudioOutput(this);
     if (auto *av = dynamic_cast<AvPlayerAudioOutput *>(out)) {
         av->setHeaderProvider([](const QUrl &u) { return RequestGate::instance().headersFor(u); });
+        // ATS: AVPlayer refuses cleartext http (iOS 27 ignores even the plist exceptions), so http streams, and any stream that needs the
+        // Cloudflare token, go through the loopback relay (127.0.0.1 is covered by NSAllowsLocalNetworking).
+        m_streamProxy = new StreamProxy(this, makeNam(this));
+        av->setUrlRewriter([this](const QUrl &u) {
+            if (u.scheme() != QLatin1String("http") && !StreamProxy::needed(u)) return u;
+            if (!m_streamProxy->start()) return u;
+            const QUrl w = m_streamProxy->wrap(u);
+            return w.isEmpty() ? u : w;
+        });
         // The gateway session rolls every ~30 minutes: the next range requests must carry the new one.
         connect(&RequestGate::instance(), &RequestGate::gatewayChanged, av, [av] { av->refreshHeaders(); });
     }

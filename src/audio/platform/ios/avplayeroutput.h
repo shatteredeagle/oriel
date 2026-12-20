@@ -37,10 +37,15 @@ public:
     // AVURLAssetHTTPHeaderFieldsKey. Called when an item is created.
     using HeaderProvider = std::function<QList<QPair<QByteArray, QByteArray>>(const QUrl &)>;
     void setHeaderProvider(HeaderProvider p);
+    // The url handed to AVFoundation for a logical one: ATS refuses cleartext http for AVPlayer (iOS 27: even with the
+    // exceptions), so http streams go through the loopback relay (StreamProxy), which also adds the gateway headers.
+    // When the rewriter changes the url, no headers are attached (the relay adds them).
+    void setUrlRewriter(std::function<QUrl(const QUrl &)> f) { rewrite_ = std::move(f); }
     // The gateway session rolled (about every 30 minutes): rebuild the active item with the new headers at the same position.
     void refreshHeaders();
 
 private:
+    std::function<QUrl(const QUrl &)> rewrite_;
     struct Impl;
     std::unique_ptr<Impl> d;
 };

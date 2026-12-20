@@ -183,6 +183,7 @@ ApplicationWindow {
         var i = tabs.findIndex(function (t) { return t.key === key })
         if (i >= 0) { tabIndex = i; return }
         if (key === "nowplaying") openNowPlaying()
+        else if (key === "closeplayer") closeSheet()
         else if (key === "reader") openReader(false)
         else if (key === "back") { if (readerOpen) closeReader(); else if (currentStack.depth > 1) currentStack.pop() }
         else if (key.indexOf("book:") === 0) openBook(key.substring(5))

@@ -52,6 +52,7 @@ struct AvPlayerAudioOutput::Impl {
     double volume = 1.0;
     bool muted = false;
     HeaderProvider headers;
+    std::function<QUrl(const QUrl &)> *rewrite = nullptr;   // points at the owner's member
 
     Slot &act() { return slotArr[active]; }
     Slot &standby() { return slotArr[1 - active]; }
@@ -126,13 +127,14 @@ struct AvPlayerAudioOutput::Impl {
     AVPlayerItem *makeItem(const QUrl &url)
     {
         NSMutableDictionary *opts = [NSMutableDictionary dictionary];
-        if (headers) {
+        const QUrl playUrl = (rewrite && *rewrite) ? (*rewrite)(url) : url;
+        if (headers && playUrl == url) {
             NSMutableDictionary *h = [NSMutableDictionary dictionary];
             for (const auto &kv : headers(url))
                 h[QString::fromLatin1(kv.first).toNSString()] = QString::fromLatin1(kv.second).toNSString();
             if (h.count) opts[kHeadersKey] = h;
         }
-        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url.toNSURL() options:opts];
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:playUrl.toNSURL() options:opts];
         AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
         item.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;   // speed without pitch change
         return item;
@@ -216,7 +218,13 @@ struct AvPlayerAudioOutput::Impl {
             break;
         case AVPlayerItemStatusFailed: {
             if (!act) break;
-            NSString *msg = s.item.error.localizedDescription ?: @"playback failed";
+            NSError *e = s.item.error;
+            NSError *under = e.userInfo[NSUnderlyingErrorKey];
+            NSURL *fu = e.userInfo[NSURLErrorFailingURLErrorKey] ?: under.userInfo[NSURLErrorFailingURLErrorKey];
+            if (fu) qWarning("avplayer: failed url scheme=%s host=%s keys=%s", fu.scheme.UTF8String, fu.host.UTF8String,
+                             [[e.userInfo allKeys] componentsJoinedByString:@","].UTF8String);
+            NSString *msg = [NSString stringWithFormat:@"%@ (%@ %ld%@)", e.localizedDescription ?: @"playback failed", e.domain, (long)e.code,
+                             under ? [NSString stringWithFormat:@", %@ %ld", under.domain, (long)under.code] : @""];
             emit q->bufferingChanged(false);
             emit q->errorOccurred(QString::fromNSString(msg));
             break;
@@ -238,6 +246,7 @@ struct AvPlayerAudioOutput::Impl {
 AvPlayerAudioOutput::AvPlayerAudioOutput(QObject *parent) : IAudioOutput(parent), d(new Impl)
 {
     d->q = this;
+    d->rewrite = &rewrite_;
     d->init();
 }
 

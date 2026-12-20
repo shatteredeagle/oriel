@@ -2,6 +2,7 @@
 // Wiring only: builds the objects through abp::AppContext, exposes them to QML, loads the UI.
 // Everything with logic lives in src/api, src/audio, src/downloads and qml/.
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 #include <QDir>
@@ -226,6 +227,10 @@ int main(int argc, char *argv[])
 #ifndef Q_OS_IOS
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--core") return abp::remote::runCoreProcess(argc, argv);
+#endif
+#ifdef ABP_DEV_TOKEN
+    // Development only: ABP_DEV_LOG=<file> sends stderr (qInfo and the DEV lines) to a file; used by the iOS simulator smoke run.
+    if (const char *lf = std::getenv("ABP_DEV_LOG")) std::freopen(lf, "w", stderr);
 #endif
     QGuiApplication app(argc, argv);
     abp::installRedactingLogHandler();   // the Cloudflare Access secret never reaches a log
