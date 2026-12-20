@@ -66,6 +66,7 @@ ApplicationWindow {
     function lastCall(name) { for (var i = calls.length - 1; i >= 0; --i) if (calls[i].name === name) return calls[i]; return null }
     function countCalls(name) { var n = 0; for (var i = 0; i < calls.length; ++i) if (calls[i].name === name) ++n; return n }
     function openBook(id) { log("openBook", [id]); showBook(id) }
+    function openBookPlayer(id) { log("openBookPlayer", [id]) }       // a tile tap on the phone: full player, nothing plays
     function openNowPlaying() { log("openNowPlaying", []) }
     function openReader() { log("openReader", []) }
     function showSnackbar(text, actionText, cb) { log("showSnackbar", [text]) }

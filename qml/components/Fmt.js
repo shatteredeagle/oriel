@@ -58,3 +58,34 @@ function coverColor(seed) {
 }
 
 function plural(n, one, many) { return n + " " + (n === 1 ? one : many) }
+
+// Series header data from the books of one series (objects with the library model's roles).
+// Volumes come in series order (the "#N"), unnumbered ones last, ties by title.
+function seriesSort(books) {
+    function seq(b) { var i = seriesIndex(b.series); return i.length ? parseFloat(i) : 1e9 }
+    return books.slice().sort(function (a, b) {
+        var d = seq(a) - seq(b)
+        return d !== 0 ? d : (a.title || "").localeCompare(b.title || "")
+    })
+}
+function seriesSummary(books, descending) {
+    var sorted = seriesSort(books || []), out = { count: sorted.length, finished: 0, sec: 0, ebooks: 0, started: false,
+                                                  authors: [], covers: [], next: null, books: sorted }, seen = {}, firstOpen = null, inProgress = null
+    for (var i = 0; i < sorted.length; ++i) {
+        var b = sorted[i]
+        out.sec += b.durationSec > 0 ? b.durationSec : 0
+        if (b.hasEbook === true || b.hasAudio === false) out.ebooks++
+        if (b.isFinished) out.finished++
+        else {
+            if (!firstOpen) firstOpen = b
+            if (!inProgress && (b.progress > 0 || b.ebookProgress > 0)) inProgress = b
+        }
+        if (b.progress > 0 || b.ebookProgress > 0 || b.isFinished) out.started = true
+        var as = authors(b.author)
+        for (var j = 0; j < as.length; ++j) if (!seen[as[j]]) { seen[as[j]] = 1; out.authors.push(as[j]) }
+    }
+    out.next = inProgress || firstOpen
+    out.allDone = out.count > 0 && out.finished === out.count
+    out.covers = sorted.slice(0, 4)      // the first volumes, whichever way the grid is ordered
+    return out
+}

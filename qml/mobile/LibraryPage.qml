@@ -100,10 +100,22 @@ Item {
     // The model's order is shared by every library page. The tab root applies the saved sort; a series page
     // sorts by series (volume order) while it is open and puts the previous order back when it closes.
     property var _savedSort: null
+    property bool seriesDescending: false                 // the series banner's order switch (latest volume first)
+    // what the series banner's Start / Continue does: the same as tapping a tile (full player, nothing autoplays)
+    function startSeriesBook(id) {
+        if (!win) return
+        if (typeof win.openBookPlayer === "function") win.openBookPlayer(id)
+        else win.openBook(id)
+    }
+    function toggleSeriesOrder() {
+        seriesDescending = !seriesDescending
+        if (canSort) library.sortDescending = seriesDescending
+    }
     function updateSortOverride() {
         if (!canSort) return
         if (filterKind === "series") {
             if (!_savedSort) _savedSort = { key: library.sortKey, desc: library.sortDescending }
+            seriesDescending = false
             library.sortKey = 2; library.sortDescending = false
         } else if (_savedSort) {
             library.sortKey = _savedSort.key; library.sortDescending = _savedSort.desc; _savedSort = null
@@ -407,9 +419,37 @@ Item {
                 clip: true
                 model: gridModel
                 reuseItems: true
+                header: root.filterKind === "series" ? seriesBanner : null
                 ScrollBar.vertical: ScrollBar {}
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Book covers")
+            }
+            Component {
+                id: seriesBanner
+                SeriesHeader {
+                    objectName: "seriesHeader"
+                    compact: true
+                    width: gridView.width - 2 * gridView.pad
+                    library: root.library; name: root.filterValue; descending: root.seriesDescending
+                    onStartRequested: id => root.startSeriesBook(id)
+                    onOrderToggled: root.toggleSeriesOrder()
+                }
+            }
+            Component {
+                id: seriesBannerList
+                Item {
+                    width: listView.width; height: banner.height + 12
+                    SeriesHeader {
+                        id: banner
+                        objectName: "seriesHeaderList"
+                        compact: true
+                        x: root.gutter; y: 4
+                        width: parent.width - 2 * root.gutter
+                        library: root.library; name: root.filterValue; descending: root.seriesDescending
+                        onStartRequested: id => root.startSeriesBook(id)
+                        onOrderToggled: root.toggleSeriesOrder()
+                    }
+                }
             }
             Component {
                 id: gridDelegate
@@ -510,6 +550,7 @@ Item {
                 clip: true
                 model: listModel
                 bottomMargin: 8
+                header: root.filterKind === "series" ? seriesBannerList : null
                 ScrollBar.vertical: ScrollBar {}
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Book list")

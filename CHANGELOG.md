@@ -6,6 +6,9 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+- Series page header: opening a series now shows a banner above the books (cover fan, series name, authors, book count, total listening time, ebooks, "3 of 8 finished" with a progress bar, a Start series / Continue button and a volume-order switch). It scrolls with the grid or list, on the desktop and the phone (`qml/components/SeriesHeader.qml`). Unnumbered volumes now sort after the numbered ones.
+- An audiobook and an ebook of the same series volume (same author, series and number) now show as one title even when their titles differ (`mergeEditions`, third matching pass).
+
 ## [0.2.0] - 2026-12-20
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built; the Android app runs on a phone and in Android Auto. Builds are unsigned.

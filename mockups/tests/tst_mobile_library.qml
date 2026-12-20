@@ -248,6 +248,35 @@ TestCase {
         compare(a.library.sortDescending, true)
     }
 
+    function test_series_page_has_a_header_that_scrolls_with_the_books() {
+        var a = host()
+        a.showGroup("series", "Oz")
+        var sp = a.activePage
+        var h = null
+        tryVerify(function () { h = find(sp, "seriesHeader"); return !!h && h.summary.count === 14 })
+        compare(h.name, "Oz")
+        compare(h.compact, true)
+        verify(h.summary.sec > 0)
+        verify(sp.grid.headerItem === h)
+        // it is the grid's header: scrolling moves it
+        var y0 = h.mapToItem(null, 0, 0).y
+        sp.grid.contentY = sp.grid.contentY + 120
+        verify(h.mapToItem(null, 0, 0).y < y0)
+        // Start / Continue: the full player for the next unfinished volume, never autoplay
+        var next = h.summary.next
+        find(h, "seriesStart").clicked()
+        compare(a.lastCall("openBookPlayer").args[0], next.bookId)
+        compare(a.countCalls("openBook"), 0)
+        // list mode has the same banner; the order switch reverses the volumes
+        sp.viewMode = "list"
+        tryVerify(function () { return !!find(sp, "seriesHeaderList") })
+        find(sp, "seriesHeaderList").orderToggled()
+        compare(a.library.sortDescending, true)
+        // a plain library page has none
+        a.showLibrary()
+        verify(!find(a.activePage, "seriesHeader"))
+    }
+
     function test_author_filter() {
         var a = host()
         a.showGroup("author", "Jules Verne")
