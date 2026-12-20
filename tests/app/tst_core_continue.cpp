@@ -6,9 +6,11 @@
 #include "fakes.h"
 #include "mock_server.h"
 #include "cross_format_service.h"
+#include "audio/platform/mediasession.h"
 #include "oriel_core.h"
 #include <QSettings>
 #include <QSignalSpy>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -26,6 +28,16 @@ constexpr const char *kEbook = "ebk-companion";
 constexpr const char *kCfiA = "epubcfi(/6/10!/4/2/1:5)";
 constexpr const char *kCfiB = "epubcfi(/6/14!/4/2/1:9)";
 constexpr qint64 kMin = 60 * 1000;
+
+// What the OS hands the core: the media session whose buttons we press.
+struct PressSession : IPlatformMediaSession {
+    bool start() override { return true; }
+    void updateMetadata(const MediaMetadata &) override {}
+    void updatePlayback(PlaybackStatus, double) override {}
+    void updatePosition(double) override {}
+    void notifySeeked(double) override {}
+    void setCapabilities(bool, bool) override {}
+};
 }
 
 class TstCoreContinue : public QObject {
@@ -35,6 +47,24 @@ class TstCoreContinue : public QObject {
     MockAbs *mock = nullptr;
     abptest::FakeOutput *out = nullptr;
     OrielCore *core = nullptr;
+    PressSession *press = nullptr;
+    QStringList asked;                                   // conversions the core asked its "UI" for: tag|book|cfi
+    QString answerTag;
+    // A UI that answers (or not) the core's question; `reply` false: it never does
+    void installConverter(bool reply, bool ok, double sec, const QString &chapter = QStringLiteral("Chapter 7"))
+    {
+        cross()->setConverter([this, reply, ok, sec, chapter](const QString &tag, const QString &id, const QString &cfi) {
+            asked << tag + "|" + id + "|" + cfi;
+            answerTag = tag;
+            if (reply) QTimer::singleShot(20, core, [this, tag, ok, sec, chapter] { cross()->convertAnswer(tag, ok, sec, chapter); });
+            return true;
+        });
+    }
+    void readingIsNewer()
+    {
+        core->applyRemoteProgress(kPlayBook, audioRow(4200.5, serverNow() - 120 * kMin), "pull", {}, true);
+        core->applyRemoteProgress(kEbook, ebookRow(kCfiA, serverNow() - 5 * kMin), "pull", {}, true);
+    }
 
     qint64 serverNow() const { return QDateTime::currentMSecsSinceEpoch() + core->client()->skewMs(); }
     static BookProgress audioRow(double sec, qint64 lastUpdate)
@@ -91,7 +121,9 @@ private slots:
         o.sessionSettings = ss;
         o.downloadsDir = dir.filePath("data");
         o.coversDir = dir.filePath("covers");
-        o.mediaSession = false;
+        o.mediaSession = true;
+        press = new PressSession;
+        o.mediaSessionImpl = press;
         o.player.tickIntervalMs = 0;
         o.player.autoPlayOnLoad = false;
         o.watchNetwork = false;
@@ -107,6 +139,8 @@ private slots:
         delete out;
         delete mock;
         core = nullptr;
+        press = nullptr;
+        asked.clear();
         QDir(dir.path()).removeRecursively();
         QDir().mkpath(dir.path());
         store.tokens.clear();
@@ -253,6 +287,145 @@ private slots:
         QCOMPARE(core->player()->positionSec(), own);
         QTRY_COMPARE(sessionPosts(), before + 1);
         QCOMPARE(lastReportedPosition(), own);
+    }
+
+    // ---------------------------------------------------------------- the Play buttons with no UI in the loop (notification, headset, car)
+    void playButtonResumesFromTheReadingPositionSilently()
+    {
+        readingIsNewer();
+        installConverter(true, true, 1234.0);
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        QSignalSpy notices(core->player(), &PlayerController::noticeChanged);
+        emit press->playRequested();
+        QTRY_VERIFY(core->player()->playing());
+        QCOMPARE(asked.size(), 1);
+        QVERIFY(asked.first().endsWith(QString("|%1|%2").arg(kPlayBook, kCfiA)));
+        QVERIFY(qAbs(core->player()->positionSec() - 1234.0) < 2);
+        QCOMPARE(notices.count(), 0);                                   // silent: nothing to show a user who is in a car
+        core->player()->pause();                                        // playing from it is a real move, reported like any
+        QTRY_COMPARE(sessionPosts(), 1);
+        QVERIFY(qAbs(lastReportedPosition() - 1234.0) < 5);
+    }
+    void toggleWhilePausedResumesFromTheReadingPositionAndWhilePlayingPauses()
+    {
+        readingIsNewer();
+        installConverter(true, true, 2222.0);
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        emit press->toggleRequested();
+        QTRY_VERIFY(core->player()->playing());
+        QVERIFY(qAbs(core->player()->positionSec() - 2222.0) < 2);
+        emit press->toggleRequested();                                  // pause is never intercepted
+        QVERIFY(!core->player()->playing());
+        QCOMPARE(asked.size(), 1);
+    }
+    void playButtonOnAPlayingBookNeverMovesIt()
+    {
+        readingIsNewer();
+        installConverter(true, true, 1234.0);
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        core->player()->play();
+        const double at = core->player()->positionSec();
+        emit press->playRequested();
+        QTest::qWait(100);
+        QCOMPARE(asked.size(), 0);
+        QCOMPARE(core->player()->positionSec(), at);
+    }
+    void aConversionAnsweredAfterPlayStartedIsDropped()
+    {
+        readingIsNewer();
+        installConverter(false, true, 1234.0);                          // answers only when told to
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        const double own = core->player()->positionSec();
+        emit press->playRequested();
+        QCOMPARE(asked.size(), 1);
+        QVERIFY(!core->player()->playing());                            // waiting for the answer
+        emit press->playRequested();                                    // a second press is swallowed
+        QCOMPARE(asked.size(), 1);
+        core->player()->play();                                         // the user pressed play on the screen meanwhile
+        cross()->convertAnswer(answerTag, true, 1234.0, "x");
+        QCOMPARE(core->player()->positionSec(), own);
+    }
+    void noAnswerFailureOrNoUiPlaysFromTheAudioPosition()
+    {
+        readingIsNewer();
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        const double own = core->player()->positionSec();
+        // no converter at all (headless core, no UI process): as before
+        emit press->playRequested();
+        QVERIFY(core->player()->playing());
+        QCOMPARE(core->player()->positionSec(), own);
+        core->player()->pause();
+        // a converter that says "gap"
+        installConverter(true, false, 0);
+        emit press->playRequested();
+        QTRY_VERIFY(core->player()->playing());
+        QCOMPARE(core->player()->positionSec(), own);
+        core->player()->pause();
+        // a converter that refuses (no UI connected)
+        cross()->setConverter([](const QString &, const QString &, const QString &) { return false; });
+        emit press->playRequested();
+        QTRY_VERIFY(core->player()->playing());
+        QCOMPARE(core->player()->positionSec(), own);
+    }
+    void aSlowConverterTimesOutAndPlaysAsBefore()
+    {
+        readingIsNewer();
+        installConverter(false, true, 1234.0);
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        const double own = core->player()->positionSec();
+        // (the real wait is 6 s: ask the broker directly with a short one)
+        bool done = false, ok = true;
+        cross()->requestAudioPosition(kPlayBook, kCfiA, [&](bool o, double, const QString &) { done = true; ok = o; }, 80);
+        QTRY_VERIFY(done);
+        QVERIFY(!ok);
+        cross()->convertAnswer(answerTag, true, 1234.0, "late");        // a late answer finds nobody
+        QCOMPARE(core->player()->positionSec(), own);
+    }
+    void tieAudioNewerSwitchOffOrNotMergedPlayAsBefore()
+    {
+        installConverter(true, true, 1234.0);
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        // within 30 s of each other: each keeps its own
+        core->applyRemoteProgress(kPlayBook, audioRow(4300.0, serverNow() - 5 * kMin), "pull", {}, true);
+        core->applyRemoteProgress(kEbook, ebookRow(kCfiA, serverNow() - 5 * kMin + 20 * 1000), "pull", {}, true);
+        QVERIFY(!cross()->resolveNow(kPlayBook).convert);
+        const double own = core->player()->positionSec();
+        emit press->playRequested();
+        QTRY_VERIFY(core->player()->playing());
+        QCOMPARE(asked.size(), 0);
+        QCOMPARE(core->player()->positionSec(), own);
+        core->player()->pause();
+        // the setting off
+        core->applyRemoteProgress(kEbook, ebookRow(kCfiB, serverNow()), "socket", "Browser");
+        QVERIFY(cross()->resolveNow(kPlayBook).convert);
+        cross()->setEnabled(false);
+        emit press->playRequested();
+        QTRY_VERIFY(core->player()->playing());
+        QCOMPARE(asked.size(), 0);
+    }
+    void playButtonAfterTheBookChangedDropsTheAnswer()
+    {
+        readingIsNewer();
+        installConverter(false, true, 1234.0);
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        emit press->playRequested();
+        QCOMPARE(asked.size(), 1);
+        core->player()->stop();
+        core->player()->loadBookParked(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        const double own = core->player()->positionSec();
+        cross()->convertAnswer(answerTag, true, 1234.0, "x");
+        QTest::qWait(50);
+        QVERIFY(!core->player()->playing());
+        QCOMPARE(core->player()->positionSec(), own);
     }
 
     // ---------------------------------------------------------------- Read: the audio is the newest

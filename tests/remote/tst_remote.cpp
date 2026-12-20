@@ -8,6 +8,7 @@
 #include "fakes.h"
 #include "mock_server.h"
 #include "request_gate.h"
+#include "sync_now.h"
 #include <QCoreApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -773,6 +774,122 @@ private slots:
         raw.send({{"t", "call"}, {"id", "2"}, {"o", "cross"}, {"m", "noteLocalAudio"}, {"a", QJsonArray{"x", 1.0, false}}});
         QTRY_COMPARE(raw.count("result"), 2);
         QCOMPARE(host->server->rejectedCommands() - rejected, 2);
+    }
+
+    // Sync now on the phone (docs/sync.md): the UI starts the core's pass and mirrors its state; failure and Retry; two UIs see the same.
+    void syncNowRunsInTheCoreAndItsStateReplicates()
+    {
+        MockAbs mock;
+        auto host = startHost("sn");
+        signIn(*host, mock);
+        QTRY_VERIFY(host->core->library()->totalCount() > 0);
+        auto ui = makeClient();
+        auto other = makeClient();
+        ui->start();
+        other->start();
+        QTRY_VERIFY(ui->isConnected());
+        QTRY_VERIFY(other->isConnected());
+        RemoteSync *s = ui->sync();
+        QCOMPARE(s->state(), QStringLiteral("idle"));
+        QVERIFY(!s->busy());
+        QCOMPARE(s->lastSyncedMs(), qint64(0));
+
+        const int me = mock.count("GET", "/api/me");
+        QSignalSpy changed(s, &RemoteSync::changed);
+        s->syncNow();
+        QCOMPARE(s->state(), QStringLiteral("syncing"));   // at once, before the core answered
+        QVERIFY(s->busy());
+        QTRY_COMPARE_WITH_TIMEOUT(s->state(), QStringLiteral("synced"), 10000);
+        QVERIFY(s->lastSyncedMs() > 0);
+        QVERIFY(s->error().isEmpty());
+        QVERIFY(mock.count("GET", "/api/me") > me);
+        QVERIFY(changed.count() >= 2);
+        QCOMPARE(host->core->syncNow()->state(), QStringLiteral("synced"));
+        QTRY_COMPARE(other->sync()->state(), QStringLiteral("synced"));      // every UI sees the one pass
+        QCOMPARE(other->sync()->lastSyncedMs(), s->lastSyncedMs());
+
+        // a failing server: error with its text, then Retry succeeds
+        mock.forceStatus = 500;
+        s->syncNow();
+        QTRY_COMPARE_WITH_TIMEOUT(s->state(), QStringLiteral("error"), 10000);
+        QVERIFY(!s->error().isEmpty());
+        QTRY_COMPARE(other->sync()->state(), QStringLiteral("error"));
+        mock.forceStatus = 0;
+        s->syncNow();
+        QCOMPARE(s->state(), QStringLiteral("syncing"));
+        QTRY_COMPARE_WITH_TIMEOUT(s->state(), QStringLiteral("synced"), 10000);
+        QVERIFY(s->error().isEmpty());
+
+        // only the whitelisted command is reachable, and the state is read-only
+        RawPeer raw(sockName);
+        QTRY_VERIFY(raw.sock.state() == QLocalSocket::ConnectedState);
+        raw.send({{"t", "hello"}, {"proto", kProtocol}, {"minProto", kMinProtocol}, {"visible", true}});
+        QTRY_COMPARE(raw.count("synced"), 1);
+        const int rejected = host->server->rejectedCommands();
+        raw.send({{"t", "call"}, {"id", "2"}, {"o", "sync"}, {"m", "finishIfDone"}, {"a", QJsonArray{}}});   // not whitelisted
+        raw.send({{"t", "set"}, {"id", "3"}, {"o", "sync"}, {"p", "state"}, {"v", "synced"}});               // not writable
+        QTRY_COMPARE(raw.count("result"), 2);
+        QCOMPARE(host->server->rejectedCommands() - rejected, 2);
+    }
+
+    // A signed-out core answers the command with an error even though the state did not change since the last push.
+    void syncNowWhileSignedOutAnswersTheUi()
+    {
+        auto host = startHost("sno");
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        for (int i = 0; i < 2; ++i) {
+            ui->sync()->syncNow();
+            QTRY_COMPARE(ui->sync()->state(), QStringLiteral("error"));
+            QVERIFY(!ui->sync()->error().isEmpty());
+        }
+        // without a core the UI fails the same way instead of showing "syncing" forever
+        ui->stop();
+        ui->sync()->syncNow();
+        QCOMPARE(ui->sync()->state(), QStringLiteral("error"));
+    }
+
+    // The media buttons have no UI in the loop: the core asks a connected UI to convert (docs/sync.md "Play buttons").
+    void theCoreAsksTheUiToConvertAnEbookPositionForAMediaButton()
+    {
+        auto host = startHost("cv");
+        CrossFormatService *cross = host->core->cross();
+        QVERIFY(cross->hasConverter());
+        // nobody connected: refused at once, the core plays as before
+        bool done = false, ok = true;
+        cross->requestAudioPosition("book", "epubcfi(/6/2)", [&](bool o, double, const QString &) { done = true; ok = o; });
+        QVERIFY(done);
+        QVERIFY(!ok);
+
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        QSignalSpy asked(ui->cross(), &RemoteCross::convertRequested);
+        double sec = 0;
+        QString chapter;
+        done = false;
+        cross->requestAudioPosition("book", "epubcfi(/6/2)", [&](bool o, double s, const QString &c) { done = true; ok = o; sec = s; chapter = c; });
+        QTRY_COMPARE(asked.count(), 1);
+        QCOMPARE(asked.first().at(1).toString(), QStringLiteral("book"));
+        QCOMPARE(asked.first().at(2).toString(), QStringLiteral("epubcfi(/6/2)"));
+        QVERIFY(asked.first().at(0).toString().startsWith("core:"));
+        QVERIFY(!done);
+        ui->cross()->convertAnswer(asked.first().at(0).toString(), true, 321.5, "Chapter 3");
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(sec, 321.5);
+        QCOMPARE(chapter, QStringLiteral("Chapter 3"));
+        // an answer for a tag the core does not know (or a second answer) is ignored
+        ui->cross()->convertAnswer("core:999", true, 1.0, "x");
+        ui->cross()->convertAnswer(asked.first().at(0).toString(), false, 0, "");
+        QTest::qWait(100);
+        QCOMPARE(host->server->rejectedCommands(), 0);
+        // a UI that never answers: the core gives up after its timeout
+        done = false;
+        cross->requestAudioPosition("book", "epubcfi(/6/2)", [&](bool o, double, const QString &) { done = true; ok = o; }, 120);
+        QTRY_VERIFY(done);
+        QVERIFY(!ok);
     }
 
     void downloadsAndModelsReplicate()

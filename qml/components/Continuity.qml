@@ -7,6 +7,10 @@ import QtQuick
 //   listen(id, autoplay, rate)   what Listen / Resume / a Home tile / openBook did before (load the book, maybe play), but when the
 //                                ebook position is the most current one, the book is parked there (paused, never playing, nothing
 //                                reported to the server) and a snackbar says so, with Undo.
+//   togglePlay()                 the Play/Pause of every transport (transport bar, mini player, Now Playing, reader, Space): pausing and
+//                                a book that is not eligible behave as before; PLAY on a paused book whose ebook position is the most
+//                                current one first moves to the converted position (Undo notice), then plays. A second press while the
+//                                position is being worked out is ignored.
 //   read(id, ebookId, format)    opens the ebook in the reader (the caller shows the reader page); when the audio position is the most
 //                                current one the reader opens at the matching text place (not saved until the user reads on), with Undo.
 //
@@ -52,14 +56,28 @@ QtObject {
     }
 
     // ------------------------------------------------------------------ Listen
-    function listen(id, autoplay, rate) {
-        var req = { kind: "listen", id: id, autoplay: autoplay !== false, rate: rate || 0, loadStarted: false, done: false, deadline: Date.now() + timeoutMs }
+    // playAfterAdopt: the user asked to PLAY (a transport button), so the book plays from the converted position; Listen, Resume and a
+    // tile only park it there (the user sees where it landed first).
+    function listen(id, autoplay, rate, playAfterAdopt) {
+        var req = { kind: "listen", id: id, autoplay: autoplay !== false, rate: rate || 0, loadStarted: false, done: false, deadline: Date.now() + timeoutMs,
+                    playAfter: playAfterAdopt === true }
         if (_loaded(id) && player.playing) return                 // it is playing: nothing to resume, never move it
         if (!_eligible(id)) { _plain(req); return }
         var tag = "listen:" + (++_seq)
         _reqs[tag] = req
         _rev++
         cross.resolve(id, tag)
+    }
+    function _pendingFor(id) {
+        for (var k in _reqs) { var r = _reqs[k]; if (r && !r.done && r.kind === "listen" && r.id === id) return true }
+        return false
+    }
+    function togglePlay() {
+        if (!player || !player.hasBook) return
+        var id = player.bookId
+        if (player.playing || !_eligible(id)) { player.togglePlay(); return }
+        if (_pendingFor(id)) return                               // already working out where to start
+        listen(id, true, 0, true)
     }
     // The old behaviour: load the book when it is not loaded, then play.
     function _plain(req) {
@@ -86,7 +104,7 @@ QtObject {
         _forget(req)
         if (player.playing) return                                // never move the position while the book plays
         var prev = player.positionSec
-        if (Math.abs(res.sec - prev) < 5) return                  // already there
+        if (Math.abs(res.sec - prev) < 5) { if (req.playAfter) player.play(); return }   // already there
         player.adoptPosition(res.sec)
         var id = req.id
         var text = res.chapter && res.chapter.length ? qsTr("Resumed from where you stopped reading (%1)").arg(res.chapter)
@@ -95,6 +113,7 @@ QtObject {
             player.undoAdoption(prev)
             if (cross) cross.decline(id, "ebook")
         })
+        if (req.playAfter) player.play()
     }
 
     // ------------------------------------------------------------------ Read

@@ -368,7 +368,7 @@ Item {
                         implicitWidth: 56; implicitHeight: 56
                         tip: root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
                         color: root.chromeFg
-                        onClicked: { root.player.togglePlay(); root.showChrome() }
+                        onClicked: { if (root.win && root.win.continuity) root.win.continuity.togglePlay(); else root.player.togglePlay(); root.showChrome() }
                     }
                     IconButton { objectName: "skipFwd"; glyph: "fwd"; badge: String(root.prefs ? root.prefs.skipForward : 30); tip: qsTr("Skip forward %1 seconds").arg(root.prefs ? root.prefs.skipForward : 30); color: root.chromeFg; onClicked: { root.player.skip(root.prefs ? root.prefs.skipForward : 30); root.showChrome() } }
                     Item { Layout.fillWidth: true }

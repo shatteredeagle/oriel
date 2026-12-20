@@ -9,6 +9,7 @@ import QtQuick.Layouts
 RowLayout {
     id: root
     property QtObject player
+    property QtObject continuity: null        // Continuity.qml: Play on a paused book may first move to where the ebook was left (docs/sync.md)
     property int skipBack: 30
     property int skipForward: 30
     property bool touch: Theme.isMobile === true
@@ -41,7 +42,7 @@ RowLayout {
         ToolTip.visible: hovered && !root.touch
         ToolTip.delay: 600
         ToolTip.text: Accessible.name + qsTr(" (Space)")
-        onClicked: root.player.togglePlay()
+        onClicked: root.continuity ? root.continuity.togglePlay() : root.player.togglePlay()
         contentItem: Glyph {
             name: root.player && root.player.playing ? "pause" : "play"
             color: play.palette.buttonText

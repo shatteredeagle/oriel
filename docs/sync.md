@@ -63,15 +63,29 @@ On top of that:
 
 Every decision is logged (persistent log on Android, `qInfo` on the desktop): source (`socket`, `pull`, `queue`, `login`), book id, local and server position, and the outcome. Positions that did not change are logged at debug level only.
 
-## Sync now (desktop)
+## Sync now
 
-The cached library (`catalog.json`) refreshes at launch and at sign-in only, so a renamed title or series does not show until the next start. Settings, "Sync", "Sync Now" (and Ctrl+R / Cmd+R, or F5, from anywhere in the window) runs one pass on demand: `SyncNow` (`src/app/sync_now.*`, published to QML as `sync`) does
+The cached library (`catalog.json`) refreshes at launch and at sign-in only, so a renamed title or series does not show until the next start. Settings, "Sync", "Sync Now" (and Ctrl+R / Cmd+R, or F5, from anywhere in the window) runs one pass on demand; on the phone the same pass starts from Home, Library and Settings (below): `SyncNow` (`src/app/sync_now.*`, published to QML as `sync`) does
 
 1. push: `AudioPositionSync::syncAll()` and `syncPendingEbookPositions()` (the queue of section 3, now),
 2. pull: `OrielCore::catchUp("manual")`, the same batched `GET /api/me` and baseline rule as a regained network,
 3. library: `LibraryCatalog::refresh()` (libraries, then the items of the current one).
 
-State for the UI: `state` is `idle`, `syncing`, `synced` (with `lastSyncedMs`) or `error` (with `error`; Settings then shows Retry). A pass ends when the library and the pull answered and every queued book settled; a failed pull or library fetch ends it with the server's error, and so does a book still queued afterwards. Off the Settings page the shortcut shows the result as a one-line notice. A second request while one runs is ignored. Nothing is written to the server except the progress that was already queued. The phone has its own refresh button on Home and does not use this object yet.
+State for the UI: `state` is `idle`, `syncing`, `synced` (with `lastSyncedMs`) or `error` (with `error`; Settings then shows Retry). A pass ends when the library and the pull answered and every queued book settled; a failed pull or library fetch ends it with the server's error, and so does a book still queued afterwards. Off the Settings page the shortcut shows the result as a one-line notice. A second request while one runs is ignored. Nothing is written to the server except the progress that was already queued.
+
+### On the phone
+
+The Qt core lives in the `:core` process, the UI in another, so the UI does not own a `SyncNow`: the core's one `SyncNow` is mirrored over the IPC (`docs/mobile/ipc-protocol.md`, object `sync`: properties `state`, `busy`, `lastSyncedMs`, `error`; command `syncNow`) and the UI process publishes the proxy (`RemoteSync`) to QML under the same name, `sync`. Because the pass runs in the core, it is the same pass whichever UI (or none) asked, and every connected UI shows the same state. The proxy goes to `syncing` at once when asked (so the control reacts before the round trip); the core always answers the command with its real state, also when that equals the last one it pushed (a signed-out core says "Sign in to sync." every time).
+
+Where it starts (`MobileWindow.syncNow()`, which every control calls):
+
+| Control | Notes |
+|---|---|
+| Home, top bar button "Sync now" (disabled and "Syncing" while it runs) | the accessible way; replaces the old refresh button |
+| Pull down on Home, and on the Library tab (grid and list) | a touch shortcut only (pull past 80 px and let go). Not inside a series or author page: it syncs the whole library. |
+| Settings, "Sync, Sync now" row | shows the state as its value: "Syncing…", "Synced just now (12:04)", "Last synced at 12:04", "Sync failed: <reason>" (the row then reads "Retry sync") |
+
+The result is announced with the notice bar ("Synced just now", or "Sync failed: <reason>" with a **Retry** action) when the pass was started from Home or Library; from Settings the row itself is the status. A window without a `sync` object (a core older than this feature, the mocks) falls back to the previous library refresh on Home and hides the Settings row and the pull on Library. There is no protocol bump: a new object and command are additive (`docs/releasing.md`). A desktop `--remote` UI that meets an older core gets `unknown object` for the command and shows it as the error ("Sync failed: unknown object") with Retry.
 
 ## Timings
 
@@ -129,6 +143,13 @@ Read (book page, the Read tile of Now Playing, the library menu) opens the reade
 
 The decision and the history live in the core (`CrossFormatService`; it is the one process that sees every row), the conversion and the reader in the UI process. They talk through the `cross` object of the core IPC (`docs/mobile/ipc-protocol.md`), so the Android UI and the desktop behave the same. `qml/components/Continuity.qml` is the one place that sequences it; `win.openBook`, `BookKit.listen/read`, `openBookPlayer` and the Read tile call it.
 
+### Play buttons
+
+The same rule applies when you press Play on a book that is already open, wherever the button is:
+
+- **In the app** (transport bar, mini player, Now Playing, the reader's player controls, Space): `Continuity.togglePlay()`. Pause is never intercepted. Play on a paused book whose ebook position is the most recent one (setting on, word map available, outside the 30 s tie) converts it, moves the book there silently, then plays, with the same "Resumed from where you stopped reading" notice and **Undo**. A second press while the position is being worked out is ignored; no word map, a gap, no server or 8 s without an answer play from the audio position exactly as before. The Home tiles and Listen already went through this (they park there and do not play). `win.playBook(id)` (what a "play this book" command from outside the UI maps to) does too.
+- **Without a UI in the loop** (notification, headset and Bluetooth buttons, MPRIS, Android Auto's Play and "play this book"): `OrielCore::playWithContinuity()`, run by the `MediaSessionBridge` play gate for Play and for Play/Pause while paused (the Android core host calls it for "play this book" as well). The word map and the EPUB live with the reader, which is in the UI process, so the core asks the connected UI to convert (`CrossFormatService::requestAudioPosition`, IPC event `cross.convertRequest`, answered with `cross.convertAnswer`; on the desktop the in-process reader answers). The book then moves silently, no notice, and the move is logged (`continue: play button book=... resumed from the ebook position at ...`, in the persistent log on Android) before it plays. If no UI process is connected (a car connecting while the app is swiped away) there is nobody to convert: the book plays from the audio position as before. The same safety rules hold: a playing book is never moved (also when it started playing while the answer was on its way), another press while waiting is swallowed, a late answer for another book is dropped, no answer in 6 s plays as before.
+
 ### Not covered
 
-Play on the transport bar of a book that is already loaded does not look at the ebook (only Listen, Resume, tiles and Read Along do); media buttons and the car start a book as before; a title whose ebook is not an EPUB (PDF) is not converted.
+A title whose ebook is not an EPUB (PDF) is not converted. Pressing Pause while a Play from the media buttons waits for the conversion (a few seconds at most) does nothing: the book is not playing yet.

@@ -13,6 +13,14 @@ AppContext::AppContext(const AppOptions &o, QObject *parent) : QObject(parent)
 {
     m_core = new OrielCore(o, this);
     setupReader(o);
+    // The media keys / MPRIS "play" of a book whose ebook position is newer (OrielCore::playWithContinuity): the reader converts.
+    connect(m_reader, &ReaderController::positionConverted, m_core->cross(), [c = m_core->cross()](const QString &token, const QVariantMap &r) {
+        if (token.startsWith(QLatin1String("core:"))) c->convertAnswer(token, r.value(QStringLiteral("ok")).toBool(), r.value(QStringLiteral("sec")).toDouble(), r.value(QStringLiteral("chapter")).toString());
+    });
+    m_core->cross()->setConverter([r = m_reader](const QString &tag, const QString &bookId, const QString &cfi) {
+        r->convertPosition(tag, bookId, true, cfi, 0);
+        return true;
+    });
     connect(m_core, &OrielCore::ebookFollowed, m_reader, [this](const QString &id, const QString &cfi, double) { m_reader->followRemoteCfi(id, cfi); });
     // Coming back to the window: one catch-up pull for whatever the socket could not tell us (docs/sync.md).
     if (qGuiApp)

@@ -21,6 +21,10 @@ public:
     void setArtUrlResolver(std::function<QUrl(const QUrl &)> r);
     static bool isSafeArtUrl(const QUrl &u);
 
+    // The OS asked to START playing a paused book (Play, or Play/Pause while paused: notification, headset, car, MPRIS). The gate
+    // may take over (return true: it will call play() itself, e.g. after resuming from the ebook position); false plays at once.
+    void setPlayGate(std::function<bool()> g) { gate_ = std::move(g); }
+
 private:
     void pushMetadata();
     void pushPlayback();
@@ -28,6 +32,8 @@ private:
     PlayerController *p_;
     IPlatformMediaSession *s_;
     std::function<QUrl(const QUrl &)> resolver_;
+    std::function<bool()> gate_;
+    void startRequested();
 };
 
 } // namespace abp

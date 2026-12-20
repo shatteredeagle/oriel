@@ -48,6 +48,7 @@ QtObject {
             downloads: root.dls
             reader: root.rdr
             cross: root.crs
+            sync: root.syn
             platform: root.plat
             appInfo: root.inf
         }

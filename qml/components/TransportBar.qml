@@ -7,6 +7,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     property QtObject player
+    property QtObject continuity: null
     property QtObject reader
     property int skipBack: 30
     property int skipForward: 30
@@ -42,7 +43,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
-            TransportControls { Layout.alignment: Qt.AlignHCenter; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
+            TransportControls { Layout.alignment: Qt.AlignHCenter; player: root.player; continuity: root.continuity; skipBack: root.skipBack; skipForward: root.skipForward }
             Scrubber { Layout.fillWidth: true; Layout.maximumWidth: 720; Layout.alignment: Qt.AlignHCenter; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
         }
         TransportExtras { id: wideExtras; Layout.preferredWidth: implicitWidth; player: root.player; reader: root.reader; onReadRequested: root.readRequested(); sleepDefault: root.sleepDefault; rates: root.rates }
@@ -64,7 +65,7 @@ Rectangle {
         Scrubber { Layout.fillWidth: true; player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
         RowLayout {
             Layout.fillWidth: true
-            TransportControls { player: root.player; skipBack: root.skipBack; skipForward: root.skipForward }
+            TransportControls { player: root.player; continuity: root.continuity; skipBack: root.skipBack; skipForward: root.skipForward }
             Item { Layout.fillWidth: true }
             TransportExtras { id: narrowExtras; player: root.player; reader: root.reader; onReadRequested: root.readRequested(); sleepDefault: root.sleepDefault; rates: root.rates }
         }

@@ -305,8 +305,108 @@ TestCase {
         var h = homePage(a)
         h.refresh()
         compare(h.refreshing, true)
+        compare(a.sync.calls, 1, "Home asks the core to sync (not the old library refresh)")
+        h.refresh()
+        compare(a.sync.calls, 1, "ignored while a pass runs")
+        a.sync.finish(true)
         tryCompare(h, "refreshing", false)
         h.scrollToTop()
+    }
+
+    // ------------------------------------------------------------------ Sync now (docs/sync.md)
+    function test_home_button_and_pull_start_a_sync() {
+        var a = app()
+        var h = homePage(a)
+        var btn = find(h, function (x) { return x.Accessible && x.Accessible.name === "Sync now" })
+        verify(btn, "an accessible Sync now button on Home")
+        mouseClick(btn)
+        compare(a.sync.calls, 1)
+        compare(a.syncing, true)
+        compare(btn.enabled, false, "no second pass while one runs")
+        var busy = find(h, function (x) { return x.Accessible && x.Accessible.name === "Syncing" })
+        verify(busy, "the button says Syncing while it runs")
+        a.sync.finish(true)
+        tryCompare(a, "syncing", false)
+        tryCompare(a.snackbar, "shown", true)
+        compare(a.snackbar.text, "Synced just now")
+        // pulling down past the threshold and letting go does the same
+        h.flick.contentY = -120
+        h.flick.dragEnded()
+        compare(a.sync.calls, 2)
+        a.sync.finish(true)
+        // a short pull does nothing
+        h.flick.contentY = -30
+        h.flick.dragEnded()
+        compare(a.sync.calls, 2)
+    }
+
+    function test_sync_error_shows_a_notice_with_retry() {
+        var a = app()
+        var h = homePage(a)
+        h.refresh()
+        a.sync.finish(false, "Server unreachable")
+        tryCompare(a.snackbar, "shown", true)
+        compare(a.snackbar.text, "Sync failed: Server unreachable")
+        compare(a.snackbar.actionText, "Retry")
+        var retry = find(a.snackbar, function (x) { return x.Accessible && x.Accessible.name === "Retry" })
+        verify(retry, "Retry has an accessible name")
+        mouseClick(retry)
+        compare(a.sync.calls, 2)
+        compare(a.sync.state, "syncing")
+        a.sync.finish(true)
+    }
+
+    function test_library_pull_to_refresh() {
+        var a = app()
+        a.selectTab(1)
+        var lib = a.currentStack.currentItem
+        verify(lib.canPull, "the tab root can pull")
+        var grid = find(lib, function (x) { return x.Accessible && x.Accessible.name === "Book covers" })
+        verify(grid, "grid")
+        grid.contentY = -120
+        grid.dragEnded()
+        compare(a.sync.calls, 1)
+        a.sync.finish(true)
+        grid.contentY = -20
+        grid.dragEnded()
+        compare(a.sync.calls, 1, "short pull ignored")
+        // inside a series or author the pull is off: it is the whole library that syncs
+        a.openGroup("series", "The Chronicles")
+        tryCompare(a.currentStack, "depth", 2)
+        verify(!a.currentStack.currentItem.canPull)
+        a.handleBack()
+    }
+
+    function test_settings_sync_row() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var row = find(st, function (x) { return x.objectName === "syncNowRow" })
+        verify(row && row.visible, "Sync now row in Settings")
+        compare(row.value, "Not synced since the app started.")
+        verify(row.Accessible.name.indexOf("Sync now") === 0)
+        row.clicked()
+        compare(a.sync.calls, 1)
+        tryCompare(row, "value", "Syncing…")
+        compare(row.enabled, false)
+        a.sync.finish(false, "Server unreachable")
+        tryCompare(row, "value", "Sync failed: Server unreachable")
+        compare(row.label, "Retry sync")
+        compare(a.snackbar.shown, false, "Settings shows the result itself")
+        row.clicked()
+        compare(a.sync.calls, 2)
+        a.sync.finish(true)
+        tryVerify(function () { return row.value.indexOf("Synced just now") === 0 })
+        compare(row.label, "Sync now")
+    }
+
+    function test_without_a_sync_object_home_falls_back_to_the_library_refresh() {
+        var a = app()
+        a.sync = null
+        var h = homePage(a)
+        h.refresh()
+        compare(h.refreshing, true)
+        tryCompare(h, "refreshing", false)
     }
 
     // ------------------------------------------------------------------ Downloads
@@ -405,6 +505,8 @@ TestCase {
         var st = a.currentStack.currentItem
         var sw = find(st, function (x) { return x.Accessible && x.Accessible.role === Accessible.CheckBox && x.Accessible.name.indexOf("Pause when headphones") === 0 })
         verify(sw)
+        st.flick.contentY = Math.max(0, sw.mapToItem(st.flick.contentItem, 0, 0).y - 300)   // the Sync rows above push it down: scroll it into view
+        wait(50)
         compare(a.prefs.pauseOnUnplug, true)
         mouseClick(sw)
         compare(a.prefs.pauseOnUnplug, false)
