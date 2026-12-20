@@ -7,3 +7,36 @@ packaging/macos/oriel.icns
 keystore.properties
 *.jks
 *.keystore
+
+# Secrets and signing material: never commit
+*.p12
+*.pfx
+*.pem
+*.key
+*.keystore
+*.jks
+keystore.properties
+local.properties
+.env
+.env.*
+!.env.example
+*.token
+*token-file*
+
+# Tool and agent state, local logs
+.claude/
+.idea/
+.vscode/
+*.log
+aqtinstall.log
+.DS_Store
+
+# Build outputs
+build*/
+/build-*/
+*.apk
+*.aab
+*.dmg
+*.AppImage
+node_modules/
+.gradle/
