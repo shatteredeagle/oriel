@@ -40,6 +40,10 @@ QtObject {
     // System font scale (Settings > Display > Font size). Qt.application.font ignores it on Android (A0 finding),
     // so C++ sets this later from Configuration.fontScale; every text size here is multiplied by it.
     property real fontScale: 1.0
+    // Accessibility > Reduce motion (Settings): the app's own animations (page turns, fades, the scrubber's easing) are skipped.
+    // AppWindow binds this to the preference; `Theme.ms(180)` is the duration to give an animation.
+    property bool reduceMotion: false
+    function ms(duration) { return reduceMotion ? 0 : duration }
 
     // Touch tokens, all in dp (Qt Quick units are device independent on Android).
     readonly property int touchMin: 48          // minimum hit area, 8 dp apart (4.8)

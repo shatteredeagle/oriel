@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QStandardPaths>
@@ -50,6 +51,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_mode = (lm == QLatin1String("spread") || lm == QLatin1String("scroll")) ? lm : QStringLiteral("paged");
     const QString an = m_settings->value(QStringLiteral("reader/pageTurnAnimation"), QStringLiteral("none")).toString();
     m_anim = (an == QLatin1String("slide") || an == QLatin1String("fade")) ? an : QStringLiteral("none");
+    m_startRight = m_settings->value(QStringLiteral("reader/startChaptersOnRight"), false).toBool();
 
     connect(this, &ReaderController::followingChanged, this, &ReaderController::updateGapState);
     m_tts = new TtsReader(this, m_settings, std::unique_ptr<TtsEngine>(o.ttsEngine));   // BEGIN/END tts: one line, the rest is in tts_reader.cpp
@@ -197,6 +199,8 @@ void ReaderController::reset()
     m_align.reset();
     m_cur.reset();
     m_lru.clear();
+    m_laid.clear();
+    m_curKey.clear();
     m_curSpine = -1;
     m_page = 0;
     m_sentences = SentenceIndex();
@@ -544,6 +548,7 @@ RenderOptions ReaderController::renderOptions() const
     o.font = baseFont();
     o.viewport = textSize();
     o.lineHeightPercent = m_lineHeight;
+    o.rtl = rtl();
     return o;
 }
 
@@ -553,6 +558,8 @@ const ChapterDocument *ReaderController::docFor(int spine)
     if (spine == m_curSpine && m_cur) return m_cur.get();
     for (const auto &d : m_lru)
         if (d->spineIndex() == spine) return d.get();
+    for (const Laid &l : m_laid)                     // a laid-out chapter serves positions as well as an unlaid one
+        if (l.doc->spineIndex() == spine) return l.doc.get();
     std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*m_book, spine, renderOptions());
     m_lru.prepend(d);
     while (m_lru.size() > 3) m_lru.removeLast();
@@ -562,14 +569,28 @@ const ChapterDocument *ReaderController::docFor(int spine)
 bool ReaderController::showChapter(int spine, int anchor)
 {
     if (!m_book || spine < 0 || spine >= m_book->spine().size()) return false;
+    const QString key = layoutKey(spine);
+    stashCurrent();                                 // the chapter on show keeps its layout for a later return (a rotation back, a chapter back)
     std::shared_ptr<ChapterDocument> doc;
-    for (int i = 0; i < m_lru.size(); ++i)
-        if (m_lru[i]->spineIndex() == spine) { doc = m_lru.takeAt(i); break; }
+    Paginator pager;
+    bool laid = false;
+    for (int i = 0; i < m_laid.size(); ++i)
+        if (m_laid[i].key == key) { doc = m_laid[i].doc; pager = m_laid[i].pager; m_laid.removeAt(i); laid = true; break; }
+    if (!doc) {
+        for (int i = 0; i < m_lru.size(); ++i)
+            if (m_lru[i]->spineIndex() == spine) { doc = m_lru.takeAt(i); break; }
+    }
     if (!doc) doc = ChapterDocument::build(*m_book, spine, renderOptions());
-    if (m_cur && m_curSpine != spine) { m_lru.prepend(m_cur); while (m_lru.size() > 3) m_lru.removeLast(); }
     m_cur = doc;
     m_curSpine = spine;
-    m_pager.layout(m_cur->document(), textSize());
+    m_curKey = key;
+    if (laid) m_pager = pager;
+    else {
+        QElapsedTimer t;
+        t.start();
+        m_pager.layout(m_cur->document(), textSize());
+        m_lastLayoutMs = int(t.elapsed());
+    }
     m_sentences = SentenceIndex::build(m_cur->plainText());
     m_sentenceRange = {};
     m_selAnchor = m_selFocus = -1;
@@ -582,7 +603,7 @@ bool ReaderController::showChapter(int spine, int anchor)
         updateScrollView();
     } else {
         m_page = anchor == kLastPage ? m_pager.pageCount() - 1 : m_pager.pageForOffset(qMax(0, anchor));
-        if (m_slots == 2) m_page &= ~1;         // a spread always starts on an even page: the pairing stays the same
+        m_page = pairBase(m_page);              // a spread always starts on the same parity of page: the pairing stays the same
     }
     emit pageChanged();
     emit scrollChanged();
@@ -610,19 +631,45 @@ void ReaderController::setViewport(double w, double h, double dpr)
     m_viewport = s;
     if (dprChanged) m_dpr = dpr;
     const bool modeChanged = applyMode();
-    if ((sizeChanged || modeChanged) && m_cur) m_relayout.start();
+    if ((sizeChanged || modeChanged) && m_cur) {
+        // A drag of the window edge sends a size every few milliseconds: lay out once it pauses (longer for a chapter that is slow
+        // to lay out, shorter when the size is one already laid out), but never wait more than a second, so the text does not stay stretched through a long drag.
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (!m_relayout.isActive()) m_burstStart = now;
+        bool cached = false;
+        for (const Laid &l : std::as_const(m_laid)) cached = cached || l.key == layoutKey(m_curSpine);
+        m_relayout.setInterval(cached ? 40 : qBound(80, m_lastLayoutMs, 250));
+        if (now - m_burstStart < 1000 || !m_relayout.isActive()) m_relayout.start();
+    }
     else if (dprChanged) bump();
 }
 
 void ReaderController::relayout() { relayoutKeeping(viewStart()); }
+
+// Everything that decides how a chapter is laid out: the same key means the same pages.
+QString ReaderController::layoutKey(int spine) const
+{
+    return QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
+        .arg(spine).arg(m_family).arg(m_fontPt).arg(m_lineHeight).arg(m_colW, 0, 'f', 1).arg(m_viewport.height(), 0, 'f', 1).arg(rtl() ? 1 : 0);
+}
+
+void ReaderController::stashCurrent()
+{
+    if (!m_cur || m_curKey.isEmpty()) return;
+    for (int i = 0; i < m_laid.size(); ++i)
+        if (m_laid[i].key == m_curKey) m_laid.removeAt(i--);
+    m_laid.prepend({m_curKey, m_cur, m_pager});
+    while (m_laid.size() > kLaidCache) m_laid.removeLast();
+}
 
 void ReaderController::relayoutKeeping(int anchor)
 {
     if (!m_cur) return;
     // keep the reader's place: the audio position while following, else the first character of the page
     if (m_following && m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine) anchor = m_audioPos.offset;
-    m_lru.clear();
+    m_lru.clear();                                  // built for the old size (images are fitted to it)
     const int spine = m_curSpine;
+    stashCurrent();
     m_cur.reset();
     m_curSpine = -1;
     const bool follow = m_following;
@@ -636,7 +683,7 @@ void ReaderController::setPage(int p, bool byUser)
 {
     p = qBound(0, p, qMax(0, m_pager.pageCount() - 1));
     if (m_scroll) { setScrollY(m_pager.pageTop(p), byUser); return; }
-    if (m_slots == 2) p &= ~1;
+    p = pairBase(p);
     if (p == m_page) return;
     m_page = p;
     if (m_selAnchor >= 0) { m_selAnchor = m_selFocus = -1; emit selectionChanged(); }
@@ -958,14 +1005,25 @@ QImage ReaderController::renderPage()
             pgEnd = INT_MAX;
         } else {
             const int pg = m_page + slot;
-            if (pg >= m_pager.pageCount()) break;
+            if (pg < 0) continue;                    // the blank left page before a chapter that starts on the right
+            if (pg >= m_pager.pageCount()) {         // the chapter ended on a left page: a quiet mark on the empty one
+                p.save();
+                QColor mark = c.text;
+                mark.setAlphaF(0.28);
+                p.setPen(Qt::NoPen);
+                p.setBrush(mark);
+                const double cx = slotX(slot) + m_colW / 2, cy = m_viewport.height() / 2;
+                for (int d = -1; d <= 1; ++d) p.drawEllipse(QPointF(cx + d * 14, cy), 2.0, 2.0);
+                p.restore();
+                break;
+            }
             top = m_pager.pageTop(pg);
             height = qMax(1.0, m_pager.pageContentHeight(pg));
             pgStart = m_pager.pageStart(pg);
             pgEnd = m_pager.pageEnd(pg);
         }
         p.save();
-        p.translate(slot * (m_colW + kSpreadGap), -top);
+        p.translate(slotX(slot), -top);
         const QRectF clip(0, top, m_colW, height);
         p.setClipRect(clip);
         QAbstractTextDocumentLayout::PaintContext ctx;
@@ -998,6 +1056,35 @@ QImage ReaderController::renderPage()
 }
 
 // ------------------------------------------------------------------ layout modes: paged, spread, scroll
+
+int ReaderController::pairBase(int p) const
+{
+    if (m_slots != 2) return p;
+    const int lead = m_startRight ? 1 : 0;
+    return p - ((p + lead) & 1);
+}
+
+double ReaderController::slotX(int slot) const
+{
+    if (m_slots != 2) return 0;
+    const int visual = rtl() ? 1 - slot : slot;      // a right-to-left book: its first page is the right one
+    return visual * (m_colW + kSpreadGap);
+}
+
+void ReaderController::setStartChaptersOnRight(bool on)
+{
+    if (on == m_startRight) return;
+    m_startRight = on;
+    m_settings->setValue(QStringLiteral("reader/startChaptersOnRight"), on);
+    emit layoutChanged();
+    if (m_cur && m_slots == 2 && !m_scroll) {
+        m_page = pairBase(m_pager.pageForOffset(viewStart()));
+        if (m_selAnchor >= 0) { m_selAnchor = m_selFocus = -1; emit selectionChanged(); }
+        emit pageChanged();
+        emit annotationsChanged();
+        bump();
+    }
+}
 
 bool ReaderController::applyMode()
 {

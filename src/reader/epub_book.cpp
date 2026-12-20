@@ -70,12 +70,18 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
     QHash<QString, Item> manifest;
     QStringList spineIds, spineLinear;
     QString tocId;
+    bool ppdLtr = false;
     walkAll(opf.get(), [&](const DomNode *n) {
         if (n->name == QLatin1String("title") && b->m_title.isEmpty()) b->m_title = textOf(n);
         else if (n->name == QLatin1String("creator") && b->m_author.isEmpty()) b->m_author = textOf(n);
         else if (n->name == QLatin1String("item"))
             manifest.insert(n->attr(QStringLiteral("id")), {n->attr(QStringLiteral("href")), n->attr(QStringLiteral("media-type")), n->attr(QStringLiteral("properties"))});
-        else if (n->name == QLatin1String("spine")) tocId = n->attr(QStringLiteral("toc"));
+        else if (n->name == QLatin1String("spine")) {
+            tocId = n->attr(QStringLiteral("toc"));
+            const QString ppd = n->attr(QStringLiteral("page-progression-direction")).trimmed().toLower();
+            if (ppd == QLatin1String("rtl")) b->m_rtl = true;
+            else if (ppd == QLatin1String("ltr")) ppdLtr = true;
+        }
         else if (n->name == QLatin1String("itemref")) {
             spineIds << n->attr(QStringLiteral("idref"));
             spineLinear << n->attr(QStringLiteral("linear"));
@@ -98,6 +104,19 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
         if (it.key() == tocId || it->type == QLatin1String("application/x-dtbncx+xml")) ncx = resolvePath(opfPath, it->href);
     }
     b->parseToc(nav, ncx);
+    // No page-progression-direction (or "default"): the first readable document may say dir="rtl" on <html> or <body>.
+    if (!b->m_rtl && !ppdLtr) {
+        for (const SpineItem &it : std::as_const(b->m_spine)) {
+            if (!it.linear) continue;
+            if (auto d = parseXml(b->m_zip.read(it.path))) {
+                walkAll(d.get(), [&](const DomNode *n) {
+                    if ((n->name == QLatin1String("html") || n->name == QLatin1String("body")) && n->attr(QStringLiteral("dir")).trimmed().toLower() == QLatin1String("rtl"))
+                        b->m_rtl = true;
+                });
+            }
+            break;
+        }
+    }
     return b;
 }
 

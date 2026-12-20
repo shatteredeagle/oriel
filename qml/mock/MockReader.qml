@@ -200,6 +200,9 @@ QtObject {
     property string layoutMode: "paged"
     property bool modesEnabled: false
     property string pageTurnAnimation: "none"
+    property bool startChaptersOnRight: false
+    property bool rtl: false                // right-to-left book: the arrow keys and swipes are mirrored by the views
+    function autoScrollSelection(x, y) { _note("autoScroll:" + Math.round(y)); return _scroll(y < 0 ? -40 : 40) }
     readonly property real spreadMinWidth: 860
     property string effectiveMode: !modesEnabled ? "paged" : layoutMode === "spread" && viewport[0] < spreadMinWidth ? "paged" : layoutMode
     property real scrollPosition: 0

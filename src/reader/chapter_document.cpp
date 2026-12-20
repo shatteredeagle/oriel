@@ -6,6 +6,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextImageFormat>
+#include <QTextOption>
 
 namespace abp {
 
@@ -335,6 +336,11 @@ std::unique_ptr<ChapterDocument> ChapterDocument::build(const EpubBook &book, in
     cd->m_doc = std::make_unique<QTextDocument>();
     cd->m_doc->setDocumentMargin(0);
     cd->m_doc->setDefaultFont(opts.font);
+    if (opts.rtl) {
+        QTextOption to = cd->m_doc->defaultTextOption();
+        to.setTextDirection(Qt::RightToLeft);
+        cd->m_doc->setDefaultTextOption(to);
+    }
     if (spineIndex >= 0 && spineIndex < book.spine().size()) ChapterBuilder(book, spineIndex, opts, *cd).run();
     cd->m_plain = cd->m_doc->toPlainText();
     return cd;

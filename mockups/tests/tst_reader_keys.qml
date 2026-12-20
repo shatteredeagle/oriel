@@ -234,6 +234,116 @@ TestCase {
         compare(a.reader.pageTurnAnimation, "slide")
     }
 
+    function test_right_to_left_book_mirrors_the_arrow_keys() {
+        var a = desk(true)
+        a.reader.rtl = true
+        a.reader.nextPage()
+        compare(a.reader.page, 1)
+        keyClick(Qt.Key_Left); compare(a.reader.page, 2)              // Left is forward in an RTL book
+        keyClick(Qt.Key_Right); compare(a.reader.page, 1)
+        keyClick(Qt.Key_PageDown); compare(a.reader.page, 2)          // the page keys keep their meaning
+        keyClick(Qt.Key_PageUp); compare(a.reader.page, 1)
+        a.reader.moves = []
+        keyClick(Qt.Key_Left, Qt.ControlModifier);  compare(a.reader.moves[0], "nextChapter")
+        keyClick(Qt.Key_Right, Qt.ControlModifier); compare(a.reader.moves[1], "prevChapter")
+        a.reader.layoutMode = "scroll"; a.reader.modesEnabled = true  // scrolling has no page sides: not mirrored
+        tryCompare(a.reader, "effectiveMode", "scroll")
+        var before = a.reader.page
+        keyClick(Qt.Key_Right)
+        verify(a.reader.page > before, "Right still goes forward while scrolling")
+        a.reader.rtl = false
+        a.reader.layoutMode = "paged"
+        tryCompare(a.reader, "effectiveMode", "paged")
+        var p = a.reader.page
+        keyClick(Qt.Key_Left); compare(a.reader.page, Math.max(0, p - 1))   // left to right again
+    }
+
+    function test_right_to_left_taps_and_swipes_are_mirrored() {
+        var a = desk(true)
+        var st = view(a).stage
+        a.reader.rtl = true
+        compare(st.rtl, true)
+        a.reader.nextPage()
+        var p = a.reader.page
+        st.zoneTap(st.width * 0.1)            // the left edge goes forward
+        compare(a.reader.page, p + 1)
+        st.zoneTap(st.width * 0.9)            // the right edge goes back
+        compare(a.reader.page, p)
+        st.swipedLeft(); compare(a.reader.page, p - 1)               // a swipe to the left goes back in an RTL book
+        a.reader.rtl = false
+        compare(st.rtl, false)
+        var q = a.reader.page
+        st.swipedLeft(); compare(a.reader.page, q + 1)
+    }
+
+    function test_reduce_motion_turns_the_animation_off() {
+        var a = desk(true)
+        var st = view(a).stage
+        a.reader.nextPage()                      // the first turn only sets where the stage is
+        a.reader.pageTurnAnimation = "slide"
+        a.reader.nextPage()
+        verify(st.animating, "runs")
+        tryVerify(function () { return !st.animating })
+        a.prefs.reduceMotion = true
+        compare(Theme.reduceMotion, true)
+        a.reader.nextPage()
+        compare(st.animating, false)
+        a.reader.pageTurnAnimation = "fade"
+        a.reader.prevPage()
+        compare(st.animating, false)
+        compare(Theme.ms(180), 0)
+        a.prefs.reduceMotion = false
+        compare(Theme.reduceMotion, false)
+        compare(Theme.ms(180), 180)
+        a.reader.nextPage()
+        verify(st.animating, "runs again")
+        tryVerify(function () { return !st.animating })
+    }
+
+    function test_a_new_turn_cancels_a_running_animation() {
+        var a = desk(true)
+        var st = view(a).stage
+        a.reader.nextPage()
+        a.reader.pageTurnAnimation = "slide"
+        a.reader.nextPage()
+        verify(st.animating)
+        a.reader.prevPage()                      // a key held down: no second animation, the page just shows
+        compare(st.animating, false)
+        compare(st.image.opacity, 1)
+        compare(a.reader.page, 1)
+    }
+
+    function test_start_chapters_on_a_right_page_option() {
+        var a = desk(true)
+        var v = view(a)
+        btn(v, "Aa").clicked()
+        a.reader.modesEnabled = true
+        a.reader.layoutMode = "paged"
+        verify(!byObject(v, "startRightBox").visible, "only with two pages chosen")
+        byObject(v, "mode_spread").clicked()
+        var box = byObject(v, "startRightBox")
+        verify(box.visible)
+        verify(box.Accessible.name.length > 0)
+        compare(box.checked, false)
+        box.toggle(); box.toggled()
+        compare(a.reader.startChaptersOnRight, true)
+    }
+
+    function test_settings_has_a_reduce_motion_toggle() {
+        var a = desk(true)
+        a.navigate("settings")
+        waitForRendering(a.contentItem, 3000)
+        var cb = byObject(a.contentItem, "reduceMotionSwitch")
+        verify(cb, "the Accessibility checkbox")
+        verify(cb.Accessible.name.length > 0)
+        compare(cb.checked, false)
+        cb.toggle(); cb.toggled()
+        compare(a.prefs.reduceMotion, true)
+        compare(Theme.reduceMotion, true)
+        cb.toggle(); cb.toggled()
+        compare(Theme.reduceMotion, false)
+    }
+
     function test_page_turn_animation_runs_only_when_asked() {
         var a = desk(true)
         var st = view(a).stage
