@@ -112,6 +112,13 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_player = new PlayerController(m_playBackend, out, o.player, this);
     m_player->setBookmarkClient(m_client);
     m_player->setSettings(m_settings);
+#ifdef Q_OS_ANDROID
+    // The Java player handles ACTION_AUDIO_BECOMING_NOISY itself; the setting only switches that on or off.
+    if (auto *m3 = dynamic_cast<android::Media3AudioOutput *>(out)) {
+        m3->setPauseOnUnplug(m_player->pauseOnUnplug());
+        connect(m_player, &PlayerController::pauseOnUnplugChanged, m3, [this, m3] { m3->setPauseOnUnplug(m_player->pauseOnUnplug()); });
+    }
+#endif
 
     wireLibrary();
     m_visible = o.uiVisible;

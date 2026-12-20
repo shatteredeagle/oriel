@@ -21,3 +21,5 @@ if [ -n "$ANDROID_JAR" ] && [ -f "$ANDROID_JAR" ]; then
 else
     echo "LogTest skipped: no android.jar (set ANDROID_JAR)"
 fi
+javac -d "$out" "$src/UnplugSetting.java" "$here"/UnplugSettingTest.java
+java -cp "$out" org.oriel.UnplugSettingTest

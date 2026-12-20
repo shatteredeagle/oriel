@@ -8,6 +8,13 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 - Series page header: opening a series now shows a banner above the books (cover fan, series name, authors, book count, total listening time, ebooks, "3 of 8 finished" with a progress bar, a Start series / Continue button and a volume-order switch). It scrolls with the grid or list, on the desktop and the phone (`qml/components/SeriesHeader.qml`). Unnumbered volumes now sort after the numbered ones.
 - An audiobook and an ebook of the same series volume (same author, series and number) now show as one title even when their titles differ (`mergeEditions`, third matching pass).
+### Added
+
+- Android release readiness (milestone A7): an adaptive launcher icon with a monochrome layer for Android 13 themed icons, a headphones status-bar and car attribution icon, release signing from `~/.oriel/keystore.properties` or `ORIEL_KEYSTORE_*` (nothing secret in the tree), `scripts/build-android-release.sh` for the release APK and the AAB, R8 rules for the Media3 service (opt-in), and the Play listing, privacy policy, Data safety, content rating, Android for Cars and closed-test material in `docs/play/`.
+
+### Fixed
+
+- Android: "Pause when headphones are unplugged" now does what the setting says. The player used to pause on unplug whatever the setting was; the core now switches Media3's noisy-audio handling with it (wired, Bluetooth and USB audio).
 
 ## [0.2.0] - 2026-12-20
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Headphones of packaging/icons/oriel.svg (256 unit art) placed in the 66 dp safe zone of the 108 dp adaptive icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="128" android:pivotY="129.5" android:scaleX="0.44" android:scaleY="0.44"
+        android:translateX="-74" android:translateY="-75.5">
+        <path android:pathData="M64,150v-22a64,64 0 0 1 128,0v22" android:strokeColor="#FFF2EFE9" android:strokeWidth="14" android:strokeLineCap="round" />
+        <path android:fillColor="#FFF2EFE9" android:pathData="M68,144h18a12,12 0 0 1 12,12v34a12,12 0 0 1 -12,12h-6a12,12 0 0 1 -12,-12z" />
+        <path android:fillColor="#FFF2EFE9" android:pathData="M188,144h-18a12,12 0 0 0 -12,12v34a12,12 0 0 0 12,12h6a12,12 0 0 0 12,-12z" />
+    </group>
+</vector>

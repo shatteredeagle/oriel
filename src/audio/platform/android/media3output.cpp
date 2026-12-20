@@ -77,6 +77,11 @@ void Media3AudioOutput::setRate(double rate)
     QJniObject::callStaticMethod<void>(kBridge, "setRate", "(F)V", jfloat(rate));
 }
 
+void Media3AudioOutput::setPauseOnUnplug(bool on)
+{
+    QJniObject::callStaticMethod<void>(kBridge, "setPauseOnUnplug", "(Z)V", jboolean(on));
+}
+
 void Media3AudioOutput::setVolume(double linear)
 {
     QJniObject::callStaticMethod<void>(kBridge, "setVolume", "(F)V", jfloat(linear));
