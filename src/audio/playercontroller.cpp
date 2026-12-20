@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#ifndef ABP_NO_QT_MULTIMEDIA
+#include <QAudio>
+#endif
 
 namespace abp {
 
@@ -655,9 +658,14 @@ void PlayerController::setFade(double f)
 // -40 dB at the bottom of the slider and unity from 0.99 up. Matches Qt's numbers (0.5 -> 0.1505, 0.9 -> 0.5).
 static double logVolumeToLinear(double v)
 {
-    if (v <= 0.0) return 0.0;
-    if (v >= 0.99) return 1.0;
-    return -std::log10(1.0 - v) / 2.0;
+#ifndef ABP_NO_QT_MULTIMEDIA
+    return double(QAudio::convertVolume(float(v), QAudio::LogarithmicVolumeScale, QAudio::LinearVolumeScale));
+#else
+    const float f = float(v);   // single precision, like Qt (the tests compare against QAudio::convertVolume)
+    if (f <= 0.0f) return 0.0;
+    if (f >= 0.99f) return 1.0;
+    return double(float(-std::log10(1.0 - double(f)) / 2.0));   // computed in double, rounded to float, as Qt returns it
+#endif
 }
 
 // The slider is a linear UI position; the output gets a perceptual (logarithmic) gain, scaled by
