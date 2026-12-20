@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Is the network the app would download over metered (mobile data, a hotspot)? The Wi-Fi-only download policy asks this
 // through an interface so the core stays free of platform code: desktops are "unmetered" (no policy effect), Android reads
-// ConnectivityManager.isActiveNetworkMetered over JNI (src/app/android/network_monitor_android.cpp), tests use a fake.
+// ConnectivityManager.isActiveNetworkMetered over JNI (src/app/android/network_monitor_android.cpp), iOS asks NWPathMonitor
+// (src/app/ios/network_monitor_ios.mm), tests use a fake.
 #pragma once
 #include <QObject>
 

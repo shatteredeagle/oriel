@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+    <key>CFBundleIdentifier</key><string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+    <key>CFBundleDisplayName</key><string>Oriel</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+    <key>CFBundleVersion</key><string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+    <key>NSHumanReadableCopyright</key><string>MIT License</string>
+
+    <!-- Background audio: the book keeps playing with the screen locked or another app in front (docs/ios/PLAN.md 3.3). -->
+    <key>UIBackgroundModes</key><array><string>audio</string></array>
+
+    <!-- Launch screen without a storyboard: the tile colour and the headphones from Assets.xcassets (scripts/ios/make-appicon.py). -->
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key><string>LaunchBackground</string>
+        <key>UIImageName</key><string>LaunchLogo</string>
+    </dict>
+
+    <key>UISupportedInterfaceOrientations</key>
+    <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+    <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+    <key>UIStatusBarStyle</key><string>UIStatusBarStyleDefault</string>
+
+    <!-- Local network: iOS asks the user once before an app talks to hosts on the LAN (the usual place for a self-hosted
+         Audiobookshelf). No NSBonjourServices: the app never browses with Bonjour. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Oriel connects to your Audiobookshelf server on your local network.</string>
+
+    <!-- App Transport Security. Qt's own networking (login, library, covers, downloads) is not subject to ATS, but the
+         audio stream is played by AVPlayer, which is. Audiobookshelf servers are very often plain http on a LAN, addressed by a
+         dotted DNS name. Measured on the iOS 27 simulator: NSAllowsArbitraryLoadsForMedia (and even NSAllowsArbitraryLoads)
+         do NOT let AVPlayer load http://tower.lan... (error -1022). So cleartext streams are relayed through the app's own
+         loopback proxy (src/api/stream_proxy.*), and NSAllowsLocalNetworking allows exactly that 127.0.0.1 hop. The app makes no
+         cleartext request to a remote host from AVFoundation; https servers are played directly.
+         (docs/ios/PLAN.md section 4) -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsForMedia</key><true/>
+        <key>NSAllowsLocalNetworking</key><true/>
+    </dict>
+
+    <!-- Only HTTPS/TLS provided by the OS or Qt's Secure Transport/OpenSSL-free stack: standard (exempt) encryption. -->
+    <key>ITSAppUsesNonExemptEncryption</key><false/>
+
+    <!-- No camera, microphone, photos, contacts or location: the app uses none. (QR pairing for the gateway scans nothing;
+         the code is shown, not read.) -->
+</dict>
+</plist>

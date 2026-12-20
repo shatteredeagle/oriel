@@ -2,6 +2,9 @@
 cmake_minimum_required(VERSION 3.21)
 # The version below is the single source of truth (docs/releasing.md): the app, the Android
 # versionName/versionCode and every package take it from here.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 18.0 CACHE STRING "Qt 6.12 supports iOS 18 and later")   # before project()
+endif()
 project(oriel VERSION 0.2.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -21,7 +24,14 @@ oriel_resolve_version()
 option(ABP_DEV_TOKEN "Enable the ABP_DEV_TOKEN_FILE sign-in override (development builds only)" OFF)
 option(ABP_BUILD_TESTS "Build the QtTest suites and register them with ctest" ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia WebSockets)
+if(IOS)
+    # iOS: AVPlayer plays the audio (src/audio/platform/ios); Qt Multimedia, with its bundled-FFmpeg-only plugin, is not used.
+    # The tests are host (macOS) builds, not cross-built.
+    set(ABP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 WebSockets)
+else()
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia WebSockets)
+endif()
 if(ABP_BUILD_TESTS)
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
     enable_testing()
@@ -84,7 +94,10 @@ endif()
 
 target_include_directories(oriel PRIVATE src)
 target_link_libraries(oriel PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::WebSockets)
+    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::WebSockets)
+if(NOT IOS)
+    target_link_libraries(oriel PRIVATE Qt6::Multimedia)
+endif()
 
 target_link_libraries(oriel PRIVATE abp_app abp_remote_app oriel_remote abp_api abp_audio abp_downloads abp_reader)
 if(ANDROID)
@@ -169,7 +182,9 @@ set_target_properties(oriel PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${ORIEL_VERSION_CORE}"
     MACOSX_BUNDLE_ICON_FILE "oriel"
 )
-if(APPLE)
+if(IOS)
+    include(cmake/OrielIos.cmake)   # Info.plist, asset catalog, signing, CarPlay switch (docs/ios/build-ios.md)
+elseif(APPLE)
     set_target_properties(oriel PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in")
     # packaging/macos/build-dmg.sh generates oriel.icns from the PNG before building.
@@ -180,14 +195,19 @@ if(APPLE)
     endif()
 endif()
 
-if(APPLE)   # licence texts inside oriel.app/Contents/Resources/licenses
+if(APPLE)   # licence texts inside oriel.app/Contents/Resources/licenses (iOS bundles are flat: oriel.app/licenses)
+    if(IOS)
+        set(_lic_dir licenses)
+    else()
+        set(_lic_dir Resources/licenses)
+    endif()
     file(GLOB _lic_texts "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/*.txt")
     foreach(f LICENSE THIRD-PARTY-NOTICES.md)
         target_sources(oriel PRIVATE "${f}")
-        set_source_files_properties("${f}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses)
+        set_source_files_properties("${f}" PROPERTIES MACOSX_PACKAGE_LOCATION ${_lic_dir})
     endforeach()
     target_sources(oriel PRIVATE ${_lic_texts})
-    set_source_files_properties(${_lic_texts} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses/LICENSES)
+    set_source_files_properties(${_lic_texts} PROPERTIES MACOSX_PACKAGE_LOCATION ${_lic_dir}/LICENSES)
 endif()
 
 # Linux install layout, used by the AppImage script (DESTDIR=AppDir, prefix /usr).

@@ -7,14 +7,19 @@
 # types.h); otherwise a private stand-in library is built so this lane builds alone.
 cmake_minimum_required(VERSION 3.21)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Multimedia)
+if(IOS)
+    # iOS plays through AVPlayer (platform/ios/avplayeroutput.mm): Qt's iOS kit only has the FFmpeg media plugin, which we do
+    # not want in the app (docs/ios/PLAN.md 3.2). Qt Multimedia is not linked at all.
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui)
+else()
+    find_package(Qt6 REQUIRED COMPONENTS Core Multimedia)
+endif()
 find_package(Qt6 QUIET OPTIONAL_COMPONENTS DBus)
 
 set(CMAKE_AUTOMOC ON)
 
 add_library(abp_audio STATIC
     audiooutput.h
-    qtaudiooutput.h qtaudiooutput.cpp
     playercontroller.h playercontroller.cpp
     platform/mediasession.h
     platform/mediasessionbridge.h platform/mediasessionbridge.cpp
@@ -24,7 +29,13 @@ target_compile_features(abp_audio PUBLIC cxx_std_17)
 target_include_directories(abp_audio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>)
-target_link_libraries(abp_audio PUBLIC Qt6::Core Qt6::Multimedia)
+target_link_libraries(abp_audio PUBLIC Qt6::Core)
+if(IOS)
+    target_compile_definitions(abp_audio PUBLIC ABP_NO_QT_MULTIMEDIA=1)
+else()
+    target_sources(abp_audio PRIVATE qtaudiooutput.h qtaudiooutput.cpp)
+    target_link_libraries(abp_audio PUBLIC Qt6::Multimedia)
+endif()
 
 if(TARGET abp_api)
     target_link_libraries(abp_audio PUBLIC abp_api)
@@ -42,12 +53,25 @@ if(UNIX AND NOT APPLE AND TARGET Qt6::DBus)
     target_link_libraries(abp_audio PUBLIC Qt6::DBus)
     target_compile_definitions(abp_audio PUBLIC ABP_HAVE_MPRIS)
 endif()
-if(APPLE AND NOT IOS)
-    find_package(Qt6 REQUIRED COMPONENTS Network)
+if(APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS Network Gui)   # Gui: QImage for the Now Playing artwork
     enable_language(OBJCXX)
     target_sources(abp_audio PRIVATE platform/mac/mediasession_mac.h platform/mac/mediasession_mac.mm)
-    target_link_libraries(abp_audio PUBLIC Qt6::Network "-framework MediaPlayer" "-framework AppKit")
+    target_link_libraries(abp_audio PUBLIC Qt6::Network Qt6::Gui "-framework MediaPlayer")
     target_compile_definitions(abp_audio PUBLIC ABP_HAVE_MAC_MEDIASESSION)
+    # AVPlayer output and AVAudioSession (iOS app; also built on macOS so tests/audio can exercise AvPlayerAudioOutput).
+    target_sources(abp_audio PRIVATE
+        platform/ios/avplayeroutput.h platform/ios/avplayeroutput.mm
+        platform/ios/audiosession_ios.h platform/ios/audiosession_ios.mm)
+    target_link_libraries(abp_audio PUBLIC "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation")
+    target_compile_definitions(abp_audio PUBLIC ABP_HAVE_AVPLAYER_OUTPUT)
+    set_source_files_properties(platform/ios/avplayeroutput.mm platform/ios/audiosession_ios.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    if(IOS)
+        target_link_libraries(abp_audio PUBLIC "-framework UIKit")
+        set_source_files_properties(platform/mac/mediasession_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")   # UIImage artwork
+    else()
+        target_link_libraries(abp_audio PUBLIC "-framework AppKit")
+    endif()
 endif()
 # Windows: SystemMediaTransportControls via C++/WinRT (headers ship with the Windows SDK).
 # MSVC only: MinGW has no usable C++/WinRT.

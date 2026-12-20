@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// macOS media session: MPNowPlayingInfoCenter + MPRemoteCommandCenter.
+// macOS and iOS media session: MPNowPlayingInfoCenter + MPRemoteCommandCenter.
 // Objective-C++ (mediasession_mac.mm); only compiled on Apple platforms.
 #pragma once
 #include "../mediasession.h"
@@ -18,6 +18,7 @@ public:
     void updatePosition(double absSec) override;
     void notifySeeked(double absSec) override;
     void setCapabilities(bool canGoNext, bool canGoPrevious) override;
+    void setSkipIntervals(double backSec, double forwardSec) override;
 
 private:
     struct Impl;

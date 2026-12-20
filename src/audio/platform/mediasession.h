@@ -9,6 +9,8 @@
 //  macOS    MacMediaSession (mac/mediasession_mac.mm): MPNowPlayingInfoCenter +
 //           MPRemoteCommandCenter. Written against the SDK and built on an Apple Silicon Mac;
 //           media-key / Control Center behaviour needs a hands-on check.
+//  iOS      MacMediaSession again (mac/mediasession_mac.mm compiled with TARGET_OS_IOS): same MediaPlayer
+//           framework calls; UIImage artwork, 15/30 s skip intervals from preferences, speed command.
 //  Windows  SmtcMediaSession (win/smtc.cpp): SystemMediaTransportControls via C++/WinRT,
 //           MSVC only (ABP_HAVE_SMTC). Written on Linux, UNVERIFIED on Windows.
 //
@@ -48,6 +50,8 @@ public:
     virtual void setCapabilities(bool canGoNext, bool canGoPrevious) = 0;
     // Effective volume 0..1 (0 while muted), for OSes that show it (MPRIS Volume). Optional.
     virtual void updateVolume(double) {}
+    // The preferred skip buttons of the OS surface (iOS lock screen and CarPlay show them with these numbers). Optional.
+    virtual void setSkipIntervals(double /*backSec*/, double /*forwardSec*/) {}
 
 signals:
     void playRequested();
@@ -58,6 +62,7 @@ signals:
     void previousRequested();   // previous chapter
     void seekRequested(double absSec);
     void seekByRequested(double deltaSec);
+    void rateRequested(double rate);       // iOS lock screen / CarPlay speed button
     void volumeRequested(double volume);   // 0..1, e.g. MPRIS Volume set by a shell applet
 };
 

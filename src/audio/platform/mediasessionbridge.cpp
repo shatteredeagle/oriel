@@ -18,6 +18,8 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
     connect(s_, &IPlatformMediaSession::seekRequested, p_, &PlayerController::seek);
     connect(s_, &IPlatformMediaSession::seekByRequested, p_, &PlayerController::skip);
     connect(s_, &IPlatformMediaSession::volumeRequested, p_, &PlayerController::setVolume);
+    connect(s_, &IPlatformMediaSession::rateRequested, p_, &PlayerController::setRate);
+    connect(p_, &PlayerController::skipSecondsChanged, this, [this] { s_->setSkipIntervals(p_->skipBackSec(), p_->skipForwardSec()); });
 
     // player -> OS
     connect(p_, &PlayerController::metadataChanged, this, &MediaSessionBridge::pushMetadata);
@@ -34,6 +36,7 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
         s_->updatePosition(sec);
         s_->notifySeeked(sec);
     });
+    s_->setSkipIntervals(p_->skipBackSec(), p_->skipForwardSec());
     pushMetadata();
     pushPlayback();
     pushVolume();

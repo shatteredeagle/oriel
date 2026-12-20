@@ -68,6 +68,8 @@ ApplicationWindow {
     width: 360
     height: 800
     visible: true
+    // iOS (Qt 6.9+): draw under the status bar and home indicator; Theme.safe* come from SafeArea below
+    flags: Qt.platform.os === "ios" ? (Qt.Window | Qt.ExpandedClientAreaHint) : Qt.Window
     color: Theme.window
     title: qsTr("Oriel")
     font.pointSize: Theme.basePt
@@ -174,6 +176,19 @@ ApplicationWindow {
     }
     function openGroup(kind, name) {
         currentStack.push(libraryPageC, Object.assign({ filterKind: kind, filterValue: name }, pageProps))
+    }
+    // Development and smoke-test driver (ABP_DEV_SHOT_PAGES in main.cpp, scripts/ios/sim-run.sh): one string to a place in the app.
+    // "home" | "library" | "downloads" | "settings" | "nowplaying" | "reader" | "back" | "book:<id>" | "series:<name>"
+    function navigate(key) {
+        var i = tabs.findIndex(function (t) { return t.key === key })
+        if (i >= 0) { tabIndex = i; return }
+        if (key === "nowplaying") openNowPlaying()
+        else if (key === "closeplayer") closeSheet()
+        else if (key === "reader") openReader(false)
+        else if (key === "back") { if (readerOpen) closeReader(); else if (currentStack.depth > 1) currentStack.pop() }
+        else if (key.indexOf("ebook:") === 0) { if (reader) { reader.openEbookItem(key.substring(6), "epub"); openReader(false) } }
+        else if (key.indexOf("book:") === 0) openBook(key.substring(5))
+        else if (key.indexOf("series:") === 0) { tabIndex = 1; openGroup("series", key.substring(7)) }
     }
     function openNowPlaying() {
         if (!player || !player.hasBook) return

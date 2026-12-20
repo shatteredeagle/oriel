@@ -2,6 +2,7 @@
 // Wiring only: builds the objects through abp::AppContext, exposes them to QML, loads the UI.
 // Everything with logic lives in src/api, src/audio, src/downloads and qml/.
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 #include <QDir>
@@ -148,6 +149,7 @@ void startCoreServiceAndAskPermissions()
 }
 #endif
 
+#ifndef Q_OS_IOS   // iOS has no child processes (QProcess) and no second process: the core runs in the UI process (docs/ios/PLAN.md 2)
 // `oriel --remote`: the same UI against a core in another process (docs/mobile/ipc-protocol.md). A core is started as a
 // child (`oriel --core`) when none answers on the socket; `ABP_REMOTE_SOCKET` picks the socket name.
 int runRemoteUi(QGuiApplication &app)
@@ -211,6 +213,7 @@ int runRemoteUi(QGuiApplication &app)
     if (child) { child->terminate(); child->waitForFinished(5000); }
     return rc;
 }
+#endif // !Q_OS_IOS
 
 } // namespace
 
@@ -221,8 +224,14 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "-service") return abp::android::runServiceMain(argc, argv);
 #endif
+#ifndef Q_OS_IOS
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--core") return abp::remote::runCoreProcess(argc, argv);
+#endif
+#ifdef ABP_DEV_TOKEN
+    // Development only: ABP_DEV_LOG=<file> sends stderr (qInfo and the DEV lines) to a file; used by the iOS simulator smoke run.
+    if (const char *lf = std::getenv("ABP_DEV_LOG")) std::freopen(lf, "w", stderr);
+#endif
     QGuiApplication app(argc, argv);
     abp::installRedactingLogHandler();   // the Cloudflare Access secret never reaches a log
     QGuiApplication::setApplicationName("oriel");
@@ -262,7 +271,7 @@ int main(int argc, char *argv[])
 
 #ifdef Q_OS_ANDROID
     return runRemoteUi(app);   // the Android UI is always a client of the core service, never a core of its own
-#else
+#elif !defined(Q_OS_IOS)
     for (const QString &a : app.arguments())
         if (a == QLatin1String("--remote")) return runRemoteUi(app);
 #endif
@@ -307,6 +316,17 @@ int main(int argc, char *argv[])
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &ctx, &abp::AppContext::shutdown);
     ctx.session()->restore(); // reads the OS keychain; never a plain-text file
 #ifdef ABP_DEV_TOKEN
+    // Development only: ABP_DEV_LOGIN_URL + ABP_DEV_LOGIN_USER + ABP_DEV_LOGIN_PASS_FILE sign in through the real login path
+    // (so the credential store, the Keychain on iOS, is exercised) when nothing was restored. Used by the iOS simulator smoke run.
+    if (!qEnvironmentVariableIsEmpty("ABP_DEV_LOGIN_URL")) {
+        QTimer::singleShot(2000, &app, [&ctx] {
+            if (ctx.session()->loggedIn()) { std::fprintf(stderr, "DEV restored a session from the credential store\n"); return; }
+            QFile f(qEnvironmentVariable("ABP_DEV_LOGIN_PASS_FILE"));
+            if (!f.open(QIODevice::ReadOnly)) { std::fprintf(stderr, "DEV login: cannot read the password file\n"); return; }
+            std::fprintf(stderr, "DEV logging in\n");
+            ctx.session()->login(qEnvironmentVariable("ABP_DEV_LOGIN_URL"), qEnvironmentVariable("ABP_DEV_LOGIN_USER"), QString::fromUtf8(f.readAll()).trimmed());
+        });
+    }
     devAutoplay(ctx, app);
     devScreenshots(app);
 #endif

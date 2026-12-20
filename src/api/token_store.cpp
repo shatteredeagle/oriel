@@ -2,6 +2,8 @@
 #include "token_store.h"
 #ifndef ABP_NO_KEYCHAIN
 #include <qt6keychain/keychain.h>
+#elif defined(Q_OS_IOS)
+#include "platform/ios/apple_keychain.h"
 #else
 #include "platform/android/token_store_android.h"
 #endif
@@ -51,12 +53,16 @@ void KeychainTokenStore::remove(const QString &account, std::function<void(const
 }
 
 #else
-// Android: no QtKeychain. KeychainTokenStore forwards to the Keystore-backed store (docs/mobile/android-design.md
+// Android and iOS: no QtKeychain. KeychainTokenStore forwards to the Keystore-backed store (docs/mobile/android-design.md
 // section 7), so every default-constructed Session and reader in either process uses it.
 KeychainTokenStore::KeychainTokenStore(QObject *parent, QString service) : QObject(parent), m_service(std::move(service)) {}
 ITokenStore *KeychainTokenStore::impl()
 {
+#ifdef Q_OS_IOS
+    if (!m_impl) m_impl = ios::createAppleTokenStore(this);   // Keychain, after-first-unlock, this device only
+#else
     if (!m_impl) m_impl = android::createAndroidTokenStore(this);
+#endif
     return m_impl;
 }
 void KeychainTokenStore::read(const QString &a, std::function<void(const QString &, const QString &)> cb) { impl()->read(a, std::move(cb)); }

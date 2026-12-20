@@ -445,12 +445,14 @@ Rectangle {
             }
 
             // -------------------------------------------------------------- battery
-            Section { text: qsTr("Battery") }
+            Section { text: qsTr("Battery"); visible: Qt.platform.os !== "ios" }   // Android wording; iOS has no per-app battery switch
             Note {
+                visible: Qt.platform.os !== "ios"
                 Layout.topMargin: 8
                 text: qsTr("Some phones stop apps that play in the background, which cuts a book off. If that happens, open the system settings for Oriel, choose Battery and set it to Unrestricted (the wording differs by maker).")
             }
             Row56 {
+                visible: Qt.platform.os !== "ios"
                 readonly property bool available: root.win.platform !== null && root.win.platform.canOpenAppInfo === true
                 label: qsTr("Open system settings for Oriel")
                 note: available ? "" : qsTr("Only available on Android.")

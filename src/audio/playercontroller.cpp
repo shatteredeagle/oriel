@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "playercontroller.h"
 #include "api/abs_client.h"
-#include <QAudio>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QTimer>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#ifndef ABP_NO_QT_MULTIMEDIA
+#include <QAudio>
+#endif
 
 namespace abp {
 
@@ -652,13 +654,27 @@ void PlayerController::setFade(double f)
     applyOutputGain();
 }
 
+// QAudio::convertVolume(v, Logarithmic, Linear) without Qt Multimedia (the iOS app does not link it): -log10(1 - v) / 2, which is
+// -40 dB at the bottom of the slider and unity from 0.99 up. Matches Qt's numbers (0.5 -> 0.1505, 0.9 -> 0.5).
+static double logVolumeToLinear(double v)
+{
+#ifndef ABP_NO_QT_MULTIMEDIA
+    return double(QAudio::convertVolume(float(v), QAudio::LogarithmicVolumeScale, QAudio::LinearVolumeScale));
+#else
+    const float f = float(v);   // single precision, like Qt (the tests compare against QAudio::convertVolume)
+    if (f <= 0.0f) return 0.0;
+    if (f >= 0.99f) return 1.0;
+    return double(float(-std::log10(1.0 - double(f)) / 2.0));   // computed in double, rounded to float, as Qt returns it
+#endif
+}
+
 // The slider is a linear UI position; the output gets a perceptual (logarithmic) gain, scaled by
 // the sleep-timer fade so the fade is relative to the user's volume and ends exactly on it.
 void PlayerController::applyOutputGain()
 {
     if (!out_) return;
     const double curved = volume_ >= 1.0 ? 1.0
-        : double(QAudio::convertVolume(float(volume_), QAudio::LogarithmicVolumeScale, QAudio::LinearVolumeScale));
+        : logVolumeToLinear(volume_);
     out_->setVolume(std::clamp(curved, 0.0, 1.0) * fade_);
     out_->setMuted(muted_);
 }
