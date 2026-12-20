@@ -28,7 +28,7 @@ Option S (Activity and service sharing one process and one Qt instance) is dead:
 1. **Media3 did not promote the service to the foreground by itself** when the service was started with `startForegroundService` and an Intent carrying a URL, with no `MediaController` connected: `startForegroundCount=0`, no notification, in two attempts (also after adding an in-process controller). The spike calls `startForeground()` itself in `onStartCommand`. Real code must guarantee a `startForeground` within the platform's time limit on every start path (Android Auto start, media button, resumption). Did not investigate further.
 2. Media3 1.11.1 plus ExoPlayer streamed the 57-hour `.m4b` from the server over http with Range requests; ready in 3.4 to 5.4 s (the file's metadata is at the end, so this is a worst case). Buffered more than 2000 s of audio ahead on the emulator.
 3. The ABS direct file URL with `?token=` and with a `Bearer` header both answered 206 with `audio/mp4`.
-4. The emulator's software GPU renders Qt Quick image items with diagonal tearing (see `a0-shot-emulator-library.png`): an emulator artefact, not an Oriel bug as far as can be told from one image; confirm on the phone.
+4. The emulator's software GPU renders Qt Quick image items with diagonal tearing (seen in an emulator screenshot of the library grid, not kept in the repository because it showed real book covers): an emulator artefact, not an Oriel bug as far as can be told from one image; confirm on the phone.
 
 ## What had to change to build the unchanged app
 
@@ -45,7 +45,7 @@ All behind Android guards; nothing in `src/` was refactored.
 | Env vars to a debug build | must be base64 (`bad base-64` crash otherwise) |
 | `ABP_BUILD_TESTS` | configured `OFF`; tests were not built or run on Android |
 
-Result: the unchanged desktop app builds for arm64-v8a and x86_64, installs, starts and reaches the library list (emulator screenshot: `a0-shot-emulator-library.png`: login with a dev token against `http://tower.lan.example.com:13378`, library with covers and "0% . 30 h 41 m left" lines). Not exercised: playback in Oriel itself (it uses `QtAudioOutput` on Android, which A2 replaces), download, reader, TTS. Build time on this machine, `-j3`, `nice 19`, load around 25: about 1.6 min compile for the x86_64 debug build, a few minutes for arm64; first Gradle run 37 s after the Qt kit and Media3 were cached.
+Result: the unchanged desktop app builds for arm64-v8a and x86_64, installs, starts and reaches the library list (emulator screenshot, not kept in the repository: login with a dev token against a LAN Audiobookshelf server, library with covers and "0% . 30 h 41 m left" lines). Not exercised: playback in Oriel itself (it uses `QtAudioOutput` on Android, which A2 replaces), download, reader, TTS. Build time on this machine, `-j3`, `nice 19`, load around 25: about 1.6 min compile for the x86_64 debug build, a few minutes for arm64; first Gradle run 37 s after the Qt kit and Media3 were cached.
 
 ## Effort actuals against the plan
 
