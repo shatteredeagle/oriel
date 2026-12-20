@@ -41,6 +41,7 @@ class IPlatformMediaSession;
 class AudioPositionSync;
 class CrossFormatService;
 class ReachabilityWatcher;
+class SyncNow;
 
 struct CoreOptions {
     enum class WriterMode {
@@ -87,6 +88,7 @@ public:
     PlayerController *player() const { return m_player; }
     EbookPendingStore *ebookPositions() const { return m_pending; }
     CrossFormatService *cross() const { return m_cross; }
+    SyncNow *syncNow() const { return m_syncNow; }   // user-triggered library + progress sync (docs/sync.md)
     QSettings *settings() const { return m_settings; }
     QString dataDir() const { return m_dataDir; }
     QString catalogPath() const;
@@ -158,6 +160,7 @@ private:
     PlayerController *m_player;
     EbookPendingStore *m_pending = nullptr;
     CrossFormatService *m_cross = nullptr;
+    SyncNow *m_syncNow = nullptr;
     QTimer m_pendingTimer;
     QTimer m_snapshotTimer;
     QString m_dataDir;

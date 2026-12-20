@@ -19,6 +19,7 @@ ApplicationWindow {
     property QtObject session
     property QtObject downloads            // contract request; null in builds that lack it
     property QtObject reader               // ebook reader (abp::ReaderController); null when absent
+    property QtObject sync                 // SyncNow: library + progress sync on demand (docs/sync.md); null when absent
     property QtObject cross                // continue between listening and reading (CrossFormatService); null when absent
     readonly property alias continuity: continuityObj
     readonly property alias undoNotice: undoBar         // the one-line notice with Undo (tests)
@@ -242,6 +243,24 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+3"]; enabled: win.loggedIn; onActivated: win.navigate("authors") }
     Shortcut { sequences: ["Ctrl+4"]; enabled: win.loggedIn; onActivated: win.navigate("series") }
     Shortcut { sequences: ["Ctrl+5"]; enabled: win.loggedIn; onActivated: win.navigate("downloads") }
+    // Sync now: Ctrl+R (Cmd+R on macOS) and F5. Spelled out because StandardKey.Refresh is only F5 where the platform theme
+    // has no binding of its own (plain X11/Wayland, offscreen); KDE, GNOME and macOS add Ctrl+R / Cmd+R. Off the Settings
+    // page the result shows as a short notice.
+    property bool syncAsked: false
+    Shortcut {
+        sequences: ["Ctrl+R", "F5"]
+        enabled: win.loggedIn && win.sync !== null && !win.sync.busy
+        onActivated: { win.syncAsked = true; win.sync.syncNow() }
+    }
+    Connections {
+        target: win.sync
+        function onChanged() {
+            if (!win.syncAsked || win.sync.state === "syncing") return
+            win.syncAsked = false
+            if (win.page === "settings") return
+            undoBar.show(win.sync.state === "synced" ? qsTr("Synced just now") : qsTr("Sync failed: %1").arg(win.sync.error), "", null)
+        }
+    }
     Shortcut { sequences: ["Ctrl+,"]; enabled: win.loggedIn; onActivated: win.navigate("settings") }
     Shortcut { sequences: ["Ctrl+G"]; enabled: win.loggedIn && win.sortable; onActivated: win.viewMode = "grid" }
     Shortcut { sequences: ["Ctrl+Shift+L"]; enabled: win.loggedIn && win.sortable; onActivated: win.viewMode = "list" }
@@ -466,7 +485,7 @@ ApplicationWindow {
                     onReadBook: id => win.readBook(id, "epub")
                     onBrowse: win.navigate("library")
                 }
-                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader; cross: win.cross }
+                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader; cross: win.cross; sync: win.sync }
                 NowPlayingView {
                     player: win.player; downloads: win.downloads; reader: win.reader; library: win.library
                     onReadRequested: win.page = "reader"

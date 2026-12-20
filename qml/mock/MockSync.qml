@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+
+// Stand-in for abp::SyncNow. syncNow() goes "syncing"; the test (or `autoFinish`) settles it with finish(ok, error).
+QtObject {
+    id: s
+    property string state: "idle"           // idle | syncing | synced | error
+    property string error: ""
+    property double lastSyncedMs: 0
+    property int calls: 0
+    property bool autoFinish: false         // true: succeeds after a short delay (demo / render)
+    readonly property bool busy: state === "syncing"
+    signal changed()
+    onStateChanged: changed()
+    onErrorChanged: changed()
+    onLastSyncedMsChanged: changed()
+    function syncNow() {
+        if (busy) return
+        calls += 1
+        error = ""
+        state = "syncing"
+        if (autoFinish) done.restart()
+    }
+    function finish(ok, err) {
+        if (ok) { lastSyncedMs = Date.now(); state = "synced" }
+        else { error = err || "Server unreachable"; state = "error" }
+    }
+    property Timer done: Timer { interval: 600; onTriggered: s.finish(true) }
+}

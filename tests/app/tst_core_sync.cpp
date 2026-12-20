@@ -7,6 +7,7 @@
 #include "mock_server.h"
 #include "audio_sync.h"
 #include "oriel_core.h"
+#include "sync_now.h"
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -270,6 +271,58 @@ private slots:
         n = mock->count("GET", "/api/me");
         core->noteCarConnected();
         QTRY_VERIFY(mock->count("GET", "/api/me") > n);
+    }
+
+    // ---- Sync now (docs/sync.md): library re-fetch + progress pull + queue push, with a state for the UI
+    void syncNowRefreshesLibraryPullsProgressAndPushesTheQueue()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        st()->record(kLibBook, 4321, 89304.7, QDateTime::currentMSecsSinceEpoch());
+        QVERIFY(st()->get(kLibBook).dirty);
+        const int libs = mock->count("GET", "/api/libraries");
+        const int me = mock->count("GET", "/api/me");
+        const int items = mock->count("GET", "/api/libraries/");
+        SyncNow *sn = core->syncNow();
+        QCOMPARE(sn->state(), QStringLiteral("idle"));
+        QCOMPARE(sn->lastSyncedMs(), qint64(0));
+        QSignalSpy changed(sn, &SyncNow::changed);
+        sn->syncNow();
+        QCOMPARE(sn->state(), QStringLiteral("syncing"));
+        QVERIFY(sn->busy());
+        sn->syncNow();   // ignored while a pass runs
+        QTRY_COMPARE_WITH_TIMEOUT(sn->state(), QStringLiteral("synced"), 10000);
+        QVERIFY(sn->lastSyncedMs() > 0);
+        QVERIFY(sn->error().isEmpty());
+        QVERIFY(mock->count("GET", "/api/libraries") > libs);           // the library was fetched again
+        QVERIFY(mock->count("GET", "/api/libraries/") > items);
+        QVERIFY(mock->count("GET", "/api/me") > me);                    // and the progress pulled
+        QVERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);        // and the queue pushed
+        QVERIFY(!st()->get(kLibBook).dirty);
+        QVERIFY(changed.count() >= 2);
+        QVERIFY(core->library()->totalCount() > 0);
+    }
+
+    void syncNowReportsAnErrorAndCanBeRetried()
+    {
+        SyncNow *sn = core->syncNow();
+        mock->forceStatus = 500;
+        sn->syncNow();
+        QTRY_COMPARE_WITH_TIMEOUT(sn->state(), QStringLiteral("error"), 10000);
+        QVERIFY(!sn->error().isEmpty());
+        QCOMPARE(sn->lastSyncedMs(), qint64(0));
+        mock->forceStatus = 0;
+        sn->syncNow();   // Retry
+        QCOMPARE(sn->state(), QStringLiteral("syncing"));
+        QTRY_COMPARE_WITH_TIMEOUT(sn->state(), QStringLiteral("synced"), 10000);
+        QVERIFY(sn->error().isEmpty());
+    }
+
+    void syncNowWhileSignedOutIsAnError()
+    {
+        core->session()->logout();
+        QTRY_VERIFY(!core->session()->loggedIn());
+        core->syncNow()->syncNow();
+        QCOMPARE(core->syncNow()->state(), QStringLiteral("error"));
     }
 
     void extraHeadersReachHttpAndSurviveInTheSettings()

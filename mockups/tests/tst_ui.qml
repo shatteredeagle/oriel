@@ -284,7 +284,7 @@ TestCase {
             var o = all[i]
             if (o.sequences !== undefined) for (var j = 0; j < o.sequences.length; ++j) seqs.push(String(o.sequences[j]))
         }
-        var want = ["Space", "Left", "Right", "J", "K", "[", "]", "N", "P", "M", "Ctrl+Up", "Ctrl+Down", "Ctrl+B", "Ctrl+T", "Ctrl+N", "Ctrl+F", "Ctrl+,", "Ctrl+G", "Ctrl+Shift+L"]
+        var want = ["Space", "Left", "Right", "J", "K", "[", "]", "N", "P", "M", "Ctrl+Up", "Ctrl+Down", "Ctrl+B", "Ctrl+T", "Ctrl+N", "Ctrl+F", "Ctrl+R", "F5", "Ctrl+,", "Ctrl+G", "Ctrl+Shift+L"]
         for (var k = 0; k < want.length; ++k)
             verify(seqs.indexOf(want[k]) >= 0, "shortcut " + want[k])
         // no sequence is bound twice

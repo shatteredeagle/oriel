@@ -12,6 +12,7 @@ AppWindow {
     downloads: MockDownloads { id: dl; library: lib }
     reader: MockReader {}
     cross: MockCross {}
+    sync: MockSync {}
     // Back to the demo state: used at start-up and by the render harness between scenes.
     function resetDemo() {
         closeMenus()

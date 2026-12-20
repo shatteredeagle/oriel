@@ -13,6 +13,7 @@ add_library(oriel_core STATIC
     offline_backend.h offline_backend.cpp
     network_monitor.h network_monitor.cpp
     reachability.h reachability.cpp
+    sync_now.h sync_now.cpp
 )
 if(ANDROID)
     target_sources(oriel_core PRIVATE android/network_monitor_android.cpp)

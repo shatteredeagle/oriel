@@ -63,6 +63,16 @@ On top of that:
 
 Every decision is logged (persistent log on Android, `qInfo` on the desktop): source (`socket`, `pull`, `queue`, `login`), book id, local and server position, and the outcome. Positions that did not change are logged at debug level only.
 
+## Sync now (desktop)
+
+The cached library (`catalog.json`) refreshes at launch and at sign-in only, so a renamed title or series does not show until the next start. Settings, "Sync", "Sync Now" (and Ctrl+R / Cmd+R, or F5, from anywhere in the window) runs one pass on demand: `SyncNow` (`src/app/sync_now.*`, published to QML as `sync`) does
+
+1. push: `AudioPositionSync::syncAll()` and `syncPendingEbookPositions()` (the queue of section 3, now),
+2. pull: `OrielCore::catchUp("manual")`, the same batched `GET /api/me` and baseline rule as a regained network,
+3. library: `LibraryCatalog::refresh()` (libraries, then the items of the current one).
+
+State for the UI: `state` is `idle`, `syncing`, `synced` (with `lastSyncedMs`) or `error` (with `error`; Settings then shows Retry). A pass ends when the library and the pull answered and every queued book settled; a failed pull or library fetch ends it with the server's error, and so does a book still queued afterwards. Off the Settings page the shortcut shows the result as a one-line notice. A second request while one runs is ignored. Nothing is written to the server except the progress that was already queued. The phone has its own refresh button on Home and does not use this object yet.
+
 ## Timings
 
 | Step | Time |

@@ -14,6 +14,7 @@ Rectangle {
     property QtObject prefs
     property QtObject downloads
     property QtObject reader               // ebook reader controller; null hides its settings
+    property QtObject sync                 // SyncNow (state, lastSyncedMs, error, syncNow()); null hides the control
     property QtObject cross                // continue between listening and reading; null hides its setting
     color: Theme.base
     Accessible.role: Accessible.Pane
@@ -39,6 +40,19 @@ Rectangle {
     function sizeText(bytes) {
         if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + " GB"
         return Math.round(bytes / 1048576) + " MB"
+    }
+    // Sync now: "Synced just now (14:32)" for a minute, then "Last synced 14:32"; a clock tick keeps it current.
+    property double nowMs: Date.now()
+    Timer { interval: 15000; running: root.sync !== null && root.visible; repeat: true; onTriggered: root.nowMs = Date.now() }
+    readonly property string syncText: {
+        if (!root.sync) return ""
+        const st = root.sync.state
+        if (st === "syncing") return qsTr("Syncing…")
+        if (st === "error") return qsTr("Sync failed: %1").arg(root.sync.error)
+        const t = root.sync.lastSyncedMs
+        if (t <= 0) return qsTr("Not synced since the app started.")
+        const clock = Qt.formatTime(new Date(t), Locale.ShortFormat)
+        return root.nowMs - t < 60000 ? qsTr("Synced just now (%1)").arg(clock) : qsTr("Last synced at %1").arg(clock)
     }
     function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
 
@@ -122,6 +136,49 @@ Rectangle {
                 standardButtons: Dialog.Cancel | Dialog.Ok
                 onAccepted: root.session.logout()
                 Label { width: 320; wrapMode: Text.Wrap; text: qsTr("Your listening progress is already on the server. Downloaded books stay on this device.") }
+            }
+
+            // ----------------------------------------------------- sync
+            Section { title: qsTr("Sync"); visible: root.sync !== null }
+            FormRow {
+                visible: root.sync !== null
+                label: qsTr("Server")
+                RowLayout {
+                    spacing: 10
+                    Button {
+                        objectName: "syncNowButton"
+                        text: qsTr("Sync Now")
+                        enabled: root.sync !== null && !root.sync.busy
+                        onClicked: root.sync.syncNow()
+                        Accessible.name: root.sync && root.sync.busy ? qsTr("Syncing with the server") : qsTr("Sync now with the server")
+                        Accessible.description: qsTr("Refreshes the library, pulls your progress and sends progress waiting on this device")
+                    }
+                    Button {
+                        objectName: "syncRetryButton"
+                        visible: root.sync !== null && root.sync.state === "error"
+                        text: qsTr("Retry")
+                        onClicked: root.sync.syncNow()
+                        Accessible.name: qsTr("Retry sync")
+                    }
+                }
+                // always one line tall (a reserved row), so the text changing never moves what is below
+                Label {
+                    id: syncLabel
+                    objectName: "syncStatus"
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: fontMetrics.height * 2
+                    verticalAlignment: Text.AlignTop
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    text: root.syncText
+                    color: root.sync && root.sync.state === "error" ? Theme.danger : Theme.secondaryText
+                    font.pointSize: Theme.smallPt
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                    FontMetrics { id: fontMetrics; font: syncLabel.font }
+                }
+                Note { text: qsTr("Refreshes the library from the server, pulls your progress and sends any waiting here. Ctrl+R (Cmd+R on macOS) or F5 does the same from anywhere.") }
             }
 
             // ----------------------------------------------------- playback
@@ -335,6 +392,7 @@ Rectangle {
                         { keys: "Ctrl+T", what: qsTr("Start or cancel the sleep timer") },
                         { keys: "Ctrl+N", what: qsTr("Show or hide Now Playing") },
                         { keys: "Ctrl+F", what: qsTr("Search") },
+                        { keys: "Ctrl+R", what: qsTr("Sync now: refresh the library and progress") },
                         { keys: "Ctrl+1 … Ctrl+5", what: qsTr("Library, Continue Listening, Authors, Series, Downloads") },
                         { keys: "Ctrl+,", what: qsTr("Settings") },
                         { keys: "Ctrl+G  /  Ctrl+Shift+L", what: qsTr("Grid / list") }

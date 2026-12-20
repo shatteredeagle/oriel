@@ -11,6 +11,7 @@
 #include "audio/platform/mediasessionbridge.h"
 #include "audio/qtaudiooutput.h"
 #include "reachability.h"
+#include "sync_now.h"
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -166,6 +167,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         connect(&m_pendingTimer, &QTimer::timeout, this, &OrielCore::syncPendingEbookPositions);
         m_pendingTimer.start();
     }
+    m_syncNow = new SyncNow(this);
     if (o.browseSnapshot && m_writer) {
         m_snapshotTimer.setSingleShot(true);
         m_snapshotTimer.setInterval(2000);

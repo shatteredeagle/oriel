@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "app_context.h"
 #include "cross_format_service.h"
+#include "sync_now.h"
 #include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
@@ -34,6 +35,7 @@ void AppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("downloads"), downloads());
     ctx->setContextProperty(QStringLiteral("reader"), m_reader);
     ctx->setContextProperty(QStringLiteral("cross"), m_core->cross());
+    ctx->setContextProperty(QStringLiteral("sync"), m_core->syncNow());
 }
 
 void AppContext::setupReader(const AppOptions &o)
