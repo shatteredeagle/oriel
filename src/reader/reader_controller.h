@@ -88,8 +88,19 @@ class ReaderController : public QObject {
     Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY annotationsChanged)    // {id, chapter, snippet, spine, off}
     Q_PROPERTY(QVariantList highlights READ highlights NOTIFY annotationsChanged)  // {id, chapter, text, note, spine, off}
     Q_PROPERTY(QObject *tts READ ttsObject CONSTANT)                         // TtsReader: "Listen to any ebook"
+    // layout modes (docs/reader-modes.md). Only a host that sets modesEnabled (the desktop reader) gets anything but "paged".
+    Q_PROPERTY(QString layoutMode READ layoutMode WRITE setLayoutMode NOTIFY layoutChanged)   // the setting: "paged" | "spread" | "scroll"
+    Q_PROPERTY(QString effectiveMode READ effectiveMode NOTIFY layoutChanged)               // what is shown ("spread" falls back to "paged" when narrow)
+    Q_PROPERTY(bool modesEnabled READ modesEnabled WRITE setModesEnabled NOTIFY layoutChanged)
+    Q_PROPERTY(QString pageTurnAnimation READ pageTurnAnimation WRITE setPageTurnAnimation NOTIFY layoutChanged)   // "none" | "slide" | "fade"
+    Q_PROPERTY(double scrollPosition READ scrollPosition NOTIFY scrollChanged)               // scroll mode: top of the view, 0..1 of the scrollable height
+    Q_PROPERTY(double scrollSize READ scrollSize NOTIFY scrollChanged)                       // scroll mode: view height / chapter height, 0..1
 
 public:
+    static constexpr double kSpreadGap = 48;          // between the two pages of a spread
+    static constexpr double kSpreadMinWidth = 860;    // narrower than this, a spread falls back to one page
+    Q_PROPERTY(double spreadMinWidth READ spreadMinWidth CONSTANT)
+    static double spreadMinWidth() { return kSpreadMinWidth; }
     struct Options {
         QSettings *settings = nullptr;          // null: the default store
         ITokenStore *tokenStore = nullptr;      // null: OS keychain
@@ -140,6 +151,33 @@ public:
     Q_INVOKABLE void jumpToAudio();
     Q_INVOKABLE void playFromHere();
     Q_INVOKABLE void setViewport(double width, double height, double dpr);
+    // First chapter-wide and book-wide moves (Home/End, Ctrl+Home/End, chapter keys). All count as user navigation.
+    Q_INVOKABLE void nextChapter();
+    Q_INVOKABLE void prevChapter();
+    Q_INVOKABLE void chapterStart();
+    Q_INVOKABLE void chapterEnd();
+    Q_INVOKABLE void bookStart();
+    Q_INVOKABLE void bookEnd();
+    // ---- layout modes
+    QString layoutMode() const { return m_mode; }
+    void setLayoutMode(const QString &m);
+    QString effectiveMode() const { return m_scroll ? QStringLiteral("scroll") : m_slots == 2 ? QStringLiteral("spread") : QStringLiteral("paged"); }
+    bool modesEnabled() const { return m_modesEnabled; }
+    void setModesEnabled(bool on);
+    QString pageTurnAnimation() const { return m_anim; }
+    void setPageTurnAnimation(const QString &a);
+    int pagesShown() const { return m_slots; }
+    double scrollPosition() const;
+    double scrollSize() const;
+    // Scroll mode: move the view by this many pixels (positive: down). True when it moved. Never crosses a chapter.
+    Q_INVOKABLE bool scrollBy(double px);
+    Q_INVOKABLE void scrollLines(int n);                  // n text lines, negative: up
+    Q_INVOKABLE void scrollToFraction(double f);          // the scrollbar: 0..1 of the scrollable height
+    Q_INVOKABLE bool atChapterEnd() const;
+    Q_INVOKABLE bool atChapterStart() const;
+    // The span of document positions in view: the page (the two pages of a spread), or the scrolled window.
+    int viewStart() const;
+    int viewEnd() const;
 
     // ---- ebook items (Audiobookshelf items that have an ebook and, perhaps, no audio)
     //  openEbookItem() asks (signal ebookRequested) for the book; whoever owns the server connection answers with
@@ -238,7 +276,7 @@ public:
     QObject *ttsObject() const { return m_tts; }
     const QString &chapterText() const { static const QString none; return m_cur ? m_cur->plainText() : none; }
     const SentenceIndex &sentenceIndex() const { return m_sentences; }
-    int pageStartOffset() const { return m_pager.pageStart(m_page); }
+    int pageStartOffset() const { return viewStart(); }
     void speakAt(TextRange r);              // highlight r and turn to the page it starts on (not a user move)
     void clearSpoken();                     // drop the spoken highlight
     bool advanceChapterForSpeech();         // show the next chapter's first page (not a user move); false at the end
@@ -276,6 +314,8 @@ signals:
     void positionConverted(const QString &token, const QVariantMap &result);
     void locationAdopted(const QString &chapter);
     void progressChanged(const QString &id, const QString &cfi, double fraction, bool finished);
+    void layoutChanged();
+    void scrollChanged();
     void searchChanged();
     void selectionChanged();
     void historyChanged();
@@ -294,11 +334,12 @@ private:
     void onWordMap(const QString &absId, const QByteArray &json);
     void onEpub(const QString &absId, const QByteArray &epub);
     RenderOptions renderOptions() const;
-    QSizeF textSize() const { return m_viewport; }
+    QSizeF textSize() const { return QSizeF(m_colW, m_viewport.height()); }   // one page column
     const ChapterDocument *docFor(int spine);
     bool showChapter(int spine, int anchorOffset);
     void setPage(int p, bool byUser);
     void relayout();
+    void relayoutKeeping(int anchor);
     void userMoved();
     void applyAudio(bool force);
     void updateGapState();
@@ -327,6 +368,15 @@ private:
     QString currentLocation() const;             // the CFI of the first character of the page on show
     bool showCfi(const QString &cfi);
     int cfiOffset(const QString &cfi, int *spine);
+    bool applyMode();
+    bool viewContains(int off) const;
+    qreal docHeight() const;
+    qreal lineStep() const;
+    qreal maxScroll() const;
+    qreal yForOffset(int off) const;
+    void setScrollY(qreal y, bool byUser);
+    void updateScrollView();
+    void showPosition(int off, bool byUser);          // scroll mode: only when it is not in view; paged: the page that holds it
     void rebuildAnnotationCache();
     QString snippetAt(int spine, int off);
 
@@ -396,7 +446,15 @@ private:
     int m_lineHeight = 135;
     QString m_family = QStringLiteral("serif"), m_theme = QStringLiteral("auto");
     bool m_systemDark = false;
-    QSizeF m_viewport{600, 800};
+    QSizeF m_viewport{600, 800};            // the whole reading area; textSize() is one column of it
+    QString m_mode = QStringLiteral("paged"), m_anim = QStringLiteral("none");
+    bool m_modesEnabled = false;
+    int m_slots = 1;                        // pages shown side by side (1 or 2)
+    bool m_scroll = false;
+    double m_colW = 600;
+    qreal m_scrollY = 0;
+    int m_scrollStart = 0, m_scrollEnd = 0;
+    bool m_lastBookmarked = false;
     double m_dpr = 1;
     int m_revision = 0;
 };

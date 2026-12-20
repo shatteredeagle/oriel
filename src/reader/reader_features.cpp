@@ -122,7 +122,7 @@ void ReaderController::nextMatch()
     const auto &hits = m_search->hits();
     if (hits.isEmpty() || !m_cur) return;
     if (m_matchCur >= 0) { goToMatch((m_matchCur + 1) % hits.size()); return; }
-    const int here = m_pager.pageStart(m_page);
+    const int here = viewStart();
     for (int i = 0; i < hits.size(); ++i)
         if (hits[i].spine > m_curSpine || (hits[i].spine == m_curSpine && hits[i].offset >= here)) { goToMatch(i); return; }
     goToMatch(0);
@@ -133,7 +133,7 @@ void ReaderController::prevMatch()
     const auto &hits = m_search->hits();
     if (hits.isEmpty() || !m_cur) return;
     if (m_matchCur >= 0) { goToMatch((m_matchCur - 1 + hits.size()) % hits.size()); return; }
-    const int here = m_pager.pageStart(m_page);
+    const int here = viewStart();
     for (int i = hits.size() - 1; i >= 0; --i)
         if (hits[i].spine < m_curSpine || (hits[i].spine == m_curSpine && hits[i].offset < here)) { goToMatch(i); return; }
     goToMatch(hits.size() - 1);
@@ -144,7 +144,7 @@ void ReaderController::prevMatch()
 void ReaderController::rememberPlace()
 {
     if (!m_cur) return;
-    const Place p{m_curSpine, m_pager.pageStart(m_page)};
+    const Place p{m_curSpine, viewStart()};
     if (!m_history.isEmpty() && m_history.last().spine == p.spine && m_pager.pageForOffset(m_history.last().offset) == m_pager.pageForOffset(p.offset)) return;
     m_history << p;
     if (m_history.size() > kMaxHistory) m_history.removeFirst();
@@ -156,7 +156,7 @@ void ReaderController::jumpTo(int spine, int offset, bool remember)
     if (!m_open || !m_book || spine < 0 || spine >= m_book->spine().size()) return;
     if (remember) rememberPlace();
     if (spine == m_curSpine && m_cur) {
-        setPage(m_pager.pageForOffset(qMax(0, offset)), false);
+        showPosition(qMax(0, offset), false);
         bump();
     } else {
         showChapter(spine, qMax(0, offset));
@@ -176,8 +176,21 @@ void ReaderController::goBack()
 
 int ReaderController::hitTest(double x, double y, bool exact) const
 {
-    if (!m_cur || y < 0 || y > m_pager.pageContentHeight(m_page) || x < 0 || x > m_viewport.width()) return -1;
-    return m_cur->document()->documentLayout()->hitTest(QPointF(x, y + m_pager.pageTop(m_page)), exact ? Qt::ExactHit : Qt::FuzzyHit);
+    if (!m_cur) return -1;
+    // which column (a spread has two pages side by side) and where inside it
+    const double colStep = m_colW + kSpreadGap;
+    const int slot = m_slots == 2 && x >= m_colW + kSpreadGap / 2 ? 1 : 0;
+    const double lx = x - slot * colStep;
+    double top, height;
+    if (m_scroll) { top = m_scrollY; height = qMin<double>(m_viewport.height(), docHeight() - m_scrollY); }
+    else {
+        const int pg = m_page + slot;
+        if (pg >= m_pager.pageCount()) return -1;
+        top = m_pager.pageTop(pg);
+        height = m_pager.pageContentHeight(pg);
+    }
+    if (y < 0 || y > height || lx < 0 || lx > m_colW) return -1;
+    return m_cur->document()->documentLayout()->hitTest(QPointF(lx, y + top), exact ? Qt::ExactHit : Qt::FuzzyHit);
 }
 
 QRectF ReaderController::charRect(int pos) const
@@ -191,12 +204,19 @@ QRectF ReaderController::charRect(int pos) const
     if (!line.isValid()) return {};
     const qreal x1 = line.cursorToX(rel), x2 = line.cursorToX(qMin(rel + 1, qMax(0, b.length() - 1)));
     const QPointF o = b.layout()->position();
-    return QRectF(o.x() + qMin(x1, x2), o.y() + line.y() - m_pager.pageTop(m_page), qAbs(x2 - x1), line.height());
+    qreal top, xOff = 0;
+    if (m_scroll) top = m_scrollY;
+    else {
+        const int pg = m_pager.pageForOffset(pos);
+        top = m_pager.pageTop(pg);
+        if (m_slots == 2 && pg > m_page) xOff = m_colW + kSpreadGap;
+    }
+    return QRectF(xOff + o.x() + qMin(x1, x2), o.y() + line.y() - top, qAbs(x2 - x1), line.height());
 }
 
 QRectF ReaderController::offsetRect(int docPos) const
 {
-    if (!m_cur || docPos < m_pager.pageStart(m_page) || docPos >= m_pager.pageEnd(m_page)) return {};
+    if (!m_cur || docPos < viewStart() || docPos >= viewEnd()) return {};
     return charRect(docPos);
 }
 
@@ -226,8 +246,10 @@ QRectF ReaderController::selectionRect() const
 {
     const TextRange r = selectionRange();
     if (!r.valid() || !m_cur) return {};
-    const int a = qBound(m_pager.pageStart(m_page), r.start, qMax(m_pager.pageStart(m_page), m_pager.pageEnd(m_page) - 1));
-    const int b = qBound(m_pager.pageStart(m_page), r.end - 1, qMax(m_pager.pageStart(m_page), m_pager.pageEnd(m_page) - 1));
+    const int vs = viewStart(), ve = viewEnd();
+    if (m_scroll && (r.end <= vs || r.start >= ve)) return {};     // scrolled out of sight: no bar to place
+    const int a = qBound(vs, r.start, qMax(vs, ve - 1));
+    const int b = qBound(vs, r.end - 1, qMax(vs, ve - 1));
     return charRect(a).united(charRect(b));
 }
 
@@ -253,9 +275,9 @@ void ReaderController::extendSelection(double x, double y)
     if (!m_open || !m_cur || m_selAnchor < 0) return;
     int p = hitTest(x, y, false);
     if (p < 0) {     // above or below the text: the pointer is outside the page; stay within the page
-        p = y < 0 ? m_pager.pageStart(m_page) : m_pager.pageEnd(m_page);
+        p = y < 0 ? viewStart() : viewEnd();
     }
-    p = qBound(m_pager.pageStart(m_page), p, m_pager.pageEnd(m_page));
+    p = qBound(viewStart(), p, viewEnd());
     setSelection(m_selAnchor, p);
 }
 
@@ -416,7 +438,7 @@ void ReaderController::rebuildAnnotationCache()
 bool ReaderController::pageBookmarked() const
 {
     if (!m_cur) return false;
-    const int a = m_pager.pageStart(m_page), b = m_pager.pageEnd(m_page);
+    const int a = viewStart(), b = viewEnd();
     for (int o : m_bookmarkOffsets)
         if (o >= a && o < b) return true;
     return false;
@@ -426,7 +448,7 @@ void ReaderController::toggleBookmark()
 {
     if (!canAnnotate()) return;
     const QString key = bookKey();
-    const int a = m_pager.pageStart(m_page), b = m_pager.pageEnd(m_page);
+    const int a = viewStart(), b = viewEnd();
     bool removed = false;
     for (const EbookBookmark &bm : m_annots->bookmarks(key)) {
         if (bm.spine != m_curSpine) continue;

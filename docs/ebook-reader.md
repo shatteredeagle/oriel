@@ -98,6 +98,8 @@ One entry per title. ABS usually keeps the audiobook and the ebook as two items,
 - Covers and rows show format glyphs: headphones, book, or both. The context menu offers Listen, Read and Read Along; an entry with one format shows only that one. A merged entry's status reads "Listened 40% · Read 12%".
 - To list only one format, type `format:ebook` or `format:audio` into the search box (it combines with other words).
 
+See [Reader layout modes and keyboard](reader-modes.md) for the two-page and scroll layouts, the page-turn animation and all reader keys.
+
 ## Search, selection, links, bookmarks and highlights
 
 These work for every book the reader opens (ebook-only items and audio-follow mode alike).

@@ -53,6 +53,38 @@ Rectangle {
         if (visible) { syncViewport(); reader.openReader() } else reader.closeReader()
     }
     Binding { target: root.reader; property: "systemDark"; value: Theme.isDark; when: root.reader !== null }
+    // the desktop reader offers the layout modes (spread, scroll); the phone's reader page never turns this on
+    Binding { target: root.reader; property: "modesEnabled"; value: true; when: root.reader !== null }
+    readonly property string mode: reader && reader.effectiveMode !== undefined ? reader.effectiveMode : "paged"
+
+    // ---- keyboard. Page keys act only while the reader is showing a book, no text field is being typed in, and no popup has the keys.
+    readonly property Item focusItem: Window.window ? Window.window.activeFocusItem : null
+    readonly property bool typing: focusItem !== null && focusItem.cursorPosition !== undefined
+    readonly property bool onButton: focusItem !== null && focusItem.checkable !== undefined   // Space presses a focused button
+    readonly property bool popupOpen: tocPopup.opened || displayPopup.opened || notePopup.opened || hlPopup.opened
+                                      || linkPopup.opened || notePreview.opened || helpPopup.opened
+    readonly property bool keysLive: visible && ready && !typing && !popupOpen
+    readonly property bool speaking: reader !== null && reader.tts !== undefined && reader.tts !== null && reader.tts.active === true
+    // Space pages in a plain ebook; while an audiobook is loaded it stays play/pause (the pages follow the audio)
+    readonly property bool spacePages: keysLive && ebookOnly && !onButton && !speaking
+    // chapter keys that the player also uses (Ctrl+Left/Right, [ ]) belong to the reader only for a plain ebook
+    readonly property bool chapterKeys: keysLive && ebookOnly
+    readonly property var shortcutList: [
+        { keys: qsTr("Left, Right, Page Up, Page Down"), what: qsTr("Previous or next page (a screenful when scrolling)") },
+        { keys: qsTr("Space, Shift+Space"), what: qsTr("Next or previous page (plain ebooks; with an audiobook Space plays and pauses)") },
+        { keys: qsTr("Up, Down"), what: qsTr("Scroll a few lines (scroll mode); previous or next page (paged)") },
+        { keys: qsTr("Home, End"), what: qsTr("Start or end of the chapter") },
+        { keys: qsTr("Ctrl+Home, Ctrl+End"), what: qsTr("Start or end of the book") },
+        { keys: qsTr("Ctrl+Left, Ctrl+Right, [ and ]"), what: qsTr("Previous or next chapter (plain ebooks; with an audiobook use P and N)") },
+        { keys: qsTr("Ctrl+F, F3, Shift+F3"), what: qsTr("Search, next match, previous match") },
+        { keys: qsTr("Ctrl+B"), what: qsTr("Bookmark this page") },
+        { keys: qsTr("Alt+Left"), what: qsTr("Back to where you were after a link") },
+        { keys: qsTr("Ctrl+C"), what: qsTr("Copy the selected text") },
+        { keys: qsTr("Ctrl+Plus, Ctrl+Minus"), what: qsTr("Larger or smaller text") },
+        { keys: qsTr("? or F1"), what: qsTr("This list") },
+        { keys: qsTr("Escape"), what: qsTr("Close search, clear the selection, then leave the reader") }
+    ]
+    function showShortcuts() { helpPopup.open() }
 
     ColumnLayout {
         anchors.fill: parent
@@ -67,6 +99,7 @@ Rectangle {
             Button {
                 text: root.ebookOnly ? qsTr("Library") : qsTr("Now Playing")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 onClicked: root.closeRequested()
                 Accessible.name: root.ebookOnly ? qsTr("Back to the library") : qsTr("Back to Now Playing")
             }
@@ -83,6 +116,7 @@ Rectangle {
                 id: backBtn
                 text: qsTr("Back")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 visible: root.ready && root.reader.canGoBack
                 onClicked: root.reader.goBack()
                 Accessible.name: qsTr("Go back to where you were")
@@ -91,6 +125,7 @@ Rectangle {
                 id: searchBtn
                 text: qsTr("Search")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.ready
                 highlighted: root.searchOpen
                 onClicked: root.searchOpen ? root.closeSearch() : root.openSearch()
@@ -100,6 +135,7 @@ Rectangle {
                 id: bookmarkBtn
                 text: root.ready && root.reader.pageBookmarked ? qsTr("Bookmarked") : qsTr("Bookmark")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.ready && root.reader.canAnnotate
                 highlighted: root.ready && root.reader.pageBookmarked
                 onClicked: root.reader.toggleBookmark()
@@ -109,6 +145,7 @@ Rectangle {
                 id: tocBtn
                 text: qsTr("Contents")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.ready
                 onClicked: tocPopup.opened ? tocPopup.close() : tocPopup.open()
                 Accessible.name: qsTr("Chapter list")
@@ -117,9 +154,10 @@ Rectangle {
                 id: aaBtn
                 text: qsTr("Aa")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.reader !== null
                 onClicked: displayPopup.opened ? displayPopup.close() : displayPopup.open()
-                Accessible.name: qsTr("Text size and theme")
+                Accessible.name: qsTr("Text size, theme and layout")
             }
         }
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.separator }
@@ -162,6 +200,7 @@ Rectangle {
             Button {
                 text: qsTr("List")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.reader !== null && root.reader.searchCount > 0
                 onClicked: resultsPopup.opened ? resultsPopup.close() : resultsPopup.open()
                 Accessible.name: qsTr("Show all matches")
@@ -169,6 +208,7 @@ Rectangle {
             Button {
                 text: qsTr("Previous")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.reader !== null && root.reader.searchCount > 0
                 onClicked: root.reader.prevMatch()
                 Accessible.name: qsTr("Previous match")
@@ -176,6 +216,7 @@ Rectangle {
             Button {
                 text: qsTr("Next")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 enabled: root.reader !== null && root.reader.searchCount > 0
                 onClicked: root.reader.nextMatch()
                 Accessible.name: qsTr("Next match")
@@ -183,6 +224,7 @@ Rectangle {
             Button {
                 text: qsTr("Close")
                 flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
                 onClicked: root.closeSearch()
                 Accessible.name: qsTr("Close search")
             }
@@ -204,13 +246,31 @@ Rectangle {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.topMargin: 20; anchors.bottomMargin: 16
-                width: Math.max(120, Math.min(parent.width - 40, 720))
+                // a spread needs room for two columns; narrower than that the reader keeps one page (reader.effectiveMode)
+                readonly property real avail: parent.width - 40
+                readonly property bool wide: root.reader !== null && root.reader.layoutMode === "spread" && root.reader.spreadMinWidth !== undefined
+                                             && avail >= root.reader.spreadMinWidth
+                width: Math.max(120, Math.min(avail, wide ? 1400 : 720))
+                animation: root.reader && root.reader.pageTurnAnimation !== undefined ? root.reader.pageTurnAnimation : "none"
+            }
+
+            // scroll mode: where you are in the chapter; drag it to move
+            ScrollBar {
+                id: scrollBar
+                visible: root.ready && root.mode === "scroll" && root.reader.scrollSize < 1
+                orientation: Qt.Vertical
+                policy: ScrollBar.AlwaysOn
+                anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right
+                size: root.reader ? root.reader.scrollSize : 1
+                onPositionChanged: if (pressed && size < 1) root.reader.scrollToFraction(position / (1 - size))
+                Binding { target: scrollBar; property: "position"; value: root.reader ? root.reader.scrollPosition * (1 - root.reader.scrollSize) : 0; when: !scrollBar.pressed; restoreMode: Binding.RestoreNone }
+                Accessible.name: qsTr("Position in the chapter")
             }
 
             // what you can do with the selected text
             Row {
                 id: selectionBar
-                visible: root.ready && root.reader.hasSelection && !stage.selectionDragging
+                visible: root.ready && root.reader.hasSelection && !stage.selectionDragging && sr.height > 0
                 spacing: 4
                 readonly property rect sr: root.reader ? root.reader.selectionRect : Qt.rect(0, 0, 0, 0)
                 x: Math.max(4, Math.min(pageBg.width - width - 4, stage.x + sr.x))
@@ -321,8 +381,19 @@ Rectangle {
     }
 
     // arrows and page keys, only while this page is the one showing
-    Shortcut { sequences: ["Left", "PgUp"]; enabled: root.visible && root.ready; onActivated: root.reader.prevPage() }
-    Shortcut { sequences: ["Right", "PgDown"]; enabled: root.visible && root.ready; onActivated: root.reader.nextPage() }
+    Shortcut { sequences: ["Left", "PgUp"]; enabled: root.keysLive; onActivated: root.reader.prevPage() }
+    Shortcut { sequences: ["Right", "PgDown"]; enabled: root.keysLive; onActivated: root.reader.nextPage() }
+    Shortcut { sequences: ["Space"]; enabled: root.spacePages; onActivated: root.reader.nextPage() }
+    Shortcut { sequences: ["Shift+Space"]; enabled: root.keysLive && !root.onButton; onActivated: root.reader.prevPage() }
+    Shortcut { sequences: ["Up"]; enabled: root.keysLive; onActivated: { if (root.mode === "scroll") root.reader.scrollLines(-3); else root.reader.prevPage() } }
+    Shortcut { sequences: ["Down"]; enabled: root.keysLive; onActivated: { if (root.mode === "scroll") root.reader.scrollLines(3); else root.reader.nextPage() } }
+    Shortcut { sequences: ["Home"]; enabled: root.keysLive; onActivated: root.reader.chapterStart() }
+    Shortcut { sequences: ["End"]; enabled: root.keysLive; onActivated: root.reader.chapterEnd() }
+    Shortcut { sequences: ["Ctrl+Home"]; enabled: root.keysLive; onActivated: root.reader.bookStart() }
+    Shortcut { sequences: ["Ctrl+End"]; enabled: root.keysLive; onActivated: root.reader.bookEnd() }
+    Shortcut { sequences: ["Ctrl+Left", "["]; enabled: root.chapterKeys; onActivated: root.reader.prevChapter() }
+    Shortcut { sequences: ["Ctrl+Right", "]"]; enabled: root.chapterKeys; onActivated: root.reader.nextChapter() }
+    Shortcut { sequences: ["?", "F1"]; enabled: root.visible && root.ready && !root.typing; onActivated: root.showShortcuts() }
     Shortcut { sequences: ["Ctrl+="]; enabled: root.visible && root.reader !== null; onActivated: root.reader.stepFont(1) }
     Shortcut { sequences: ["Ctrl+-"]; enabled: root.visible && root.reader !== null; onActivated: root.reader.stepFont(-1) }
     Shortcut { sequences: [StandardKey.Find]; enabled: root.visible && root.ready; onActivated: root.openSearch() }
@@ -333,7 +404,7 @@ Rectangle {
     Shortcut { sequences: ["Ctrl+B"]; enabled: root.visible && root.ready && root.reader.canAnnotate; onActivated: root.reader.toggleBookmark() }
     Shortcut {
         sequences: ["Escape"]
-        enabled: root.visible
+        enabled: root.visible && !root.popupOpen      // an open popup closes itself on Escape
         onActivated: {
             if (root.searchOpen) root.closeSearch()
             else if (root.reader && root.reader.hasSelection) root.reader.clearSelection()
@@ -765,6 +836,117 @@ Rectangle {
                 checked: root.reader && root.reader.highlight
                 onToggled: root.reader.highlight = checked
                 Accessible.name: qsTr("Highlight the sentence being read")
+            }
+            Label { text: qsTr("Layout"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
+            RowLayout {
+                spacing: 0
+                ButtonGroup { id: modeGroup }
+                Repeater {
+                    model: [{ k: "paged", n: qsTr("Page"), d: qsTr("One page at a time") },
+                            { k: "spread", n: qsTr("Two pages"), d: qsTr("Two pages side by side when the window is wide, else one page") },
+                            { k: "scroll", n: qsTr("Scroll"), d: qsTr("The chapter as one scrolling column") }]
+                    Button {
+                        required property var modelData
+                        objectName: "mode_" + modelData.k
+                        Layout.fillWidth: true
+                        text: modelData.n
+                        checkable: true
+                        ButtonGroup.group: modeGroup
+                        checked: root.reader && root.reader.layoutMode === modelData.k
+                        onClicked: root.reader.layoutMode = modelData.k
+                        Accessible.name: modelData.d
+                    }
+                }
+            }
+            Label {
+                visible: root.reader !== null && root.reader.layoutMode === "spread" && root.mode !== "spread"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("The window is too narrow for two pages; showing one.")
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+            }
+            Label { text: qsTr("Page turn"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; visible: root.mode !== "scroll" }
+            RowLayout {
+                spacing: 0
+                visible: root.mode !== "scroll"
+                ButtonGroup { id: animGroup }
+                Repeater {
+                    model: [{ k: "none", n: qsTr("None") }, { k: "slide", n: qsTr("Slide") }, { k: "fade", n: qsTr("Fade") }]
+                    Button {
+                        required property var modelData
+                        objectName: "anim_" + modelData.k
+                        Layout.fillWidth: true
+                        text: modelData.n
+                        checkable: true
+                        ButtonGroup.group: animGroup
+                        checked: root.reader && root.reader.pageTurnAnimation === modelData.k
+                        onClicked: root.reader.pageTurnAnimation = modelData.k
+                        Accessible.name: qsTr("Page turn animation: %1").arg(modelData.n)
+                    }
+                }
+            }
+            Button {
+                id: keysBtn
+                Layout.fillWidth: true
+                text: qsTr("Keyboard shortcuts")
+                flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
+                onClicked: { displayPopup.close(); root.showShortcuts() }
+                Accessible.name: qsTr("Show the keyboard shortcuts")
+            }
+        }
+    }
+
+    // the keys the reader answers to
+    Popup {
+        id: helpPopup
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(560, root.width - 32)
+        height: Math.min(contentCol.implicitHeight + 28, root.height - 40)
+        padding: 14
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        ColumnLayout {
+            id: contentCol
+            anchors.fill: parent
+            spacing: 8
+            Accessible.role: Accessible.Pane
+            Accessible.name: qsTr("Keyboard shortcuts")
+            Label { text: qsTr("Keyboard shortcuts"); font.bold: true; Accessible.role: Accessible.Heading }
+            ListView {
+                id: helpList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: contentHeight
+                clip: true
+                spacing: 6
+                model: root.shortcutList
+                ScrollBar.vertical: ScrollBar {}
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Shortcut list")
+                delegate: RowLayout {
+                    id: hrow
+                    required property var modelData
+                    width: helpList.width
+                    spacing: 12
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("%1: %2").arg(modelData.keys).arg(modelData.what)
+                    Label { Layout.preferredWidth: 200; text: hrow.modelData.keys; font.bold: true; wrapMode: Text.Wrap; Accessible.ignored: true }
+                    Label { Layout.fillWidth: true; text: hrow.modelData.what; wrapMode: Text.Wrap; color: Theme.secondaryText; Accessible.ignored: true }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Close")
+                    highlighted: true
+                    onClicked: helpPopup.close()
+                    Accessible.name: qsTr("Close the shortcut list")
+                }
             }
         }
     }

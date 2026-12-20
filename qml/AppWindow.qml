@@ -212,7 +212,9 @@ ApplicationWindow {
     // Plain keys are ignored while a text field has focus (it claims them first).
     // Space is also left alone when a button or combo box is focused, so it can press it.
     // The reader owns Space while it is reading a book aloud (ReaderListen.qml).
-    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
+    // A plain ebook on the reader page owns Space and the chapter keys (Ctrl+Left/Right, [ and ]): they turn pages and chapters.
+    readonly property bool readerOwnsKeys: page === "reader" && reader !== null && reader.ebookOnly === true
+    readonly property bool spaceFree: !readerOwnsKeys && !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
                                       && !(reader && reader.tts && reader.tts.active)
     // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
     readonly property bool arrowsSkip: page === "nowplaying"
@@ -220,12 +222,12 @@ ApplicationWindow {
     Shortcut { sequences: ["Space"]; enabled: win.live && win.spaceFree; onActivated: win.player.togglePlay() }
     Shortcut { sequences: ["Left"]; enabled: win.live && win.arrowsSkip; onActivated: win.skipBy(-1) }
     Shortcut { sequences: ["Right"]; enabled: win.live && win.arrowsSkip; onActivated: win.skipBy(1) }
-    Shortcut { sequences: ["Ctrl+Left"]; enabled: win.live; onActivated: win.skipBy(-1) }
-    Shortcut { sequences: ["Ctrl+Right"]; enabled: win.live; onActivated: win.skipBy(1) }
+    Shortcut { sequences: ["Ctrl+Left"]; enabled: win.live && !win.readerOwnsKeys; onActivated: win.skipBy(-1) }
+    Shortcut { sequences: ["Ctrl+Right"]; enabled: win.live && !win.readerOwnsKeys; onActivated: win.skipBy(1) }
     Shortcut { sequences: ["J"]; enabled: win.live; onActivated: win.skipBy(-1) }
     Shortcut { sequences: ["K"]; enabled: win.live; onActivated: win.skipBy(1) }
-    Shortcut { sequences: ["["]; enabled: win.live; onActivated: win.stepRate(-1) }
-    Shortcut { sequences: ["]"]; enabled: win.live; onActivated: win.stepRate(1) }
+    Shortcut { sequences: ["["]; enabled: win.live && !win.readerOwnsKeys; onActivated: win.stepRate(-1) }
+    Shortcut { sequences: ["]"]; enabled: win.live && !win.readerOwnsKeys; onActivated: win.stepRate(1) }
     Shortcut { sequences: ["M"]; enabled: win.loggedIn; onActivated: win.player.toggleMute() }
     Shortcut { sequences: ["Ctrl+Up"]; enabled: win.loggedIn; onActivated: win.stepVolume(1) }
     Shortcut { sequences: ["Ctrl+Down"]; enabled: win.loggedIn; onActivated: win.stepVolume(-1) }

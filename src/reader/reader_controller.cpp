@@ -7,7 +7,9 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QStandardPaths>
+#include <QTextBlock>
 #include <QTextCursor>
+#include <QTextLayout>
 #include <QTimer>
 #include <climits>
 
@@ -44,6 +46,10 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_theme = (th == QLatin1String("light") || th == QLatin1String("dark") || th == QLatin1String("sepia")) ? th : QStringLiteral("auto");
     m_highlight = m_settings->value(QStringLiteral("reader/highlight"), true).toBool();
     m_lineHeight = qBound(110, m_settings->value(QStringLiteral("reader/lineHeight"), 135).toInt(), 200);
+    const QString lm = m_settings->value(QStringLiteral("reader/layoutMode"), QStringLiteral("paged")).toString();
+    m_mode = (lm == QLatin1String("spread") || lm == QLatin1String("scroll")) ? lm : QStringLiteral("paged");
+    const QString an = m_settings->value(QStringLiteral("reader/pageTurnAnimation"), QStringLiteral("none")).toString();
+    m_anim = (an == QLatin1String("slide") || an == QLatin1String("fade")) ? an : QStringLiteral("none");
 
     connect(this, &ReaderController::followingChanged, this, &ReaderController::updateGapState);
     m_tts = new TtsReader(this, m_settings, std::unique_ptr<TtsEngine>(o.ttsEngine));   // BEGIN/END tts: one line, the rest is in tts_reader.cpp
@@ -305,7 +311,7 @@ void ReaderController::finishOpen()
         if (spine < 0) { m_wantOpen = false; setStatus(tr("This book has no readable chapters."), false); return; }
         m_following = false;
         m_open = true;
-        showChapter(spine, m_curSpine == spine && anchor == 0 ? m_pager.pageStart(m_page) : anchor);
+        showChapter(spine, m_curSpine == spine && anchor == 0 ? viewStart() : anchor);
         emit followingChanged();
         emit openChanged();
         return;
@@ -457,7 +463,7 @@ void ReaderController::restoreOwnLocation()
 QString ReaderController::currentLocation() const
 {
     if (!m_cur || m_curSpine < 0) return {};
-    int off = m_pager.pageStart(m_page);
+    int off = viewStart();
     const QString &t = m_cur->plainText();
     while (off < t.size() && t[off].isSpace()) ++off;
     return cfi::make(m_curSpine, m_cur->pathAt(off));
@@ -495,7 +501,7 @@ double ReaderController::readProgress() const
     }
     if (total <= 0) return 0;
     const int len = m_cur->plainText().size();
-    const double inside = len > 0 ? double(m_pager.pageStart(m_page)) / len : 0;
+    const double inside = len > 0 ? double(viewStart()) / len : 0;
     return qBound(0.0, (before + inside * double(m_book->spineBytes(m_curSpine))) / total, 1.0);
 }
 
@@ -510,7 +516,7 @@ void ReaderController::flushProgress()
     if (!m_ebookOnly || !m_cur || m_curSpine < 0 || m_ebookId.isEmpty()) return;
     if (m_holdSave) return;           // an adopted place nobody has read from yet is not a reading position
     const QString loc = currentLocation();
-    const bool atEnd = adjacentSpine(m_curSpine, 1) < 0 && m_page >= m_pager.pageCount() - 1;
+    const bool atEnd = adjacentSpine(m_curSpine, 1) < 0 && atChapterEnd();
     if (loc == m_lastSavedCfi && !atEnd) return;
     m_lastSavedCfi = loc;
     emit progressChanged(m_ebookId, loc, atEnd ? 1.0 : readProgress(), atEnd);
@@ -571,9 +577,17 @@ bool ReaderController::showChapter(int spine, int anchor)
     emit selectionChanged();
     m_spokenRange = {};
     emit chapterChanged();
-    m_page = anchor == kLastPage ? m_pager.pageCount() - 1 : m_pager.pageForOffset(qMax(0, anchor));
+    if (m_scroll) {
+        m_scrollY = anchor == kLastPage ? maxScroll() : yForOffset(qMax(0, anchor));
+        updateScrollView();
+    } else {
+        m_page = anchor == kLastPage ? m_pager.pageCount() - 1 : m_pager.pageForOffset(qMax(0, anchor));
+        if (m_slots == 2) m_page &= ~1;         // a spread always starts on an even page: the pairing stays the same
+    }
     emit pageChanged();
+    emit scrollChanged();
     emit annotationsChanged();
+    m_lastBookmarked = pageBookmarked();
     updateHighlight();
     bump();
     scheduleSave();
@@ -595,15 +609,17 @@ void ReaderController::setViewport(double w, double h, double dpr)
     const bool dprChanged = qAbs(dpr - m_dpr) > 0.01 && dpr > 0;
     m_viewport = s;
     if (dprChanged) m_dpr = dpr;
-    if (sizeChanged && m_cur) m_relayout.start();
+    const bool modeChanged = applyMode();
+    if ((sizeChanged || modeChanged) && m_cur) m_relayout.start();
     else if (dprChanged) bump();
 }
 
-void ReaderController::relayout()
+void ReaderController::relayout() { relayoutKeeping(viewStart()); }
+
+void ReaderController::relayoutKeeping(int anchor)
 {
     if (!m_cur) return;
     // keep the reader's place: the audio position while following, else the first character of the page
-    int anchor = m_pager.pageStart(m_page);
     if (m_following && m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine) anchor = m_audioPos.offset;
     m_lru.clear();
     const int spine = m_curSpine;
@@ -619,6 +635,8 @@ void ReaderController::relayout()
 void ReaderController::setPage(int p, bool byUser)
 {
     p = qBound(0, p, qMax(0, m_pager.pageCount() - 1));
+    if (m_scroll) { setScrollY(m_pager.pageTop(p), byUser); return; }
+    if (m_slots == 2) p &= ~1;
     if (p == m_page) return;
     m_page = p;
     if (m_selAnchor >= 0) { m_selAnchor = m_selFocus = -1; emit selectionChanged(); }
@@ -631,7 +649,7 @@ void ReaderController::setPage(int p, bool byUser)
 
 bool ReaderController::audioOnCurrentPage() const
 {
-    return m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine && m_pager.pageForOffset(m_audioPos.offset) == m_page;
+    return m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine && viewContains(m_audioPos.offset);
 }
 
 void ReaderController::userMoved()
@@ -647,7 +665,9 @@ void ReaderController::userMoved()
 void ReaderController::nextPage()
 {
     if (!m_open) return;
-    if (m_page + 1 < m_pager.pageCount()) { setPage(m_page + 1, true); return; }
+    if (m_scroll) {
+        if (!atChapterEnd()) { setScrollY(m_scrollY + qMax<qreal>(40, m_viewport.height() - lineStep()), true); return; }
+    } else if (m_page + m_slots < m_pager.pageCount()) { setPage(m_page + m_slots, true); return; }
     const int s = adjacentSpine(m_curSpine, 1);
     if (s >= 0) { showChapter(s, 0); userMoved(); }
 }
@@ -655,7 +675,9 @@ void ReaderController::nextPage()
 void ReaderController::prevPage()
 {
     if (!m_open) return;
-    if (m_page > 0) { setPage(m_page - 1, true); return; }
+    if (m_scroll) {
+        if (!atChapterStart()) { setScrollY(m_scrollY - qMax<qreal>(40, m_viewport.height() - lineStep()), true); return; }
+    } else if (m_page > 0) { setPage(m_page - m_slots, true); return; }
     const int s = adjacentSpine(m_curSpine, -1);
     if (s >= 0) { showChapter(s, kLastPage); userMoved(); }
 }
@@ -705,7 +727,7 @@ bool ReaderController::canPlayFromHere() const
 void ReaderController::playFromHere()
 {
     if (!canPlayFromHere()) return;
-    int off = m_pager.pageStart(m_page);
+    int off = viewStart();
     const QString &t = m_cur->plainText();
     while (off < t.size() && t[off].isSpace()) ++off;
     double sec = m_align->secondsFor(m_curSpine, off);
@@ -764,7 +786,7 @@ void ReaderController::applyAudio(bool force)
     if (gap && m_audioPos.valid()) {      // hold: no page turn, no highlight advance, no extrapolation, never backwards
         if (force) {
             if (m_audioPos.spineIndex != m_curSpine) showChapter(m_audioPos.spineIndex, m_audioPos.offset);
-            else setPage(m_pager.pageForOffset(m_audioPos.offset), false);
+            else showPosition(m_audioPos.offset, false);
         }
         updateHighlight();
         return;
@@ -780,7 +802,7 @@ void ReaderController::applyAudio(bool force)
     if (m_audioPos.valid()) {
         if (m_following || force) {
             if (m_audioPos.spineIndex != m_curSpine) showChapter(m_audioPos.spineIndex, m_audioPos.offset);
-            else setPage(m_pager.pageForOffset(m_audioPos.offset), false);
+            else showPosition(m_audioPos.offset, false);
         }
     } else if (m_following || force) {   // not covered by the word map: chapter-level fallback by title
         const int fb = m_fallback.spineForSeconds(m_audioSec);
@@ -805,7 +827,7 @@ void ReaderController::speakAt(TextRange r)
 {
     if (!m_open || !m_cur) return;
     m_spokenRange = r;
-    setPage(m_pager.pageForOffset(r.start), false);   // the debounced position save follows the page
+    showPosition(r.start, false);   // the debounced position save follows the page
     updateHighlight();
 }
 
@@ -871,7 +893,7 @@ QString ReaderController::pageText() const
 {
     if (!m_open || !m_cur) return {};
     const QString &t = m_cur->plainText();
-    const int a = m_pager.pageStart(m_page), b = m_pager.pageEnd(m_page);
+    const int a = viewStart(), b = viewEnd();
     return b > a ? t.mid(a, b - a).trimmed() : QString();
 }
 
@@ -924,44 +946,278 @@ QImage ReaderController::renderPage()
     if (!m_cur) return img;
     QPainter p(&img);
     p.setRenderHints(QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-    const qreal top = m_pager.pageTop(m_page);
-    const QRectF clip(0, top, m_viewport.width(), qMax(1.0, m_pager.pageContentHeight(m_page)));
-    p.translate(0, -top);
-    p.setClipRect(clip);
-    QAbstractTextDocumentLayout::PaintContext ctx;
-    ctx.clip = clip;
-    ctx.palette.setColor(QPalette::Text, c.text);
-    const int pgStart = m_pager.pageStart(m_page), pgEnd = m_pager.pageEnd(m_page);
-    auto addSel = [&](int a, int b, const QColor &col) {
-        if (b <= a || b <= pgStart || a >= pgEnd) return;
-        QTextCursor cur(m_cur->document());
-        cur.setPosition(a);
-        cur.setPosition(b, QTextCursor::KeepAnchor);
-        QAbstractTextDocumentLayout::Selection sel;
-        sel.cursor = cur;
-        sel.format.setBackground(col);
-        ctx.selections.append(sel);
-    };
-    for (const HlRange &h : m_hlRanges) addSel(h.start, h.end, c.user);
-    if (m_search->query().size() >= 2 || !m_search->hits().isEmpty()) {
-        const auto &hits = m_search->hits();
-        for (int i = 0; i < hits.size(); ++i) {
-            if (hits[i].spine != m_curSpine) continue;
-            addSel(hits[i].offset, hits[i].offset + hits[i].length, i == m_matchCur ? c.findCur : c.find);
+    // One region per column: a page (a spread has two) or the scrolled window of the chapter.
+    const int regions = m_scroll ? 1 : m_slots;
+    for (int slot = 0; slot < regions; ++slot) {
+        qreal top, height;
+        int pgStart, pgEnd;
+        if (m_scroll) {
+            top = m_scrollY;
+            height = qMax<qreal>(1.0, qMin<qreal>(m_viewport.height(), docHeight() - m_scrollY));
+            pgStart = 0;
+            pgEnd = INT_MAX;
+        } else {
+            const int pg = m_page + slot;
+            if (pg >= m_pager.pageCount()) break;
+            top = m_pager.pageTop(pg);
+            height = qMax(1.0, m_pager.pageContentHeight(pg));
+            pgStart = m_pager.pageStart(pg);
+            pgEnd = m_pager.pageEnd(pg);
         }
+        p.save();
+        p.translate(slot * (m_colW + kSpreadGap), -top);
+        const QRectF clip(0, top, m_colW, height);
+        p.setClipRect(clip);
+        QAbstractTextDocumentLayout::PaintContext ctx;
+        ctx.clip = clip;
+        ctx.palette.setColor(QPalette::Text, c.text);
+        auto addSel = [&](int a, int b, const QColor &col) {
+            if (b <= a || b <= pgStart || a >= pgEnd) return;
+            QTextCursor cur(m_cur->document());
+            cur.setPosition(a);
+            cur.setPosition(b, QTextCursor::KeepAnchor);
+            QAbstractTextDocumentLayout::Selection sel;
+            sel.cursor = cur;
+            sel.format.setBackground(col);
+            ctx.selections.append(sel);
+        };
+        for (const HlRange &h : m_hlRanges) addSel(h.start, h.end, c.user);
+        if (m_search->query().size() >= 2 || !m_search->hits().isEmpty()) {
+            const auto &hits = m_search->hits();
+            for (int i = 0; i < hits.size(); ++i) {
+                if (hits[i].spine != m_curSpine) continue;
+                addSel(hits[i].offset, hits[i].offset + hits[i].length, i == m_matchCur ? c.findCur : c.find);
+            }
+        }
+        if (m_sentenceRange.valid() && m_highlight) addSel(m_sentenceRange.start, m_sentenceRange.end, c.mark);
+        if (hasSelection()) { const TextRange r = selectionRange(); addSel(r.start, r.end, c.sel); }
+        m_cur->document()->documentLayout()->draw(&p, ctx);
+        p.restore();
     }
-    if (m_sentenceRange.valid() && m_highlight) {
-        QTextCursor cur(m_cur->document());
-        cur.setPosition(m_sentenceRange.start);
-        cur.setPosition(m_sentenceRange.end, QTextCursor::KeepAnchor);
-        QAbstractTextDocumentLayout::Selection sel;
-        sel.cursor = cur;
-        sel.format.setBackground(c.mark);
-        ctx.selections.append(sel);
-    }
-    if (hasSelection()) { const TextRange r = selectionRange(); addSel(r.start, r.end, c.sel); }
-    m_cur->document()->documentLayout()->draw(&p, ctx);
     return img;
+}
+
+// ------------------------------------------------------------------ layout modes: paged, spread, scroll
+
+bool ReaderController::applyMode()
+{
+    const bool scroll = m_modesEnabled && m_mode == QLatin1String("scroll");
+    const bool spread = m_modesEnabled && m_mode == QLatin1String("spread") && m_viewport.width() >= kSpreadMinWidth;
+    const int nslots = spread ? 2 : 1;
+    const double colW = spread ? (m_viewport.width() - kSpreadGap) / 2 : m_viewport.width();
+    const bool changed = scroll != m_scroll || nslots != m_slots || qAbs(colW - m_colW) > 0.5;
+    m_scroll = scroll;
+    m_slots = nslots;
+    m_colW = colW;
+    if (changed) emit layoutChanged();
+    return changed;
+}
+
+void ReaderController::setLayoutMode(const QString &m)
+{
+    const QString v = (m == QLatin1String("spread") || m == QLatin1String("scroll")) ? m : QStringLiteral("paged");
+    if (v == m_mode) return;
+    m_mode = v;
+    m_settings->setValue(QStringLiteral("reader/layoutMode"), v);
+    emit layoutChanged();
+    const int keep = m_cur ? viewStart() : 0;      // before the mode changes what "the view" means
+    if (applyMode() && m_cur) relayoutKeeping(keep);
+}
+
+void ReaderController::setModesEnabled(bool on)
+{
+    if (on == m_modesEnabled) return;
+    m_modesEnabled = on;
+    emit layoutChanged();
+    const int keep = m_cur ? viewStart() : 0;
+    if (applyMode() && m_cur) relayoutKeeping(keep);
+}
+
+void ReaderController::setPageTurnAnimation(const QString &a)
+{
+    const QString v = (a == QLatin1String("slide") || a == QLatin1String("fade")) ? a : QStringLiteral("none");
+    if (v == m_anim) return;
+    m_anim = v;
+    m_settings->setValue(QStringLiteral("reader/pageTurnAnimation"), v);
+    emit layoutChanged();
+}
+
+qreal ReaderController::docHeight() const
+{
+    return m_cur ? m_cur->document()->documentLayout()->documentSize().height() : 0;
+}
+
+qreal ReaderController::maxScroll() const
+{
+    return qMax<qreal>(0, docHeight() - m_viewport.height());
+}
+
+double ReaderController::scrollPosition() const
+{
+    const qreal m = maxScroll();
+    return m_scroll && m > 0 ? qBound<qreal>(0, m_scrollY / m, 1) : 0;
+}
+
+double ReaderController::scrollSize() const
+{
+    const qreal h = docHeight();
+    return m_scroll && h > 0 ? qBound<qreal>(0.02, m_viewport.height() / h, 1) : 1;
+}
+
+qreal ReaderController::lineStep() const
+{
+    return m_fontPt * 96.0 / 72.0 * m_lineHeight / 100.0;
+}
+
+qreal ReaderController::yForOffset(int off) const
+{
+    if (!m_cur) return 0;
+    const QTextBlock b = m_cur->document()->findBlock(off);
+    if (!b.isValid() || !b.layout()) return 0;
+    const QTextLine line = b.layout()->lineForTextPosition(qBound(0, off - b.position(), qMax(0, b.length() - 1)));
+    return b.layout()->position().y() + (line.isValid() ? line.y() : 0);
+}
+
+void ReaderController::updateScrollView()
+{
+    if (!m_cur) return;
+    m_scrollY = qBound<qreal>(0, m_scrollY, maxScroll());
+    QAbstractTextDocumentLayout *lay = m_cur->document()->documentLayout();
+    const int len = qMax(0, m_cur->document()->characterCount() - 1);
+    const int s = m_scrollY <= 0.5 ? 0 : qBound(0, lay->hitTest(QPointF(0, m_scrollY + 1), Qt::FuzzyHit), len);
+    const int e = m_scrollY >= maxScroll() - 0.5 ? len
+        : qBound(s, lay->hitTest(QPointF(m_colW, m_scrollY + m_viewport.height() - 1), Qt::FuzzyHit) + 1, len);
+    m_scrollStart = s;
+    m_scrollEnd = e;
+    m_page = m_pager.pageForOffset(s);
+}
+
+void ReaderController::setScrollY(qreal y, bool byUser)
+{
+    if (!m_scroll || !m_cur) return;
+    y = qBound<qreal>(0, y, maxScroll());
+    if (qAbs(y - m_scrollY) < 0.01) return;
+    const int oldPage = m_page;
+    m_scrollY = y;
+    updateScrollView();
+    emit scrollChanged();
+    if (m_page != oldPage) emit pageChanged();
+    const bool bm = pageBookmarked();
+    if (bm != m_lastBookmarked) { m_lastBookmarked = bm; emit annotationsChanged(); }
+    bump();
+    scheduleSave();
+    if (byUser) userMoved();
+}
+
+bool ReaderController::scrollBy(double px)
+{
+    if (!m_scroll || !m_open || !m_cur) return false;
+    const qreal before = m_scrollY;
+    setScrollY(m_scrollY + px, true);
+    return qAbs(m_scrollY - before) > 0.01;
+}
+
+void ReaderController::scrollLines(int n)
+{
+    scrollBy(n * lineStep());
+}
+
+void ReaderController::scrollToFraction(double f)
+{
+    if (!m_scroll || !m_open) return;
+    setScrollY(qBound(0.0, f, 1.0) * maxScroll(), true);
+}
+
+bool ReaderController::atChapterEnd() const
+{
+    if (!m_cur) return true;
+    return m_scroll ? m_scrollY >= maxScroll() - 0.5 : m_page + m_slots >= m_pager.pageCount();
+}
+
+bool ReaderController::atChapterStart() const
+{
+    return !m_cur || (m_scroll ? m_scrollY <= 0.5 : m_page <= 0);
+}
+
+int ReaderController::viewStart() const
+{
+    return m_scroll ? m_scrollStart : m_pager.pageStart(m_page);
+}
+
+int ReaderController::viewEnd() const
+{
+    return m_scroll ? m_scrollEnd : m_pager.pageEnd(qMin(m_page + m_slots - 1, qMax(0, m_pager.pageCount() - 1)));
+}
+
+bool ReaderController::viewContains(int off) const
+{
+    if (m_scroll) return m_cur && off >= m_scrollStart && (off < m_scrollEnd || m_scrollEnd >= m_cur->plainText().size() - 1);
+    const int pg = m_pager.pageForOffset(off);
+    return pg >= m_page && pg < m_page + m_slots;
+}
+
+// Follow-audio, speech, search and links: bring a position into view. Paged: its page. Scroll: left alone when its line is already
+// in view (the text then keeps still while it is read), else the line goes a fifth of the way down the window.
+void ReaderController::showPosition(int off, bool byUser)
+{
+    if (!m_scroll) { setPage(m_pager.pageForOffset(qMax(0, off)), byUser); return; }
+    const qreal y = yForOffset(qMax(0, off));
+    if (y >= m_scrollY && y + lineStep() <= m_scrollY + m_viewport.height()) return;
+    setScrollY(y - m_viewport.height() * 0.2, byUser);
+}
+
+// ------------------------------------------------------------------ chapter and book moves
+
+void ReaderController::nextChapter()
+{
+    const int s = adjacentSpine(m_curSpine, 1);
+    if (!m_open || s < 0) return;
+    showChapter(s, 0);
+    userMoved();
+}
+
+void ReaderController::prevChapter()
+{
+    if (!m_open) return;
+    if (!atChapterStart()) { chapterStart(); return; }      // like a media player's "previous": first back to the top of this chapter
+    const int s = adjacentSpine(m_curSpine, -1);
+    if (s < 0) return;
+    showChapter(s, 0);
+    userMoved();
+}
+
+void ReaderController::chapterStart()
+{
+    if (!m_open || !m_cur) return;
+    if (m_scroll) setScrollY(0, true);
+    else setPage(0, true);
+}
+
+void ReaderController::chapterEnd()
+{
+    if (!m_open || !m_cur) return;
+    if (m_scroll) setScrollY(maxScroll(), true);
+    else setPage(m_pager.pageCount() - 1, true);
+}
+
+void ReaderController::bookStart()
+{
+    if (!m_open) return;
+    const int s = adjacentSpine(-1, 1);
+    if (s < 0) return;
+    if (s == m_curSpine) { chapterStart(); return; }
+    showChapter(s, 0);
+    userMoved();
+}
+
+void ReaderController::bookEnd()
+{
+    if (!m_open || !m_book) return;
+    const int s = adjacentSpine(m_book->spine().size(), -1);
+    if (s < 0) return;
+    if (s == m_curSpine) { chapterEnd(); return; }
+    showChapter(s, kLastPage);
+    userMoved();
 }
 
 } // namespace abp

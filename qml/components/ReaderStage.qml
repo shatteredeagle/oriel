@@ -21,6 +21,14 @@ Item {
     property bool tapAnywhereForward: false      // touch: only the left edge strip goes back, everything else forward
     // a screen reader reads this page: its text goes into the accessible name (touch only; the desktop name is unchanged)
     property bool speakPage: false
+    // desktop layout modes (the controller's effectiveMode): "scroll" scrolls the chapter with the wheel and does not turn on a click,
+    // "spread" shows two pages, so a click on the left page goes back and on the right page forward
+    readonly property string mode: reader && reader.effectiveMode !== undefined ? reader.effectiveMode : "paged"
+    // page-turn animation for the paged modes: "none" | "slide" | "fade" (set by the desktop view; the phone leaves it off)
+    property string animation: "none"
+    readonly property bool animating: turnAnim.running
+    property int _lastSpine: -1
+    property int _lastPage: -1
 
     readonly property bool ready: reader !== null && reader.isOpen
     readonly property bool selectionDragging: selectDrag.active
@@ -55,6 +63,7 @@ Item {
         if (count === 2) { reader.selectWordAt(x, y); return }
         if (reader.hasSelection) { reader.clearSelection(); return }
         if (reader.tapAt(x, y)) return
+        if (mode === "scroll") return                   // a click on scrolling text does nothing
         pendingTapX = x
         tapTimer.restart()
     }
@@ -82,6 +91,7 @@ Item {
         source: visible ? "image://reader/page/" + root.reader.revision : ""
         cache: false
         asynchronous: false
+        transform: Translate { id: shift }
         fillMode: Image.PreserveAspectFit
         horizontalAlignment: Image.AlignLeft
         verticalAlignment: Image.AlignTop
@@ -96,6 +106,26 @@ Item {
         font.family: root.reader && root.reader.fontFamily === "sans" ? "sans-serif" : "serif"
         elide: Text.ElideRight
         Accessible.ignored: true
+    }
+
+    // The new page comes in: it slides a little from the side it is on (forward: from the right) or fades; nothing for scrolling.
+    function noteTurn() {
+        if (!reader || !ready) return
+        var s = reader.chapterSpine, p = reader.page
+        var first = _lastSpine < 0
+        var same = s === _lastSpine && p === _lastPage
+        var dir = s > _lastSpine || (s === _lastSpine && p > _lastPage) ? 1 : -1
+        _lastSpine = s; _lastPage = p
+        if (first || same || animation === "none" || mode === "scroll") return
+        turnAnim.dx = animation === "slide" ? dir * Math.min(60, width * 0.08) : 0
+        turnAnim.restart()
+    }
+    ParallelAnimation {
+        id: turnAnim
+        property real dx: 0
+        NumberAnimation { target: shift; property: "x"; from: turnAnim.dx; to: 0; duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { target: pageImage; property: "opacity"; from: 0.0; to: 1.0; duration: 180 }
+        onStopped: { shift.x = 0; pageImage.opacity = 1 }
     }
 
     TapHandler {
@@ -138,13 +168,23 @@ Item {
     Timer {
         id: tapTimer
         interval: 220
-        onTriggered: { if (root.pendingTapX < root.width * 0.3) root.reader.prevPage(); else root.reader.nextPage() }
+        onTriggered: { if (root.pendingTapX < root.width * (root.mode === "spread" ? 0.5 : 0.3)) root.reader.prevPage(); else root.reader.nextPage() }
     }
     WheelHandler {
         id: wheel
         enabled: root.ready
         property real acc: 0
         onWheel: event => {
+            if (root.mode === "scroll") {
+                // a trackpad reports pixels, a wheel notches (120 = three lines)
+                var dy = event.pixelDelta.y !== 0 ? -event.pixelDelta.y : -event.angleDelta.y / 120 * 54
+                if (root.reader.scrollBy(dy)) { acc = 0; return }
+                // already at the end of the chapter: a few more notches carry on into the next (or the previous) one
+                acc += dy
+                if (acc >= 160) { acc = 0; root.reader.nextPage() }
+                else if (acc <= -160) { acc = 0; root.reader.prevPage() }
+                return
+            }
             acc += event.angleDelta.y
             if (acc <= -120) { acc = 0; root.reader.nextPage() }
             else if (acc >= 120) { acc = 0; root.reader.prevPage() }
@@ -154,6 +194,6 @@ Item {
         target: root.reader
         ignoreUnknownSignals: true
         function onSelectionChanged() { if (!root.reader.hasSelection) root.growing = false }
-        function onPageChanged() { root.growing = false }
+        function onPageChanged() { root.growing = false; root.noteTurn() }
     }
 }

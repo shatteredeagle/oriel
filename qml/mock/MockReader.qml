@@ -196,6 +196,33 @@ QtObject {
         if (ebookOnly && _playerBook.length > 0 && _playerBook === _ebookId) { ebookOnly = false; available = true }
     }
     function setViewport(w, h, dpr) { viewport = [w, h, dpr] }
+    // ---- layout modes (the real engine does the work: see tests/reader/tst_modes.cpp; here the calls are only recorded)
+    property string layoutMode: "paged"
+    property bool modesEnabled: false
+    property string pageTurnAnimation: "none"
+    readonly property real spreadMinWidth: 860
+    property string effectiveMode: !modesEnabled ? "paged" : layoutMode === "spread" && viewport[0] < spreadMinWidth ? "paged" : layoutMode
+    property real scrollPosition: 0
+    property real scrollSize: 0.25
+    property var moves: []                  // names of the chapter/book moves and scroll calls, in order
+    function _note(n) { moves = moves.concat([n]) }
+    function scrollBy(px) { _note("scrollBy:" + px); return _scroll(px) }
+    function _scroll(px) {
+        var np = Math.max(0, Math.min(1, scrollPosition + px / 2000))
+        var moved = np !== scrollPosition
+        scrollPosition = np; ++revision
+        return moved
+    }
+    function scrollLines(n) { _note("scrollLines:" + n); _scroll(n * 20) }
+    function scrollToFraction(f) { _note("scrollToFraction:" + f.toFixed(2)); scrollPosition = f; ++revision }
+    function atChapterEnd() { return page + 1 >= pageCount }
+    function atChapterStart() { return page === 0 }
+    function nextChapter() { _note("nextChapter"); if (chapterSpine < 2) { chapterSpine = 2; page = 0; userMoved() } }
+    function prevChapter() { _note("prevChapter"); if (page > 0) page = 0; else if (chapterSpine > 1) { chapterSpine = 1; page = 0 } userMoved() }
+    function chapterStart() { _note("chapterStart"); page = 0; userMoved() }
+    function chapterEnd() { _note("chapterEnd"); page = pageCount - 1; userMoved() }
+    function bookStart() { _note("bookStart"); chapterSpine = 1; page = 0; userMoved() }
+    function bookEnd() { _note("bookEnd"); chapterSpine = 2; page = pageCount - 1; userMoved() }
     function nextPage() {
         if (page + 1 < pageCount) page++
         else if (chapterSpine < 2) { chapterSpine = 2; page = 0 }

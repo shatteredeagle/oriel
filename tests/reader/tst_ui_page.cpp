@@ -48,6 +48,7 @@ class TstUiPage : public QObject {
     }
 private slots:
     void realViewShowsAndTurnsPages();
+    void realViewScrollsAndAnswersKeys();
 };
 
 void TstUiPage::realViewShowsAndTurnsPages()
@@ -136,6 +137,95 @@ void TstUiPage::realViewShowsAndTurnsPages()
     QVERIFY(nonBackground(view.grabWindow(), QColor("#1d1e20")) > 300);
     const QString out = qEnvironmentVariable("ABP_UI_SHOT");
     if (!out.isEmpty()) { reader.setTheme(QStringLiteral("sepia")); reader.setHighlight(true); QTest::qWait(80); view.grabWindow().save(out); }
+    reader.closeReader();
+}
+
+// The real view in scroll mode on a plain ebook: the wheel moves the text pixel by pixel, the keys (Down, End, Home, Space,
+// Ctrl+End) move it, nothing turns on a click, and the window shows what the controller drew.
+void TstUiPage::realViewScrollsAndAnswersKeys()
+{
+    QTemporaryDir dir;
+    MemStore store;
+    QSettings settings(dir.filePath(QStringLiteral("s2.ini")), QSettings::IniFormat);
+    ReaderController::Options o;
+    o.settings = &settings;
+    o.tokenStore = &store;
+    o.cacheDir = dir.filePath(QStringLiteral("c2"));
+    o.annotationsPath = dir.filePath(QStringLiteral("a2.json"));
+    ReaderController reader(o);
+    reader.setFontSize(16);
+    reader.setTheme(QStringLiteral("light"));
+    reader.setLayoutMode(QStringLiteral("scroll"));
+
+    QQmlEngine engine;
+    engine.addImageProvider(QStringLiteral("reader"), new ReaderImageProvider(&reader));
+    engine.addImportPath(QStringLiteral(ABP_QML_DIR));
+    QQuickView view(&engine, nullptr);
+    view.setInitialProperties({{QStringLiteral("reader"), QVariant::fromValue(&reader)}});
+    view.setSource(QUrl::fromLocalFile(QStringLiteral(ABP_QML_DIR "/views/ReaderView.qml")));
+    QVERIFY2(view.status() == QQuickView::Ready, qPrintable(view.errors().value(0).toString()));
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(420, 300);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    view.requestActivate();
+
+    reader.openEbookItem(QStringLiteral("e1"), QStringLiteral("epub"));
+    reader.onEbookData(QStringLiteral("e1"), fixture("links.epub"), {});
+    QTRY_VERIFY(reader.isOpen());
+    QTRY_COMPARE(reader.effectiveMode(), QStringLiteral("scroll"));     // the desktop view turns the modes on
+    QTRY_VERIFY(reader.scrollSize() < 1);
+    QTest::qWait(150);
+    QCOMPARE(reader.scrollPosition(), 0.0);
+    const QImage top = view.grabWindow();
+    QVERIFY(nonBackground(top, reader.pageColor()) > 400);
+
+    // wheel: three notches down
+    QQuickItem *stage = view.rootObject()->property("stage").value<QQuickItem *>();
+    QVERIFY(stage);
+    const QPointF inStage = stage->mapToScene(QPointF(stage->width() / 2, stage->height() / 2));
+    for (int i = 0; i < 3; ++i) {
+        QWheelEvent w(inStage, view.mapToGlobal(inStage), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&view, &w);
+    }
+    QTRY_VERIFY(reader.scrollPosition() > 0);
+    const double afterWheel = reader.scrollPosition();
+    QTest::qWait(60);
+    QVERIFY(view.grabWindow() != top);                                  // the window shows the scrolled text
+    QCOMPARE(reader.page() >= 0, true);
+
+    // a click does nothing in scroll mode (it would turn the page in the others)
+    const int startBefore = reader.viewStart();
+    QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(view.width() * 3 / 4, view.height() / 2));
+    QTest::qWait(350);
+    QCOMPARE(reader.viewStart(), startBefore);
+
+    // keys
+    QTest::keyClick(&view, Qt::Key_Down);
+    QTRY_VERIFY(reader.scrollPosition() > afterWheel);
+    QTest::keyClick(&view, Qt::Key_End);
+    QTRY_VERIFY(reader.atChapterEnd());
+    QTest::keyClick(&view, Qt::Key_Home);
+    QTRY_VERIFY(reader.atChapterStart());
+    QTest::keyClick(&view, Qt::Key_Space);
+    QTRY_VERIFY(reader.scrollPosition() > 0);
+    QTest::keyClick(&view, Qt::Key_Space, Qt::ShiftModifier);
+    QTRY_VERIFY(reader.atChapterStart());
+    const int spine = reader.chapterSpine();
+    QTest::keyClick(&view, Qt::Key_End, Qt::ControlModifier);
+    QTRY_VERIFY(reader.chapterSpine() > spine);
+    QVERIFY(reader.atChapterEnd());
+    // while a text field has focus the page keys are quiet
+    QQuickItem *root = view.rootObject();
+    QVERIFY(QMetaObject::invokeMethod(root, "openSearch"));
+    QTest::qWait(50);
+    const int sp2 = reader.chapterSpine();
+    const double pos2 = reader.scrollPosition();
+    QTest::keyClick(&view, Qt::Key_Home);
+    QTest::keyClick(&view, Qt::Key_PageUp);
+    QTest::qWait(60);
+    QCOMPARE(reader.chapterSpine(), sp2);
+    QCOMPARE(reader.scrollPosition(), pos2);
     reader.closeReader();
 }
 
