@@ -64,6 +64,7 @@ private:
     State m_state = State::Stopped;
     QTimer m_retry, m_watchdog;
     int m_blockedBackoff = 120000, m_minBackoff = 1000, m_maxBackoff = 60000, m_attempt = 0, m_reconnects = 0;
+    bool m_revokedClose = false;   // the last socket closed with 4401 (Oriel gateway: device revoked)
     int m_pingInterval = 25000, m_pingTimeout = 20000;
     bool m_triedRefresh = false;
 };

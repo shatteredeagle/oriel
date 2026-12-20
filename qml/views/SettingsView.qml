@@ -240,8 +240,10 @@ Rectangle {
             }
 
             // ------------------------------------------------------ remote access
-            Section { title: qsTr("Remote access (Cloudflare Access)") }
-            RemoteAccessForm { Layout.fillWidth: true; session: root.session }
+            Section { title: qsTr("Remote access") }
+            RemoteAccessForm { Layout.fillWidth: true; session: root.session; serverText: root.session ? root.session.serverUrl : "" }
+            Section { title: qsTr("Devices"); visible: devices.visible }
+            DevicesPanel { id: devices; Layout.fillWidth: true; session: root.session }
 
             // ------------------------------------------------------ ebook sync
             Section { title: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }

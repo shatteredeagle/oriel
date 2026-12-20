@@ -31,7 +31,38 @@ QtObject {
     }
     function clearRemoteAccess() { remoteAccessConfigured = false; remoteAccessHint = ""; remoteAccessError = ""; accessChanged() }
 
-    property bool multiLibrary: false           // the real test server has one library
+    // Oriel gateway (GatewayManager::json). Requests: "bad" in the address fails, "deny" is denied, anything else waits (the test
+    // calls gatewayDecide("approved"|"denied"|"expired"|"revoked")).
+    property var gw: ({ phase: "none", paired: false, url: "", canApprove: false, userCode: "", fingerprint: "", deviceId: "", secondsLeft: 0,
+                        message: "", claimable: false, claiming: false, qr: [], qrText: "", keyKind: "software",
+                        approveBusy: false, approveOk: false, approveMessage: "" })
+    readonly property string gatewayJson: JSON.stringify(gw)
+    signal gatewayChanged()
+    function gwSet(o) { var n = {}; for (var k in gw) n[k] = gw[k]; for (var j in o) n[j] = o[j]; gw = n; gatewayChanged() }
+    function gatewayRequestAccess(url) {
+        if (url.trim() === "") { gwSet({ phase: "error", message: qsTr("Enter the gateway address (for example https://oriel.example.com).") }); return }
+        if (url.indexOf("bad") >= 0) { gwSet({ phase: "error", message: qsTr("Could not reach the gateway. Check the address and your connection.") }); return }
+        var rows = []
+        for (var y = 0; y < 25; y++) { var r = ""; for (var x = 0; x < 25; x++) r += ((x * 7 + y * 3 + (x * y)) % 5 < 2 || (x < 7 && y < 7)) ? "1" : "0"; rows.push(r) }
+        gwSet({ phase: "waiting", paired: false, url: url, userCode: "ABCD-2F7K", fingerprint: "E94A-16C0-30A4-2E35-7427", deviceId: "dev_mock1", secondsLeft: 600,
+                claimable: true, qr: rows, qrText: "oriel-gateway://pair?u=" + url + "&d=dev_mock1", message: "" })
+    }
+    function gatewayCancel() { gwSet({ phase: "none", userCode: "", qr: [], claimable: false }) }
+    function gatewayDecide(result) {
+        if (result === "approved") gwSet({ phase: "approved", paired: true, userCode: "", qr: [], claimable: false })
+        else gwSet({ phase: result, userCode: "", qr: [], claimable: false })
+    }
+    function gatewayClaim(code) {
+        if (code.toUpperCase().replace(/-/g, "") === "ABCDEFGHJK") gwSet({ phase: "approved", paired: true, canApprove: true, userCode: "", qr: [], claimable: false, message: "" })
+        else gwSet({ message: qsTr("That claim code is wrong, used or expired.") })
+    }
+    function gatewayForget() { gwSet({ phase: "none", paired: false, canApprove: false, url: "", message: "" }) }
+    function gatewayApprove(link, code) {
+        if (code.toUpperCase().replace(/[^A-Z0-9]/g, "") === "ABCD2F7K") gwSet({ approveOk: true, approveMessage: qsTr("Approved.") })
+        else gwSet({ approveOk: false, approveMessage: qsTr("That code does not match. Check it on the other device.") })
+    }
+
+    property bool multiLibrary: false          // the real test server has one library
     property string currentLibraryId: "books"
     property ListModel libraries: ListModel {}  // roles: id name
     onMultiLibraryChanged: {

@@ -3,7 +3,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 enable_testing()
 
-foreach(t client models session live extras pending merge catalog audio_sync audio_live realtime cross_format)
+foreach(t client models session live extras pending merge catalog audio_sync audio_live realtime cross_format gateway)
     add_executable(tst_api_${t} tst_${t}.cpp)
     set_target_properties(tst_api_${t} PROPERTIES AUTOMOC ON)
     target_link_libraries(tst_api_${t} PRIVATE abp_api Qt6::Test)
@@ -12,3 +12,6 @@ foreach(t client models session live extras pending merge catalog audio_sync aud
     add_test(NAME api_${t} COMMAND tst_api_${t})
     set_tests_properties(api_${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+# The gateway test verifies signatures with micro-ecc itself (an independent check of the client signing format).
+target_include_directories(tst_api_gateway PRIVATE ${CMAKE_SOURCE_DIR}/third_party/micro-ecc)
+target_compile_definitions(tst_api_gateway PRIVATE uECC_SUPPORTS_secp160r1=0 uECC_SUPPORTS_secp192r1=0 uECC_SUPPORTS_secp224r1=0 uECC_SUPPORTS_secp256k1=0 uECC_ASM=0 uECC_SUPPORT_COMPRESSED_POINT=0)

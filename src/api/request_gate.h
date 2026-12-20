@@ -57,6 +57,25 @@ public:
     void apply(QNetworkRequest &req) const;
     Headers headersFor(const QUrl &url) const;
 
+    // ---- Oriel gateway mode (docs/remote-access.md, src/api/gateway_*.h) ----
+    // The Worker gateway needs no Cloudflare secret on the device: only a short-lived session, sent as `X-Oriel-Session` (headers) or,
+    // for GET/HEAD urls that cannot carry a header, as `?oriel_session=`. It goes to the gateway's host only, never to another host.
+    void setGatewayHost(const QString &host);                       // "" leaves gateway mode
+    QString gatewayHost() const;
+    bool gatewayMode() const;
+    void setGatewaySession(const QString &token, qint64 expiresAt);   // also clears the blocked state
+    void clearGatewaySession();
+    QString gatewaySession() const;
+    void reportGatewayRevoked() { emit gatewayRevokedHint(); }
+    qint64 gatewayExpiresAt() const;
+    bool hasCredential() const;      // a Cloudflare Access token or a gateway session is set
+    QUrl withSessionQuery(const QUrl &url) const;   // adds ?oriel_session= for the gateway host; same url otherwise (GET/HEAD media only)
+    static const char *kSessionHeader;              // "X-Oriel-Session"
+    static const char *kSessionParam;               // "oriel_session"
+    // Requests that talk to the gateway itself (pairing, session fetch) carry this attribute: the gate neither adds credentials nor
+    // reads their answer as "the gateway refused the app".
+    static constexpr QNetworkRequest::Attribute kControlRequest = QNetworkRequest::Attribute(QNetworkRequest::User + 41);
+
     // Removes the secret and the id from text about to be shown or logged.
     QString scrub(QString text) const;
 
@@ -77,6 +96,8 @@ public:
 
 signals:
     void accessChanged();
+    void gatewayRevokedHint();   // something saw "device revoked" (a websocket closed with 4401): the session fetch will confirm
+    void gatewayChanged();    // gateway host or session changed (accessChanged is emitted too)
     void blockedChanged(bool blocked);
 
 private:
@@ -85,7 +106,8 @@ private:
     static QString baseDomain(const QString &host);
     mutable QMutex m_mu;
     CfAccess m_access;
-    QString m_serverHost, m_extraHost;
+    QString m_serverHost, m_extraHost, m_gatewayHost, m_gwSession;
+    qint64 m_gwExpires = 0;
     bool m_blocked = false;
 };
 

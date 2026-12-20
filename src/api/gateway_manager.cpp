@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MIT
+#include "gateway_manager.h"
+#include "qr_code.h"
+#include "request_gate.h"
+#include <QCoreApplication>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSysInfo>
+#include <QUrlQuery>
+
+namespace abp {
+
+GatewayManager::GatewayManager(ITokenStore *tokens, QSettings *settings, QNetworkAccessManager *nam, QObject *parent)
+    : QObject(parent), m_tokens(tokens), m_settings(settings), m_api(new GatewayApi(nam, this)),
+      m_identity(std::make_unique<DeviceIdentity>(makeDefaultKeyStore(tokens)))
+{
+    m_url = m_settings->value(QStringLiteral("gateway/url")).toString();
+    m_deviceId = m_settings->value(QStringLiteral("gateway/deviceId")).toString();
+    m_canApprove = m_settings->value(QStringLiteral("gateway/canApprove")).toBool();
+    m_tick.setInterval(1000);
+    connect(&m_tick, &QTimer::timeout, this, [this] { if (m_pairing->state() == PairingClient::State::Waiting) emit changed(); });
+    build();
+}
+
+void GatewayManager::build()
+{
+    m_pairing = new PairingClient(m_api, m_identity.get(), this);
+    m_session = new GatewaySession(m_api, m_identity.get(), this);
+    connect(m_pairing, &PairingClient::changed, this, &GatewayManager::changed);
+    connect(m_pairing, &PairingClient::approved, this, &GatewayManager::onApproved);
+    connect(m_session, &GatewaySession::changed, this, &GatewayManager::changed);
+    connect(m_session, &GatewaySession::sessionRefreshed, this, [this] {   // an admin-approved device learns its privilege here, when the gateway says so
+        if (m_session->canApproveKnown() && m_session->canApprove() != m_canApprove) {
+            m_canApprove = m_session->canApprove();
+            m_settings->setValue(QStringLiteral("gateway/canApprove"), m_canApprove);
+            emit changed();
+        }
+    });
+    connect(m_pairing, &PairingClient::changed, this, [this] {
+        if (m_pairing->state() == PairingClient::State::Waiting) m_tick.start(); else m_tick.stop();
+    });
+}
+
+void GatewayManager::setKeyStore(std::unique_ptr<IKeyStore> ks)
+{
+    delete m_pairing;
+    delete m_session;
+    m_identity = std::make_unique<DeviceIdentity>(std::move(ks));
+    build();
+}
+
+void GatewayManager::restore(std::function<void()> then)
+{
+    auto done = std::make_shared<std::function<void()>>(std::move(then));
+    auto once = [done] { if (*done) { auto f = std::move(*done); *done = nullptr; f(); } };
+    m_identity->keys()->load([this, once](bool exists) {
+        if (!paired()) { once(); return; }
+        if (!exists) {   // paired, but the key is gone (restore on another device, keystore reset): the old approval is useless
+            m_keyError = tr("This device's key is gone. Request access again.");
+            m_settings->remove(QStringLiteral("gateway/deviceId"));
+            m_deviceId.clear();
+            emit changed();
+            once();
+            return;
+        }
+        const QUrl u(m_url);
+        RequestGate::instance().setGatewayHost(u.host());
+        connect(m_session, &GatewaySession::sessionRefreshed, this, [once] { once(); }, Qt::SingleShotConnection);
+        connect(m_session, &GatewaySession::changed, this, [this, once] {
+            if (m_session->state() != GatewaySession::State::Fetching) once();   // answered, or failed: do not hold the app back
+        });
+        QTimer::singleShot(4000, this, once);
+        m_session->start(u, m_deviceId);
+    });
+}
+
+QString GatewayManager::normalizeGatewayUrl(const QString &text, QString *error)
+{
+    QString u = text.trimmed();
+    if (u.isEmpty()) { if (error) *error = tr("Enter the gateway address (for example https://oriel.example.com)."); return {}; }
+    if (!u.contains(QStringLiteral("://"))) u.prepend(QStringLiteral("https://"));
+    QUrl q(u);
+    if (!q.isValid() || q.host().isEmpty() || (q.scheme() != QLatin1String("https") && q.scheme() != QLatin1String("http"))) {
+        if (error) *error = tr("That is not a valid gateway address.");
+        return {};
+    }
+    if (q.scheme() == QLatin1String("http")) {   // a session in clear text only on this machine or the local network
+        QHostAddress ip;
+        const QString h = q.host();
+        const bool local = h == QLatin1String("localhost") || h.endsWith(QLatin1String(".local")) ||
+                           (ip.setAddress(h) && (ip.isLoopback() || ip.isInSubnet(QHostAddress(QStringLiteral("10.0.0.0")), 8) ||
+                                                 ip.isInSubnet(QHostAddress(QStringLiteral("192.168.0.0")), 16) || ip.isInSubnet(QHostAddress(QStringLiteral("172.16.0.0")), 12)));
+        if (!local) { if (error) *error = tr("Use https:// for the gateway. Plain http would expose the session."); return {}; }
+    }
+    q.setUserInfo({});
+    q.setQuery(QString());
+    q.setFragment({});
+    QString out = q.toString(QUrl::FullyEncoded);
+    while (out.endsWith(QLatin1Char('/'))) out.chop(1);
+    return out;
+}
+
+QString GatewayManager::normalizeUserCode(const QString &text)
+{
+    QString c;
+    for (QChar ch : text.toUpper()) if (ch.isLetterOrNumber()) c.append(ch);
+    return c.size() == 8 ? c.left(4) + QLatin1Char('-') + c.mid(4) : text.trimmed().toUpper();
+}
+
+QString GatewayManager::pairingLink(const QString &gatewayUrl, const QString &deviceId)
+{
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("u"), gatewayUrl);
+    q.addQueryItem(QStringLiteral("d"), deviceId);
+    return QStringLiteral("oriel-gateway://pair?") + q.toString(QUrl::FullyEncoded);
+}
+
+bool GatewayManager::parsePairingLink(const QString &textIn, QString *url, QString *deviceId)
+{
+    const QString text = textIn.trimmed();
+    static const QString kScheme = QStringLiteral("oriel-gateway://pair?");
+    if (text.startsWith(kScheme, Qt::CaseInsensitive)) {
+        const QUrlQuery q(text.mid(kScheme.size()));
+        const QString d = q.queryItemValue(QStringLiteral("d"), QUrl::FullyDecoded);
+        if (!d.startsWith(QLatin1String("dev_")) || d.size() > 40) return false;
+        *url = q.queryItemValue(QStringLiteral("u"), QUrl::FullyDecoded);
+        *deviceId = d;
+        return true;
+    }
+    if (text.startsWith(QLatin1String("dev_")) && text.size() <= 40 && !text.contains(QLatin1Char(' '))) {
+        url->clear();
+        *deviceId = text;
+        return true;
+    }
+    return false;
+}
+
+void GatewayManager::requestAccess(const QString &gatewayUrl)
+{
+    QString err;
+    const QString url = normalizeGatewayUrl(gatewayUrl, &err);
+    if (url.isEmpty()) {
+        m_keyError = err;
+        emit changed();
+        return;
+    }
+    m_keyError.clear();
+    if (paired()) forget();   // a new request replaces the old pairing
+    if (m_identity->ready()) { startRequest(url); return; }
+    m_keyBusy = true;
+    emit changed();
+    m_identity->keys()->generate([this, url](const QString &e) {
+        m_keyBusy = false;
+        if (!e.isEmpty() && !m_identity->ready()) { m_keyError = tr("Could not create the device key: %1").arg(e); emit changed(); return; }
+        if (!e.isEmpty()) m_keyError = tr("The key could not be saved to the secure store, so this request only works until the app is closed.");
+        startRequest(url);
+    });
+}
+
+void GatewayManager::startRequest(const QString &url)
+{
+    m_pendingUrl = url;
+    const QString name = tr("Oriel on %1").arg(QSysInfo::machineHostName());
+    const QString version = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("dev") : QCoreApplication::applicationVersion();
+    m_pairing->start(QUrl(url), name, QSysInfo::productType(), version);
+}
+
+void GatewayManager::cancel()
+{
+    m_pairing->cancel();
+    m_pendingUrl.clear();
+    m_keyError.clear();
+}
+
+void GatewayManager::claim(const QString &code) { m_pairing->claim(code); }
+
+void GatewayManager::onApproved(const QString &deviceId, bool canApprove)
+{
+    m_deviceId = deviceId;
+    m_url = m_pendingUrl;
+    m_canApprove = canApprove;
+    m_settings->setValue(QStringLiteral("gateway/url"), m_url);
+    m_settings->setValue(QStringLiteral("gateway/deviceId"), m_deviceId);
+    m_settings->setValue(QStringLiteral("gateway/canApprove"), m_canApprove);
+    m_settings->sync();
+    m_session->start(QUrl(m_url), m_deviceId);
+    emit changed();
+}
+
+void GatewayManager::forget()
+{
+    m_pairing->cancel();
+    m_session->stop();
+    m_settings->remove(QStringLiteral("gateway/deviceId"));
+    m_settings->remove(QStringLiteral("gateway/url"));
+    m_settings->remove(QStringLiteral("gateway/canApprove"));
+    m_settings->sync();
+    m_deviceId.clear();
+    m_url.clear();
+    m_pendingUrl.clear();
+    m_canApprove = false;
+    m_approveMsg.clear();
+    m_keyError.clear();
+    m_identity->keys()->remove([](const QString &) {});
+    emit changed();
+}
+
+void GatewayManager::approveDevice(const QString &linkOrId, const QString &codeIn)
+{
+    m_approveOk = false;
+    QString url, target;
+    if (!canApprove()) { m_approveMsg = tr("This device is not allowed to approve other devices."); emit changed(); return; }
+    if (!parsePairingLink(linkOrId, &url, &target)) { m_approveMsg = tr("Paste the pairing link or the device id shown on the other device."); emit changed(); return; }
+    if (!url.isEmpty()) {
+        const QUrl a(url), b(m_url);
+        if (a.host().toLower() != b.host().toLower()) { m_approveMsg = tr("That device is asking a different gateway."); emit changed(); return; }
+    }
+    const QString code = normalizeUserCode(codeIn);
+    if (code.size() != 9) { m_approveMsg = tr("Enter the 8-character code shown on the other device."); emit changed(); return; }
+    const auto s = m_identity->signApprove(m_deviceId, target, code, m_api->serverNow());
+    if (!s.ok) { m_approveMsg = tr("Could not sign with the device key."); emit changed(); return; }
+    m_approveBusy = true;
+    m_approveMsg.clear();
+    m_approveTarget = target;
+    m_api->setBaseUrl(QUrl(m_url));
+    emit changed();
+    m_api->approve(m_deviceId, target, code, s, [this](const GwReply &r) {
+        m_approveBusy = false;
+        m_approveOk = r.ok;
+        if (r.ok) m_approveMsg = tr("Approved. The other device is now connected (key %1).").arg(r.str("fingerprint"));
+        else if (r.error == QLatin1String("wrong_code")) m_approveMsg = tr("That code does not match. %n attempt(s) left.", nullptr, r.body.value(QStringLiteral("attemptsLeft")).toInt());
+        else m_approveMsg = GatewayApi::describe(r);
+        emit changed();
+    });
+}
+
+QString GatewayManager::phase() const
+{
+    if (paired()) {
+        switch (m_session->state()) {
+        case GatewaySession::State::Active: return QStringLiteral("approved");
+        case GatewaySession::State::Revoked: return QStringLiteral("revoked");
+        case GatewaySession::State::Offline: return QStringLiteral("offline");
+        case GatewaySession::State::Pending: return QStringLiteral("waiting");
+        case GatewaySession::State::Error: return QStringLiteral("error");
+        default: return QStringLiteral("connecting");
+        }
+    }
+    if (m_keyBusy) return QStringLiteral("starting");
+    switch (m_pairing->state()) {
+    case PairingClient::State::Idle: return m_keyError.isEmpty() ? QStringLiteral("none") : QStringLiteral("error");
+    case PairingClient::State::Starting: return QStringLiteral("starting");
+    case PairingClient::State::Waiting: return QStringLiteral("waiting");
+    case PairingClient::State::Approved: return QStringLiteral("connecting");
+    case PairingClient::State::Denied: return QStringLiteral("denied");
+    case PairingClient::State::Expired: return QStringLiteral("expired");
+    case PairingClient::State::Revoked: return QStringLiteral("revoked");
+    case PairingClient::State::Failed: return QStringLiteral("error");
+    }
+    return QStringLiteral("none");
+}
+
+QString GatewayManager::json() const
+{
+    const QString ph = phase();
+    QJsonObject o;
+    o["phase"] = ph;
+    o["paired"] = paired();
+    o["url"] = paired() ? m_url : m_pendingUrl;
+    o["keyKind"] = m_identity->keys()->kind();
+    o["canApprove"] = canApprove();
+    const bool pairingOpen = !paired() && (m_pairing->state() == PairingClient::State::Waiting);
+    o["userCode"] = pairingOpen ? m_pairing->userCode() : QString();
+    o["fingerprint"] = paired() || pairingOpen ? m_identity->fingerprint() : QString();
+    o["deviceId"] = paired() ? m_deviceId : m_pairing->deviceId();
+    o["secondsLeft"] = pairingOpen ? m_pairing->secondsLeft() : 0;
+    o["claiming"] = m_pairing->claiming();
+    o["claimable"] = pairingOpen;
+    QString message = !m_keyError.isEmpty() ? m_keyError : m_pairing->error();
+    if (paired() && !m_session->error().isEmpty()) message = m_session->error();
+    o["message"] = message;
+    if (pairingOpen) {
+        const QStringList rows = qrRows(pairingLink(m_pendingUrl, m_pairing->deviceId()));
+        o["qrText"] = pairingLink(m_pendingUrl, m_pairing->deviceId());
+        o["qr"] = QJsonArray::fromStringList(rows);
+    }
+    if (paired()) o["link"] = pairingLink(m_url, m_deviceId);
+    o["approveBusy"] = m_approveBusy;
+    o["approveOk"] = m_approveOk;
+    o["approveMessage"] = m_approveMsg;
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+} // namespace abp

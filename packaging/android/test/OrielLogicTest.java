@@ -2,6 +2,7 @@
 // Desktop test of the pure Java logic (ChapterTimeline, UrlAuth). Run: packaging/android/test/run.sh
 import org.oriel.ActionLogic;
 import org.oriel.ChapterTimeline;
+import org.oriel.SigFormat;
 import org.oriel.UrlAuth;
 
 public class OrielLogicTest {
@@ -18,6 +19,12 @@ public class OrielLogicTest {
             400);
         java.util.Map<String, String> rp = UrlAuth.requestProperties("tok", "abc.access", "s3cret");
         check("Bearer tok".equals(rp.get("Authorization")) && "abc.access".equals(rp.get("CF-Access-Client-Id")) && "s3cret".equals(rp.get("CF-Access-Client-Secret")), "request properties carry bearer and Access headers");
+        java.util.Map<String, String> gw = UrlAuth.requestProperties("tok", "", "", "sess.mac");
+        check("sess.mac".equals(gw.get("X-Oriel-Session")) && "Bearer tok".equals(gw.get("Authorization")) && gw.size() == 2, "gateway session goes in a header");
+        check(UrlAuth.requestProperties(null, "", "", "").isEmpty() && UrlAuth.requestProperties(null, "", "", null).isEmpty(), "no gateway session: no header");
+        check(SigFormat.derToRaw(new byte[] {0x30, 0x08, 0x02, 0x02, 0x00, (byte) 0x81, 0x02, 0x02, 0x00, 0x05}, 4) != null
+            && java.util.Arrays.equals(SigFormat.derToRaw(new byte[] {0x30, 0x08, 0x02, 0x02, 0x00, (byte) 0x81, 0x02, 0x02, 0x00, 0x05}, 4), new byte[] {0, 0, 0, (byte) 0x81, 0, 0, 0, 5}), "DER ECDSA signature to raw r||s (leading zero stripped, left padded)");
+        check(SigFormat.derToRaw(new byte[] {0x30, 0x03, 0x02, 0x01, 0x01}, 4) == null && SigFormat.derToRaw(null, 4) == null, "malformed DER is rejected");
         check(UrlAuth.requestProperties(null, "", "").isEmpty(), "no token and no Access token: no properties");
         check(UrlAuth.requestProperties("tok", "abc.access", "").size() == 1, "half an Access token sends nothing");
         check(t.size() == 3, "three chapters");

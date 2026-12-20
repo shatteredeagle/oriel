@@ -39,7 +39,13 @@ public final class UrlAuth {
      * service token headers. Blank id or secret means no gateway headers. Never logged.
      */
     public static java.util.Map<String, String> requestProperties(String token, String accessId, String accessSecret) {
+        return requestProperties(token, accessId, accessSecret, null);
+    }
+
+    /** Same, plus the Oriel gateway session as X-Oriel-Session (a header: ExoPlayer can send one, so no ?oriel_session= in any url). */
+    public static java.util.Map<String, String> requestProperties(String token, String accessId, String accessSecret, String gatewaySession) {
         java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+        if (gatewaySession != null && !gatewaySession.isEmpty()) m.put("X-Oriel-Session", gatewaySession);
         if (token != null && !token.isEmpty()) m.put("Authorization", "Bearer " + token);
         if (accessId != null && !accessId.isEmpty() && accessSecret != null && !accessSecret.isEmpty()) {
             m.put("CF-Access-Client-Id", accessId);

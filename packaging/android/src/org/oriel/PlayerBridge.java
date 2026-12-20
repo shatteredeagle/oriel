@@ -73,6 +73,13 @@ public final class PlayerBridge {
     private static volatile String accessId = "", accessSecret = "";
     public static void setAccessHeaders(String id, String secret) { accessId = id == null ? "" : id; accessSecret = secret == null ? "" : secret; }
 
+    // The Oriel gateway session (X-Oriel-Session, docs/remote-access.md): a header, never part of the url; blank when not in gateway mode.
+    private static volatile String gatewaySession = "";
+    public static void setGatewaySession(String token) {
+        gatewaySession = token == null ? "" : token;
+        post(new Cmd() { public void run(PlayerBridge b) { b.refreshHttpProperties(); } });
+    }
+
     /** Gives the bridge a Context to start the playback service with. */
     public static void attach(Context ctx) { appContext = ctx.getApplicationContext(); OrielLog.init(appContext); }
 
@@ -239,10 +246,17 @@ public final class PlayerBridge {
     private void applyVolume() { player.setVolume(muted ? 0f : userVolume); }
 
     // The token travels in a header; the item's id and uri never contain it.
+    private String lastBearer;
+    /** The gateway session rolled (every ~30 min): later requests (a seek, a re-open) of the current stream carry the new one. */
+    private void refreshHttpProperties() {
+        if (http != null) http.setDefaultRequestProperties(UrlAuth.requestProperties(lastBearer, accessId, accessSecret, gatewaySession));
+    }
+
     private MediaItem item(String url) {
         String[] parts = UrlAuth.split(url);
         // One factory serves every stream of this server, so the properties are replaced as a whole each time.
-        http.setDefaultRequestProperties(UrlAuth.requestProperties(parts[1], accessId, accessSecret));
+        lastBearer = parts[1];
+        http.setDefaultRequestProperties(UrlAuth.requestProperties(parts[1], accessId, accessSecret, gatewaySession));
         return new MediaItem.Builder().setMediaId(parts[0]).setUri(Uri.parse(parts[0])).build();
     }
 

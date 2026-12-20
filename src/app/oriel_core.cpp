@@ -107,7 +107,11 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     }
 #ifdef Q_OS_ANDROID
     if (auto *m3 = dynamic_cast<android::Media3AudioOutput *>(out))
+    {
         m3->setHeaderProvider([](const QUrl &u) { return RequestGate::instance().headersFor(u); });
+        // The gateway session rolls every ~30 minutes: the data source must get the new one (a seek or re-open uses it).
+        connect(&RequestGate::instance(), &RequestGate::gatewayChanged, m3, [m3] { m3->refreshHeaders(); });
+    }
 #endif
     m_player = new PlayerController(m_playBackend, out, o.player, this);
     m_player->setBookmarkClient(m_client);

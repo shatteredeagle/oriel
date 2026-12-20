@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// "Connect through the Oriel gateway": the one object the app (Session, the UI) talks to. It owns the device identity, the pairing
+// client and the session keeper, remembers which gateway this device belongs to, and describes the whole situation as one JSON
+// document (json()) so the same text crosses the phone's core/UI process split unchanged.
+//
+// Stored: settings gateway/url, gateway/deviceId, gateway/canApprove (not secret); the private key in the key store
+// (Android Keystore, or the OS keychain through ITokenStore). Never stored: the session token (memory only, in RequestGate).
+#pragma once
+#include "device_identity.h"
+#include "gateway_api.h"
+#include "gateway_session.h"
+#include "pairing_client.h"
+#include <QObject>
+#include <QSettings>
+#include <QTimer>
+#include <functional>
+#include <memory>
+
+namespace abp {
+
+class GatewayManager : public QObject {
+    Q_OBJECT
+public:
+    GatewayManager(ITokenStore *tokens, QSettings *settings, QNetworkAccessManager *nam, QObject *parent = nullptr);
+
+    // Tests may swap the key store before restore().
+    void setKeyStore(std::unique_ptr<IKeyStore> ks);
+    // Loads the key and, for a paired device, starts the session; `then` runs once the first session attempt has answered (or after ~4 s).
+    void restore(std::function<void()> then);
+
+    bool paired() const { return !m_deviceId.isEmpty(); }
+    QString gatewayUrl() const { return m_url; }
+    bool canApprove() const { return paired() && m_canApprove; }
+    QString json() const;
+    // Test seam: the live test stands in for a gateway that reports `canApprove` on /session (docs/API.md does not yet).
+    void setCanApproveForTest(bool b) { m_canApprove = b; emit changed(); }
+
+    void requestAccess(const QString &gatewayUrl);
+    void cancel();                                // stop an open request (before approval)
+    void claim(const QString &code);              // first device: one-time code from `npm run claim`
+    void forget();                                // leave gateway mode: forget the device and delete the key
+    void approveDevice(const QString &linkOrDeviceId, const QString &code);   // device-signed approval of a new device
+
+    // "oriel-gateway://pair?u=<gateway url>&d=<device id>": the only thing the QR code carries (no secret).
+    static QString pairingLink(const QString &gatewayUrl, const QString &deviceId);
+    static bool parsePairingLink(const QString &text, QString *gatewayUrl, QString *deviceId);
+    static QString normalizeGatewayUrl(const QString &text, QString *error = nullptr);
+    static QString normalizeUserCode(const QString &text);
+
+    PairingClient *pairing() const { return m_pairing; }
+    GatewaySession *session() const { return m_session; }
+    GatewayApi *api() const { return m_api; }
+    DeviceIdentity *identity() const { return m_identity.get(); }
+
+signals:
+    void changed();
+
+private:
+    void build();
+    void startRequest(const QString &url);
+    void onApproved(const QString &deviceId, bool canApprove);
+    QString phase() const;
+    ITokenStore *m_tokens;
+    QSettings *m_settings;
+    GatewayApi *m_api;
+    std::unique_ptr<DeviceIdentity> m_identity;
+    PairingClient *m_pairing;
+    GatewaySession *m_session;
+    QTimer m_tick;
+    QString m_url, m_deviceId, m_pendingUrl, m_approveMsg, m_approveTarget;
+    bool m_canApprove = false, m_approveBusy = false, m_approveOk = false, m_keyBusy = false;
+    QString m_keyError;
+};
+
+} // namespace abp

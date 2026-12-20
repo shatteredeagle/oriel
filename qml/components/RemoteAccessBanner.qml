@@ -13,7 +13,13 @@ Rectangle {
     property string actionText: qsTr("Open Settings")
     signal openRequested()
     property bool suppress: false         // the page already shows the same sentence as its error
-    visible: session ? (session.remoteAccessBlocked && !suppress) : false
+    readonly property var gw: {
+        try { return JSON.parse(session && session.gatewayJson ? session.gatewayJson : "{}") } catch (e) { return {} }
+    }
+    readonly property string message: gw.paired
+        ? (gw.phase === "revoked" ? qsTr("This device's access to the gateway was revoked") : qsTr("The Oriel gateway refused the app"))
+        : qsTr("Remote access token rejected or missing")
+    visible: session ? ((session.remoteAccessBlocked || (!!gw.paired && gw.phase === "revoked")) && !suppress) : false
     Layout.fillWidth: true
     implicitHeight: row.implicitHeight + (touch ? 16 : 12)
     color: Qt.alpha(Theme.error, 0.10)
@@ -21,7 +27,7 @@ Rectangle {
     border.color: Qt.alpha(Theme.error, 0.55)
     radius: touch ? 8 : 5
     Accessible.role: Accessible.AlertMessage
-    Accessible.name: qsTr("Remote access token rejected or missing")
+    Accessible.name: message
 
     RowLayout {
         id: row
@@ -30,7 +36,7 @@ Rectangle {
         spacing: 8
         Label {
             Layout.fillWidth: true
-            text: qsTr("Remote access token rejected or missing")
+            text: root.message
             color: Theme.error
             wrapMode: Text.Wrap
             Accessible.ignored: true

@@ -636,6 +636,17 @@ TestCase {
         compare(form.expanded, false, "collapsed until asked for")
         verify(!named(form, "Cloudflare Access Client ID"), "fields hidden while collapsed")
         form.expanded = true
+        // the Oriel gateway is the default; the legacy token fields sit under "Advanced (legacy)"
+        verify(named(form, "Request access from the gateway"), "gateway mode first")
+        verify(!named(form, "Cloudflare Access Client ID"), "legacy fields collapsed")
+        var req = named(form, "Request access from the gateway"); verify(req.height >= 48, "touch-size request button")
+        named(form, "Gateway address").text = "https://oriel.example.com"
+        req.clicked()
+        compare(a.session.gw.phase, "waiting")
+        var qrItem = named(form, "QR code with the gateway address and this device's id, no secret")
+        verify(qrItem && qrItem.width <= 360, "QR fits the phone")
+        a.session.gatewayCancel()
+        form.advanced = true
         var id = named(form, "Cloudflare Access Client ID"), secret = named(form, "Cloudflare Access Client Secret")
         verify(id && secret)
         verify(id.height >= 56 && secret.height >= 56, "touch-size fields")

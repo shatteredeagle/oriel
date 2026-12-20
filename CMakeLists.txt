@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.21)
 # The version below is the single source of truth (docs/releasing.md): the app, the Android
 # versionName/versionCode and every package take it from here.
-project(oriel VERSION 0.2.0 LANGUAGES CXX)
+project(oriel VERSION 0.2.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

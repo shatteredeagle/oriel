@@ -1349,7 +1349,7 @@ TestCase {
         verify(form); compare(form.expanded, false, "collapsed on the sign-in page")
         compare(form.commitIfFilled(), true, "nothing typed: sign-in goes on")
         // a token typed in the section is saved by Sign In
-        form.expanded = true
+        form.expanded = true; form.advanced = true
         findByName(form, "Cloudflare Access Client ID", true).text = "0a1b2c3d4e5f.access:the-secret"
         l.serverText = "https://abs.example.com"; l.userText = "reader"; l.passText = "x"
         l.submit()
@@ -1359,7 +1359,7 @@ TestCase {
         tryVerify(function () { return s.loggedIn }, 3000)
         // a bad token stops sign-in and says why
         s.loggedIn = false; s.clearRemoteAccess()
-        form.expanded = true
+        form.expanded = true; form.advanced = true
         findByName(form, "Cloudflare Access Client ID", true).text = "just-an-id"
         l.passText = "x"; l.submit()
         verify(s.remoteAccessError.length > 0); verify(!s.busy)
@@ -1393,6 +1393,67 @@ TestCase {
         a.navigate("library")
         findByPredicate(banner, function (x) { return x.text === "Open Settings" && x.clicked !== undefined }).clicked()
         compare(a.page, "settings")
+    }
+    function test_gateway_pairing_and_devices() {
+        var a = app(), s = a.session
+        a.navigate("settings")
+        var form = findByPredicate(a.contentItem, function (x) { return x.commitIfFilled !== undefined && x.collapsible === false })
+        verify(form); compare(form.expanded, true)
+        var panel = findByPredicate(form, function (x) { return x.canRequest !== undefined && x.statusText !== undefined })
+        verify(panel, "the gateway panel is the default mode")
+        compare(panel.phase, "none")
+        // empty address: a sentence, not a crash
+        findByName(panel, "Gateway address", true).text = ""
+        findByName(panel, "Request access from the gateway", true).clicked()
+        compare(panel.phase, "error"); verify(panel.statusText.length > 0)
+        // a real request shows the code, the fingerprint and a QR
+        findByName(panel, "Gateway address", true).text = "https://oriel.example.com"
+        findByName(panel, "Request access from the gateway", true).clicked()
+        compare(panel.phase, "waiting")
+        var code = findByPredicate(panel, function (x) { return x.text === "ABCD-2F7K" })
+        verify(code && code.visible, "user code shown")
+        verify(findByPredicate(panel, function (x) { return typeof x.text === "string" && x.text.indexOf("E94A-16C0") === 0 && x.visible }), "fingerprint shown")
+        var qr = findByName(panel, "QR code with the gateway address and this device's id, no secret", true)
+        verify(qr, "QR shown"); verify(qr.rows.length >= 21)
+        verify(s.gw.qrText.indexOf("ABCD") < 0, "the code is not in the QR text")
+        verify(findByName(panel, "Pairing code: A B C D   dash   2 F 7 K", false) !== null || findByPredicate(panel, function (x) { return x.Accessible && x.Accessible.name.indexOf("Pairing code") === 0 }) !== null, "code has a spoken form")
+        // wrong claim code, then the right one
+        findByName(panel, "One-time claim code", true).text = "NOPE"
+        findByName(panel, "Claim this device with the one-time code", true).clicked()
+        verify(panel.st.message.length > 0); compare(panel.phase, "waiting")
+        // each end state has its own sentence and lets the user ask again
+        var ends = { denied: "denied", expired: "expired", revoked: "revoked" }
+        for (var k in ends) {
+            s.gatewayRequestAccess("https://oriel.example.com")
+            s.gatewayDecide(k)
+            compare(panel.phase, k)
+            verify(panel.statusText.toLowerCase().indexOf(k === "expired" ? "expired" : k) >= 0, k)
+            verify(findByName(panel, "Request access from the gateway", true), "can ask again after " + k)
+        }
+        // approved: connected, can disconnect; no Devices section without the privilege
+        s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
+        compare(panel.phase, "approved")
+        var devices = findByPredicate(a.contentItem, function (x) { return x.st !== undefined && x.canRequest === undefined && findByName(x, "Approve the new device", false) !== null })
+        verify(devices); compare(devices.visible, false, "Devices hidden on a device that cannot approve")
+        s.gatewayRequestAccess("https://oriel.example.com")
+        findByName(panel, "One-time claim code", true).text = "abcde-fghjk"
+        findByName(panel, "Claim this device with the one-time code", true).clicked()
+        compare(panel.phase, "approved"); compare(devices.visible, true, "claimed device sees Devices")
+        findByName(devices, "Pairing link or device id of the new device", true).text = "dev_mock2"
+        findByName(devices, "Code shown on the new device", true).text = "WRNG-0000"
+        findByName(devices, "Approve the new device", true).clicked()
+        compare(s.gw.approveOk, false); verify(s.gw.approveMessage.indexOf("does not match") >= 0)
+        findByName(devices, "Code shown on the new device", true).text = "abcd-2f7k"
+        findByName(devices, "Approve the new device", true).clicked()
+        compare(s.gw.approveOk, true)
+        // revoked while connected: the banner says so
+        s.gwSet({ phase: "revoked" })
+        var banner = findByPredicate(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })
+        verify(banner); compare(banner.visible, true); compare(banner.message, "This device's access to the gateway was revoked")
+        // disconnect clears it; the legacy token section is still there under Advanced
+        s.gatewayForget()
+        compare(panel.phase, "none")
+        verify(findByName(form, "Advanced (legacy): Cloudflare Access token", true) !== null)
     }
     function findByPredicate(root, pred) {
         var r = null

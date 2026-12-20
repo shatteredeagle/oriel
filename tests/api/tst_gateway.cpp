@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: MIT
+// Oriel pairing gateway, client side (docs/remote-access.md "Connect through the Oriel gateway"), against a fake gateway:
+// the device key and its signatures, the pairing state machine, the session keeper, the request gate in gateway mode, the QR
+// payload, device-signed approval. The live test against the real Worker is tests/app/tst_gateway_live.cpp.
+#include "fake_gateway.h"
+#include "gateway_manager.h"
+#include "qr_code.h"
+#include "request_gate.h"
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace abp;
+
+namespace {
+struct MemStore : ITokenStore {
+    QHash<QString, QString> map;
+    bool failWrites = false;
+    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(map.value(a), {}); }
+    void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override { if (failWrites) return cb("no keychain"); map.insert(a, t); cb({}); }
+    void remove(const QString &a, std::function<void(const QString &)> cb) override { map.remove(a); cb({}); }
+};
+bool waitFor(const std::function<bool()> &f, int ms = 8000) { QElapsedTimer t; t.start(); while (!f() && t.elapsed() < ms) QTest::qWait(20); return f(); }
+}
+
+class TstGateway : public QObject {
+    Q_OBJECT
+    FakeGateway *gw = nullptr;
+    MemStore store;
+    QTemporaryDir dir;
+    QSettings *settings = nullptr;
+    QNetworkAccessManager *nam = nullptr;
+    GatewayManager *mgr = nullptr;
+    QJsonObject js() const { return QJsonDocument::fromJson(mgr->json().toUtf8()).object(); }
+    void fastTimers() { mgr->pairing()->setIntervals(40, 200); mgr->session()->setRetryIntervals(60, 200); mgr->session()->setMinForcedGapMs(0); }
+private slots:
+    void init()
+    {
+        RequestGate::instance().resetForTest();
+        gw = new FakeGateway(this);
+        store.map.clear();
+        settings = new QSettings(dir.filePath("g.ini"), QSettings::IniFormat, this);
+        settings->clear();
+        nam = makeNam(this);
+        mgr = new GatewayManager(&store, settings, nam, this);
+        fastTimers();
+    }
+    void cleanup() { delete mgr; delete nam; delete settings; delete gw; RequestGate::instance().resetForTest(); }
+
+    // ---------------------------------------------------------------- identity
+    void identity_vectors()
+    {
+        // A fixed key: the public point, the JWK and the fingerprint are what the gateway (WebCrypto, util.js) computes for it.
+        // Reference values come from node: crypto.createPrivateKey on this scalar, util.js fingerprint().
+        MemStore ms;
+        ms.map.insert("k", DeviceIdentity::b64u(QByteArray::fromHex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")));
+        SoftwareKeyStore ks(&ms, "k");
+        bool loaded = false;
+        ks.load([&](bool ok) { loaded = ok; });
+        QVERIFY(loaded);
+        DeviceIdentity id{std::make_unique<SoftwareKeyStore>(&ms, "k")};
+        id.keys()->load([](bool) {});
+        QVERIFY(id.ready());
+        const QJsonObject jwk = id.publicJwk();
+        QCOMPARE(jwk.value("kty").toString(), QString("EC"));
+        QCOMPARE(jwk.value("crv").toString(), QString("P-256"));
+        QCOMPARE(jwk.value("x").toString().size(), 43);
+        QCOMPARE(jwk.value("y").toString().size(), 43);
+        QVERIFY(!jwk.contains("d"));
+        QCOMPARE(jwk.value("x").toString(), QString("UVw9brnjlrkE0_7Kf1T9zQzB6Ze_N13KUVrQpsO0A18"));   // node reference, see commit message of this test
+        QCOMPARE(jwk.value("y").toString(), QString("RTa-OlDzGPv5pUdZAqIhUCvvDVfgjFOyzApW8X2fk1Q"));
+        QCOMPARE(id.fingerprint(), QString("E94A-16C0-30A4-2E35-7427"));
+    }
+    void identity_sign_verifies_and_persists()
+    {
+        MemStore ms;
+        DeviceIdentity id{std::make_unique<SoftwareKeyStore>(&ms)};
+        QString err = "unset";
+        id.keys()->generate([&](const QString &e) { err = e; });
+        QVERIFY(err.isEmpty());
+        QVERIFY(id.ready());
+        QVERIFY(ms.map.contains("oriel:gateway-key"));
+        QRegularExpression fp("^[0-9A-F]{4}(-[0-9A-F]{4}){4}$");
+        QVERIFY(fp.match(id.fingerprint()).hasMatch());
+        const auto s = id.signPoll("dev_x", 1700000000);
+        QVERIFY(s.ok);
+        QVERIFY(s.nonce.size() >= 16 && s.nonce.size() <= 64);
+        const QByteArray sig = QByteArray::fromBase64(s.sig.toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        QCOMPARE(sig.size(), 64);
+        const QByteArray h = QCryptographicHash::hash(("poll|dev_x|" + s.nonce + "|1700000000").toUtf8(), QCryptographicHash::Sha256);
+        const QByteArray pub = id.keys()->publicKey();
+        QCOMPARE(uECC_verify(reinterpret_cast<const uint8_t *>(pub.constData()), reinterpret_cast<const uint8_t *>(h.constData()), 32, reinterpret_cast<const uint8_t *>(sig.constData()), uECC_secp256r1()), 1);
+        QVERIFY(id.signPoll("dev_x", 1700000000).nonce != s.nonce);   // a nonce is never reused
+        // a second process (restart) loads the same key from the store
+        DeviceIdentity again{std::make_unique<SoftwareKeyStore>(&ms)};
+        bool ok = false;
+        again.keys()->load([&](bool e) { ok = e; });
+        QVERIFY(ok);
+        QCOMPARE(again.fingerprint(), id.fingerprint());
+        // removing the key leaves nothing behind
+        id.keys()->remove([](const QString &) {});
+        QVERIFY(!id.ready());
+        QVERIFY(!ms.map.contains("oriel:gateway-key"));
+    }
+    void identity_corrupt_store_reads_as_no_key()
+    {
+        MemStore ms;
+        ms.map.insert("oriel:gateway-key", "not a key");
+        DeviceIdentity id{std::make_unique<SoftwareKeyStore>(&ms)};
+        bool ok = true;
+        id.keys()->load([&](bool e) { ok = e; });
+        QVERIFY(!ok);
+        QVERIFY(!id.signSession("d", 1).ok);
+    }
+
+    // ---------------------------------------------------------------- pairing
+    void pairing_waits_then_approved()
+    {
+        gw->pollsBeforeApproval = 2;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        QCOMPARE(js().value("userCode").toString(), QString("ABCD-2F7K"));
+        QCOMPARE(js().value("fingerprint").toString(), mgr->identity()->fingerprint());
+        QVERIFY(js().value("secondsLeft").toInt() > 590);
+        // the start request carried the PUBLIC key only, and the metadata the gateway requires
+        const auto start = gw->seen.first();
+        QCOMPARE(start.path, QString("/pair/start"));
+        QVERIFY(!start.body.value("publicKey").toObject().contains("d"));
+        QVERIFY(!start.body.value("name").toString().isEmpty());
+        // ... and no credential header of any kind
+        QVERIFY(!start.headers.contains("x-oriel-session"));
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }));
+        QVERIFY(mgr->paired());
+        QCOMPARE(settings->value("gateway/deviceId").toString(), gw->lastDeviceId);
+        QCOMPARE(settings->value("gateway/url").toString(), gw->url().toString());
+        QVERIFY(gw->polls >= 3);
+        // the session is in the gate, for the gateway's host only
+        RequestGate &g = RequestGate::instance();
+        QVERIFY(waitFor([&] { return !g.gatewaySession().isEmpty(); }));
+        QVERIFY(g.gatewayMode());
+    }
+    void pairing_denied_expired_revoked()
+    {
+        for (const char *as : {"denied", "revoked"}) {
+            gw->pollsBeforeApproval = 0;
+            gw->approveAs = as;
+            mgr->requestAccess(gw->url().toString());
+            QVERIFY(waitFor([&] { return js().value("phase").toString() == as; }));
+            QVERIFY(!mgr->paired());
+            QVERIFY(js().value("userCode").toString().isEmpty());   // a dead code is not shown
+            QVERIFY(RequestGate::instance().gatewaySession().isEmpty());
+        }
+    }
+    void pairing_code_lifetime_expires_locally()
+    {
+        gw->codeTtl = 1;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "expired"; }, 4000));
+        const int before = gw->polls;
+        QTest::qWait(300);
+        QCOMPARE(gw->polls, before);   // it stopped asking
+    }
+    void pairing_backoff_on_errors_and_recovers()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting" || js().value("phase").toString() == "approved"; }));
+        // not testable once approved instantly: use a fresh request with a flaky gateway
+        mgr->cancel();
+        gw->pollsBeforeApproval = 1;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        gw->failNetworkNext = true;
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }));   // one dropped poll did not end the request
+        QVERIFY(mgr->paired());
+    }
+    void pairing_server_error_is_retried_not_fatal()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return gw->starts == 1; }));
+        gw->failStatusNext = 503;
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+    }
+    void pairing_start_failures_are_reported()
+    {
+        mgr->requestAccess("http://127.0.0.1:1");   // nothing listens
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "error"; }));
+        QVERIFY(js().value("message").toString().contains("reach"));
+        mgr->requestAccess("   ");
+        QCOMPARE(js().value("phase").toString(), QString("error"));
+        mgr->requestAccess("http://evil.example.com");   // plain http to the internet
+        QVERIFY(js().value("message").toString().contains("https"));
+    }
+    void pairing_fingerprint_mismatch_stops()
+    {
+        gw->lieAboutFingerprint = true;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "error"; }));
+        QVERIFY(js().value("message").toString().contains("fingerprint"));
+        QCOMPARE(gw->polls, 0);
+    }
+    void pairing_clock_skew_is_corrected()
+    {
+        gw->clockShift = 3600;   // this device is an hour behind
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired(); }));   // bad_timestamp -> serverTime -> signed again
+        QVERIFY(gw->count("/pair/poll") >= 2);
+    }
+    void pairing_cancel_stops_polling()
+    {
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        mgr->cancel();
+        QCOMPARE(js().value("phase").toString(), QString("none"));
+        QTest::qWait(150);
+        const int n = gw->polls;
+        QTest::qWait(250);
+        QCOMPARE(gw->polls, n);
+    }
+
+    // ---------------------------------------------------------------- claim and approval
+    void claim_first_device_then_it_can_approve_another()
+    {
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("claimable").toBool(); }));
+        mgr->claim("wrong-code");
+        QVERIFY(waitFor([&] { return js().value("message").toString().contains("claim code"); }));
+        QVERIFY(!mgr->paired());
+        mgr->claim("claim-code1");
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        QVERIFY(mgr->canApprove());
+        QVERIFY(settings->value("gateway/canApprove").toBool());
+        const QString me = gw->lastDeviceId;
+
+        // a second device asks; this one approves it with the code read off the other screen
+        MemStore store2;
+        QSettings s2(dir.filePath("g2.ini"), QSettings::IniFormat);
+        GatewayManager second(&store2, &s2, nam);
+        second.pairing()->setIntervals(40, 200);
+        second.requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return QJsonDocument::fromJson(second.json().toUtf8()).object().value("phase").toString() == "waiting"; }));
+        const QJsonObject w = QJsonDocument::fromJson(second.json().toUtf8()).object();
+        mgr->approveDevice("not a link", "ABCD-2F7K");
+        QVERIFY(js().value("approveMessage").toString().contains("pairing link"));
+        mgr->approveDevice(w.value("qrText").toString(), "WRNG-0000");
+        QVERIFY(waitFor([&] { return js().value("approveMessage").toString().contains("does not match"); }));
+        mgr->approveDevice(w.value("qrText").toString(), "abcd 2f7k");   // typed loosely
+        QVERIFY(waitFor([&] { return js().value("approveOk").toBool(); }));
+        QVERIFY(waitFor([&] { return second.paired(); }));
+        QVERIFY(!second.canApprove());   // approved by a device: no privilege to hand on
+        const auto ap = gw->seen.last().path;
+        Q_UNUSED(ap)
+        QVERIFY(gw->devices.value(me).canApprove);
+    }
+    void approve_requires_privilege_and_same_gateway()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        QVERIFY(!mgr->canApprove());
+        mgr->approveDevice("dev_x", "ABCD-2F7K");
+        QVERIFY(js().value("approveMessage").toString().contains("not allowed"));
+        QCOMPARE(gw->count("/admin/approve"), 0);
+    }
+    void pairing_link_roundtrip_and_qr_has_no_secret()
+    {
+        const QString link = GatewayManager::pairingLink("https://oriel.example.com", "dev_abc123");
+        QString u, d;
+        QVERIFY(GatewayManager::parsePairingLink(link, &u, &d));
+        QCOMPARE(u, QString("https://oriel.example.com"));
+        QCOMPARE(d, QString("dev_abc123"));
+        QVERIFY(GatewayManager::parsePairingLink("dev_abc123", &u, &d));
+        QVERIFY(!GatewayManager::parsePairingLink("https://evil.example.com/dev_abc123", &u, &d));
+        QVERIFY(!GatewayManager::parsePairingLink("oriel-gateway://pair?u=x&d=notadevice", &u, &d));
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        const QJsonObject o = js();
+        const QString text = o.value("qrText").toString();
+        QVERIFY(text.contains(gw->lastDeviceId));
+        QVERIFY(!text.contains("ABCD"));                            // not the user code
+        QVERIFY(!text.contains(o.value("fingerprint").toString())); // not even the fingerprint
+        QVERIFY(!text.contains(RequestGate::instance().gatewaySession()) || RequestGate::instance().gatewaySession().isEmpty());
+        const QJsonArray rows = o.value("qr").toArray();
+        QVERIFY(rows.size() >= 21);
+        for (const auto &r : rows) QCOMPARE(r.toString().size(), rows.size());   // square
+        QCOMPARE(rows.first().toString().left(7), QString("1111111")); // finder pattern, top left
+        QCOMPARE(qrRows(QString()).size(), 0);
+    }
+
+    // ---------------------------------------------------------------- session
+    void session_keeps_itself_fresh_before_expiry()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->sessionTtl = 2;
+        mgr->session()->setRefreshLeadMs(1000);
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return gw->sessionCount >= 3; }, 8000));   // refreshed about once a second, never waiting for 401
+        QCOMPARE(js().value("phase").toString(), QString("approved"));
+        QVERIFY(!RequestGate::instance().gatewaySession().isEmpty());
+        QVERIFY(RequestGate::instance().gatewaySession().contains(QString("tok%1.mac").arg(gw->sessionCount)) || RequestGate::instance().gatewaySession().contains("tok"));
+    }
+    void session_revoked_state_clears_the_session()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        QSignalSpy revoked(mgr->session(), &GatewaySession::revoked);
+        gw->devices[gw->lastDeviceId].status = "revoked";
+        RequestGate::instance().reportGatewayRevoked();   // what a 4401 websocket close does
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "revoked"; }));
+        QCOMPARE(revoked.count(), 1);
+        QVERIFY(RequestGate::instance().gatewaySession().isEmpty());
+        QVERIFY(js().value("message").toString().contains("revoked"));
+        const int n = gw->sessionCount;
+        QTest::qWait(250);
+        QCOMPARE(gw->sessionCount, n);   // and it does not keep knocking
+    }
+    void session_refusal_triggers_a_new_session_and_clears_blocked()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return !RequestGate::instance().gatewaySession().isEmpty(); }));
+        const int n = gw->sessionCount;
+        RequestGate::instance().setBlockedForTest(true);   // the gate saw a 401 no_session
+        QVERIFY(waitFor([&] { return gw->sessionCount > n; }));
+        QVERIFY(waitFor([&] { return !RequestGate::instance().blocked(); }));
+    }
+    void session_survives_a_network_outage_and_resumes()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->sessionTtl = 3;
+        mgr->session()->setRefreshLeadMs(2000);
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return gw->sessionCount >= 1; }));
+        const QString first = RequestGate::instance().gatewaySession();
+        gw->failNetworkNext = true;   // the first refresh fails
+        QVERIFY(waitFor([&] { return gw->sessionCount >= 2 && RequestGate::instance().gatewaySession() != first; }, 6000));
+        QCOMPARE(js().value("phase").toString(), QString("approved"));
+    }
+    void restore_after_restart_gets_a_session_before_continuing()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        const QString dev = gw->lastDeviceId;
+        delete mgr;
+        RequestGate::instance().resetForTest();
+        mgr = new GatewayManager(&store, settings, nam, this);   // a new process: same settings, same key store
+        fastTimers();
+        QVERIFY(mgr->paired());
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done; }));
+        QVERIFY(!RequestGate::instance().gatewaySession().isEmpty());
+        QCOMPARE(js().value("deviceId").toString(), dev);
+        QCOMPARE(js().value("phase").toString(), QString("approved"));
+    }
+    void restore_without_key_drops_the_pairing()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        delete mgr;
+        store.map.clear();   // the key is gone (restored backup, keystore reset)
+        RequestGate::instance().resetForTest();
+        mgr = new GatewayManager(&store, settings, nam, this);
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done; }));
+        QVERIFY(!mgr->paired());
+        QVERIFY(RequestGate::instance().gatewaySession().isEmpty());
+    }
+    void forget_removes_everything()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        mgr->forget();
+        QVERIFY(!mgr->paired());
+        QVERIFY(!settings->contains("gateway/deviceId"));
+        QVERIFY(!store.map.contains("oriel:gateway-key"));
+        QVERIFY(RequestGate::instance().gatewaySession().isEmpty());
+        QVERIFY(!RequestGate::instance().gatewayMode());
+    }
+
+    // ---------------------------------------------------------------- the gate
+    void gate_sends_the_session_to_the_gateway_host_only()
+    {
+        RequestGate &g = RequestGate::instance();
+        g.setServerHost("books.example.com");
+        g.setExtraHost("bridge.example.com");
+        g.setGatewayHost("books.example.com");
+        g.setGatewaySession("SESSIONTOKEN0123456789", 4102444800);
+        auto has = [&](const char *url) {
+            for (const auto &h : g.headersFor(QUrl(url))) if (h.first == "X-Oriel-Session") return true;
+            return false;
+        };
+        QVERIFY(has("https://books.example.com/api/me"));
+        QVERIFY(!has("https://bridge.example.com/koreader"));   // allowed host, but not the gateway
+        QVERIFY(!has("https://evil.example.org/api"));
+        QVERIFY(!has("https://other.example.com/"));
+        QCOMPARE(g.withSessionQuery(QUrl("https://books.example.com/api/items/1/cover?width=400")).query(), QString("width=400&oriel_session=SESSIONTOKEN0123456789"));
+        QCOMPARE(g.withSessionQuery(QUrl("https://evil.example.org/x")).query(), QString());
+        QCOMPARE(g.scrub("failed: SESSIONTOKEN0123456789 at"), QString("failed: <redacted> at"));
+        QVERIFY(g.hasCredential());
+        g.clearGatewaySession();
+        QVERIFY(!has("https://books.example.com/api/me"));
+        QVERIFY(!g.hasCredential());
+    }
+    void gate_refusal_rules_in_gateway_mode()
+    {
+        RequestGate &g = RequestGate::instance();
+        const QList<QNetworkReply::RawHeaderPair> workerJson{{"Content-Type", "application/json"}, {"Cache-Control", "no-store"}};
+        const QList<QNetworkReply::RawHeaderPair> absText{{"Content-Type", "text/plain; charset=utf-8"}, {"Server", "cloudflare"}};
+        g.setGatewayHost("books.example.com");
+        QVERIFY(RequestGate::isGatewayRefusal(401, workerJson));                // {"error":"no_session"}
+        QVERIFY(RequestGate::isGatewayRefusal(403, workerJson));                // {"error":"device_revoked"}
+        QVERIFY(!RequestGate::isGatewayRefusal(401, absText));                  // ABS's own 401 through the Worker is a real sign-out
+        QVERIFY(!RequestGate::isGatewayRefusal(200, workerJson));
+        QVERIFY(RequestGate::isGatewayRefusal(401, {{"X-Oriel-Gateway-Error", "no_session"}}));
+        g.setGatewayHost({});
+        QVERIFY(!RequestGate::isGatewayRefusal(401, workerJson));               // outside gateway mode the old rules only
+    }
+    void gate_control_requests_carry_no_credential()
+    {
+        RequestGate &g = RequestGate::instance();
+        g.setGatewayHost("127.0.0.1");
+        g.setGatewaySession("SESSIONTOKEN0123456789", 4102444800);
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return gw->count("/pair/poll") >= 1; }));
+        for (const auto &s : gw->seen) QVERIFY2(!s.headers.contains("x-oriel-session"), qPrintable(s.path));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstGateway)
+#include "tst_gateway.moc"
