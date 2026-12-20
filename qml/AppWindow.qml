@@ -62,6 +62,7 @@ ApplicationWindow {
          : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Library")
 
     Prefs { id: prefsObj }
+    Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
 
     // Listening and reading as one position: Listen / Read start from wherever the other format was used last (docs/sync.md)
     Continuity {

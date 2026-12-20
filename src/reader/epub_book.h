@@ -32,6 +32,9 @@ public:
     QString title() const { return m_title; }
     QString author() const { return m_author; }
     const QVector<SpineItem> &spine() const { return m_spine; }
+    // Right-to-left book: <spine page-progression-direction="rtl"> or, when that is absent, dir="rtl" on the first readable
+    // document's <html>/<body>. Pages are turned right to left (Left means forward) and a spread has its first page on the right.
+    bool rtl() const { return m_rtl; }
     const QVector<TocEntry> &toc() const { return m_toc; }
     QByteArray read(const QString &path) const { return m_zip.read(path); }
     bool contains(const QString &path) const { return m_zip.contains(path); }
@@ -48,6 +51,7 @@ private:
     void parseToc(const QString &navPath, const QString &ncxPath);
     ZipReader m_zip;
     QString m_title, m_author;
+    bool m_rtl = false;
     QVector<SpineItem> m_spine;
     QVector<TocEntry> m_toc;
 };

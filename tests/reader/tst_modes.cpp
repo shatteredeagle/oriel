@@ -78,6 +78,10 @@ private slots:
     void scrollSpeechFollowsOnlyWhenOutOfView();
     void scrollNextPageIsAScreenfulThenNextChapter();
     void chapterAndBookMoves();
+    void spreadOddChapterEndsWithAQuietMark();
+    void startChaptersOnRightKeepsPairing();
+    void scrollSelectionAutoScrollsAtTheEdge();
+    void scrollSelectionBarStaysUsableOffScreen();
     void modeSwitchKeepsThePlace();
     void pagedBehaviourUnchanged();
 };
@@ -439,6 +443,162 @@ void TstModes::pagedBehaviourUnchanged()
     const QImage img = m_r->renderPage();
     QCOMPARE(img.width(), 300);
     QVERIFY(hasInk(img, QRect(0, 0, 300, 120), m_r->pageColor()));
+}
+
+void TstModes::spreadOddChapterEndsWithAQuietMark()
+{
+    open(QStringLiteral("spread"), 1000, 200);
+    const QColor bg = m_r->pageColor();
+    bool found = false;
+    // find a height at which some chapter has an odd number of pages
+    for (int h = 150; h <= 290 && !found; h += 9) {
+        m_r->setViewport(1000, h, 1);
+        QTest::qWait(150);
+        m_r->bookStart();
+        for (int guard = 0; guard < 12 && !found; ++guard) {
+            if (m_r->pageCount() >= 3 && m_r->pageCount() % 2 == 1) { found = true; break; }
+            const int sp = m_r->chapterSpine();
+            m_r->nextChapter();
+            if (m_r->chapterSpine() == sp) break;
+        }
+    }
+    QVERIFY2(found, "a chapter with an odd page count");
+    m_r->chapterEnd();
+    QCOMPARE(m_r->page(), m_r->pageCount() - 1);              // the last pair is (n-1, nothing)
+    QCOMPARE(m_r->page() % 2, 0);
+    const QImage img = m_r->renderPage();
+    const int h = img.height();
+    QVERIFY(hasInk(img, QRect(0, 0, 450, h), bg));            // the last page is on the left
+    QVERIFY2(hasInk(img, QRect(550, 0, 440, h), bg), "a small mark on the empty page");
+    // ... and only a small one, in the middle of the page
+    QVERIFY(!hasInk(img, QRect(550, 0, 440, h / 2 - 10), bg));
+    QVERIFY(!hasInk(img, QRect(550, h / 2 + 10, 440, h / 2 - 10), bg));
+    QVERIFY(!hasInk(img, QRect(550, 0, 150, h), bg));
+    // nothing to select on it
+    m_r->beginSelection(800, h / 2);
+    QVERIFY(!m_r->hasSelection());
+}
+
+void TstModes::startChaptersOnRightKeepsPairing()
+{
+    open(QStringLiteral("spread"), 1000, 200);
+    QTRY_VERIFY_WITH_TIMEOUT(m_r->pageCount() > 5, 2000);
+    const QColor bg = m_r->pageColor();
+    QVERIFY(!m_r->startChaptersOnRight());
+    QVERIFY(hasInk(m_r->renderPage(), QRect(0, 0, 450, 200), bg));          // default: the chapter opens on the left
+    m_r->setStartChaptersOnRight(true);
+    QVERIFY(m_r->startChaptersOnRight());
+    m_r->chapterStart();
+    QCOMPARE(m_r->page(), 0);
+    QCOMPARE(m_r->viewStart(), 0);
+    const QImage img = m_r->renderPage();
+    QVERIFY2(!hasInk(img, QRect(0, 0, 450, 200), bg), "the left page is blank");
+    QVERIFY(hasInk(img, QRect(550, 0, 440, 200), bg));
+    m_r->beginSelection(30, 8);                                             // nothing on the blank page
+    QVERIFY(!m_r->hasSelection());
+    // the pairs are now (-,0) (1,2) (3,4) ...: pages move by two from the odd ones
+    m_r->nextPage();
+    QCOMPARE(m_r->page(), 1);
+    QVERIFY(hasInk(m_r->renderPage(), QRect(0, 0, 450, 200), bg));
+    m_r->nextPage();
+    QCOMPARE(m_r->page(), 3);
+    m_r->prevPage(); QCOMPARE(m_r->page(), 1);
+    m_r->prevPage(); QCOMPARE(m_r->page(), 0);                              // back to the first pair (blank, 0)
+    QVERIFY(m_r->atChapterStart());
+    // another chapter opens on its right page too
+    m_r->nextChapter();
+    QVERIFY(!hasInk(m_r->renderPage(), QRect(0, 0, 450, 200), bg));
+    // moving back from a chapter start lands on the last pair of the one before
+    m_r->prevPage();
+    QVERIFY(m_r->page() >= m_r->pageCount() - 2);
+    // the choice is kept between sessions, and turning it off restores the (0,1) pairs
+    makeReader(true);
+    QVERIFY(m_r->startChaptersOnRight());
+    m_r->setStartChaptersOnRight(false);
+    makeReader(true);
+    QVERIFY(!m_r->startChaptersOnRight());
+    open(QStringLiteral("spread"), 1000, 200);
+    QTRY_VERIFY_WITH_TIMEOUT(m_r->pageCount() > 5, 2000);
+    m_r->setStartChaptersOnRight(true);
+    m_r->nextPage();
+    m_r->setStartChaptersOnRight(false);
+    QCOMPARE(m_r->page() % 2, 0);
+}
+
+void TstModes::scrollSelectionAutoScrollsAtTheEdge()
+{
+    open(QStringLiteral("scroll"), 300, 120);
+    QTRY_VERIFY_WITH_TIMEOUT(m_r->scrollSize() < 0.5, 2000);
+    m_r->scrollToFraction(0.1);
+    m_r->beginSelection(10, 10);
+    m_r->extendSelection(250, 100);
+    QVERIFY(m_r->hasSelection());
+    const int len0 = m_r->selectedText().size();
+    const double pos0 = m_r->scrollPosition();
+    // the pointer waits below the window: every tick scrolls and the selection grows
+    int moved = 0;
+    for (int i = 0; i < 12; ++i)
+        if (m_r->autoScrollSelection(250, 140)) ++moved;
+    QVERIFY2(moved >= 8, qPrintable(QString::number(moved)));
+    QVERIFY(m_r->scrollPosition() > pos0);
+    QVERIFY2(m_r->selectedText().size() > len0 + 100, qPrintable(QString::number(m_r->selectedText().size())));
+    // further out is faster
+    const double a = m_r->scrollPosition();
+    m_r->autoScrollSelection(250, 121);
+    const double slow = m_r->scrollPosition() - a;
+    const double b = m_r->scrollPosition();
+    m_r->autoScrollSelection(250, 240);
+    const double fast = m_r->scrollPosition() - b;
+    QVERIFY(fast > slow);
+    // above the window: scrolls back up
+    const double c = m_r->scrollPosition();
+    QVERIFY(m_r->autoScrollSelection(250, -30));
+    QVERIFY(m_r->scrollPosition() < c);
+    // the middle of the window does nothing
+    const double d = m_r->scrollPosition();
+    QVERIFY(!m_r->autoScrollSelection(150, 60));
+    QCOMPARE(m_r->scrollPosition(), d);
+    // at the end of the chapter it stops without trouble and keeps the selection
+    m_r->scrollToFraction(1.0);
+    QVERIFY(!m_r->autoScrollSelection(250, 140));
+    QVERIFY(m_r->hasSelection());
+    // no selection, or paged mode: nothing happens
+    m_r->clearSelection();
+    QVERIFY(!m_r->autoScrollSelection(250, 140));
+    open(QStringLiteral("paged"), 300, 120);
+    m_r->beginSelection(10, 10);
+    m_r->extendSelection(100, 60);
+    QVERIFY(!m_r->autoScrollSelection(100, 140));
+}
+
+void TstModes::scrollSelectionBarStaysUsableOffScreen()
+{
+    open(QStringLiteral("scroll"), 300, 120);
+    QTRY_VERIFY_WITH_TIMEOUT(m_r->scrollSize() < 0.5, 2000);
+    m_r->scrollToFraction(0.3);
+    m_r->selectWordAt(20, 30);
+    QVERIFY(m_r->hasSelection());
+    QVERIFY(!m_r->selectionRect().isEmpty());
+    // scrolled far down: the selection is above the window; the bar gets a spot on the top edge instead of vanishing
+    m_r->scrollBy(600);
+    QVERIFY(m_r->hasSelection());
+    QRectF r = m_r->selectionRect();
+    QVERIFY(!r.isEmpty() && r.height() > 0);
+    QCOMPARE(r.top(), 0.0);
+    QVERIFY(r.center().x() > 0 && r.center().x() < 300);
+    // scrolled far up: below the window, on the bottom edge
+    m_r->scrollToFraction(0.0);
+    r = m_r->selectionRect();
+    QVERIFY(!r.isEmpty() && r.height() > 0);
+    QVERIFY(r.top() >= 100 && r.bottom() <= 121);
+    // partly visible: a rect inside the window
+    m_r->scrollToFraction(0.3);
+    m_r->beginSelection(10, 100);
+    m_r->extendSelection(250, 118);
+    m_r->scrollBy(60);
+    r = m_r->selectionRect();
+    QVERIFY(!r.isEmpty());
+    QVERIFY(r.top() >= -1 && r.bottom() <= 125);
 }
 
 QTEST_MAIN(TstModes)

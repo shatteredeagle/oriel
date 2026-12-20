@@ -63,6 +63,8 @@ Rectangle {
     readonly property bool onButton: focusItem !== null && focusItem.checkable !== undefined   // Space presses a focused button
     readonly property bool popupOpen: tocPopup.opened || displayPopup.opened || notePopup.opened || hlPopup.opened
                                       || linkPopup.opened || notePreview.opened || helpPopup.opened
+    // right-to-left book in a paged layout: Left and Right swap (scroll mode has no page sides, so nothing swaps there)
+    readonly property bool mirror: reader !== null && reader.rtl === true && mode !== "scroll"
     readonly property bool keysLive: visible && ready && !typing && !popupOpen
     readonly property bool speaking: reader !== null && reader.tts !== undefined && reader.tts !== null && reader.tts.active === true
     // Space pages in a plain ebook; while an audiobook is loaded it stays play/pause (the pages follow the audio)
@@ -70,7 +72,7 @@ Rectangle {
     // chapter keys that the player also uses (Ctrl+Left/Right, [ ]) belong to the reader only for a plain ebook
     readonly property bool chapterKeys: keysLive && ebookOnly
     readonly property var shortcutList: [
-        { keys: qsTr("Left, Right, Page Up, Page Down"), what: qsTr("Previous or next page (a screenful when scrolling)") },
+        { keys: qsTr("Left, Right, Page Up, Page Down"), what: qsTr("Previous or next page (a screenful when scrolling); Left and Right swap in right-to-left books") },
         { keys: qsTr("Space, Shift+Space"), what: qsTr("Next or previous page (plain ebooks; with an audiobook Space plays and pauses)") },
         { keys: qsTr("Up, Down"), what: qsTr("Scroll a few lines (scroll mode); previous or next page (paged)") },
         { keys: qsTr("Home, End"), what: qsTr("Start or end of the chapter") },
@@ -274,7 +276,7 @@ Rectangle {
                 spacing: 4
                 readonly property rect sr: root.reader ? root.reader.selectionRect : Qt.rect(0, 0, 0, 0)
                 x: Math.max(4, Math.min(pageBg.width - width - 4, stage.x + sr.x))
-                y: sr.y + stage.y - height - 6 < 4 ? sr.y + sr.height + stage.y + 6 : sr.y + stage.y - height - 6
+                y: Math.max(4, Math.min(pageBg.height - height - 4, sr.y + stage.y - height - 6 < 4 ? sr.y + sr.height + stage.y + 6 : sr.y + stage.y - height - 6))
                 z: 5
                 Button {
                     text: qsTr("Copy")
@@ -358,7 +360,7 @@ Rectangle {
                 Layout.maximumWidth: 360
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Audio not in text here, holding your place")
-                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on opacity { NumberAnimation { duration: Theme.ms(150) } }
             }
             Item { Layout.fillWidth: true }
             Button {
@@ -381,8 +383,11 @@ Rectangle {
     }
 
     // arrows and page keys, only while this page is the one showing
-    Shortcut { sequences: ["Left", "PgUp"]; enabled: root.keysLive; onActivated: root.reader.prevPage() }
-    Shortcut { sequences: ["Right", "PgDown"]; enabled: root.keysLive; onActivated: root.reader.nextPage() }
+    // right-to-left books (reader.rtl): the arrow keys are mirrored, Left turns forward and Right back; Page Up / Down keep their meaning
+    Shortcut { sequences: ["Left"]; enabled: root.keysLive; onActivated: { if (root.mirror) root.reader.nextPage(); else root.reader.prevPage() } }
+    Shortcut { sequences: ["Right"]; enabled: root.keysLive; onActivated: { if (root.mirror) root.reader.prevPage(); else root.reader.nextPage() } }
+    Shortcut { sequences: ["PgUp"]; enabled: root.keysLive; onActivated: root.reader.prevPage() }
+    Shortcut { sequences: ["PgDown"]; enabled: root.keysLive; onActivated: root.reader.nextPage() }
     Shortcut { sequences: ["Space"]; enabled: root.spacePages; onActivated: root.reader.nextPage() }
     Shortcut { sequences: ["Shift+Space"]; enabled: root.keysLive && !root.onButton; onActivated: root.reader.prevPage() }
     Shortcut { sequences: ["Up"]; enabled: root.keysLive; onActivated: { if (root.mode === "scroll") root.reader.scrollLines(-3); else root.reader.prevPage() } }
@@ -391,8 +396,10 @@ Rectangle {
     Shortcut { sequences: ["End"]; enabled: root.keysLive; onActivated: root.reader.chapterEnd() }
     Shortcut { sequences: ["Ctrl+Home"]; enabled: root.keysLive; onActivated: root.reader.bookStart() }
     Shortcut { sequences: ["Ctrl+End"]; enabled: root.keysLive; onActivated: root.reader.bookEnd() }
-    Shortcut { sequences: ["Ctrl+Left", "["]; enabled: root.chapterKeys; onActivated: root.reader.prevChapter() }
-    Shortcut { sequences: ["Ctrl+Right", "]"]; enabled: root.chapterKeys; onActivated: root.reader.nextChapter() }
+    Shortcut { sequences: ["Ctrl+Left"]; enabled: root.chapterKeys; onActivated: { if (root.mirror) root.reader.nextChapter(); else root.reader.prevChapter() } }
+    Shortcut { sequences: ["Ctrl+Right"]; enabled: root.chapterKeys; onActivated: { if (root.mirror) root.reader.prevChapter(); else root.reader.nextChapter() } }
+    Shortcut { sequences: ["["]; enabled: root.chapterKeys; onActivated: root.reader.prevChapter() }
+    Shortcut { sequences: ["]"]; enabled: root.chapterKeys; onActivated: root.reader.nextChapter() }
     Shortcut { sequences: ["?", "F1"]; enabled: root.visible && root.ready && !root.typing; onActivated: root.showShortcuts() }
     Shortcut { sequences: ["Ctrl+="]; enabled: root.visible && root.reader !== null; onActivated: root.reader.stepFont(1) }
     Shortcut { sequences: ["Ctrl+-"]; enabled: root.visible && root.reader !== null; onActivated: root.reader.stepFont(-1) }
@@ -858,6 +865,14 @@ Rectangle {
                     }
                 }
             }
+            CheckBox {
+                objectName: "startRightBox"
+                visible: root.reader !== null && root.reader.layoutMode === "spread" && root.reader.startChaptersOnRight !== undefined
+                text: qsTr("Start chapters on a right page")
+                checked: root.reader && root.reader.startChaptersOnRight === true
+                onToggled: root.reader.startChaptersOnRight = checked
+                Accessible.name: qsTr("Start chapters on a right page")
+            }
             Label {
                 visible: root.reader !== null && root.reader.layoutMode === "spread" && root.mode !== "spread"
                 Layout.fillWidth: true
@@ -867,6 +882,14 @@ Rectangle {
                 font.pointSize: Theme.smallPt
             }
             Label { text: qsTr("Page turn"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; visible: root.mode !== "scroll" }
+            Label {
+                visible: root.mode !== "scroll" && Theme.reduceMotion
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Reduce motion is on in Settings, so pages turn without animation.")
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+            }
             RowLayout {
                 spacing: 0
                 visible: root.mode !== "scroll"

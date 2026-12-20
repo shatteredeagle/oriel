@@ -24,6 +24,7 @@ struct RenderOptions {
     QFont font;                       // family and size of body text
     QSizeF viewport{600, 800};        // used to fit images
     double lineHeightPercent = 135;
+    bool rtl = false;                 // right-to-left book: paragraphs run and align right to left
 };
 
 class ChapterDocument {

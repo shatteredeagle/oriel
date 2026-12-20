@@ -371,6 +371,20 @@ Rectangle {
                 Note { Layout.topMargin: 6; text: qsTr("Follows the system light or dark setting and accent colour.") }
             }
 
+            // ---------------------------------------------------- accessibility
+            Section { title: qsTr("Accessibility") }
+            FormRow {
+                label: qsTr("Motion")
+                CheckBox {
+                    objectName: "reduceMotionSwitch"
+                    text: qsTr("Reduce motion")
+                    checked: root.prefs.reduceMotion
+                    onToggled: root.prefs.reduceMotion = checked
+                    Accessible.name: qsTr("Reduce motion")
+                }
+                Note { text: qsTr("Turns off the animations in the app, such as the reader's page-turn slide and fade.") }
+            }
+
             // ---------------------------------------------------- shortcuts
             Section { title: qsTr("Keyboard Shortcuts") }
             GridLayout {

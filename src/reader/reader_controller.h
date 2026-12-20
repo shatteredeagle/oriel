@@ -93,6 +93,8 @@ class ReaderController : public QObject {
     Q_PROPERTY(QString effectiveMode READ effectiveMode NOTIFY layoutChanged)               // what is shown ("spread" falls back to "paged" when narrow)
     Q_PROPERTY(bool modesEnabled READ modesEnabled WRITE setModesEnabled NOTIFY layoutChanged)
     Q_PROPERTY(QString pageTurnAnimation READ pageTurnAnimation WRITE setPageTurnAnimation NOTIFY layoutChanged)   // "none" | "slide" | "fade"
+    Q_PROPERTY(bool startChaptersOnRight READ startChaptersOnRight WRITE setStartChaptersOnRight NOTIFY layoutChanged)   // two pages: a chapter opens on the right page, the left one is blank
+    Q_PROPERTY(bool rtl READ rtl NOTIFY chapterChanged)                                       // right-to-left book (page-progression-direction rtl or dir=rtl)
     Q_PROPERTY(double scrollPosition READ scrollPosition NOTIFY scrollChanged)               // scroll mode: top of the view, 0..1 of the scrollable height
     Q_PROPERTY(double scrollSize READ scrollSize NOTIFY scrollChanged)                       // scroll mode: view height / chapter height, 0..1
 
@@ -138,7 +140,7 @@ public:
     QString chapterTitle() const;
     int chapterSpine() const { return m_curSpine; }
     QVariantList toc() const { return m_toc; }
-    int page() const { return m_page; }
+    int page() const { return qMax(0, m_page); }
     int pageCount() const { return m_pager.pageCount(); }
     bool following() const { return m_following; }
     bool audioInGap() const { return m_inGapShown; }
@@ -167,6 +169,13 @@ public:
     QString pageTurnAnimation() const { return m_anim; }
     void setPageTurnAnimation(const QString &a);
     int pagesShown() const { return m_slots; }
+    bool startChaptersOnRight() const { return m_startRight; }
+    void setStartChaptersOnRight(bool on);
+    bool rtl() const { return m_book && m_book->rtl(); }
+    // Scroll mode, a selection being dragged with the pointer at (x, y) in page coordinates: when the pointer is past the top or
+    // bottom edge (or within a few pixels of it) the view scrolls toward it, faster the further out it is, and the selection
+    // follows. Call it on a timer while the drag lasts. True when the view moved.
+    Q_INVOKABLE bool autoScrollSelection(double x, double y);
     double scrollPosition() const;
     double scrollSize() const;
     // Scroll mode: move the view by this many pixels (positive: down). True when it moved. Never crosses a chapter.
@@ -340,6 +349,10 @@ private:
     void setPage(int p, bool byUser);
     void relayout();
     void relayoutKeeping(int anchor);
+    QString layoutKey(int spine) const;
+    void stashCurrent();
+    int pairBase(int p) const;                  // the left page of the pair that holds page p (two pages); p otherwise
+    double slotX(int slot) const;               // where logical page slot 0/1 of a spread is drawn (mirrored for right-to-left books)
     void userMoved();
     void applyAudio(bool force);
     void updateGapState();
@@ -414,7 +427,15 @@ private:
     int m_curSpine = -1, m_page = 0;
     Paginator m_pager;
     SentenceIndex m_sentences;
-    QList<std::shared_ptr<ChapterDocument>> m_lru;
+    QList<std::shared_ptr<ChapterDocument>> m_lru;       // built (not laid out) chapters from docFor()
+    // Laid-out chapters keyed by everything that decides the layout (spine, font, size, line height, width, height): a rotation
+    // back or a return to a chapter shows its pages again without parsing or laying it out.
+    struct Laid { QString key; std::shared_ptr<ChapterDocument> doc; Paginator pager; };
+    static constexpr int kLaidCache = 3;
+    QList<Laid> m_laid;
+    QString m_curKey;
+    int m_lastLayoutMs = 0;
+    qint64 m_burstStart = 0;
     QVariantList m_toc;
     QVector<int> m_tocFragmentSpine;
 
@@ -450,6 +471,7 @@ private:
     QString m_mode = QStringLiteral("paged"), m_anim = QStringLiteral("none");
     bool m_modesEnabled = false;
     int m_slots = 1;                        // pages shown side by side (1 or 2)
+    bool m_startRight = false;              // two pages: chapters start on the right page (the left of the first pair is blank, m_page == -1)
     bool m_scroll = false;
     double m_colW = 600;
     qreal m_scrollY = 0;

@@ -112,7 +112,7 @@ RowLayout {
                 width: tslider.pressed ? 26 : 20; height: width; radius: width / 2
                 color: Theme.highlight
                 border.width: 2; border.color: Theme.base
-                Behavior on width { NumberAnimation { duration: 80 } }
+                Behavior on width { NumberAnimation { duration: Theme.ms(80) } }
             }
         }
         // time bubble above the thumb while the finger is down

@@ -179,13 +179,14 @@ int ReaderController::hitTest(double x, double y, bool exact) const
     if (!m_cur) return -1;
     // which column (a spread has two pages side by side) and where inside it
     const double colStep = m_colW + kSpreadGap;
-    const int slot = m_slots == 2 && x >= m_colW + kSpreadGap / 2 ? 1 : 0;
-    const double lx = x - slot * colStep;
+    const int visual = m_slots == 2 && x >= m_colW + kSpreadGap / 2 ? 1 : 0;
+    const int slot = rtl() && m_slots == 2 ? 1 - visual : visual;     // right-to-left: the right page is the first
+    const double lx = x - visual * colStep;
     double top, height;
     if (m_scroll) { top = m_scrollY; height = qMin<double>(m_viewport.height(), docHeight() - m_scrollY); }
     else {
         const int pg = m_page + slot;
-        if (pg >= m_pager.pageCount()) return -1;
+        if (pg < 0 || pg >= m_pager.pageCount()) return -1;
         top = m_pager.pageTop(pg);
         height = m_pager.pageContentHeight(pg);
     }
@@ -209,7 +210,7 @@ QRectF ReaderController::charRect(int pos) const
     else {
         const int pg = m_pager.pageForOffset(pos);
         top = m_pager.pageTop(pg);
-        if (m_slots == 2 && pg > m_page) xOff = m_colW + kSpreadGap;
+        if (m_slots == 2) xOff = slotX(pg > m_page ? 1 : 0);
     }
     return QRectF(xOff + o.x() + qMin(x1, x2), o.y() + line.y() - top, qAbs(x2 - x1), line.height());
 }
@@ -247,7 +248,12 @@ QRectF ReaderController::selectionRect() const
     const TextRange r = selectionRange();
     if (!r.valid() || !m_cur) return {};
     const int vs = viewStart(), ve = viewEnd();
-    if (m_scroll && (r.end <= vs || r.start >= ve)) return {};     // scrolled out of sight: no bar to place
+    if (m_scroll && (r.end <= vs || r.start >= ve)) {
+        // Scrolled out of sight: a thin rect on the nearest edge, so the Copy / Highlight / Note bar stays where it can be reached
+        // (below the top edge or above the bottom one) instead of vanishing while the selection is still there.
+        const double mid = m_colW / 2;
+        return r.end <= vs ? QRectF(mid - 1, 0, 2, 1) : QRectF(mid - 1, qMax(1.0, m_viewport.height() - 1), 2, 1);
+    }
     const int a = qBound(vs, r.start, qMax(vs, ve - 1));
     const int b = qBound(vs, r.end - 1, qMax(vs, ve - 1));
     return charRect(a).united(charRect(b));
@@ -273,12 +279,25 @@ void ReaderController::beginSelection(double x, double y)
 void ReaderController::extendSelection(double x, double y)
 {
     if (!m_open || !m_cur || m_selAnchor < 0) return;
-    int p = hitTest(x, y, false);
-    if (p < 0) {     // above or below the text: the pointer is outside the page; stay within the page
-        p = y < 0 ? viewStart() : viewEnd();
-    }
+    const double h = m_scroll ? qMin<double>(m_viewport.height(), docHeight() - m_scrollY) : m_viewport.height();
+    const bool above = y < 0, below = y > h;
+    // Beside the page (x outside) the nearest column edge is used, so only a pointer above or below the text jumps to the view's ends.
+    int p = above || below ? -1 : hitTest(qBound(0.0, x, m_viewport.width() - 0.5), y, false);
+    if (p < 0) p = above ? viewStart() : viewEnd();
     p = qBound(viewStart(), p, viewEnd());
     setSelection(m_selAnchor, p);
+}
+
+bool ReaderController::autoScrollSelection(double x, double y)
+{
+    if (!m_scroll || !m_open || !m_cur || m_selAnchor < 0) return false;
+    const double edge = 12, h = m_viewport.height();
+    double px = 0;
+    if (y < edge) px = -qBound(6.0, (edge - y) * 0.6 + 6, 60.0);
+    else if (y > h - edge) px = qBound(6.0, (y - (h - edge)) * 0.6 + 6, 60.0);
+    const bool moved = px != 0 && scrollBy(px);
+    extendSelection(x, qBound(-1.0, y, h + 1));      // the end of the selection tracks the edge, whether or not the view could move
+    return moved;
 }
 
 void ReaderController::selectWordAt(double x, double y)

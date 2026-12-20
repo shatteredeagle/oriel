@@ -31,6 +31,12 @@ Item {
     property int _lastPage: -1
 
     readonly property bool ready: reader !== null && reader.isOpen
+    // right-to-left book (page-progression-direction rtl): Left is forward, a left tap or a swipe to the right turns forward, and a spread
+    // has its first page on the right. The controller (reader.rtl) knows; the phone and the desktop view both get it from here.
+    readonly property bool rtl: reader !== null && reader.rtl === true
+    property real dragX: 0                       // where the pointer is during a selection drag (page coordinates), for the auto-scroll
+    property real dragY: 0
+    clip: true
     readonly property bool selectionDragging: selectDrag.active
     readonly property bool gapShown: ready && reader.ebookOnly !== true && reader.following === true && reader.audioInGap === true
     readonly property alias image: pageImage
@@ -47,6 +53,10 @@ Item {
     onWidthChanged: syncViewport()
     onHeightChanged: syncViewport()
     Component.onCompleted: syncViewport()
+
+    // A swipe to the left turns forward in a left-to-right book and back in a right-to-left one (the page edge you lift is the other one).
+    function swipedLeft() { if (rtl) reader.prevPage(); else reader.nextPage() }
+    function swipedRight() { if (rtl) reader.nextPage(); else reader.prevPage() }
 
     // One click or tap on the page.
     function pageTapped(x, y, count) {
@@ -71,6 +81,7 @@ Item {
     function zoneTap(areaX) {
         if (!reader || !ready) return
         var f = zoneW > 0 ? areaX / zoneW : 0.5
+        if (rtl) f = 1 - f
         if (tapAnywhereForward) { if (f < 0.15) reader.prevPage(); else reader.nextPage(); return }
         if (f < 1 / 3) reader.prevPage()
         else if (f > 2 / 3) reader.nextPage()
@@ -96,6 +107,20 @@ Item {
         horizontalAlignment: Image.AlignLeft
         verticalAlignment: Image.AlignTop
     }
+    // The page that was on show, kept while a page turn animates so it can leave as the new one arrives (the provider keeps it: prev/<n>).
+    Image {
+        id: oldImage
+        visible: turnAnim.running && source != ""
+        z: 1
+        anchors.fill: parent
+        cache: false
+        asynchronous: false
+        transform: Translate { id: oldShift }
+        fillMode: Image.PreserveAspectFit
+        horizontalAlignment: Image.AlignLeft
+        verticalAlignment: Image.AlignTop
+        Accessible.ignored: true
+    }
     Text {   // stand-in page for the mock reader
         visible: root.ready && !root.reader.nativePage
         anchors.fill: parent
@@ -108,24 +133,43 @@ Item {
         Accessible.ignored: true
     }
 
-    // The new page comes in: it slides a little from the side it is on (forward: from the right) or fades; nothing for scrolling.
+    // A page turn, for the paged modes (nothing for scrolling, nothing when the app's Reduce motion is on):
+    //  slide: the old page slides away to the side it leaves on while the new one slides in from the other, both fading;
+    //  fade:  the old page cross-fades into the new one.
+    // A turn that arrives while one is still playing (a key held down) cancels it at once: the new page simply shows.
     function noteTurn() {
         if (!reader || !ready) return
         var s = reader.chapterSpine, p = reader.page
         var first = _lastSpine < 0
         var same = s === _lastSpine && p === _lastPage
         var dir = s > _lastSpine || (s === _lastSpine && p > _lastPage) ? 1 : -1
+        if (rtl) dir = -dir
         _lastSpine = s; _lastPage = p
-        if (first || same || animation === "none" || mode === "scroll") return
-        turnAnim.dx = animation === "slide" ? dir * Math.min(60, width * 0.08) : 0
+        if (turnAnim.running) { turnAnim.stop(); return }
+        if (first || same || animation === "none" || mode === "scroll" || Theme.reduceMotion) return
+        turnAnim.dx = animation === "slide" ? dir * Math.min(width * 0.25, 160) : 0
         turnAnim.restart()
+        turnStart.restart()
+    }
+    // by the time this fires the new page has been drawn (the revision changes after the page does), so the provider holds the old one as prev
+    Timer {
+        id: turnStart
+        interval: 0
+        onTriggered: {
+            if (root.reader && root.reader.nativePage) {
+                oldImage.source = ""
+                if (turnAnim.running) oldImage.source = "image://reader/prev/" + root.reader.revision
+            }
+        }
     }
     ParallelAnimation {
         id: turnAnim
         property real dx: 0
-        NumberAnimation { target: shift; property: "x"; from: turnAnim.dx; to: 0; duration: 180; easing.type: Easing.OutCubic }
-        NumberAnimation { target: pageImage; property: "opacity"; from: 0.0; to: 1.0; duration: 180 }
-        onStopped: { shift.x = 0; pageImage.opacity = 1 }
+        NumberAnimation { target: shift; property: "x"; from: turnAnim.dx; to: 0; duration: Theme.ms(180); easing.type: Easing.OutCubic }
+        NumberAnimation { target: pageImage; property: "opacity"; from: 0.0; to: 1.0; duration: Theme.ms(180) }
+        NumberAnimation { target: oldShift; property: "x"; from: 0; to: -turnAnim.dx; duration: Theme.ms(180); easing.type: Easing.OutCubic }
+        NumberAnimation { target: oldImage; property: "opacity"; from: 1.0; to: 0.0; duration: Theme.ms(180) }
+        onStopped: { shift.x = 0; pageImage.opacity = 1; oldShift.x = 0; oldImage.opacity = 1; oldImage.source = "" }
     }
 
     TapHandler {
@@ -147,8 +191,8 @@ Item {
         target: null
         acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
         acceptedButtons: Qt.LeftButton
-        onActiveChanged: { if (active) { tapTimer.stop(); root.reader.beginSelection(centroid.pressPosition.x, centroid.pressPosition.y) } }
-        onCentroidChanged: { if (active) root.reader.extendSelection(centroid.position.x, centroid.position.y) }
+        onActiveChanged: { if (active) { tapTimer.stop(); root.dragX = centroid.pressPosition.x; root.dragY = centroid.pressPosition.y; root.reader.beginSelection(centroid.pressPosition.x, centroid.pressPosition.y) } }
+        onCentroidChanged: { if (active) { root.dragX = centroid.position.x; root.dragY = centroid.position.y; root.reader.extendSelection(centroid.position.x, centroid.position.y) } }
     }
     DragHandler {
         id: swipe
@@ -161,14 +205,27 @@ Item {
         onActiveChanged: {
             if (active) return
             if (root.growing) return                       // finishing a selection drag: the page stays
-            if (swipe.translation.x < -50) root.reader.nextPage()
-            else if (swipe.translation.x > 50) root.reader.prevPage()
+            if (swipe.translation.x < -50) root.swipedLeft()
+            else if (swipe.translation.x > 50) root.swipedRight()
         }
     }
     Timer {
         id: tapTimer
         interval: 220
-        onTriggered: { if (root.pendingTapX < root.width * (root.mode === "spread" ? 0.5 : 0.3)) root.reader.prevPage(); else root.reader.nextPage() }
+        onTriggered: {
+            var frac = root.mode === "spread" ? 0.5 : 0.3
+            var onBackSide = root.rtl ? root.pendingTapX > root.width * (1 - frac) : root.pendingTapX < root.width * frac
+            if (onBackSide) root.reader.prevPage(); else root.reader.nextPage()
+        }
+    }
+    // Dragging a selection past the top or bottom edge (or holding it near the edge) scrolls the chapter toward the pointer, and the
+    // selection follows; only scroll mode has anything to scroll.
+    Timer {
+        id: autoScroll
+        interval: 30
+        repeat: true
+        running: selectDrag.active && root.mode === "scroll" && (root.dragY < 12 || root.dragY > root.height - 12)
+        onTriggered: root.reader.autoScrollSelection(root.dragX, root.dragY)
     }
     WheelHandler {
         id: wheel
