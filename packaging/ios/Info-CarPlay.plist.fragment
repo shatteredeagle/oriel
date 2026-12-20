@@ -1,0 +1,17 @@
+    <!-- Merged into Info.plist when -DORIEL_CARPLAY=ON (cmake/OrielIos.cmake). A scene manifest switches the app to the UIScene
+         lifecycle; the phone scene must be declared next to the CarPlay one. Whether Qt 6.12's iOS plugin creates its window in
+         a declared UIWindowScene is the open risk noted in docs/ios/PLAN.md section 7: verify on a device before shipping. -->
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key><true/>
+        <key>UISceneConfigurations</key>
+        <dict>
+            <key>CPTemplateApplicationSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+                    <key>UISceneConfigurationName</key><string>CarPlay</string>
+                    <key>UISceneDelegateClassName</key><string>OrielCarPlaySceneDelegate</string>
+                </dict>
+            </array>
+        </dict>
+    </dict>
