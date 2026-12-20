@@ -2,6 +2,7 @@
 #include "group_model.h"
 #include <QCollator>
 #include <algorithm>
+#include <limits>
 
 namespace abp {
 
@@ -98,7 +99,10 @@ void GroupModel::setBooks(const QVector<BookSummary> &books)
     coll.setCaseSensitivity(Qt::CaseInsensitive);
     for (auto it = byName.begin(); it != byName.end(); ++it)
         std::stable_sort(it->begin(), it->end(), [&](const Entry &a, const Entry &b) {
-            if (a.seq != b.seq) return a.seq < b.seq;
+            // unnumbered volumes (seq 0) go after the numbered ones
+            const double sa = a.seq > 0 ? a.seq : std::numeric_limits<double>::infinity();
+            const double sb = b.seq > 0 ? b.seq : std::numeric_limits<double>::infinity();
+            if (sa != sb) return sa < sb;
             return coll.compare(a.title, b.title) < 0;
         });
     QHash<QString, QUrl> coverById;

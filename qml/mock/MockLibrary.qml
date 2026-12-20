@@ -32,7 +32,7 @@ ListModel {
     function ebookFormat(id) { return withEbookIds.indexOf(id) >= 0 || companionIds[id] !== undefined ? "epub" : ebookOnlyIds.indexOf(id) >= 0 ? (id === ebookOnlyIds[ebookOnlyIds.length - 1] && ebookOnlyIds.length > 1 ? "pdf" : "epub") : "" }
 
     function _title(b) { return b.title.toLowerCase().replace(/^(the|a|an)\s+/, "") }
-    function _seq(b) { var i = Fmt.seriesIndex(b.series); return i.length ? parseFloat(i) : 0 }
+    function _seq(b) { var i = Fmt.seriesIndex(b.series); return i.length ? parseFloat(i) : 1e9 }
     function _cmp(a, b) {
         var r = 0
         switch (sortKey) {

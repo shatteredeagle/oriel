@@ -25,6 +25,7 @@ Rectangle {
     signal readAlong(string bookId)     // listen and follow along in the reader
     signal showFiltered(string kind, string value)
     signal sortBy(int key)
+    readonly property bool seriesPage: kind === "series"
 
     function dlState(id) {
         if (!downloads) return ""
@@ -147,12 +148,26 @@ Rectangle {
         keyNavigationEnabled: true
         activeFocusOnTab: true
         reuseItems: true
+        // series page: the banner is the grid's header, so it scrolls away with the books
+        header: root.seriesPage ? seriesBanner : null
         ScrollBar.vertical: ScrollBar {}
         Keys.onReturnPressed: if (currentItem) root.openBook(currentItem.bookId)
         Keys.onMenuPressed: if (currentItem) root.popupFor(currentItem, currentItem)
         onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Book covers")
+    }
+    Component {
+        id: seriesBanner
+        SeriesHeader {
+            objectName: "seriesHeader"
+            width: grid.width - 2 * grid.pad
+            library: root.library
+            name: root.kindValue
+            descending: root.sortDescending
+            onStartRequested: id => root.openBook(id)
+            onOrderToggled: root.sortBy(2)
+        }
     }
     Component {
         id: gridDelegate
@@ -320,7 +335,7 @@ Rectangle {
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
         Keys.onMenuPressed: if (currentItem) root.popupFor(currentItem, currentItem)
-        headerPositioning: ListView.OverlayHeader
+        headerPositioning: root.seriesPage ? ListView.InlineHeader : ListView.OverlayHeader
         ScrollBar.vertical: ScrollBar {}
         Keys.onReturnPressed: if (currentItem) root.openBook(currentItem.bookId)
         Accessible.role: Accessible.Table
@@ -334,22 +349,41 @@ Rectangle {
         readonly property int wAuthor: width < 620 ? 112 : Math.max(140, Math.min(220, width * 0.2))
         readonly property int wNarr: showNarrator ? Math.max(140, Math.min(200, width * 0.17)) : 0
 
-        header: Rectangle {
-            z: 2
-            width: table.width; height: 28
-            color: Theme.base
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: table.pad + 36 + 12
-                anchors.rightMargin: table.pad
-                spacing: 12
-                HeaderCell { Layout.fillWidth: true; text: qsTr("Title"); key: 0 }
-                HeaderCell { Layout.preferredWidth: table.wAuthor; text: qsTr("Author"); key: 1 }
-                HeaderCell { visible: table.showNarrator; Layout.preferredWidth: table.wNarr; text: qsTr("Narrator"); key: -1 }
-                HeaderCell { Layout.preferredWidth: table.wDur; text: qsTr("Duration"); key: 5; rightAlign: true }
-                HeaderCell { visible: table.showProgress; Layout.preferredWidth: table.wProg; text: qsTr("Progress"); key: 4 }
+        header: Column {
+            width: table.width
+            Item {
+                visible: root.seriesPage
+                width: parent.width; height: visible ? banner.height + 12 : 0
+                SeriesHeader {
+                    id: banner
+                    objectName: "seriesHeaderList"
+                    visible: root.seriesPage
+                    x: table.pad; y: 6
+                    width: table.width - 2 * table.pad
+                    library: root.library
+                    name: root.kindValue
+                    descending: root.sortDescending
+                    onStartRequested: id => root.openBook(id)
+                    onOrderToggled: root.sortBy(2)
+                }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
+            Rectangle {
+                z: 2
+                width: table.width; height: 28
+                color: Theme.base
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: table.pad + 36 + 12
+                    anchors.rightMargin: table.pad
+                    spacing: 12
+                    HeaderCell { Layout.fillWidth: true; text: qsTr("Title"); key: 0 }
+                    HeaderCell { Layout.preferredWidth: table.wAuthor; text: qsTr("Author"); key: 1 }
+                    HeaderCell { visible: table.showNarrator; Layout.preferredWidth: table.wNarr; text: qsTr("Narrator"); key: -1 }
+                    HeaderCell { Layout.preferredWidth: table.wDur; text: qsTr("Duration"); key: 5; rightAlign: true }
+                    HeaderCell { visible: table.showProgress; Layout.preferredWidth: table.wProg; text: qsTr("Progress"); key: 4 }
+                }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
+            }
         }
     }
     Component {

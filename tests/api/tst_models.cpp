@@ -56,6 +56,13 @@ private slots:
         // Dune #1, #2, #3, #10 then no-series by title
         QCOMPARE(titles(), QStringList({"Dune", "Dune Messiah", "Children of Dune", "Dune #10 Special", "Armada", "The Hobbit"}));
     }
+    void unnumberedVolumesSortLast()
+    {
+        m.setBooks({book("1", "Aardvark Extras", "A", "Saga", 0, false, 1), book("2", "Saga Two", "A", "Saga #2", 0, false, 2),
+                    book("3", "Saga One", "A", "Saga #1", 0, false, 3), book("4", "Saga Ten", "A", "Saga #10", 0, false, 4)});
+        m.setSortKey(LibraryModel::SortSeries);
+        QCOMPARE(titles(), QStringList({"Saga One", "Saga Two", "Saga Ten", "Aardvark Extras"}));
+    }
     void sortAuthorAndAdded()
     {
         m.setSortKey(LibraryModel::SortAuthor);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "library_model.h"
+#include <limits>
 #include <QCollator>
 #include <algorithm>
 
@@ -18,7 +19,7 @@ QString sortableTitle(const QString &t)
 void splitSeries(const QString &s, QString &name, double &num)
 {
     const int h = s.lastIndexOf(QLatin1Char('#'));
-    num = 0;
+    num = std::numeric_limits<double>::infinity();   // unnumbered volumes sort after the numbered ones
     name = s;
     if (h > 0) {
         bool ok = false;

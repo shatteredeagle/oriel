@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import "../../qml/mock"
 import "../../qml/components"
+import "../../qml/components/Fmt.js" as Fmt
 
 // Behaviour tests for the UI against the mock data layer.
 // Run: qml/tests/run.sh   (qmltestrunner, offscreen)
@@ -128,6 +129,63 @@ TestCase {
         a.sortByColumn(5); compare(a.sortKey, 5); compare(a.sortDescending, false)
         // the choice is kept in the preferences object
         compare(a.prefs.sortKey, 5)
+    }
+    function findNamed(root, name) {
+        var r = null
+        walk(root, function (it) { if (!r && it.objectName === name) r = it })
+        return r
+    }
+    function test_series_header_banner_and_start() {
+        var a = app()
+        a.showFiltered("series", "Oz")
+        var h = null
+        tryVerify(function () { h = findNamed(a.view, "seriesHeader"); return !!h && h.summary.count === 14 })
+        compare(h.name, "Oz")
+        verify(h.summary.sec > 0)
+        verify(h.summary.authors.length >= 1)
+        compare(h.summary.covers.length, 4)
+        compare(h.summary.books[0].series, "Oz #1")
+        verify(h.height > 80)
+        // Start series / Continue opens the next unfinished volume, the same path as a tile
+        var next = h.summary.next
+        verify(next)
+        compare(h.buttonText, h.summary.started ? "Continue" : "Start series")
+        var btn = findNamed(h, "seriesStart")
+        compare(btn.Accessible.name.indexOf(h.buttonText + ": "), 0)
+        btn.clicked()
+        tryCompare(a.player, "bookId", next.bookId)
+        // the order switch flips the model's direction
+        findNamed(h, "seriesOrder").clicked()
+        compare(a.sortDescending, true)
+        tryVerify(function () { return findNamed(a.view, "seriesHeader").descending })
+        // another page has no banner
+        a.clearFilter()
+        tryCompare(a.view, "seriesPage", false)
+    }
+    function test_series_header_in_list_mode() {
+        var a = app()
+        a.viewMode = "list"
+        a.showFiltered("series", "Sherlock Holmes")
+        var h = null
+        tryVerify(function () { h = findNamed(a.view, "seriesHeaderList"); return !!h && h.summary.count > 1 })
+        compare(h.summary.authors[0], "Arthur Conan Doyle")
+    }
+    function test_series_summary_numbers() {
+        function bk(id, series, sec, prog, fin, ebook) {
+            return { bookId: id, title: id, author: "A, B", series: series, durationSec: sec, progress: prog, isFinished: fin,
+                     hasEbook: ebook, hasAudio: true, ebookProgress: 0 }
+        }
+        var s = Fmt.seriesSummary([bk("x", "S", 100, 0, false, false), bk("b3", "S #3", 300, 0.5, false, true),
+                                   bk("b1", "S #1", 200, 1, true, true), bk("b2", "S #2", 400, 0, false, false)], false)
+        compare(s.books.map(function (b) { return b.bookId }), ["b1", "b2", "b3", "x"])    // unnumbered last
+        compare(s.count, 4); compare(s.finished, 1); compare(s.sec, 1000); compare(s.ebooks, 2)
+        compare(s.authors, ["A", "B"])
+        compare(s.next.bookId, "b3")           // the one in progress
+        compare(s.started, true)
+        var t = Fmt.seriesSummary([bk("b1", "S #1", 200, 0, false, false), bk("b2", "S #2", 400, 0, false, false)], false)
+        compare(t.next.bookId, "b1"); compare(t.started, false)
+        var d = Fmt.seriesSummary([bk("b1", "S #1", 200, 1, true, false)], false)
+        compare(d.allDone, true); compare(d.next, null)
     }
     function test_series_filter_uses_series_order_and_restores() {
         var a = app()

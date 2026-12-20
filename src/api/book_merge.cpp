@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "book_merge.h"
+#include "group_model.h"
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
@@ -79,9 +80,19 @@ QVector<BookSummary> mergeEditions(const QVector<BookSummary> &items)
 
     QHash<int, int> pairOf;                  // audio index -> ebook index
     QSet<int> usedEbooks;
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < 3; ++pass) {
         auto key = [&](const BookSummary &b) {
             const QString a = primaryAuthorKey(b.author);
+            if (pass == 2) {
+                // titles differ more than a subtitle: same author, same series and the same volume number is still one book
+                const QStringList names = seriesNames(b.series);
+                if (a.isEmpty() || names.isEmpty())
+                    return QString();
+                const double seq = seriesSequence(b.series, names.first());
+                if (seq <= 0)
+                    return QString();
+                return QStringLiteral("series\x1f") + fold(names.first()) + QLatin1Char('\x1f') + QString::number(seq) + QLatin1Char('\x1f') + a;
+            }
             const QString t = pass == 0 ? normalizeTitle(b.title) : normalizeMainTitle(b.title);
             return (a.isEmpty() || t.isEmpty()) ? QString() : t + QLatin1Char('\x1f') + a;
         };

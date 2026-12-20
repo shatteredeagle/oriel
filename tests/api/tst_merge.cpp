@@ -102,6 +102,37 @@ private slots:
         QCOMPARE(find(out, "a1")->ebookItemId, QString("e1"));
         QVERIFY(find(out, "e2"));
     }
+    void seriesSequenceAuthorMatchesWhenTitlesDiffer()
+    {
+        auto a = audio("a1", "Dungeon Crawler Carl", "Matt Dinniman"); a.series = "Dungeon Crawler Carl #1";
+        auto e = ebook("e1", "Carl the Crawler (Book One)", "Matt Dinniman"); e.series = "Dungeon Crawler Carl #1";
+        auto out = mergeEditions({a, e});
+        QCOMPARE(out.size(), 1);
+        QCOMPARE(out[0].bookId, QString("a1"));
+        QCOMPARE(out[0].ebookItemId, QString("e1"));
+        // a different volume, another series or another author must not pair
+        auto e2 = e; e2.series = "Dungeon Crawler Carl #2"; e2.title = "Carl Crawls On";
+        QCOMPARE(mergeEditions({a, e2}).size(), 2);
+        auto e3 = e; e3.series = "Other Saga #1"; e3.title = "Carl Crawls On";
+        QCOMPARE(mergeEditions({a, e3}).size(), 2);
+        auto e4 = e; e4.author = "Somebody Else"; e4.title = "Carl Crawls On";
+        QCOMPARE(mergeEditions({a, e4}).size(), 2);
+        // unnumbered series entries never match on the series alone
+        auto a5 = a; a5.series = "Dungeon Crawler Carl"; a5.title = "Something";
+        auto e5 = e; e5.series = "Dungeon Crawler Carl"; e5.title = "Else";
+        QCOMPARE(mergeEditions({a5, e5}).size(), 2);
+        // several volumes pair up volume by volume, whatever the input order
+        QVector<BookSummary> v;
+        for (int i = 1; i <= 3; ++i) {
+            auto x = audio(QString("a%1").arg(i), QString("Title %1").arg(i), "Matt Dinniman"); x.series = QString("DCC #%1").arg(i);
+            auto y = ebook(QString("e%1").arg(i), QString("Different words %1").arg(i), "Matt Dinniman"); y.series = QString("DCC #%1").arg(i);
+            v << y << x;
+        }
+        auto out2 = mergeEditions(v);
+        QCOMPARE(out2.size(), 3);
+        for (int i = 1; i <= 3; ++i)
+            QCOMPARE(find(out2, QString("a%1").arg(i))->ebookItemId, QString("e%1").arg(i));
+    }
     void unmatchedUntouched()
     {
         auto out = mergeEditions({audio("a1", "A", "X"), ebook("e1", "B", "Y")});
