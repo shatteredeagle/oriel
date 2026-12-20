@@ -9,15 +9,15 @@ below was decided for the Qt 6.12.1 / Xcode 27.1 / iOS 27 simulator toolchain on
 | Topic | Decision |
 |---|---|
 | Process model | One process. The core (`OrielCore`, via `AppContext`) runs in-process, exactly like the desktop path, with the phone shell `qml/mobile/MobileWindow.qml`. No `--remote`/`--core`, no `:core` process, no IPC |
-| Audio engine | New `AvPlayerAudioOutput` (Objective-C++, AVFoundation `AVPlayer`) behind the existing `IAudioOutput`. Qt Multimedia is not linked into the iOS app at all |
+| Audio engine | New `AvPlayerAudioOutput` (Objective-C++, AVFoundation `AVPlayer`) behind the existing `IAudioOutput`. Qt Multimedia's media backend is not used: the Qt Multimedia library is linked only because Qt TextToSpeech depends on it, with its FFmpeg plugin excluded (`qt_import_plugins(... EXCLUDE_BY_TYPE multimedia)`) |
 | Why not Qt Multimedia | Qt's iOS binaries contain only the FFmpeg media plugin (`plugins/multimedia/ffmpeg`; there is no `darwin` AVFoundation plugin in the iOS kit, verified on the installed 6.12.1 kit). That means bundling FFmpeg (size, one more licence surface, no hardware-backed background/route integration), and Qt then owns the audio session. AVPlayer gives system-managed buffering, native HLS, pitch-corrected rate, Now Playing integration and background behaviour with no extra libraries |
-| Auth headers for streaming | `AVURLAssetHTTPHeaderFieldsKey` option on `AVURLAsset`, filled from `RequestGate::headersFor(url)` (gateway `X-Oriel-Session`, Cloudflare Access id/secret). The loopback `StreamProxy` stays as a fallback switch (`ABP_IOS_STREAM_PROXY=1`) if Apple removes the key |
+| Auth headers and ATS for streaming | https URLs: `AVURLAssetHTTPHeaderFieldsKey` option on `AVURLAsset`, filled from `RequestGate::headersFor(url)` (gateway `X-Oriel-Session`, Cloudflare Access id/secret). **http URLs: always through the existing loopback `StreamProxy`** (127.0.0.1), because AVPlayer on iOS 27 rejects cleartext with error -1022 even with `NSAllowsArbitraryLoadsForMedia` and even `NSAllowsArbitraryLoads` (measured, section 4). The relay adds the headers itself |
 | Audio session | `AVAudioSessionCategoryPlayback`, mode `SpokenAudio`; interruption and route-change handling; media-services-reset rebuild |
 | Lock screen | `IosMediaSession` = the mac `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` code (`mediasession_mac.mm`) compiled for iOS with `UIImage` artwork, 15/30 s skip intervals from preferences, rate command enabled |
 | Token store | Own `AppleTokenStore` on the Keychain Services C API (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). QtKeychain is not used on iOS (see 5) |
 | Device key (gateway) | `SecureEnclaveKeyStore : IKeyStore`, P-256 key generated inside the Secure Enclave; signatures come back as DER and are converted to raw r\|\|s in C++ (`SigFormat`) |
 | Downloads | v1: the existing `DownloadManager` (foreground + while audio plays, wrapped in a background task); background `URLSession` is a later seam |
-| Reachability | `NWPathMonitor` (metered = expensive or constrained path) behind `INetworkMonitor`; Qt's `QNetworkInformation` has no iOS backend that does the job, so `ReachabilityWatcher` also gets an NWPath backend |
+| Reachability | `NWPathMonitor` (metered = expensive or constrained path) behind `INetworkMonitor`; online/offline signals come from Qt's `QNetworkInformation` `applenetworkinformation` backend, which exists on iOS (verified in the log) |
 | CarPlay | Not enabled. Scene delegate + templates are in the tree behind `-DORIEL_CARPLAY=ON` (compile-checked), plus an entitlements file; owner requests the entitlement from Apple (section 9) |
 | Licensing | Qt is LGPL-3.0 and static on iOS: obligations and App Store position in section 10. Repo is public and MIT, relink material is published in-tree |
 | Reader / TTS | EPUB reader is Qt Quick, works unchanged. TTS through Qt TextToSpeech's iOS plugin (AVSpeechSynthesizer) |
@@ -125,13 +125,13 @@ working, `ABP_IOS_STREAM_PROXY=1` routes through the existing loopback `StreamPr
   backs both `INetworkMonitor` (Wi-Fi only download policy) and the `ReachabilityWatcher` regained/lost signals (a
   transport change while online also emits `regained`, as on other platforms).
 - `NSLocalNetworkUsageDescription` set. No `NSBonjourServices` (no Bonjour discovery).
-- ATS: Qt networking (`QNetworkAccessManager`) uses Secure Transport/URLSession-free sockets and is not subject to ATS, but
-  AVPlayer is. Audiobookshelf servers are very often `http://` on a LAN, and LAN names (tower.lan.example.com) are not
-  "local networking" in ATS's sense when addressed by a DNS name with dots (`NSAllowsLocalNetworking` covers unqualified
-  hosts and `.local` and IP addresses). Decision: `NSAllowsArbitraryLoadsForMedia = true` (same as the macOS plist: media
-  loads only, not web content or app networking) plus `NSAllowsLocalNetworking = true`. Justification for App Review: the app
-  plays user-owned audio from a user-chosen self-hosted server, which is frequently plain http inside the home network; the
-  app UI recommends https. This is narrower than `NSAllowsArbitraryLoads`.
+- ATS (measured on the iOS 27 simulator, 2026-12-20): Qt networking (`QNetworkAccessManager`) is not subject to ATS, but AVPlayer is.
+  Audiobookshelf servers are very often plain `http://` on a LAN. `http://tower.lan.example.com:13378` failed with
+  `NSURLErrorAppTransportSecurityRequiresSecureConnection` (-1022) with `NSAllowsArbitraryLoadsForMedia` set, and still with
+  `NSAllowsArbitraryLoads` set. Decision: cleartext streams never reach AVFoundation. `AvPlayerAudioOutput::setUrlRewriter` sends
+  every http URL (and any URL needing the Cloudflare token) through `StreamProxy` on 127.0.0.1, and `Info.plist` carries
+  `NSAllowsLocalNetworking` (covers exactly that loopback hop) plus `NSAllowsArbitraryLoadsForMedia` (harmless, kept for older
+  systems). App Review justification: no cleartext request to a remote host is made by AVFoundation; the relay is in-process.
 
 ## 5. Storage (c) and secrets
 
@@ -258,4 +258,22 @@ Developer ID team (macOS distribution outside the Mac App Store); that identity 
 
 ## 13. Running log
 
-(see the end of the file; appended during the build)
+- Qt 6.12.1 for iOS is split into `simulator_arm64`, `simulator_x86_64` and `device` repositories; aqtinstall 3.3 cannot install them.
+  `scripts/ios/fetch-qt-ios.py` does (see `docs/ios/build-ios.md`). Installed under `~/Qt/6.12.1-ios-sim` and `~/Qt/6.12.1/macos`
+  on the Mac mini (Homebrew's Qt is macOS only).
+- The iOS kit has no AVFoundation ("darwin") media plugin, only FFmpeg: confirmed, drives decision 3.2.
+- Qt TextToSpeech links Qt Multimedia as a library; excluded its FFmpeg plugin instead of dropping TTS.
+- `QProcess` does not exist on iOS: `--remote`/`--core` code is `#ifndef Q_OS_IOS` in `main.cpp`.
+- `slots`/`emit` are Qt macros: no C++ member may be called `slots` in a header that includes Qt.
+- Window needs `Qt.ExpandedClientAreaHint` (Qt 6.9+) to draw under the status bar and home indicator; `Theme.safe*` come from `SafeArea`.
+- Keychain works in the simulator (second launch restores the session). Secure Enclave is device-only: the simulator uses
+  `SoftwareKeyStore`; `SecureEnclaveKeyStore` is compile-checked only (UNVERIFIED on a device).
+- ATS finding in section 4 (AVPlayer vs http).
+- **Verified in the simulator (iPhone 17, iOS 27.0):** launch screen and icon, login (real server, throwaway user), library with
+  covers, series page, Now Playing sheet, playback for 30+ s with position advancing and mini player, Settings, Downloads, EPUB reader,
+  background mode in the plist, audio session `Playback/SpokenAudio`.
+- **Not verified (needs a device or a person):** lock-screen/Control Center buttons, 15/30 s skip buttons on the lock screen,
+  call/Siri interruption, headphone unplug, background suspension and resume, Secure Enclave key, CarPlay (scene compiles only),
+  speed command, TTS audio, downloads in the background, VoiceOver, iPad layouts, Dynamic Type.
+- `downloads_manager` (`TstManager::cancelDeletesEverything`) segfaults in the macOS ctest run on the Mac mini; `src/downloads` and
+  `tests/downloads` are untouched by this branch (not investigated).

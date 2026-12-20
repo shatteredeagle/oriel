@@ -17,9 +17,9 @@ NSArray<CPListSection *> *sections(const QVector<abp::carplay::Row> &rows)
     NSMutableArray<CPListItem *> *items = [NSMutableArray array];
     for (const auto &r : rows) {
         CPListItem *it = [[CPListItem alloc] initWithText:r.title.toNSString() detailText:r.subtitle.toNSString()];
-        const QString id = r.id;
+        const QString bookId = r.id;
         it.handler = ^(id<CPSelectableListItem> item, dispatch_block_t completion) {
-            if (g_play) g_play(id);
+            if (g_play) g_play(bookId);
             [g_controller pushTemplate:[CPNowPlayingTemplate sharedTemplate] animated:YES completion:nil];
             completion();
         };
