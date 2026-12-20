@@ -94,6 +94,11 @@ ColumnLayout {
         visible: root.phase === "waiting" && !!root.st.userCode
         Layout.fillWidth: true
         spacing: 8
+        Label {
+            visible: !!root.st.resumed
+            Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+            text: qsTr("Your earlier request is still open: same code as before.")
+        }
         Label { text: qsTr("Give the owner this code"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
         Label {
             id: codeLabel

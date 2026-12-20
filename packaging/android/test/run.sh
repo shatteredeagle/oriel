@@ -6,6 +6,8 @@ src="$here/../src/org/oriel"
 out=${1:-$(mktemp -d)}
 javac -d "$out" "$src/ChapterTimeline.java" "$src/UrlAuth.java" "$src/ActionLogic.java" "$src/SigFormat.java" "$here"/OrielLogicTest.java
 java -cp "$out" OrielLogicTest
+javac -d "$out" "$src/SigFormat.java" "$here"/SigFormatTest.java
+java -cp "$out" SigFormatTest
 javac -d "$out" "$src/auto/MiniJson.java" "$src/auto/BrowseSnapshot.java" "$src/auto/BrowseLogic.java" \
     "$src/auto/SnapshotStore.java" "$src/auto/SessionProbe.java" "$here"/AutoLogicTest.java
 java -cp "$out" AutoLogicTest

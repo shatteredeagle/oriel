@@ -46,15 +46,18 @@ void GatewayApi::post(const QString &path, const QJsonObject &body, Reply cb)
         if (out.body.value(QStringLiteral("serverTime")).isDouble()) out.serverTime = qint64(out.body.value(QStringLiteral("serverTime")).toDouble());
         if (out.serverTime) self->noteServerTime(out.serverTime);
         out.retryAfterSec = r->rawHeader("Retry-After").toInt();
+        const QString hdrError = QString::fromLatin1(r->rawHeader("X-Oriel-Gateway-Error")).trimmed();
+        out.fromGateway = !hdrError.isEmpty();
         if (out.http == 0 || !doc.isObject()) {
             out.network = out.http == 0 || out.http >= 500;
             out.error = out.http == 0 ? r->errorString() : QStringLiteral("unexpected answer (HTTP %1)").arg(out.http);
             if (out.http >= 500 && !doc.isObject()) out.error = QStringLiteral("gateway error (HTTP %1)").arg(out.http);
+            if (out.fromGateway && out.http != 0 && !(out.http >= 200 && out.http < 300)) out.error = hdrError;   // the header names it even without a JSON body
             cb(out);
             return;
         }
         if (out.http >= 200 && out.http < 300) out.ok = true;
-        else out.error = out.str("error");
+        else out.error = !hdrError.isEmpty() ? hdrError : out.str("error");
         if (out.http >= 500) out.network = true;
         cb(out);
     });
@@ -72,6 +75,7 @@ bool GatewayApi::parsePairStarted(const GwReply &r, PairStarted *o)
     o->userCode = r.str("userCode");
     o->fingerprint = r.str("fingerprint");
     o->expiresIn = r.body.value(QStringLiteral("expiresIn")).toInt();
+    o->resumed = r.http == 200 && r.body.value(QStringLiteral("resumed")).toBool();
     return !o->deviceId.isEmpty() && !o->userCode.isEmpty() && o->expiresIn > 0;
 }
 
@@ -107,6 +111,38 @@ void GatewayApi::approve(const QString &approverId, const QString &targetId, con
          std::move(cb));
 }
 
+void GatewayApi::listPending(const QString &a, const DeviceIdentity::Signed &s, Reply cb) { post(QStringLiteral("/device/pending"), signedBody(a, s), std::move(cb)); }
+void GatewayApi::listDevices(const QString &a, const DeviceIdentity::Signed &s, Reply cb) { post(QStringLiteral("/device/devices"), signedBody(a, s), std::move(cb)); }
+void GatewayApi::deny(const QString &a, const QString &t, const DeviceIdentity::Signed &s, Reply cb)
+{
+    QJsonObject b = signedBody(a, s);
+    b.insert(QStringLiteral("targetId"), t);
+    post(QStringLiteral("/device/deny"), b, std::move(cb));
+}
+void GatewayApi::revoke(const QString &a, const QString &t, const DeviceIdentity::Signed &s, Reply cb)
+{
+    QJsonObject b = signedBody(a, s);
+    b.insert(QStringLiteral("targetId"), t);
+    post(QStringLiteral("/device/revoke"), b, std::move(cb));
+}
+
+QJsonArray GatewayApi::parseRows(const GwReply &r, const char *key)
+{
+    static const char *const kFields[] = {"deviceId", "name", "platform", "appVersion", "fingerprint", "status", "canApprove",
+                                          "createdAt", "expiresAt", "approvedAt", "revokedAt", "lastSeen"};
+    QJsonArray out;
+    if (!r.ok) return out;
+    const QJsonArray in = r.body.value(QLatin1String(key)).toArray();
+    for (const QJsonValue &v : in) {
+        const QJsonObject o = v.toObject();
+        if (!o.value(QStringLiteral("deviceId")).isString()) continue;
+        QJsonObject row;
+        for (const char *f : kFields) if (o.contains(QLatin1String(f))) row.insert(QLatin1String(f), o.value(QLatin1String(f)));
+        out.append(row);
+    }
+    return out;
+}
+
 QString GatewayApi::describe(const GwReply &r)
 {
     if (r.network) return QObject::tr("Could not reach the gateway. Check the address and your connection.");
@@ -120,6 +156,11 @@ QString GatewayApi::describe(const GwReply &r)
     if (e == QLatin1String("not_pending")) return QObject::tr("That request is no longer waiting.");
     if (e == QLatin1String("unknown_device")) return QObject::tr("The gateway does not know that device.");
     if (e == QLatin1String("bad_timestamp")) return QObject::tr("This device's clock is off. Fix the time and try again.");
+    if (e == QLatin1String("cannot_revoke_self")) return QObject::tr("A device cannot revoke itself. Ask the owner, or use Forget on this device.");
+    if (e == QLatin1String("last_approver")) return QObject::tr("That is the last device allowed to approve others, so it cannot be revoked.");
+    if (e == QLatin1String("not_approved")) return QObject::tr("That device is not approved (any more).");
+    if (e == QLatin1String("bad_target")) return QObject::tr("That is not a valid device.");
+    if (e == QLatin1String("replayed_nonce")) return QObject::tr("The gateway saw that request twice. Try again.");
     if (e.isEmpty()) return QObject::tr("The gateway did not answer as expected.");
     return QObject::tr("The gateway refused the request (%1).").arg(e);
 }

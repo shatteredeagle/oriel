@@ -50,6 +50,9 @@ public:
     Q_INVOKABLE void gatewayClaim(const QString &code) { m_gateway->claim(code); }
     Q_INVOKABLE void gatewayForget() { m_gateway->forget(); }
     Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { m_gateway->approveDevice(linkOrId, code); }
+    Q_INVOKABLE void gatewayRefreshDevices() { m_gateway->refreshDevices(); }
+    Q_INVOKABLE void gatewayDeny(const QString &deviceId) { m_gateway->denyDevice(deviceId); }
+    Q_INVOKABLE void gatewayRevoke(const QString &deviceId) { m_gateway->revokeDevice(deviceId); }
 
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void logout();

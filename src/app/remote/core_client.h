@@ -239,6 +239,9 @@ public:
     Q_INVOKABLE void gatewayClaim(const QString &code) { call("gatewayClaim", {code}); }
     Q_INVOKABLE void gatewayForget() { call("gatewayForget"); }
     Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { call("gatewayApprove", {linkOrId, code}); }
+    Q_INVOKABLE void gatewayRefreshDevices() { call("gatewayRefreshDevices"); }
+    Q_INVOKABLE void gatewayDeny(const QString &deviceId) { call("gatewayDeny", {deviceId}); }
+    Q_INVOKABLE void gatewayRevoke(const QString &deviceId) { call("gatewayRevoke", {deviceId}); }
 signals:
     void changed();
     void accessChanged();

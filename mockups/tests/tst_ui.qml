@@ -1446,6 +1446,22 @@ TestCase {
         findByName(devices, "Code shown on the new device", true).text = "abcd-2f7k"
         findByName(devices, "Approve the new device", true).clicked()
         compare(s.gw.approveOk, true)
+        // the open requests and the devices (device-signed on the gateway): Approve fills the form, Deny removes, Revoke asks twice, never itself
+        s.gatewayRefreshDevices()
+        verify(findByPredicate(devices, function (x) { return typeof x.text === "string" && x.text.indexOf("kitchen-pc") >= 0 && x.visible }), "pending request listed")
+        findByName(devices, "Approve Oriel on kitchen-pc: enter the code it shows", true).clicked()
+        compare(findByName(devices, "Pairing link or device id of the new device", true).text, "dev_req1")
+        findByName(devices, "Deny Oriel on kitchen-pc", true).clicked()
+        compare(s.gw.pending.length, 0)
+        var selfRevoke = findByName(devices, "Revoke is not available for this device", true)
+        verify(selfRevoke); compare(selfRevoke.enabled, false, "a device cannot revoke itself")
+        verify(findByPredicate(devices, function (x) { return typeof x.text === "string" && x.text.indexOf("cannot revoke itself") >= 0 && x.visible }), "explained")
+        var rv = findByName(devices, "Revoke Oriel on old-laptop", true)
+        verify(rv); rv.clicked()
+        compare(s.gw.devices[1].status, "approved", "first click only asks to confirm")
+        verify(findByName(devices, "Keep Oriel on old-laptop", true))
+        rv.clicked()
+        compare(s.gw.devices[1].status, "revoked")
         // revoked while connected: the banner says so
         s.gwSet({ phase: "revoked" })
         var banner = findByPredicate(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })

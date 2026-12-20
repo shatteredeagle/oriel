@@ -147,7 +147,7 @@ private slots:
         second.requestAccess(gw);
         auto js2 = [&] { return QJsonDocument::fromJson(second.json().toUtf8()).object(); };
         QVERIFY(waitFor([&] { return js2().value("phase").toString() == "waiting"; }));
-        m.setCanApproveForTest(true);   // the Worker does not tell an admin-approved device that it may approve (see docs/remote-access.md)
+        QVERIFY(m.canApprove());   // the owner approved it with canApprove: the Worker said so on /pair/poll and /session
         m.approveDevice(js2().value("qrText").toString(), js2().value("userCode").toString());
         QVERIFY(waitFor([&] { return js().value("approveOk").toBool(); }));
         QVERIFY(waitFor([&] { return second.paired(); }));
@@ -161,6 +161,93 @@ private slots:
         QVERIFY(g.gatewaySession().isEmpty());
         second.forget();
         m.forget();
+    }
+    // The later additions: canApprove from /pair/poll and /session, /pair/start idempotency (a restart resumes the same code), the
+    // device-signed list / deny / revoke endpoints, and X-Oriel-Gateway-Error on the Worker's own errors.
+    void approver_device_resume_and_management()
+    {
+        RequestGate::instance().resetForTest();
+        MemStore storeA, storeB;
+        QTemporaryDir d;
+        QSettings sa(d.filePath("a.ini"), QSettings::IniFormat), sb(d.filePath("b.ini"), QSettings::IniFormat);
+        GatewayManager a(&storeA, &sa, nam);
+        a.pairing()->setIntervals(300, 1000);
+        auto ja = [&] { return QJsonDocument::fromJson(a.json().toUtf8()).object(); };
+        a.requestAccess(gw);
+        QVERIFY(waitFor([&] { return ja().value("phase").toString() == "waiting"; }));
+        QVERIFY(admin("/admin/approve", {{"deviceId", ja().value("deviceId").toString()}, {"userCode", ja().value("userCode").toString()}, {"canApprove", true}}).value("ok").toBool());
+        QVERIFY(waitFor([&] { return ja().value("phase").toString() == "approved"; }));
+        QVERIFY(a.canApprove());                                             // told by /pair/poll: no claim, no test seam
+        QVERIFY(waitFor([&] { return ja().value("devicesLoaded").toBool(); }));
+
+        // B asks, the app "restarts": same key, same settings -> the gateway answers resumed with the same code
+        auto mkB = [&](GatewayManager *&m) { m = new GatewayManager(&storeB, &sb, nam, this); m->pairing()->setIntervals(300, 1000); };
+        GatewayManager *b = nullptr;
+        mkB(b);
+        auto jb = [&] { return QJsonDocument::fromJson(b->json().toUtf8()).object(); };
+        b->requestAccess(gw);
+        QVERIFY(waitFor([&] { return jb().value("phase").toString() == "waiting"; }));
+        const QString bId = jb().value("deviceId").toString(), bCode = jb().value("userCode").toString();
+        QVERIFY(!jb().value("resumed").toBool());
+        delete b;
+        mkB(b);
+        bool restored = false;
+        b->restore([&] { restored = true; });
+        QVERIFY(waitFor([&] { return restored && jb().value("phase").toString() == "waiting"; }));
+        QCOMPARE(jb().value("deviceId").toString(), bId);
+        QCOMPARE(jb().value("userCode").toString(), bCode);
+        QVERIFY(jb().value("resumed").toBool());
+
+        // A lists it (no user code, no ip), and denies it: B is told
+        a.refreshDevices();
+        QVERIFY(waitFor([&] {
+            for (const auto &v : ja().value("pending").toArray()) if (v.toObject().value("deviceId").toString() == bId) return true;
+            return false;
+        }));
+        for (const auto &v : ja().value("pending").toArray()) { QVERIFY(!v.toObject().contains("userCode")); QVERIFY(!v.toObject().contains("ip")); }
+        a.denyDevice(bId);
+        QVERIFY(waitFor([&] { return jb().value("phase").toString() == "denied"; }));
+
+        // C is approved by A with the code off its screen, then revoked by A; A cannot revoke itself
+        MemStore storeC;
+        QSettings sc(d.filePath("c.ini"), QSettings::IniFormat);
+        GatewayManager c(&storeC, &sc, nam);
+        c.pairing()->setIntervals(300, 1000);
+        auto jc = [&] { return QJsonDocument::fromJson(c.json().toUtf8()).object(); };
+        c.requestAccess(gw);
+        QVERIFY(waitFor([&] { return jc().value("phase").toString() == "waiting"; }));
+        const QString cId = jc().value("deviceId").toString();
+        a.approveDevice(jc().value("qrText").toString(), jc().value("userCode").toString());
+        QVERIFY(waitFor([&] { return c.paired(); }));
+        QVERIFY(!c.canApprove());
+        a.refreshDevices();
+        QVERIFY(waitFor([&] {
+            for (const auto &v : ja().value("devices").toArray()) if (v.toObject().value("deviceId").toString() == cId) return true;
+            return false;
+        }));
+        a.revokeDevice(ja().value("deviceId").toString());
+        QVERIFY(ja().value("devicesMessage").toString().contains("cannot revoke itself"));
+        a.revokeDevice(cId);
+        QVERIFY(waitFor([&] {
+            for (const auto &v : admin("/admin/devices", {}).value("devices").toArray())
+                if (v.toObject().value("deviceId").toString() == cId) return v.toObject().value("status").toString() == "revoked";
+            return false;
+        }));
+        c.session()->setMinForcedGapMs(0);
+        c.session()->refreshNow();
+        QVERIFY(waitFor([&] { return jc().value("phase").toString() == "revoked"; }));
+
+        // The Worker marks its own errors (an Audiobookshelf answer through the proxy would not carry the header).
+        QNetworkRequest bare(QUrl(gw + "/api/libraries"));
+        bare.setAttribute(RequestGate::kControlRequest, true);
+        QNetworkReply *rep = nam->get(bare);
+        QVERIFY(waitFor([&] { return rep->isFinished(); }));
+        QCOMPARE(rep->rawHeader("X-Oriel-Gateway-Error"), QByteArray("no_session"));
+        QVERIFY(RequestGate::isGatewayRefusal(401, rep->rawHeaderPairs()));
+        rep->deleteLater();
+        delete b;
+        c.forget();
+        a.forget();
     }
 };
 

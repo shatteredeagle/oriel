@@ -195,22 +195,26 @@ bool RequestGate::isGatewayRefusal(int status, const QList<QNetworkReply::RawHea
 {
     if (!target.isEmpty() && isAccessHost(target.host())) return true;
     bool serverCloudflare = false, powered = false, json = false, noStore = false;
-    QByteArray location;
+    QByteArray location, gatewayCode;
     for (const auto &h : headers) {
         const QByteArray n = h.first.toLower();
         if (n.startsWith("cf-access")) return true;
-        if (n == "x-oriel-gateway-error") return true;   // the Oriel gateway names its own refusals (proposed header; see docs/remote-access.md)
+        if (n == "x-oriel-gateway-error") gatewayCode = h.second.trimmed().toLower();
         if (n == "content-type" && h.second.toLower().startsWith("application/json")) json = true;
         if (n == "cache-control" && h.second.toLower().contains("no-store")) noStore = true;
         if (n == "server" && h.second.trimmed().toLower().startsWith("cloudflare")) serverCloudflare = true;
         if (n == "x-powered-by") powered = true;
         if (n == "location") location = h.second;
     }
+    // The Oriel Worker marks every error it makes itself with X-Oriel-Gateway-Error: <code>; Audiobookshelf's never carry it. That header is the
+    // authoritative sign. It is a refusal of this app when the Worker said 401/403 (no_session, device_revoked); its other errors
+    // (429 device_rate_limited, 502 origin_unreachable, 414, 403 query_token_read_only) say nothing about our credential.
+    if (!gatewayCode.isEmpty()) return (status == 401 || status == 403) && gatewayCode != "query_token_read_only";
     if ((status == 302 || status == 303 || status == 307) && isAccessHost(QUrl(QString::fromLatin1(location)).host())) return true;
     if (status != 401 && status != 403) return false;
     // Through the Oriel gateway the Worker strips Server and X-Powered-By from Audiobookshelf's answers, so the Access rule below
-    // would take every ABS 401 (expired token) for a refusal. The gateway's own errors are the JSON `no-store` kind
-    // ({"error":"no_session"|"device_revoked"}), Audiobookshelf's are text.
+    // would take every ABS 401 (expired token) for a refusal. Fallback for a gateway that does not send the header: its own errors are the
+    // JSON `no-store` kind ({"error":"no_session"|"device_revoked"}), Audiobookshelf's are text.
     if (instance().gatewayMode()) return json && noStore;
     return serverCloudflare && !powered;
 }

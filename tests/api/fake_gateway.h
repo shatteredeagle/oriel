@@ -7,6 +7,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QHostAddress>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
@@ -51,8 +52,11 @@ public:
     int pollsBeforeApproval = -1;          // >=0: approve automatically after this many polls
     QString approveAs = QStringLiteral("approved");   // what the automatic decision becomes (approved|denied|revoked)
     bool lieAboutFingerprint = false;
+    bool sendErrorHeader = true;           // X-Oriel-Gateway-Error on every error this fake makes (older gateways did not)
+    bool approveWithCanApprove = false;    // the automatic approval grants canApprove (the owner ticked it on the admin page)
+    bool reportCanApprove = true;          // /pair/poll approved and /session carry canApprove
     QString goodClaim = QStringLiteral("CLAIM-CODE1");
-    int starts = 0, polls = 0;
+    int starts = 0, polls = 0, resumes = 0;
     QString lastDeviceId;
 
     int count(const QString &path) const { int n = 0; for (const auto &s : seen) n += s.path == path; return n; }
@@ -62,8 +66,9 @@ private:
     static QString b64u(const QByteArray &b) { return QString::fromLatin1(b.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)); }
     static QByteArray unb64u(const QString &s) { return QByteArray::fromBase64(s.toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals); }
 
-    void reply(QTcpSocket *s, int status, const QJsonObject &o, const QByteArray &extra = {})
+    void reply(QTcpSocket *s, int status, const QJsonObject &o, QByteArray extra = {})
     {
+        if (status >= 400 && sendErrorHeader) extra += "X-Oriel-Gateway-Error: " + o.value("error").toString().toLatin1() + "\r\n";
         const QByteArray body = QJsonDocument(o).toJson(QJsonDocument::Compact);
         s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: " +
                  QByteArray::number(body.size()) + "\r\nConnection: close\r\n" + extra + "\r\n" + body);
@@ -135,6 +140,11 @@ private:
             const QByteArray x = unb64u(k.value("x").toString()), y = unb64u(k.value("y").toString());
             if (k.value("kty") != "EC" || k.value("crv") != "P-256" || x.size() != 32 || y.size() != 32 || k.contains("d")) return err(s, 400, QStringLiteral("bad_public_key"));
             if (b.value("name").toString().isEmpty() || b.value("platform").toString().isEmpty() || b.value("appVersion").toString().isEmpty()) return err(s, 400, QStringLiteral("bad_metadata"));
+            for (auto it = devices.begin(); it != devices.end(); ++it)   // idempotent per public key while pending and unexpired
+                if (it->pub == x + y && it->status == "pending" && it->expiresAt > now()) {
+                    ++resumes;
+                    return reply(s, 200, {{"deviceId", it.key()}, {"userCode", it->userCode}, {"fingerprint", it->fingerprint}, {"expiresIn", int(it->expiresAt - now())}, {"resumed", true}}, hdr);
+                }
             ++starts;
             GwDevice d;
             d.pub = x + y;
@@ -157,16 +167,51 @@ private:
         if (path == "/pair/poll") {
             if (!check(s, d, id, "poll", {}, b)) return;
             ++polls;
-            if (d.status == "pending" && pollsBeforeApproval >= 0 && polls > pollsBeforeApproval) d.status = approveAs;
+            if (d.status == "pending" && pollsBeforeApproval >= 0 && polls > pollsBeforeApproval) { d.status = approveAs; d.canApprove = approveWithCanApprove && approveAs == "approved"; }
             if (d.status == "pending" && d.expiresAt <= now()) d.status = QStringLiteral("expired");
-            return reply(s, 200, d.status == "approved" ? QJsonObject{{"status", d.status}, {"deviceId", id}} : QJsonObject{{"status", d.status}}, hdr);
+            QJsonObject po{{"status", d.status}};
+            if (d.status == "approved") { po.insert("deviceId", id); if (reportCanApprove) po.insert("canApprove", d.canApprove); }
+            return reply(s, 200, po, hdr);
         }
         if (path == "/session") {
             if (!check(s, d, id, "session", {}, b)) return;
             if (d.status != "approved") return err(s, 403, QStringLiteral("not_approved"), {{"status", d.status}});
             ++sessionCount;
             const qint64 exp = now() + sessionTtl;
-            return reply(s, 200, {{"token", QStringLiteral("tok%1.mac").arg(sessionCount) + QStringLiteral("0123456789abcdef")}, {"expiresAt", double(exp)}, {"expiresIn", sessionTtl}, {"serverTime", double(now())}}, hdr);
+            return reply(s, 200, {{"token", QStringLiteral("tok%1.mac").arg(sessionCount) + QStringLiteral("0123456789abcdef")}, {"expiresAt", double(exp)}, {"expiresIn", sessionTtl}, {"serverTime", double(now())}, {"canApprove", reportCanApprove ? QJsonValue(d.canApprove) : QJsonValue(QJsonValue::Undefined)}}, hdr);
+        }
+        if (path == "/device/pending" || path == "/device/devices" || path == "/device/deny" || path == "/device/revoke") {
+            const QString target = b.value("targetId").toString();
+            const QString purpose = path == "/device/pending" ? "list-pending" : path == "/device/devices" ? "list-devices" : path == "/device/deny" ? "deny" : "revoke";
+            const bool hasTarget = purpose == "deny" || purpose == "revoke";
+            if (!check(s, d, id, purpose, hasTarget ? target : QString(), b)) return;
+            if (d.status != "approved" || !d.canApprove) return err(s, 403, QStringLiteral("approver_not_allowed"));
+            auto row = [&](const QString &rid, const GwDevice &x) {
+                return QJsonObject{{"deviceId", rid}, {"name", x.name}, {"platform", "linux"}, {"appVersion", "1"}, {"fingerprint", x.fingerprint}, {"status", x.status},
+                                   {"canApprove", x.canApprove}, {"createdAt", double(now() - 60)}, {"expiresAt", double(x.expiresAt)}, {"approvedAt", QJsonValue(QJsonValue::Null)}};
+            };
+            if (purpose == "list-pending" || purpose == "list-devices") {
+                QJsonArray rows;
+                for (auto it = devices.constBegin(); it != devices.constEnd(); ++it) {
+                    const bool pend = it->status == "pending" && it->expiresAt > now();
+                    const bool dev = it->status == "approved" || it->status == "revoked";
+                    if (purpose == "list-pending" ? pend : dev) rows.append(row(it.key(), it.value()));
+                }
+                return reply(s, 200, purpose == "list-pending" ? QJsonObject{{"pending", rows}} : QJsonObject{{"devices", rows}}, hdr);
+            }
+            if (target.isEmpty()) return err(s, 400, QStringLiteral("bad_target"));
+            if (!devices.contains(target)) return err(s, 404, QStringLiteral("unknown_device"));
+            GwDevice &t = devices[target];
+            if (purpose == "deny") {
+                if (t.status != "pending") return err(s, 409, QStringLiteral("not_pending"), {{"status", t.status}});
+                t.status = QStringLiteral("denied");
+                return reply(s, 200, {{"ok", true}}, hdr);
+            }
+            if (target == id) return err(s, 403, QStringLiteral("cannot_revoke_self"));
+            if (t.status != "approved") return err(s, 409, QStringLiteral("not_approved"), {{"status", t.status}});
+            t.status = QStringLiteral("revoked");
+            t.canApprove = false;
+            return reply(s, 200, {{"ok", true}}, hdr);
         }
         if (path == "/pair/claim") {
             if (!check(s, d, id, "claim", {}, b)) return;

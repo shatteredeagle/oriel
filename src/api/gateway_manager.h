@@ -3,7 +3,8 @@
 // client and the session keeper, remembers which gateway this device belongs to, and describes the whole situation as one JSON
 // document (json()) so the same text crosses the phone's core/UI process split unchanged.
 //
-// Stored: settings gateway/url, gateway/deviceId, gateway/canApprove (not secret); the private key in the key store
+// Stored: settings gateway/url, gateway/deviceId, gateway/canApprove, and while a request is open gateway/pending (url, device id, key
+// fingerprint, expiry; not secret: an app restart resumes it through /pair/start's idempotency and shows the same code); the private key in the key store
 // (Android Keystore, or the OS keychain through ITokenStore). Never stored: the session token (memory only, in RequestGate).
 #pragma once
 #include "device_identity.h"
@@ -32,14 +33,16 @@ public:
     QString gatewayUrl() const { return m_url; }
     bool canApprove() const { return paired() && m_canApprove; }
     QString json() const;
-    // Test seam: the live test stands in for a gateway that reports `canApprove` on /session (docs/API.md does not yet).
-    void setCanApproveForTest(bool b) { m_canApprove = b; emit changed(); }
 
     void requestAccess(const QString &gatewayUrl);
     void cancel();                                // stop an open request (before approval)
     void claim(const QString &code);              // first device: one-time code from `npm run claim`
     void forget();                                // leave gateway mode: forget the device and delete the key
     void approveDevice(const QString &linkOrDeviceId, const QString &code);   // device-signed approval of a new device
+    // For a device with canApprove (device-signed): the open requests and the approved/revoked devices, deny, revoke. Results land in json().
+    void refreshDevices();
+    void denyDevice(const QString &deviceId);
+    void revokeDevice(const QString &deviceId);   // never this device itself (the gateway refuses it too)
 
     // "oriel-gateway://pair?u=<gateway url>&d=<device id>": the only thing the QR code carries (no secret).
     static QString pairingLink(const QString &gatewayUrl, const QString &deviceId);
@@ -59,6 +62,11 @@ private:
     void build();
     void startRequest(const QString &url);
     void onApproved(const QString &deviceId, bool canApprove);
+    void syncPendingRecord();
+    void resumePending(bool keyExists);
+    void manage(const QString &what, const std::function<DeviceIdentity::Signed()> &sign,
+                const std::function<void(const DeviceIdentity::Signed &, GatewayApi::Reply)> &call, const std::function<void(const GwReply &)> &ok);
+    void setCanApprove(bool b);
     QString phase() const;
     ITokenStore *m_tokens;
     QSettings *m_settings;
@@ -68,7 +76,9 @@ private:
     GatewaySession *m_session;
     QTimer m_tick;
     QString m_url, m_deviceId, m_pendingUrl, m_approveMsg, m_approveTarget;
-    bool m_canApprove = false, m_approveBusy = false, m_approveOk = false, m_keyBusy = false;
+    bool m_canApprove = false, m_approveBusy = false, m_approveOk = false, m_keyBusy = false, m_listBusy = false, m_devicesLoaded = false, m_devicesMsgIsError = false;
+    QJsonArray m_pendingRows, m_deviceRows;
+    QString m_devicesMsg, m_savedPendingId;
     QString m_keyError;
 };
 

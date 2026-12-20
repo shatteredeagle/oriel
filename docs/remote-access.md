@@ -22,6 +22,7 @@ Revoking a device: its next session fetch answers "revoked", Oriel clears the se
 |---|---|
 | Device private key | Android: generated inside the Android Keystore and not exportable (`org.oriel.core.DeviceKey`; the vault-encrypted software key is the fallback). Linux, macOS, Windows: the OS keychain (QtKeychain, account `oriel:gateway-key`), 32 bytes |
 | Gateway address, device id, "may approve" | settings (`gateway/url`, `gateway/deviceId`, `gateway/canApprove`), not secret |
+| An open pairing request | settings `gateway/pending` (gateway address, device id, key fingerprint, expiry), not secret; never the code. After a restart the app asks `/pair/start` again with the same key: the gateway answers `200 resumed` with the same code, so the screen shows the code it showed before |
 | Session token (30 min) | memory only, in `RequestGate`; never written to disk. On the phone it is shared with the UI process over the private local socket |
 | Fingerprint, code | shown on screen only. The fingerprint is SHA-256 of the public JWK, first 10 bytes |
 
@@ -29,7 +30,7 @@ Revoking a device: its next session fetch answers "revoked", Oriel clears the se
 
 - `X-Oriel-Session: <token>` on every request to the gateway host (API, downloads, covers, the socket.io handshake), added in `RequestGate::headersFor`. It goes to the gateway host only, not to the BookBridge host or a sibling subdomain.
 - Desktop audio goes through the loopback stream relay (it adds the header), so no token is in a media url. Android audio: Media3's data source gets the header (`PlayerBridge.setGatewaySession`, `UrlAuth.requestProperties`) and is updated whenever the session rolls. `RequestGate::withSessionQuery` (`?oriel_session=`, GET/HEAD only) exists for a player that cannot send headers; nothing uses it by default. The gateway refuses the query form on writes.
-- The session is refreshed silently at 80 % of its life (never later than 15 s before expiry). A refusal from the gateway (JSON 401/403 with `Cache-Control: no-store`, or the header `X-Oriel-Gateway-Error`) triggers one new session at once (at most every 5 s); the answer decides: new session, or "revoked". Network failures keep the old session until it expires and retry with backoff (2 s to 60 s). The device's clock is corrected from `serverTime` / the `Date` header.
+- The session is refreshed silently at 80 % of its life (never later than 15 s before expiry). A refusal from the gateway (the header `X-Oriel-Gateway-Error` on a 401/403, which is authoritative; older gateways without it: JSON 401/403 with `Cache-Control: no-store`) triggers one new session at once (at most every 5 s); the answer decides: new session, or "revoked". Network failures keep the old session until it expires and retry with backoff (2 s to 60 s). The device's clock is corrected from `serverTime` / the `Date` header.
 
 ### Migrating from the token mode
 
@@ -40,8 +41,12 @@ Nothing is removed. Request access through the gateway, then point the server ad
 - The gateway URL must be https (plain http only to localhost / private addresses, for tests).
 - If the gateway reports a fingerprint different from the key the device holds, the request is abandoned ("do not approve").
 - Pairing and session requests carry no credential and are never read as "the app is blocked".
-- ABS's own 401 (expired ABS token) is told apart from the gateway's: through the Worker both lack `Server`/`X-Powered-By`, so in gateway mode only the Worker's JSON `no-store` errors count as refusals. Recommended on the gateway: a header such as `X-Oriel-Gateway-Error: no_session|device_revoked` on its own errors (the client already honours it).
-- An admin-approved device with `canApprove` is not told by the gateway that it may approve; Oriel shows Devices only on a claimed device, or when `/session` returns `canApprove` (not in API.md yet).
+- ABS's own 401 (expired ABS token) is told apart from the gateway's: through the Worker both lack `Server`/`X-Powered-By`, so in gateway mode only the Worker's JSON `no-store` errors count as refusals. The gateway marks every error it makes with `X-Oriel-Gateway-Error: <code>` (Audiobookshelf's never carry it): on a 401/403 that is a refusal of this app; its 429 / 502 / 414 and `query_token_read_only` are not (they say nothing about the credential). Without the header the JSON `no-store` rule above applies.
+- `canApprove` comes from `/pair/poll` (approved) and from every `/session` answer, so a right granted or taken away by the owner shows up at the next session. Oriel shows **Devices** only while it is true. If a management call is answered 403 `approver_not_allowed` the right is dropped at once.
+
+### Devices (a device that may approve)
+
+Device-signed `POST /device/pending`, `/device/devices`, `/device/deny`, `/device/revoke` (messages `list-pending|actor|nonce|ts`, `list-devices|...`, `deny|actor|target|nonce|ts`, `revoke|...`). The Devices panel lists the open requests (Approve fills the form: the code is still read off the other screen; Deny) and the approved and revoked devices (Revoke, with a confirm step). Revoking this device itself is disabled and explained (the gateway answers 403 `cannot_revoke_self`; `last_approver` is explained too). The lists refresh when the panel opens, every 10 s while it is open, and after each action.
 
 ### Tests
 

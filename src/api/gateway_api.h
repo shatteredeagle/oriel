@@ -6,6 +6,7 @@
 // Requests are marked RequestGate::kControlRequest: they carry no credential and a refusal is not read as "the app is blocked".
 #pragma once
 #include "device_identity.h"
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -19,13 +20,14 @@ struct GwReply {
     bool network = false;       // never reached the gateway (DNS, TLS, timeout, no answer): worth retrying
     int http = 0;
     QString error;              // gateway error code ("bad_signature", "not_approved", ...) or a short network message
+    bool fromGateway = false;   // the Worker itself answered: it sent X-Oriel-Gateway-Error (the authoritative marker; the body's `error` is the fallback)
     QJsonObject body;
     int retryAfterSec = 0;      // 429
     qint64 serverTime = 0;      // from body.serverTime or the Date header; 0 when unknown
     QString str(const char *k) const { return body.value(QLatin1String(k)).toString(); }
 };
 
-struct PairStarted { QString deviceId, userCode, fingerprint; int expiresIn = 0; };
+struct PairStarted { QString deviceId, userCode, fingerprint; int expiresIn = 0; bool resumed = false; };   // resumed: 200, the gateway re-found our still-pending request
 struct SessionGrant { QString token; qint64 expiresAt = 0; int expiresIn = 0; };
 
 class GatewayApi : public QObject {
@@ -52,6 +54,15 @@ public:
     void claim(const QString &deviceId, const QString &claimCode, const DeviceIdentity::Signed &s, Reply cb);
     // POST /admin/approve with a device-signed `approver` (only a device the owner allowed to approve may do this)
     void approve(const QString &approverId, const QString &targetId, const QString &userCode, const DeviceIdentity::Signed &s, Reply cb);
+
+    // Device-signed management (the actor must be approved with canApprove): POST /device/pending, /device/devices, /device/deny, /device/revoke.
+    // r.body has "pending" / "devices" (arrays of rows, see parseRows) or {"ok":true}.
+    void listPending(const QString &actorId, const DeviceIdentity::Signed &s, Reply cb);
+    void listDevices(const QString &actorId, const DeviceIdentity::Signed &s, Reply cb);
+    void deny(const QString &actorId, const QString &targetId, const DeviceIdentity::Signed &s, Reply cb);
+    void revoke(const QString &actorId, const QString &targetId, const DeviceIdentity::Signed &s, Reply cb);
+    // The rows under `key` as a plain array of objects (only the documented, non-secret fields).
+    static QJsonArray parseRows(const GwReply &r, const char *key);
 
     // Plain text for an error code, for the UI.
     static QString describe(const GwReply &r);

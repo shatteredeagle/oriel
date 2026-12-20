@@ -73,6 +73,11 @@ public:
     {
         return finish({QStringLiteral("approve"), approverId, targetId, userCode}, newNonce(), ts);
     }
+    // Device-management challenges (docs/API.md "Device-signed management"): list-pending|actor|nonce|ts, list-devices|..., deny|actor|target|..., revoke|...
+    Signed signListPending(const QString &actorId, qint64 ts) const { return finish({QStringLiteral("list-pending"), actorId}, newNonce(), ts); }
+    Signed signListDevices(const QString &actorId, qint64 ts) const { return finish({QStringLiteral("list-devices"), actorId}, newNonce(), ts); }
+    Signed signDeny(const QString &actorId, const QString &targetId, qint64 ts) const { return finish({QStringLiteral("deny"), actorId, targetId}, newNonce(), ts); }
+    Signed signRevoke(const QString &actorId, const QString &targetId, qint64 ts) const { return finish({QStringLiteral("revoke"), actorId, targetId}, newNonce(), ts); }
     static QString newNonce();
     static QString b64u(const QByteArray &b);
 

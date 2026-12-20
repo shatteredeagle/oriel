@@ -41,8 +41,8 @@ public final class DeviceKey {
             if (!ks.containsAlias(alias)) return null;
             ECPublicKey pub = (ECPublicKey) ks.getCertificate(alias).getPublicKey();
             byte[] out = new byte[64];
-            put(out, 0, pub.getW().getAffineX().toByteArray());
-            put(out, 32, pub.getW().getAffineY().toByteArray());
+            System.arraycopy(SigFormat.fixedWidth(pub.getW().getAffineX().toByteArray(), 32), 0, out, 0, 32);
+            System.arraycopy(SigFormat.fixedWidth(pub.getW().getAffineY().toByteArray(), 32), 0, out, 32, 32);
             return out;
         } catch (Throwable t) {
             return null;
@@ -92,11 +92,5 @@ public final class DeviceKey {
         } catch (Throwable t) {
             return "device key: " + t.getClass().getSimpleName();
         }
-    }
-
-    // BigInteger.toByteArray may carry a leading zero or be short: right-align into 32 bytes.
-    private static void put(byte[] out, int off, byte[] v) {
-        int start = Math.max(0, v.length - 32), n = v.length - start;
-        System.arraycopy(v, start, out, off + 32 - n, n);
     }
 }

@@ -256,6 +256,144 @@ private slots:
         Q_UNUSED(ap)
         QVERIFY(gw->devices.value(me).canApprove);
     }
+    void canapprove_comes_from_poll_and_is_refreshed_by_session()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->approveWithCanApprove = true;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        QVERIFY(mgr->canApprove());                                    // from the approved /pair/poll, with no claim involved
+        QVERIFY(settings->value("gateway/canApprove").toBool());
+        // the owner takes the right away: the next session says so, and the lists are dropped
+        QVERIFY(waitFor([&] { return js().value("devicesLoaded").toBool(); }));
+        gw->devices[gw->lastDeviceId].canApprove = false;
+        mgr->session()->refreshNow();
+        QVERIFY(waitFor([&] { return !mgr->canApprove(); }));
+        QVERIFY(!settings->value("gateway/canApprove").toBool());
+        QVERIFY(!js().contains("devices"));
+    }
+    void device_management_lists_denies_and_revokes()
+    {
+        // first device: claimed (may approve)
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("claimable").toBool(); }));
+        mgr->claim("claim-code1");
+        QVERIFY(waitFor([&] { return mgr->paired() && js().value("devicesLoaded").toBool(); }));
+        const QString me = gw->lastDeviceId;
+        QCOMPARE(js().value("pending").toArray().size(), 0);
+        QCOMPARE(js().value("devices").toArray().size(), 1);
+        QVERIFY(js().value("devices").toArray().first().toObject().value("self").toBool());
+
+        // a second device asks: it shows up in the pending list, without a user code
+        MemStore store2;
+        QSettings s2(dir.filePath("g2.ini"), QSettings::IniFormat);
+        GatewayManager second(&store2, &s2, nam);
+        second.pairing()->setIntervals(40, 200);
+        second.requestAccess(gw->url().toString());
+        auto js2 = [&] { return QJsonDocument::fromJson(second.json().toUtf8()).object(); };
+        QVERIFY(waitFor([&] { return js2().value("phase").toString() == "waiting"; }));
+        const QString other = gw->lastDeviceId;
+        mgr->refreshDevices();
+        QVERIFY(waitFor([&] { return js().value("pending").toArray().size() == 1; }));
+        const QJsonObject row = js().value("pending").toArray().first().toObject();
+        QCOMPARE(row.value("deviceId").toString(), other);
+        QCOMPARE(row.value("fingerprint").toString(), js2().value("fingerprint").toString());
+        QVERIFY(!row.contains("userCode"));
+        QVERIFY(!row.contains("ip"));
+
+        // deny it: the second device sees "denied", the list empties
+        mgr->denyDevice(other);
+        QVERIFY(waitFor([&] { return js2().value("phase").toString() == "denied"; }));
+        QVERIFY(waitFor([&] { return js().value("pending").toArray().size() == 0 && js().value("devicesMessage").toString().contains("denied"); }));
+        QCOMPARE(gw->devices.value(other).status, QString("denied"));
+
+        // a third is approved, then revoked from here; revoking this device itself is refused locally and sends nothing
+        second.forget();
+        second.requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js2().value("phase").toString() == "waiting"; }));
+        mgr->approveDevice(js2().value("qrText").toString(), js2().value("userCode").toString());
+        QVERIFY(waitFor([&] { return second.paired(); }));
+        const QString third = second.json().isEmpty() ? QString() : js2().value("deviceId").toString();
+        QVERIFY(waitFor([&] { return js().value("devices").toArray().size() == 2; }));
+        const int before = gw->count("/device/revoke");
+        mgr->revokeDevice(me);
+        QVERIFY(js().value("devicesMessage").toString().contains("cannot revoke itself"));
+        QCOMPARE(gw->count("/device/revoke"), before);
+        mgr->revokeDevice(third);
+        QVERIFY(waitFor([&] { return gw->devices.value(third).status == "revoked"; }));
+        QVERIFY(waitFor([&] {
+            for (const auto &v : js().value("devices").toArray()) if (v.toObject().value("deviceId").toString() == third) return v.toObject().value("status").toString() == "revoked";
+            return false;
+        }));
+        // every signed call used a fresh nonce and the purpose-specific message (the fake verified the signatures)
+        QVERIFY(gw->count("/device/pending") >= 2 && gw->count("/device/devices") >= 2 && gw->count("/device/deny") == 1);
+        // the server's own refusal of a self revoke (cannot_revoke_self) is explained too
+        GwReply r;
+        r.error = "last_approver";
+        QVERIFY(GatewayApi::describe(r).contains("last device"));
+    }
+    void a_device_without_the_right_drops_the_ui_when_the_gateway_says_so()
+    {
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("claimable").toBool(); }));
+        mgr->claim("claim-code1");
+        QVERIFY(waitFor([&] { return mgr->paired() && js().value("devicesLoaded").toBool(); }));
+        gw->devices[gw->lastDeviceId].canApprove = false;
+        gw->reportCanApprove = false;       // an old gateway: no canApprove field, the 403 is the only sign
+        mgr->refreshDevices();
+        QVERIFY(waitFor([&] { return !mgr->canApprove(); }));
+    }
+    void pending_request_resumes_after_a_restart_with_the_same_code()
+    {
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        const QString code = js().value("userCode").toString(), id = js().value("deviceId").toString();
+        QVERIFY(!js().value("resumed").toBool());
+        QVERIFY(settings->contains("gateway/pending"));
+        const QJsonObject rec = QJsonDocument::fromJson(settings->value("gateway/pending").toString().toUtf8()).object();
+        QCOMPARE(rec.value("deviceId").toString(), id);
+        QCOMPARE(rec.value("fingerprint").toString(), mgr->identity()->fingerprint());
+        QVERIFY(!rec.contains("userCode"));   // the code is re-read from the gateway, never stored
+        delete mgr;
+        RequestGate::instance().resetForTest();
+        mgr = new GatewayManager(&store, settings, nam, this);   // the app restarted: settings and key store survive
+        fastTimers();
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done && js().value("phase").toString() == "waiting"; }));
+        QCOMPARE(js().value("userCode").toString(), code);
+        QCOMPARE(js().value("deviceId").toString(), id);
+        QVERIFY(js().value("resumed").toBool());
+        QCOMPARE(gw->starts, 1);              // no second request was created
+        QCOMPARE(gw->resumes, 1);
+        // and it can still be approved
+        gw->devices[id].status = "approved";
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        QVERIFY(!settings->contains("gateway/pending"));
+    }
+    void pending_record_is_dropped_when_unusable_or_ended()
+    {
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        mgr->cancel();
+        QVERIFY(!settings->contains("gateway/pending"));
+        // an expired record is not resumed
+        settings->setValue("gateway/pending", QString::fromUtf8(QJsonDocument(QJsonObject{{"url", gw->url().toString()}, {"deviceId", "dev_old"},
+            {"fingerprint", "X"}, {"expiresAt", double(QDateTime::currentSecsSinceEpoch() - 10)}}).toJson()));
+        delete mgr;
+        mgr = new GatewayManager(&store, settings, nam, this);
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done; }));
+        QVERIFY(!settings->contains("gateway/pending"));
+        QCOMPARE(js().value("phase").toString(), QString("none"));
+        // the gateway ended it meanwhile (denied): the fresh /pair/start answer is a new request, the old record is replaced
+        gw->pollsBeforeApproval = 0;
+        gw->approveAs = "denied";
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "denied"; }));
+        QVERIFY(!settings->contains("gateway/pending"));
+    }
     void approve_requires_privilege_and_same_gateway()
     {
         gw->pollsBeforeApproval = 0;
@@ -421,7 +559,11 @@ private slots:
         QVERIFY(RequestGate::isGatewayRefusal(403, workerJson));                // {"error":"device_revoked"}
         QVERIFY(!RequestGate::isGatewayRefusal(401, absText));                  // ABS's own 401 through the Worker is a real sign-out
         QVERIFY(!RequestGate::isGatewayRefusal(200, workerJson));
-        QVERIFY(RequestGate::isGatewayRefusal(401, {{"X-Oriel-Gateway-Error", "no_session"}}));
+        QVERIFY(RequestGate::isGatewayRefusal(401, {{"X-Oriel-Gateway-Error", "no_session"}}));        // the header alone is authoritative ...
+        QVERIFY(RequestGate::isGatewayRefusal(403, {{"x-oriel-gateway-error", "device_revoked"}, {"Content-Type", "text/plain"}}));   // ... whatever else the answer says
+        QVERIFY(!RequestGate::isGatewayRefusal(429, {{"X-Oriel-Gateway-Error", "device_rate_limited"}}));    // the Worker's other errors do not blame our credential
+        QVERIFY(!RequestGate::isGatewayRefusal(502, {{"X-Oriel-Gateway-Error", "origin_unreachable"}}));
+        QVERIFY(!RequestGate::isGatewayRefusal(403, {{"X-Oriel-Gateway-Error", "query_token_read_only"}}));
         g.setGatewayHost({});
         QVERIFY(!RequestGate::isGatewayRefusal(401, workerJson));               // outside gateway mode the old rules only
     }

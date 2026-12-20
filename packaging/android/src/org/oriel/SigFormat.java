@@ -6,6 +6,17 @@ public final class SigFormat {
     private SigFormat() {}
 
     /**
+     * Right-aligns a big-endian integer (BigInteger.toByteArray: may carry one sign-padding zero, may be shorter than `size`)
+     * into exactly `size` bytes. A longer value keeps its low `size` bytes (only a leading zero is expected to be dropped).
+     */
+    public static byte[] fixedWidth(byte[] v, int size) {
+        byte[] out = new byte[size];
+        int start = Math.max(0, v.length - size), n = v.length - start;
+        System.arraycopy(v, start, out, size - n, n);
+        return out;
+    }
+
+    /**
      * Converts a DER ECDSA signature (SEQUENCE { INTEGER r, INTEGER s }) to the fixed-width big-endian r||s the gateway
      * verifies (2 x size bytes; 64 for P-256). Returns null when the input is not a well-formed signature of that size.
      */

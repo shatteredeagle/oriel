@@ -28,6 +28,8 @@ public:
     QString deviceId() const { return m_deviceId; }
     QString error() const { return m_error; }          // text for Failed (and the claim path)
     bool canApprove() const { return m_canApprove; }   // the gateway said this device may approve others (claim)
+    bool resumed() const { return m_resumed; }         // the gateway re-found our pending request (same code) instead of making a new one
+    qint64 expiresAt() const { return m_expiresAt; }   // local epoch seconds of the code's end
     int secondsLeft() const;                           // of the code's lifetime while Waiting
     static QString stateName(State s);
 
@@ -57,7 +59,7 @@ private:
     State m_state = State::Idle;
     QString m_userCode, m_fingerprint, m_deviceId, m_error;
     qint64 m_expiresAt = 0;       // local epoch seconds
-    bool m_canApprove = false, m_claiming = false, m_polling = false, m_clockRetried = false;
+    bool m_resumed = false, m_canApprove = false, m_claiming = false, m_polling = false, m_clockRetried = false;
     int m_pollMs = 3000, m_maxBackoffMs = 30000, m_failures = 0, m_gen = 0;
 };
 

@@ -3,6 +3,7 @@
 #include "qr_code.h"
 #include "request_gate.h"
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -28,14 +29,12 @@ void GatewayManager::build()
     m_pairing = new PairingClient(m_api, m_identity.get(), this);
     m_session = new GatewaySession(m_api, m_identity.get(), this);
     connect(m_pairing, &PairingClient::changed, this, &GatewayManager::changed);
+    connect(m_pairing, &PairingClient::changed, this, &GatewayManager::syncPendingRecord);
     connect(m_pairing, &PairingClient::approved, this, &GatewayManager::onApproved);
     connect(m_session, &GatewaySession::changed, this, &GatewayManager::changed);
     connect(m_session, &GatewaySession::sessionRefreshed, this, [this] {   // an admin-approved device learns its privilege here, when the gateway says so
-        if (m_session->canApproveKnown() && m_session->canApprove() != m_canApprove) {
-            m_canApprove = m_session->canApprove();
-            m_settings->setValue(QStringLiteral("gateway/canApprove"), m_canApprove);
-            emit changed();
-        }
+        if (m_session->canApproveKnown() && m_session->canApprove() != m_canApprove) setCanApprove(m_session->canApprove());
+        else if (canApprove()) refreshDevices();   // a fresh session: refresh what the owner may have changed meanwhile
     });
     connect(m_pairing, &PairingClient::changed, this, [this] {
         if (m_pairing->state() == PairingClient::State::Waiting) m_tick.start(); else m_tick.stop();
@@ -55,7 +54,7 @@ void GatewayManager::restore(std::function<void()> then)
     auto done = std::make_shared<std::function<void()>>(std::move(then));
     auto once = [done] { if (*done) { auto f = std::move(*done); *done = nullptr; f(); } };
     m_identity->keys()->load([this, once](bool exists) {
-        if (!paired()) { once(); return; }
+        if (!paired()) { resumePending(exists); once(); return; }
         if (!exists) {   // paired, but the key is gone (restore on another device, keystore reset): the old approval is useless
             m_keyError = tr("This device's key is gone. Request access again.");
             m_settings->remove(QStringLiteral("gateway/deviceId"));
@@ -73,6 +72,104 @@ void GatewayManager::restore(std::function<void()> then)
         QTimer::singleShot(4000, this, once);
         m_session->start(u, m_deviceId);
     });
+}
+
+// An open request survives an app restart: /pair/start answers the same key with the same code while it is pending (200, resumed).
+void GatewayManager::resumePending(bool keyExists)
+{
+    const QString raw = m_settings->value(QStringLiteral("gateway/pending")).toString();
+    if (raw.isEmpty()) return;
+    const QJsonObject o = QJsonDocument::fromJson(raw.toUtf8()).object();
+    const QString url = o.value(QStringLiteral("url")).toString();
+    const qint64 exp = qint64(o.value(QStringLiteral("expiresAt")).toDouble());
+    const bool usable = keyExists && !url.isEmpty() && exp > QDateTime::currentSecsSinceEpoch() + 5 &&
+                        o.value(QStringLiteral("fingerprint")).toString() == m_identity->fingerprint();   // the key behind the request is the one we hold
+    m_savedPendingId = o.value(QStringLiteral("deviceId")).toString();
+    if (!usable) { m_settings->remove(QStringLiteral("gateway/pending")); m_savedPendingId.clear(); return; }
+    startRequest(url);
+}
+
+void GatewayManager::syncPendingRecord()
+{
+    switch (m_pairing->state()) {
+    case PairingClient::State::Waiting:
+        if (paired() || m_pairing->deviceId() == m_savedPendingId) return;
+        m_savedPendingId = m_pairing->deviceId();
+        m_settings->setValue(QStringLiteral("gateway/pending"), QString::fromUtf8(QJsonDocument(QJsonObject{
+            {"url", m_pendingUrl}, {"deviceId", m_savedPendingId}, {"fingerprint", m_identity->fingerprint()}, {"expiresAt", double(m_pairing->expiresAt())}}).toJson(QJsonDocument::Compact)));
+        m_settings->sync();
+        return;
+    case PairingClient::State::Starting: return;   // a resumed request keeps its record until the answer
+    default:
+        if (m_savedPendingId.isEmpty() && !m_settings->contains(QStringLiteral("gateway/pending"))) return;
+        m_savedPendingId.clear();
+        m_settings->remove(QStringLiteral("gateway/pending"));
+        m_settings->sync();
+    }
+}
+
+void GatewayManager::setCanApprove(bool b)
+{
+    m_canApprove = b;
+    m_settings->setValue(QStringLiteral("gateway/canApprove"), b);
+    if (b) refreshDevices();
+    else { m_pendingRows = {}; m_deviceRows = {}; m_devicesLoaded = false; m_devicesMsg.clear(); }
+    emit changed();
+}
+
+// One device-signed management call: sign now (the actor's clock follows the gateway's), send, and on an `approver_not_allowed` drop the privilege.
+void GatewayManager::manage(const QString &, const std::function<DeviceIdentity::Signed()> &sign,
+                            const std::function<void(const DeviceIdentity::Signed &, GatewayApi::Reply)> &call, const std::function<void(const GwReply &)> &ok)
+{
+    if (!canApprove()) return;
+    const auto s = sign();
+    if (!s.ok) { m_devicesMsg = tr("Could not sign with the device key."); m_listBusy = false; emit changed(); return; }
+    m_api->setBaseUrl(QUrl(m_url));
+    call(s, [this, ok](const GwReply &r) {
+        if (r.ok) { ok(r); return; }
+        if (r.error == QLatin1String("approver_not_allowed")) { setCanApprove(false); return; }
+        m_devicesMsg = GatewayApi::describe(r);
+        m_devicesMsgIsError = true;
+        m_listBusy = false;
+        emit changed();
+    });
+}
+
+void GatewayManager::refreshDevices()
+{
+    if (!canApprove() || m_listBusy) return;
+    m_listBusy = true;
+    manage({}, [this] { return m_identity->signListPending(m_deviceId, m_api->serverNow()); },
+           [this](const DeviceIdentity::Signed &s, GatewayApi::Reply cb) { m_api->listPending(m_deviceId, s, cb); },
+           [this](const GwReply &r) {
+               m_pendingRows = GatewayApi::parseRows(r, "pending");
+               manage({}, [this] { return m_identity->signListDevices(m_deviceId, m_api->serverNow()); },
+                      [this](const DeviceIdentity::Signed &s, GatewayApi::Reply cb) { m_api->listDevices(m_deviceId, s, cb); },
+                      [this](const GwReply &r2) {
+                          m_deviceRows = GatewayApi::parseRows(r2, "devices");
+                          m_devicesLoaded = true;
+                          m_listBusy = false;
+                          if (m_devicesMsgIsError) { m_devicesMsg.clear(); m_devicesMsgIsError = false; }   // a note about an action stays; an old error goes
+                          emit changed();
+                      });
+           });
+}
+
+void GatewayManager::denyDevice(const QString &id)
+{
+    if (!canApprove() || id.isEmpty()) return;
+    manage({}, [this, id] { return m_identity->signDeny(m_deviceId, id, m_api->serverNow()); },
+           [this, id](const DeviceIdentity::Signed &s, GatewayApi::Reply cb) { m_api->deny(m_deviceId, id, s, cb); },
+           [this](const GwReply &) { m_devicesMsg = tr("Request denied."); m_devicesMsgIsError = false; m_listBusy = false; refreshDevices(); });
+}
+
+void GatewayManager::revokeDevice(const QString &id)
+{
+    if (!canApprove() || id.isEmpty()) return;
+    if (id == m_deviceId) { m_devicesMsg = GatewayApi::describe([] { GwReply r; r.error = QStringLiteral("cannot_revoke_self"); return r; }()); m_devicesMsgIsError = true; emit changed(); return; }
+    manage({}, [this, id] { return m_identity->signRevoke(m_deviceId, id, m_api->serverNow()); },
+           [this, id](const DeviceIdentity::Signed &s, GatewayApi::Reply cb) { m_api->revoke(m_deviceId, id, s, cb); },
+           [this](const GwReply &) { m_devicesMsg = tr("Device revoked."); m_devicesMsgIsError = false; m_listBusy = false; refreshDevices(); });
 }
 
 QString GatewayManager::normalizeGatewayUrl(const QString &text, QString *error)
@@ -183,8 +280,11 @@ void GatewayManager::onApproved(const QString &deviceId, bool canApprove)
     m_settings->setValue(QStringLiteral("gateway/url"), m_url);
     m_settings->setValue(QStringLiteral("gateway/deviceId"), m_deviceId);
     m_settings->setValue(QStringLiteral("gateway/canApprove"), m_canApprove);
+    m_settings->remove(QStringLiteral("gateway/pending"));
+    m_savedPendingId.clear();
     m_settings->sync();
     m_session->start(QUrl(m_url), m_deviceId);
+    if (m_canApprove) refreshDevices();
     emit changed();
 }
 
@@ -195,6 +295,12 @@ void GatewayManager::forget()
     m_settings->remove(QStringLiteral("gateway/deviceId"));
     m_settings->remove(QStringLiteral("gateway/url"));
     m_settings->remove(QStringLiteral("gateway/canApprove"));
+    m_settings->remove(QStringLiteral("gateway/pending"));
+    m_savedPendingId.clear();
+    m_pendingRows = {};
+    m_deviceRows = {};
+    m_devicesLoaded = false;
+    m_devicesMsg.clear();
     m_settings->sync();
     m_deviceId.clear();
     m_url.clear();
@@ -228,7 +334,7 @@ void GatewayManager::approveDevice(const QString &linkOrId, const QString &codeI
     m_api->approve(m_deviceId, target, code, s, [this](const GwReply &r) {
         m_approveBusy = false;
         m_approveOk = r.ok;
-        if (r.ok) m_approveMsg = tr("Approved. The other device is now connected (key %1).").arg(r.str("fingerprint"));
+        if (r.ok) { m_approveMsg = tr("Approved. The other device is now connected (key %1).").arg(r.str("fingerprint")); refreshDevices(); }
         else if (r.error == QLatin1String("wrong_code")) m_approveMsg = tr("That code does not match. %n attempt(s) left.", nullptr, r.body.value(QStringLiteral("attemptsLeft")).toInt());
         else m_approveMsg = GatewayApi::describe(r);
         emit changed();
@@ -286,6 +392,16 @@ QString GatewayManager::json() const
         o["qr"] = QJsonArray::fromStringList(rows);
     }
     if (paired()) o["link"] = pairingLink(m_url, m_deviceId);
+    o["resumed"] = pairingOpen && m_pairing->resumed();
+    if (canApprove()) {
+        QJsonArray devs;
+        for (const QJsonValue &v : m_deviceRows) { QJsonObject d = v.toObject(); d["self"] = d.value("deviceId").toString() == m_deviceId; devs.append(d); }
+        o["pending"] = m_pendingRows;
+        o["devices"] = devs;
+        o["devicesBusy"] = m_listBusy;
+        o["devicesLoaded"] = m_devicesLoaded;
+        o["devicesMessage"] = m_devicesMsg;
+    }
     o["approveBusy"] = m_approveBusy;
     o["approveOk"] = m_approveOk;
     o["approveMessage"] = m_approveMsg;

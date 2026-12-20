@@ -35,7 +35,8 @@ QtObject {
     // calls gatewayDecide("approved"|"denied"|"expired"|"revoked")).
     property var gw: ({ phase: "none", paired: false, url: "", canApprove: false, userCode: "", fingerprint: "", deviceId: "", secondsLeft: 0,
                         message: "", claimable: false, claiming: false, qr: [], qrText: "", keyKind: "software",
-                        approveBusy: false, approveOk: false, approveMessage: "" })
+                        approveBusy: false, approveOk: false, approveMessage: "", resumed: false,
+                        pending: [], devices: [], devicesBusy: false, devicesLoaded: false, devicesMessage: "" })
     readonly property string gatewayJson: JSON.stringify(gw)
     signal gatewayChanged()
     function gwSet(o) { var n = {}; for (var k in gw) n[k] = gw[k]; for (var j in o) n[j] = o[j]; gw = n; gatewayChanged() }
@@ -56,7 +57,24 @@ QtObject {
         if (code.toUpperCase().replace(/-/g, "") === "ABCDEFGHJK") gwSet({ phase: "approved", paired: true, canApprove: true, userCode: "", qr: [], claimable: false, message: "" })
         else gwSet({ message: qsTr("That claim code is wrong, used or expired.") })
     }
-    function gatewayForget() { gwSet({ phase: "none", paired: false, canApprove: false, url: "", message: "" }) }
+    // Devices (canApprove): rows like the gateway's. gatewayDeny/gatewayRevoke act on them; revoking this device is refused.
+    function gatewayRefreshDevices() {
+        if (!gw.canApprove) return
+        gwSet({ devicesLoaded: true, pending: gw.pending.length || gw.devicesLoaded ? gw.pending : [
+                    { deviceId: "dev_req1", name: "Oriel on kitchen-pc", platform: "linux", appVersion: "1", fingerprint: "AAAA-BBBB-CCCC-DDDD-EEEE", status: "pending", canApprove: false }],
+                devices: gw.devices.length || gw.devicesLoaded ? gw.devices : [
+                    { deviceId: "dev_mock1", name: "Oriel on this phone", platform: "android", appVersion: "1", fingerprint: "E94A-16C0-30A4-2E35-7427", status: "approved", canApprove: true, lastSeen: 1790000000, self: true },
+                    { deviceId: "dev_old1", name: "Oriel on old-laptop", platform: "linux", appVersion: "1", fingerprint: "1111-2222-3333-4444-5555", status: "approved", canApprove: false, lastSeen: 1780000000 }] })
+    }
+    function gatewayDeny(id) {
+        gwSet({ pending: gw.pending.filter(function (p) { return p.deviceId !== id }), devicesMessage: qsTr("Request denied.") })
+    }
+    function gatewayRevoke(id) {
+        if (id === gw.deviceId || id === "dev_mock1") { gwSet({ devicesMessage: qsTr("A device cannot revoke itself. Ask the owner, or use Forget on this device.") }); return }
+        gwSet({ devices: gw.devices.map(function (d) { if (d.deviceId !== id) return d; var n = {}; for (var k in d) n[k] = d[k]; n.status = "revoked"; n.canApprove = false; return n }),
+                devicesMessage: qsTr("Device revoked.") })
+    }
+    function gatewayForget() { gwSet({ phase: "none", paired: false, canApprove: false, url: "", message: "", pending: [], devices: [], devicesLoaded: false, devicesMessage: "" }) }
     function gatewayApprove(link, code) {
         if (code.toUpperCase().replace(/[^A-Z0-9]/g, "") === "ABCD2F7K") gwSet({ approveOk: true, approveMessage: qsTr("Approved.") })
         else gwSet({ approveOk: false, approveMessage: qsTr("That code does not match. Check it on the other device.") })

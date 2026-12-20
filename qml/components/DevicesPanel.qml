@@ -3,9 +3,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// "Devices": shown only on a device the owner allowed to approve others (claimed with the one-time code). The gateway lets such a
-// device approve a request (device-signed, with the code read off the other screen); the list of devices, Deny and Revoke are
-// owner actions on the gateway's admin page, so they are not offered here.
+// "Devices": shown only on a device the owner allowed to approve others (canApprove: claimed with the one-time code, or approved with
+// that right). Such a device is device-signed on the gateway: it lists the open requests (Approve with the code read off the other
+// screen, or Deny) and the approved/revoked devices (Revoke; never itself). The owner can do more on the gateway's admin page.
 ColumnLayout {
     id: root
     property QtObject session
@@ -13,13 +13,63 @@ ColumnLayout {
     readonly property var st: {
         try { return JSON.parse(session && session.gatewayJson ? session.gatewayJson : "{}") } catch (e) { return {} }
     }
+    readonly property var pendingRows: st.pending || []
+    readonly property var deviceRows: st.devices || []
     visible: !!st.paired && !!st.canApprove
     spacing: 8
+    function when(unix) { return unix ? Qt.formatDateTime(new Date(unix * 1000), "yyyy-MM-dd HH:mm") : "" }
+    onVisibleChanged: if (visible && session) Qt.callLater(function () { if (root.session) root.session.gatewayRefreshDevices() })
+    Timer {
+        interval: 10000; repeat: true; running: root.visible && !!root.session
+        onTriggered: root.session.gatewayRefreshDevices()
+    }
 
     Label { text: qsTr("This device"); font.weight: Font.DemiBold; color: Theme.text }
     Label {
         Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"
         text: qsTr("Key %1, allowed to approve other devices").arg(root.st.fingerprint || "")
+    }
+    Label {
+        visible: (root.st.devicesMessage || "").length > 0
+        Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+        text: root.st.devicesMessage || ""
+        Accessible.role: Accessible.StaticText
+    }
+    Label { text: qsTr("Waiting for approval"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
+    Label {
+        visible: root.pendingRows.length === 0
+        Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+        text: root.st.devicesLoaded ? qsTr("No device is asking for access right now.") : qsTr("Loading...")
+    }
+    Repeater {
+        model: root.pendingRows
+        delegate: ColumnLayout {
+            required property var modelData
+            Layout.fillWidth: true
+            spacing: 4
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text
+                text: modelData.name + " (" + modelData.platform + ")"
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"; font.pointSize: Theme.smallPt
+                text: qsTr("Key %1, id %2").arg(modelData.fingerprint).arg(modelData.deviceId)
+            }
+            RowLayout {
+                Button {
+                    Layout.preferredHeight: root.touch ? 48 : -1
+                    text: qsTr("Approve")
+                    Accessible.name: qsTr("Approve %1: enter the code it shows").arg(modelData.name)
+                    onClicked: { linkField.text = modelData.deviceId; codeField.text = ""; codeField.forceActiveFocus() }
+                }
+                Button {
+                    Layout.preferredHeight: root.touch ? 48 : -1
+                    text: qsTr("Deny")
+                    Accessible.name: qsTr("Deny %1").arg(modelData.name)
+                    onClicked: root.session.gatewayDeny(modelData.deviceId)
+                }
+            }
+        }
     }
     Label { text: qsTr("Approve a new device"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
     Label {
@@ -72,8 +122,52 @@ ColumnLayout {
             onClicked: { linkField.text = ""; codeField.text = "" }
         }
     }
+    Label { text: qsTr("Devices"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
     Label {
+        visible: root.deviceRows.length === 0
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
-        text: qsTr("Deny, Revoke and the list of devices are on the gateway's admin page.")
+        text: root.st.devicesLoaded ? qsTr("No devices yet.") : qsTr("Loading...")
+    }
+    Repeater {
+        model: root.deviceRows
+        delegate: ColumnLayout {
+            id: row
+            required property var modelData
+            property bool confirming: false
+            readonly property bool revoked: modelData.status === "revoked"
+            Layout.fillWidth: true
+            spacing: 4
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text
+                text: modelData.name + (modelData.self ? qsTr(" (this device)") : "") + (row.revoked ? qsTr(" - revoked") : "")
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+                text: modelData.platform + (modelData.canApprove ? qsTr(", may approve others") : "") +
+                      (modelData.lastSeen ? qsTr(", last seen %1").arg(root.when(modelData.lastSeen)) : "")
+            }
+            RowLayout {
+                visible: !row.revoked
+                Button {
+                    Layout.preferredHeight: root.touch ? 48 : -1
+                    enabled: !modelData.self
+                    text: row.confirming ? qsTr("Confirm revoke") : qsTr("Revoke")
+                    Accessible.name: modelData.self ? qsTr("Revoke is not available for this device") : qsTr("Revoke %1").arg(modelData.name)
+                    onClicked: { if (row.confirming) { row.confirming = false; root.session.gatewayRevoke(modelData.deviceId) } else row.confirming = true }
+                }
+                Button {
+                    visible: row.confirming
+                    Layout.preferredHeight: root.touch ? 48 : -1
+                    text: qsTr("Keep")
+                    Accessible.name: qsTr("Keep %1").arg(modelData.name)
+                    onClicked: row.confirming = false
+                }
+            }
+            Label {
+                visible: !!modelData.self
+                Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+                text: qsTr("A device cannot revoke itself. Use Forget on this device, or ask the owner.")
+            }
+        }
     }
 }

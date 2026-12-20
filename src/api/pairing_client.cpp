@@ -51,6 +51,7 @@ void PairingClient::start(const QUrl &gateway, const QString &name, const QStrin
     m_expiryTimer.stop();
     m_claiming = false;
     m_canApprove = false;
+    m_resumed = false;
     m_deviceId.clear();
     m_userCode.clear();
     m_fingerprint = m_identity->fingerprint();
@@ -73,6 +74,7 @@ void PairingClient::start(const QUrl &gateway, const QString &name, const QStrin
         }
         m_deviceId = p.deviceId;
         m_userCode = p.userCode;
+        m_resumed = p.resumed;
         m_fingerprint = p.fingerprint;
         m_expiresAt = QDateTime::currentSecsSinceEpoch() + p.expiresIn;
         m_failures = 0;
@@ -140,6 +142,7 @@ void PairingClient::onPoll(const GwReply &r)
     m_clockRetried = false;
     const QString st = r.str("status");
     if (st == QLatin1String("approved")) {
+        m_canApprove = r.body.value(QStringLiteral("canApprove")).toBool();
         setState(State::Approved);
         emit approved(m_deviceId, m_canApprove);
     } else if (st == QLatin1String("denied")) setState(State::Denied);
