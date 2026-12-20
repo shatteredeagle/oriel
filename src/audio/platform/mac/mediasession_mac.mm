@@ -11,20 +11,33 @@
 #include <QElapsedTimer>
 #include <cmath>
 
-#import <AppKit/AppKit.h>
+#include <TargetConditionals.h>
 #import <MediaPlayer/MediaPlayer.h>
+#if TARGET_OS_IOS
+// iOS (docs/ios/PLAN.md 3.4): the same calls as on macOS; the artwork is a UIImage and the lock screen / CarPlay get the
+// skip intervals and the speed command. This file is compiled with ARC on iOS (packaging in src/audio/CMakeLists.txt).
+#import <UIKit/UIKit.h>
+typedef UIImage PlatformImage;
+#else
+#import <AppKit/AppKit.h>
+typedef NSImage PlatformImage;
+#endif
 
 namespace abp {
 
 namespace {
 NSString *ns(const QString &s) { return s.toNSString(); }
 
-NSImage *toNSImage(const QImage &img)
+PlatformImage *toNSImage(const QImage &img)
 {
     if (img.isNull()) return nil;
     CGImageRef cg = img.toCGImage();
     if (!cg) return nil;
-    NSImage *out = [[NSImage alloc] initWithCGImage:cg size:NSMakeSize(img.width(), img.height())];
+#if TARGET_OS_IOS
+    PlatformImage *out = [[UIImage alloc] initWithCGImage:cg];
+#else
+    PlatformImage *out = [[NSImage alloc] initWithCGImage:cg size:NSMakeSize(img.width(), img.height())];
+#endif
     CGImageRelease(cg);
     return out;
 }
@@ -39,7 +52,8 @@ struct MacMediaSession::Impl {
     double position = 0;
     double pushedPosition = 0;     // position last given to the OS
     QElapsedTimer sincePush;       // wall time since that push
-    NSImage *artwork = nil;
+    PlatformImage *artwork = nil;
+    double skipBack = 30, skipFwd = 30;
     QUrl artworkFor;
     QNetworkAccessManager *nam = nullptr;
     QPointer<QNetworkReply> artReply;
@@ -66,10 +80,10 @@ struct MacMediaSession::Impl {
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @(1.0);
         info[MPNowPlayingInfoPropertyMediaType] = @(MPNowPlayingInfoMediaTypeAudio);
         if (artwork) {
-            NSImage *img = artwork;
+            PlatformImage *img = artwork;
             info[MPMediaItemPropertyArtwork] =
                 [[MPMediaItemArtwork alloc] initWithBoundsSize:img.size
-                                                requestHandler:^NSImage *(CGSize) { return img; }];
+                                                requestHandler:^PlatformImage *(CGSize) { return img; }];
         }
         c.nowPlayingInfo = info;
         c.playbackState = status == PlaybackStatus::Playing ? MPNowPlayingPlaybackStatePlaying
@@ -152,8 +166,8 @@ bool MacMediaSession::start()
     add(cc.nextTrackCommand, [](MacMediaSession *s) { emit s->nextRequested(); });
     add(cc.previousTrackCommand, [](MacMediaSession *s) { emit s->previousRequested(); });
 
-    cc.skipForwardCommand.preferredIntervals = @[ @30 ];
-    cc.skipBackwardCommand.preferredIntervals = @[ @30 ];
+    cc.skipForwardCommand.preferredIntervals = @[ @(d->skipFwd) ];
+    cc.skipBackwardCommand.preferredIntervals = @[ @(d->skipBack) ];
     for (MPSkipIntervalCommand *cmd in @[ cc.skipForwardCommand, cc.skipBackwardCommand ]) {
         const bool fwd = cmd == cc.skipForwardCommand;
         cmd.enabled = YES;
@@ -173,8 +187,20 @@ bool MacMediaSession::start()
     }];
     d->targets.push_back(t);
 
+#if TARGET_OS_IOS
+    // The lock screen and CarPlay can show a speed control: enable it with the speeds the app offers.
+    cc.changePlaybackRateCommand.supportedPlaybackRates = @[ @0.75, @1.0, @1.25, @1.5, @1.75, @2.0 ];
+    cc.changePlaybackRateCommand.enabled = YES;
+    id tr = [cc.changePlaybackRateCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *ev) {
+        const double r = [(MPChangePlaybackRateCommandEvent *)ev playbackRate];
+        post([r](MacMediaSession *s) { emit s->rateRequested(r); });
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    d->targets.push_back(tr);
+#else
     // Rate changes come from the app UI only; the OS command is left disabled.
     cc.changePlaybackRateCommand.enabled = NO;
+#endif
     // Not meaningful for a book player.
     cc.likeCommand.enabled = NO;
     cc.dislikeCommand.enabled = NO;
@@ -216,6 +242,16 @@ void MacMediaSession::notifySeeked(double absSec)
 {
     d->position = absSec;
     d->publish();
+}
+
+void MacMediaSession::setSkipIntervals(double backSec, double forwardSec)
+{
+    if (backSec > 0) d->skipBack = backSec;
+    if (forwardSec > 0) d->skipFwd = forwardSec;
+    if (!d->started) return;
+    MPRemoteCommandCenter *cc = [MPRemoteCommandCenter sharedCommandCenter];
+    cc.skipBackwardCommand.preferredIntervals = @[ @(d->skipBack) ];
+    cc.skipForwardCommand.preferredIntervals = @[ @(d->skipFwd) ];
 }
 
 void MacMediaSession::setCapabilities(bool canGoNext, bool canGoPrevious)

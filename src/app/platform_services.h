@@ -24,12 +24,13 @@ class PlatformServices : public QObject {
     Q_OBJECT
     Q_PROPERTY(double fontScale READ fontScale NOTIFY fontScaleChanged)
     Q_PROPERTY(bool canOpenAppInfo READ canOpenAppInfo CONSTANT)
-    Q_PROPERTY(bool canShareLog READ canOpenAppInfo CONSTANT)   // Android: the persistent diagnostics log can be shared
+    Q_PROPERTY(bool canShareLog READ canShareLog CONSTANT)   // Android: the persistent diagnostics log can be shared
     Q_PROPERTY(bool keepScreenOn READ keepScreenOn NOTIFY keepScreenOnChanged)
 public:
     explicit PlatformServices(QObject *parent = nullptr);
     double fontScale() const { return m_fontScale; }
     bool canOpenAppInfo() const;
+    bool canShareLog() const;
     Q_INVOKABLE void openAppInfo();
     Q_INVOKABLE void shareLog();           // Android: the system share sheet with the last days of filesDir/logs as one text file
     bool keepScreenOn() const { return m_keepOn; }
@@ -45,6 +46,18 @@ private:
     double m_fontScale = 1.0;
     bool m_keepOn = false;
 };
+
+#ifdef Q_OS_IOS
+namespace ios {   // src/app/ios/platform_services_ios.mm
+double readFontScale();                    // UIFontMetrics: the Dynamic Type factor of the system text size; 1.0 when unknown
+bool openAppInfo();                        // Settings, Oriel (UIApplicationOpenSettingsURLString)
+void setKeepScreenOn(bool on);             // UIApplication.idleTimerDisabled
+// Marks the end of the user's session in the foreground: a short UIApplication background task so the last sync/close request
+// finishes after the app was left (suspension can follow at once). Ends by itself after `seconds`, or when ended explicitly.
+void beginBackgroundGrace(int seconds);
+void endBackgroundGrace();
+}
+#endif
 
 #ifdef Q_OS_ANDROID
 namespace android {

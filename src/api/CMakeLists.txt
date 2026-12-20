@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Server layer: HTTP client, realtime socket, models, session. Qt Core + Network only (plus QtKeychain). No GUI dependency.
 find_package(Qt6 REQUIRED COMPONENTS Core Network WebSockets)
-if(NOT ANDROID)   # no QtKeychain on Android; KeychainTokenStore forwards to the Keystore-backed store (platform/android)
-    find_package(Qt6Keychain REQUIRED)
+if(NOT ANDROID AND NOT IOS)   # no QtKeychain on Android or iOS; KeychainTokenStore forwards to the Keystore-backed store
+    find_package(Qt6Keychain REQUIRED)   # (platform/android) or the Keychain / Secure Enclave one (platform/ios, docs/ios/PLAN.md 5)
 endif()
 
 add_library(abp_api STATIC
@@ -35,6 +35,7 @@ add_library(abp_api STATIC
     gateway_session.h gateway_session.cpp
     gateway_manager.h gateway_manager.cpp
     qr_code.h qr_code.cpp
+    sig_format.h sig_format.cpp
     platform/android/device_key_android.h platform/android/device_key_android.cpp
     ${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp
     ${CMAKE_SOURCE_DIR}/third_party/micro-ecc/uECC.c
@@ -47,8 +48,14 @@ set_target_properties(abp_api PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON
 target_compile_features(abp_api PUBLIC cxx_std_17)
 target_include_directories(abp_api PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(abp_api PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets)
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT IOS)
     target_link_libraries(abp_api PUBLIC Qt6Keychain::Qt6Keychain)
 else()
     target_compile_definitions(abp_api PUBLIC ABP_NO_KEYCHAIN=1)
+endif()
+if(IOS)
+    enable_language(OBJCXX)
+    target_sources(abp_api PRIVATE platform/ios/apple_keychain.h platform/ios/apple_keychain.mm)
+    set_source_files_properties(platform/ios/apple_keychain.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(abp_api PUBLIC "-framework Security" "-framework Foundation")
 endif()

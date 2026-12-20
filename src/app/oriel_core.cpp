@@ -9,7 +9,13 @@
 #include "audio/platform/android/media3output.h"
 #endif
 #include "audio/platform/mediasessionbridge.h"
+#ifndef ABP_NO_QT_MULTIMEDIA
 #include "audio/qtaudiooutput.h"
+#endif
+#ifdef Q_OS_IOS
+#include "audio/platform/ios/audiosession_ios.h"
+#include "audio/platform/ios/avplayeroutput.h"
+#endif
 #include "reachability.h"
 #include "sync_now.h"
 #include <QDateTime>
@@ -95,7 +101,18 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     }
     m_playBackend = m_writer ? static_cast<IPlaybackBackend *>(m_backend) : new WriterGuard(m_backend, this);
 
+#ifdef Q_OS_IOS
+    // iOS plays through AVPlayer (docs/ios/PLAN.md 3): request headers go to AVURLAsset, no loopback relay.
+    IAudioOutput *out = o.output ? o.output : new AvPlayerAudioOutput(this);
+    if (auto *av = dynamic_cast<AvPlayerAudioOutput *>(out)) {
+        av->setHeaderProvider([](const QUrl &u) { return RequestGate::instance().headersFor(u); });
+        // The gateway session rolls every ~30 minutes: the next range requests must carry the new one.
+        connect(&RequestGate::instance(), &RequestGate::gatewayChanged, av, [av] { av->refreshHeaders(); });
+    }
+#else
     IAudioOutput *out = o.output ? o.output : new QtAudioOutput(this);
+#endif
+#ifndef ABP_NO_QT_MULTIMEDIA
     if (auto *qo = dynamic_cast<QtAudioOutput *>(out)) {
         // Qt Multimedia cannot send request headers: with a Cloudflare Access token the player reads through a loopback relay.
         m_streamProxy = new StreamProxy(this, makeNam(this));
@@ -105,6 +122,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
             return w.isEmpty() ? u : w;
         });
     }
+#endif
 #ifdef Q_OS_ANDROID
     if (auto *m3 = dynamic_cast<android::Media3AudioOutput *>(out))
     {
@@ -116,6 +134,25 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_player = new PlayerController(m_playBackend, out, o.player, this);
     m_player->setBookmarkClient(m_client);
     m_player->setSettings(m_settings);
+#ifdef Q_OS_IOS
+    {
+        // The audio session (docs/ios/PLAN.md 3.3): a call or Siri takes the focus -> pause (no listened time accrues, the
+        // position syncs); when the system says to resume, resume. Unplugged headphones follow "pause on unplug".
+        auto &as = AudioSessionIos::instance();
+        as.configure();
+        auto resume = std::make_shared<bool>(false);
+        connect(&as, &AudioSessionIos::interruptionBegan, m_player, [this, resume] {
+            *resume = m_player->playing();
+            if (*resume) m_player->pause();
+        });
+        connect(&as, &AudioSessionIos::interruptionEnded, m_player, [this, resume](bool shouldResume) {
+            if (*resume && shouldResume) m_player->play();
+            *resume = false;
+        });
+        connect(&as, &AudioSessionIos::routeLost, m_player, &PlayerController::audioBecomingNoisy);
+        qInfo("audio session: %s", qPrintable(as.describe()));
+    }
+#endif
 #ifdef Q_OS_ANDROID
     // The Java player handles ACTION_AUDIO_BECOMING_NOISY itself; the setting only switches that on or off.
     if (auto *m3 = dynamic_cast<android::Media3AudioOutput *>(out)) {

@@ -148,6 +148,7 @@ void startCoreServiceAndAskPermissions()
 }
 #endif
 
+#ifndef Q_OS_IOS   // iOS has no child processes (QProcess) and no second process: the core runs in the UI process (docs/ios/PLAN.md 2)
 // `oriel --remote`: the same UI against a core in another process (docs/mobile/ipc-protocol.md). A core is started as a
 // child (`oriel --core`) when none answers on the socket; `ABP_REMOTE_SOCKET` picks the socket name.
 int runRemoteUi(QGuiApplication &app)
@@ -211,6 +212,7 @@ int runRemoteUi(QGuiApplication &app)
     if (child) { child->terminate(); child->waitForFinished(5000); }
     return rc;
 }
+#endif // !Q_OS_IOS
 
 } // namespace
 
@@ -221,8 +223,10 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "-service") return abp::android::runServiceMain(argc, argv);
 #endif
+#ifndef Q_OS_IOS
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--core") return abp::remote::runCoreProcess(argc, argv);
+#endif
     QGuiApplication app(argc, argv);
     abp::installRedactingLogHandler();   // the Cloudflare Access secret never reaches a log
     QGuiApplication::setApplicationName("oriel");
@@ -262,7 +266,7 @@ int main(int argc, char *argv[])
 
 #ifdef Q_OS_ANDROID
     return runRemoteUi(app);   // the Android UI is always a client of the core service, never a core of its own
-#else
+#elif !defined(Q_OS_IOS)
     for (const QString &a : app.arguments())
         if (a == QLatin1String("--remote")) return runRemoteUi(app);
 #endif

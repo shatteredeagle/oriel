@@ -12,10 +12,24 @@ PlatformServices::PlatformServices(QObject *parent) : QObject(parent)
     if (qGuiApp)
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
             if (s == Qt::ApplicationActive) refresh();
+#ifdef Q_OS_IOS
+            // Leaving the foreground: keep the process alive long enough for the last sync / session close to finish.
+            if (s == Qt::ApplicationActive) ios::endBackgroundGrace();
+            else ios::beginBackgroundGrace(25);
+#endif
         });
 }
 
 bool PlatformServices::canOpenAppInfo() const
+{
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool PlatformServices::canShareLog() const
 {
 #ifdef Q_OS_ANDROID
     return true;
@@ -28,6 +42,8 @@ void PlatformServices::openAppInfo()
 {
 #ifdef Q_OS_ANDROID
     if (!android::openAppInfo()) qWarning("platform: could not open the app info page");
+#elif defined(Q_OS_IOS)
+    if (!ios::openAppInfo()) qWarning("platform: could not open the settings page");
 #endif
 }
 
@@ -44,6 +60,8 @@ void PlatformServices::setKeepScreenOn(bool on)
     m_keepOn = on;
 #ifdef Q_OS_ANDROID
     android::setKeepScreenOn(on);
+#elif defined(Q_OS_IOS)
+    ios::setKeepScreenOn(on);
 #endif
     emit keepScreenOnChanged();
 }
@@ -52,6 +70,8 @@ void PlatformServices::refresh()
 {
 #ifdef Q_OS_ANDROID
     setFontScale(android::readFontScale());
+#elif defined(Q_OS_IOS)
+    setFontScale(ios::readFontScale());
 #endif
 }
 

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "device_identity.h"
 #include "platform/android/device_key_android.h"
+#ifdef Q_OS_IOS
+#include "platform/ios/apple_keychain.h"
+#endif
 extern "C" {
 #include "uECC.h"
 }
@@ -95,6 +98,9 @@ std::unique_ptr<IKeyStore> makeDefaultKeyStore(ITokenStore *tokens)
 {
 #ifdef Q_OS_ANDROID
     if (auto ks = AndroidKeystoreKeyStore::create()) return ks;
+#endif
+#ifdef Q_OS_IOS
+    if (auto ks = SecureEnclaveKeyStore::create()) return ks;   // null on the simulator: the software key goes to the Keychain
 #endif
     return std::make_unique<SoftwareKeyStore>(tokens);
 }
