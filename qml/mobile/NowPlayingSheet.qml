@@ -48,7 +48,7 @@ Rectangle {
         var fmt = (typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub"
         if (hasWin && win.continuity && win.continuity.active) win.continuity.read(id, eid, fmt)
         else reader.openEbookItem(eid, fmt)
-        if (hasWin && typeof win.openReader === "function") win.openReader(false)
+        if (hasWin && typeof win.openReader === "function") { win.openReader(false); closeRequested() }   // the reader sits below the sheets: step aside
     }
     readonly property real dragThreshold: 96
     property real dragY: 0

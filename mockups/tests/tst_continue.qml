@@ -324,6 +324,18 @@ TestCase {
         tryCompare(b.player, "playing", true)
         compare(b.player.positionSec, 5000)
     }
+    function test_the_read_tile_leaves_now_playing_so_the_reader_is_not_hidden_behind_it() {
+        // the reader is drawn below the sheets: with Now Playing left open the reader opened out of sight
+        var a = phone(), id = parked(a)
+        a.openNowPlaying()
+        tryCompare(a, "nowPlayingOpen", true)
+        waitForRendering(a.contentItem, 2000)
+        var tile = byName(a.nowPlayingSheet, "readTile")
+        verify(tile, "Read tile")
+        mouseClick(tile)
+        tryCompare(a, "readerOpen", true)
+        tryCompare(a, "nowPlayingOpen", false)
+    }
     function test_playBook_for_media_buttons_follows_the_reading_too() {
         var a = phone(), id = bid(a, "Pride")
         a.playBook(id)
