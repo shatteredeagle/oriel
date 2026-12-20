@@ -29,6 +29,10 @@ Item {
     property bool searchOpen: false
 
     readonly property bool filtered: filterKind.length > 0
+    // pull down to sync (docs/sync.md): the whole library, so on the tab root only, not inside a series or author
+    readonly property bool syncing: !!win && !!win.sync && win.syncing
+    readonly property bool canPull: !!win && !!win.sync && !filtered
+    function pullRefresh() { if (canPull) win.syncNow() }
     readonly property string sizeClass: width < 600 ? "compact" : width < 840 ? "medium" : "expanded"
     readonly property int gutter: 16
     readonly property int shownCount: viewMode === "grid" ? gridModel.shownCount : listModel.shownCount
@@ -407,7 +411,9 @@ Item {
                 clip: true
                 model: gridModel
                 reuseItems: true
+                boundsBehavior: Flickable.DragOverBounds
                 ScrollBar.vertical: ScrollBar {}
+                PullRefresh { flick: gridView; busy: root.syncing; active: root.canPull; onRequested: root.pullRefresh() }
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Book covers")
             }
@@ -510,7 +516,9 @@ Item {
                 clip: true
                 model: listModel
                 bottomMargin: 8
+                boundsBehavior: Flickable.DragOverBounds
                 ScrollBar.vertical: ScrollBar {}
+                PullRefresh { flick: listView; busy: root.syncing; active: root.canPull; onRequested: root.pullRefresh() }
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Book list")
             }

@@ -9,8 +9,10 @@
 #include "api/cross_format.h"
 #include "api/library_model.h"
 #include "api/types.h"
+#include <QHash>
 #include <QObject>
 #include <QSettings>
+#include <functional>
 
 namespace abp {
 
@@ -38,17 +40,35 @@ public:
     // The decision for one title right now (pure data, no I/O).
     CrossResult resolveNow(const QString &bookId) const;
 
+    // Converting an ebook position into an audio position FROM THE CORE, for the entry points that have no UI in the loop (the
+    // notification, Bluetooth and car Play buttons). The word map and the EPUB live with the reader, not here, so whoever has
+    // them registers a converter: it gets (tag, bookId, cfi), returns false when it cannot even try (no UI process connected),
+    // and later answers with convertAnswer(tag, ok, sec, chapter). No converter, a refusal, or no answer in `timeoutMs` all end
+    // in done(false, ...): the caller then plays from the audio position as before.
+    using Converter = std::function<bool(const QString &tag, const QString &bookId, const QString &cfi)>;
+    using ConvertDone = std::function<void(bool ok, double sec, const QString &chapter)>;
+    void setConverter(Converter c) { m_converter = std::move(c); }
+    bool hasConverter() const { return bool(m_converter); }
+    void requestAudioPosition(const QString &bookId, const QString &cfi, ConvertDone done, int timeoutMs = 6000);
+
 public slots:
     // Asynchronous in name only (the remote UI gets the answer as an event): emits resolved(tag, result).
     void resolve(const QString &bookId, const QString &tag);
     // The user undid an adoption of `winner` ("audio" | "ebook") for this title.
     void decline(const QString &bookId, const QString &winner);
+    // The converter's answer (a UI process calls it over the IPC; tags that are not ours are ignored).
+    void convertAnswer(const QString &tag, bool ok, double sec, const QString &chapter);
 
 signals:
     void enabledChanged();
     void resolved(const QString &tag, const QVariantMap &result);
 
 private:
+    struct Pending { ConvertDone done; };
+    void finishConversion(const QString &tag, bool ok, double sec, const QString &chapter);
+    Converter m_converter;
+    QHash<QString, Pending> m_pending;
+    quint64 m_seq = 0;
     LibraryModel *m_library;
     AbsClient *m_client;
     QSettings *m_settings;

@@ -219,6 +219,35 @@ void RemoteCross::setEnabled(bool on)
     setRemote("enabled", on);
 }
 
+// ---- RemoteSync ---------------------------------------------------------------------------------------------------
+
+RemoteSync::RemoteSync(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("sync"), parent)
+{
+    // A core that does not know the object (older build behind a --remote UI) refuses the command: show it as the error.
+    connect(c, &CoreClient::commandFailed, this, [this](const QString &obj, const QString &, const QString &err) {
+        if (obj != QLatin1String("sync")) return;
+        m_p["state"] = QStringLiteral("error");
+        m_p["error"] = err;
+        emit changed();
+    });
+}
+void RemoteSync::propsChanged(const QSet<QString> &) { emit changed(); }
+void RemoteSync::syncNow()
+{
+    if (busy()) return;
+    if (!m_client->isConnected()) {
+        // No core to ask: fail the way a failed pass does (the UI offers Retry).
+        m_p["state"] = QStringLiteral("error");
+        m_p["error"] = tr("The Oriel service is not running.");
+        emit changed();
+        return;
+    }
+    m_p["state"] = QStringLiteral("syncing");     // optimistic; the core's echo replaces it
+    m_p["error"] = QString();
+    emit changed();
+    call("syncNow");
+}
+
 // ---- RemoteCatalog -----------------------------------------------------------------------------------------------
 
 RemoteCatalog::RemoteCatalog(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("catalog"), parent) {}
@@ -254,6 +283,7 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
     m_downloads = new RemoteDownloads(this, this);
     m_catalog = new RemoteCatalog(this, this);
     m_cross = new RemoteCross(this, this);
+    m_sync = new RemoteSync(this, this);
     for (const char *n : {"chapters", "bookmarks", "libraries", "downloads"})
         m_models.insert(QString::fromLatin1(n), new RowsModel(this, this));
     connect(m_models["chapters"], &RowsModel::countChanged, m_player, &RemotePlayer::chaptersChanged);
@@ -302,6 +332,7 @@ ProxyBase *CoreClient::proxy(const QString &name) const
     if (name == QLatin1String("downloads")) return m_downloads;
     if (name == QLatin1String("catalog")) return m_catalog;
     if (name == QLatin1String("cross")) return m_cross;
+    if (name == QLatin1String("sync")) return m_sync;
     return nullptr;
 }
 
@@ -409,6 +440,7 @@ void CoreClient::resetAll()
     m_downloads->resetState();
     m_catalog->resetState();
     m_cross->resetState();
+    m_sync->resetState();
     for (RowsModel *m : std::as_const(m_models)) m->clear();
     m_books.clear();
     m_library->setBooks({});
@@ -527,6 +559,9 @@ void CoreClient::onMessage(const QJsonObject &m)
         } else if (m["o"].toString() == QLatin1String("cross") && m["n"].toString() == QLatin1String("resolved")) {
             const QJsonArray a = m["a"].toArray();
             emit m_cross->resolved(a.at(0).toString(), a.at(1).toObject().toVariantMap());
+        } else if (m["o"].toString() == QLatin1String("cross") && m["n"].toString() == QLatin1String("convertRequest")) {
+            const QJsonArray a = m["a"].toArray();
+            emit m_cross->convertRequested(a.at(0).toString(), a.at(1).toString(), a.at(2).toString());
         }
     } else if (t == QLatin1String("bye")) {
         m_sock.disconnectFromServer();

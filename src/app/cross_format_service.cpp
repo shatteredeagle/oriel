@@ -2,6 +2,7 @@
 #include "cross_format_service.h"
 #include "api/abs_client.h"
 #include <QDateTime>
+#include <QTimer>
 
 namespace abp {
 
@@ -86,6 +87,26 @@ void CrossFormatService::decline(const QString &bookId, const QString &winner)
 {
     m_store->decline(bookId, formatFromName(winner));
     qInfo("continue: declined book=%s winner=%s", qPrintable(bookId), qPrintable(winner));
+}
+
+void CrossFormatService::requestAudioPosition(const QString &bookId, const QString &cfi, ConvertDone done, int timeoutMs)
+{
+    const QString tag = QStringLiteral("core:%1").arg(++m_seq);
+    if (!m_converter || cfi.isEmpty()) { done(false, 0, {}); return; }
+    m_pending.insert(tag, {std::move(done)});
+    if (!m_converter(tag, bookId, cfi)) { finishConversion(tag, false, 0, {}); return; }
+    QTimer::singleShot(timeoutMs, this, [this, tag] { finishConversion(tag, false, 0, {}); });
+}
+
+void CrossFormatService::convertAnswer(const QString &tag, bool ok, double sec, const QString &chapter) { finishConversion(tag, ok, sec, chapter); }
+
+void CrossFormatService::finishConversion(const QString &tag, bool ok, double sec, const QString &chapter)
+{
+    auto it = m_pending.find(tag);
+    if (it == m_pending.end()) return;
+    const ConvertDone done = std::move(it->done);
+    m_pending.erase(it);
+    if (done) done(ok, sec, chapter);
 }
 
 } // namespace abp

@@ -124,6 +124,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         else noteNetworkRegained();
     });
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
+    connect(m_player, &PlayerController::bookIdChanged, this, [this] { ++m_resumeGen; m_resumePending = false; });   // a late conversion answer is for another book
 
     if (m_writer) {
         // Cross-device sync (docs/sync.md): a socket for the live case, batched pulls for what it cannot cover.
@@ -346,12 +347,41 @@ void OrielCore::scheduleSnapshot()
     if (!m_snapshotTimer.isActive()) m_snapshotTimer.start();
 }
 
+void OrielCore::playWithContinuity()
+{
+    if (!m_player->hasBook() || m_player->playing()) return;                      // a playing book is never moved
+    if (m_resumePending) return;                                                  // a second press while the position is being worked out
+    const QString id = m_player->bookId();
+    const CrossResult r = (m_cross && m_cross->enabled() && m_cross->hasConverter()) ? m_cross->resolveNow(id) : CrossResult();
+    if (!(r.convert && r.winner == Format::Ebook)) { m_player->play(); return; }
+    qInfo("continue: play button, the ebook is newer, converting book=%s", qPrintable(id));
+    m_resumePending = true;
+    const quint64 gen = ++m_resumeGen;
+    m_cross->requestAudioPosition(id, r.ebookLocation, [this, id, gen](bool ok, double sec, const QString &chapter) {
+        m_resumePending = false;
+        if (gen != m_resumeGen || !m_player->hasBook() || m_player->bookId() != id) return;   // another book, or the user stopped meanwhile
+        if (m_player->playing()) { qInfo("continue: play button book=%s: already playing, not moved", qPrintable(id)); return; }
+        if (ok && m_player->adoptPosition(sec))
+            qInfo("continue: play button book=%s resumed from the ebook position at %.1fs (%s)", qPrintable(id), sec, qPrintable(chapter));
+        else
+            qInfo("continue: play button book=%s: ebook position not usable (%s), playing from the audio position", qPrintable(id), ok ? "already there" : "no conversion");
+        m_player->play();
+    });
+}
+
 void OrielCore::setupMediaSession()
 {
     IPlatformMediaSession *ms = m_opts.mediaSessionImpl ? m_opts.mediaSessionImpl : createPlatformMediaSession(this);
     if (ms && ms->parent() != this) ms->setParent(this);
     if (!ms || !ms->start()) return;
     m_bridge = new MediaSessionBridge(m_player, ms, this);
+    m_bridge->setPlayGate([this] {
+        if (!m_cross || !m_cross->enabled() || !m_cross->hasConverter() || !m_player->hasBook()) return false;
+        const CrossResult r = m_cross->resolveNow(m_player->bookId());
+        if (!(r.convert && r.winner == Format::Ebook)) return false;
+        playWithContinuity();
+        return true;
+    });
     // The server's cover url carries the token and must not reach other apps: publish a local file.
     auto resolve = [this](const QUrl &) -> QUrl {
         const QString id = m_player->bookId();

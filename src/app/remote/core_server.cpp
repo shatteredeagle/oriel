@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core_server.h"
 #include "cross_format_service.h"
+#include "sync_now.h"
 #include "api/request_gate.h"
 #include <QAbstractItemModel>
 #include <QCryptographicHash>
@@ -126,8 +127,10 @@ void CoreServer::setupMirrors()
     // (now when cached, else when the core's fetch finishes), refresh reloads the catalog.
     PropMirror library{"library", m_core->library(), {}, {}, {"itemDetail", "refresh"}, {}};
     // Continue between listening and reading: the setting, the "which format moved last" question, and the Undo bookkeeping.
-    PropMirror cross{"cross", m_core->cross(), {"enabled"}, {}, {"resolve", "decline"}, {"enabled"}};
-    m_objs = {player, session, downloads, catalog, library, cross};
+    PropMirror cross{"cross", m_core->cross(), {"enabled"}, {}, {"resolve", "decline", "convertAnswer"}, {"enabled"}};
+    // Sync now (docs/sync.md): one user-triggered pass in the core; the phone UI shows its state and starts it.
+    PropMirror syncNow{"sync", m_core->syncNow(), {"state", "busy", "lastSyncedMs", "error"}, {}, {"syncNow"}, {}};
+    m_objs = {player, session, downloads, catalog, library, cross, syncNow};
     for (const PropMirror &o : std::as_const(m_objs)) watch(o.obj, o.props);
 
     m_models = {{"chapters", pl->chapters(), false, true, {}},
@@ -166,6 +169,13 @@ void CoreServer::setupMirrors()
     connect(pl, &PlayerController::seeked, this, [this](double s) { broadcast({{"t", "event"}, {"o", "player"}, {"n", "seeked"}, {"a", QJsonArray{s}}}); });
     connect(m_core->cross(), &CrossFormatService::resolved, this, [this](const QString &tag, const QVariantMap &r) {
         broadcast({{"t", "event"}, {"o", "cross"}, {"n", "resolved"}, {"a", QJsonArray{tag, QJsonObject::fromVariantMap(r)}}});
+    });
+    // Core-side conversion for the media buttons (OrielCore::playWithContinuity): the UI process owns the word map and the reader, so
+    // ask the connected UIs; the first answer wins (CrossFormatService ignores the rest). Nobody connected: refuse at once.
+    m_core->cross()->setConverter([this](const QString &tag, const QString &bookId, const QString &cfi) {
+        if (clientCount() == 0) return false;
+        broadcast({{"t", "event"}, {"o", "cross"}, {"n", "convertRequest"}, {"a", QJsonArray{tag, bookId, cfi}}});
+        return true;
     });
     connect(pl, &PlayerController::bookFinished, this, [this] { broadcast({{"t", "event"}, {"o", "player"}, {"n", "bookFinished"}, {"a", QJsonArray{}}}); });
     connect(m_core->client(), &AbsClient::tokenRefreshed, this, [this] { noteTokenChanged(); });
@@ -322,6 +332,11 @@ void CoreServer::onCall(Peer *p, const QJsonObject &m)
     if (!ok) ++m_rejected;
     // The writer's UI may have shown the value at once (optimistic): send it the core's real value even if the core kept the old one.
     if (isSet && mir && mir->writable.contains(name)) { p->props.remove(on + QLatin1Char('.') + name); scheduleFlush(); }
+    // The UI showed "syncing" at once (optimistic); a pass that ends before the next flush (signed out) must still answer it.
+    if (ok && !isSet && on == QLatin1String("sync")) {
+        for (const char *k : {"state", "busy", "lastSyncedMs", "error"}) p->props.remove(QLatin1String("sync.") + QLatin1String(k));
+        scheduleFlush();
+    }
     if (ok && !isSet && on == QLatin1String("library") && name == QLatin1String("itemDetail")) {
         const QString id = m["a"].toArray().at(0).toString();
         const QVariantMap d = m_core->library()->cachedItemDetail(id);

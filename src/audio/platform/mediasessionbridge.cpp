@@ -9,9 +9,9 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
     : QObject(parent), p_(p), s_(s)
 {
     // OS -> player
-    connect(s_, &IPlatformMediaSession::playRequested, p_, &PlayerController::play);
+    connect(s_, &IPlatformMediaSession::playRequested, this, &MediaSessionBridge::startRequested);
     connect(s_, &IPlatformMediaSession::pauseRequested, p_, &PlayerController::pause);
-    connect(s_, &IPlatformMediaSession::toggleRequested, p_, &PlayerController::togglePlay);
+    connect(s_, &IPlatformMediaSession::toggleRequested, this, [this] { if (p_->playing()) p_->pause(); else startRequested(); });
     connect(s_, &IPlatformMediaSession::stopRequested, p_, &PlayerController::pause);
     connect(s_, &IPlatformMediaSession::nextRequested, p_, &PlayerController::mediaNext);
     connect(s_, &IPlatformMediaSession::previousRequested, p_, &PlayerController::mediaPrevious);
@@ -78,6 +78,12 @@ void MediaSessionBridge::pushMetadata()
     // In skip mode the next button always works (it seeks); in chapter mode only while there is a next chapter.
     const bool canNext = p_->hasBook() && (p_->headsetMode() == QLatin1String("skip") || p_->chapterIndex() + 1 < p_->chapterCount());
     s_->setCapabilities(canNext, p_->hasBook());
+}
+
+void MediaSessionBridge::startRequested()
+{
+    if (!p_->playing() && gate_ && gate_()) return;
+    p_->play();
 }
 
 void MediaSessionBridge::pushPlayback()

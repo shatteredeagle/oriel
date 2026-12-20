@@ -216,6 +216,129 @@ TestCase {
     }
 
     // ------------------------------------------------------------------ the setting
+    // ------------------------------------------------------------------ Play on a book that is already open (transport buttons)
+    function parked(a) {
+        var id = bid(a, "Pride")
+        a.player.loadBook(id)                       // loaded, paused, at the audio position
+        a.player.seek(300)
+        compare(a.player.playing, false)
+        return id
+    }
+    function test_play_on_the_open_book_resumes_from_the_reading_position_with_undo() {
+        var a = phone(), id = parked(a)
+        a.continuity.togglePlay()
+        tryCompare(a.player, "adoptions", 1)
+        compare(a.player.positionSec, 5000)
+        tryCompare(a.player, "playing", true)
+        compare(a.reader.conversions.length, 1)
+        compare(a.snackbar.text, "Resumed from where you stopped reading (Chapter 7)")
+        compare(a.snackbar.actionText, "Undo")
+        a.snackbar.callback()
+        compare(a.cross.declines[0].winner, "ebook")
+        compare(a.cross.declines[0].id, id)
+    }
+    function test_pause_never_asks_and_a_playing_book_is_never_moved() {
+        var a = phone(), id = parked(a)
+        a.player.play()
+        a.continuity.togglePlay()                    // pause
+        compare(a.player.playing, false)
+        compare(a.cross.asked.length, 0)
+        compare(a.player.adoptions, 0)
+        compare(a.player.positionSec, 300)
+    }
+    function test_play_with_the_audio_newer_or_a_tie_plays_where_it_is() {
+        var a = phone(), id = parked(a)
+        a.cross.answer = { winner: "none", convert: false, margin: 20000, audioSec: 300, ebookLocation: "", reason: "tie" }   // within 30 s
+        a.continuity.togglePlay()
+        tryCompare(a.player, "playing", true)
+        compare(a.player.positionSec, 300)
+        compare(a.player.adoptions, 0)
+        compare(a.snackbar.shown, false)
+    }
+    function test_play_without_a_word_map_or_with_the_switch_off_plays_where_it_is() {
+        var a = phone(), id = parked(a)
+        a.reader.convertAnswer = { ok: false, reason: "gap" }
+        a.continuity.togglePlay()
+        tryCompare(a.player, "playing", true)
+        compare(a.player.positionSec, 300)
+        compare(a.player.adoptions, 0)
+        var b = phone(), id2 = parked(b)
+        b.cross.enabled = false
+        b.continuity.togglePlay()
+        tryCompare(b.player, "playing", true)
+        compare(b.cross.asked.length, 0)
+        compare(b.player.positionSec, 300)
+    }
+    function test_a_second_press_while_the_position_is_worked_out_is_ignored() {
+        var a = phone(), id = parked(a)
+        a.reader.convertManually = true
+        a.continuity.togglePlay()
+        tryVerify(function () { return a.reader.conversions.length === 1 })
+        a.continuity.togglePlay()
+        a.continuity.togglePlay()
+        compare(a.cross.asked.length, 1)
+        compare(a.reader.conversions.length, 1)
+        compare(a.player.playing, false)
+        a.reader.answerConversion(a.reader.conversions[0].token)
+        tryCompare(a.player, "playing", true)
+        compare(a.player.adoptions, 1)
+    }
+    function test_a_book_that_started_playing_meanwhile_is_not_moved() {
+        var a = phone(), id = parked(a)
+        a.reader.convertManually = true
+        a.continuity.togglePlay()
+        tryVerify(function () { return a.reader.conversions.length === 1 })
+        a.player.play()                              // e.g. the headset button
+        a.reader.answerConversion(a.reader.conversions[0].token)
+        wait(250)
+        compare(a.player.adoptions, 0)
+        compare(a.player.positionSec, 300)
+        compare(a.snackbar.shown, false)
+    }
+    function test_the_mini_player_and_the_now_playing_buttons_go_through_it() {
+        var a = phone(), id = parked(a)
+        var mini = find(a.contentItem, function (x) { return x.Accessible && x.Accessible.name === "Play" && x.visible && x.width > 0 })
+        verify(mini, "a visible Play button")
+        mouseClick(mini)
+        tryCompare(a.player, "adoptions", 1)
+        tryCompare(a.player, "playing", true)
+        a.player.pause()
+        // the full-screen player's big button
+        var b = phone(), id2 = parked(b)
+        b.openNowPlaying()
+        tryCompare(b, "nowPlayingOpen", true)
+        waitForRendering(b.contentItem, 2000)
+        var big = byName(b.nowPlayingSheet, "play")
+        verify(big, "Now Playing play button")
+        mouseClick(big)
+        tryCompare(b.player, "adoptions", 1)
+        tryCompare(b.player, "playing", true)
+        compare(b.player.positionSec, 5000)
+    }
+    function test_playBook_for_media_buttons_follows_the_reading_too() {
+        var a = phone(), id = bid(a, "Pride")
+        a.playBook(id)
+        tryCompare(a.player, "adoptions", 1)
+        tryCompare(a.player, "playing", true)
+        compare(a.player.positionSec, 5000)
+        // a book that is playing is left alone
+        a.playBook(id)
+        wait(150)
+        compare(a.player.adoptions, 1)
+    }
+    function test_desktop_transport_play_button_goes_through_it() {
+        var a = desktop(), id = bid(a, "Pride")
+        a.player.loadBook(id)
+        a.player.seek(300)
+        tryVerify(function () { return byName(a.contentItem, "play") !== null })
+        mouseClick(byName(a.contentItem, "play"))
+        tryCompare(a.player, "adoptions", 1)
+        tryCompare(a.player, "playing", true)
+        compare(a.player.positionSec, 5000)
+        tryCompare(a.undoNotice, "visible", true)
+        compare(a.undoNotice.text, "Resumed from where you stopped reading (Chapter 7)")
+    }
+
     function test_phone_settings_switch() {
         var a = phone()
         a.selectTab(3)

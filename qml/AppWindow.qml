@@ -220,7 +220,7 @@ ApplicationWindow {
     // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
     readonly property bool arrowsSkip: page === "nowplaying"
     readonly property bool live: loggedIn && player && player.hasBook
-    Shortcut { sequences: ["Space"]; enabled: win.live && win.spaceFree; onActivated: win.player.togglePlay() }
+    Shortcut { sequences: ["Space"]; enabled: win.live && win.spaceFree; onActivated: continuityObj.togglePlay() }
     Shortcut { sequences: ["Left"]; enabled: win.live && win.arrowsSkip; onActivated: win.skipBy(-1) }
     Shortcut { sequences: ["Right"]; enabled: win.live && win.arrowsSkip; onActivated: win.skipBy(1) }
     Shortcut { sequences: ["Ctrl+Left"]; enabled: win.live && !win.readerOwnsKeys; onActivated: win.skipBy(-1) }
@@ -500,6 +500,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             visible: win.player.hasBook
             player: win.player
+            continuity: continuityObj
             skipBack: prefs.skipBack
             skipForward: prefs.skipForward
             sleepDefault: prefs.sleepMinutes

@@ -88,6 +88,11 @@ public:
     PlayerController *player() const { return m_player; }
     EbookPendingStore *ebookPositions() const { return m_pending; }
     CrossFormatService *cross() const { return m_cross; }
+    // Start playing the loaded book the way a Play button does when no UI is in the loop (notification, headset, car, MPRIS,
+    // Android Auto "play this"): when the ebook position is the most recent one (docs/sync.md "Listening and reading") and a
+    // converter is registered (CrossFormatService::setConverter), the book first moves, silently, to the converted position.
+    // Never moves a book that is playing. Falls back to a plain play() whenever anything is missing or slow.
+    void playWithContinuity();
     SyncNow *syncNow() const { return m_syncNow; }   // user-triggered library + progress sync (docs/sync.md)
     QSettings *settings() const { return m_settings; }
     QString dataDir() const { return m_dataDir; }
@@ -161,6 +166,8 @@ private:
     EbookPendingStore *m_pending = nullptr;
     CrossFormatService *m_cross = nullptr;
     SyncNow *m_syncNow = nullptr;
+    quint64 m_resumeGen = 0;                  // bumps when the book changes or playback stops: a late conversion answer is dropped
+    bool m_resumePending = false;
     QTimer m_pendingTimer;
     QTimer m_snapshotTimer;
     QString m_dataDir;

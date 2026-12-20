@@ -25,7 +25,9 @@ Rectangle {
     property var continueRows: []
     property var recentRows: []
     property var byId: ({})
-    property bool refreshing: false
+    property bool localRefreshing: false         // only when the window has no sync object (mocks, old core)
+    // the core's Sync now when there is one (docs/sync.md), else the older library refresh
+    readonly property bool refreshing: win && win.sync ? win.syncing : localRefreshing
     readonly property alias flick: scroller
     property var downloadedRows: []
     readonly property int downloadedCount: downloadedRows.length
@@ -33,13 +35,14 @@ Rectangle {
     function scrollToTop() { scroller.contentY = -scroller.topMargin }
     function refresh() {
         if (refreshing) return
-        refreshing = true
+        if (win && win.sync) { win.syncNow(); return }
+        localRefreshing = true
         if (session && typeof session.refresh === "function") session.refresh()
         else if (library && typeof library.refresh === "function") library.refresh()
         else if (session && typeof session.selectLibrary === "function") session.selectLibrary(session.currentLibraryId)
         refreshTimer.restart()
     }
-    Timer { id: refreshTimer; interval: 1200; onTriggered: root.refreshing = false }
+    Timer { id: refreshTimer; interval: 1200; onTriggered: root.localRefreshing = false }
 
     // Rows come from the model roles only (like AppWindow's stats), so the real LibraryModel works the same as the mock.
     DelegateModel {
@@ -104,7 +107,7 @@ Rectangle {
         IconButton {
             enabled: !root.refreshing
             glyph: "retry"
-            tip: root.refreshing ? qsTr("Refreshing") : qsTr("Refresh library")
+            tip: root.refreshing ? qsTr("Syncing") : qsTr("Sync now")
             onClicked: root.refresh()
         }
     }
@@ -120,18 +123,9 @@ Rectangle {
         flickableDirection: Flickable.VerticalFlick
         clip: true
         ScrollBar.vertical: ScrollBar {}
-        onDragEnded: if (contentY < -80) root.refresh()
+        PullRefresh { flick: scroller; busy: root.refreshing; onRequested: root.refresh() }
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Home")
-
-        // pull indicator
-        Item {
-            y: -height - 4
-            width: scroller.width; height: 40
-            visible: scroller.contentY < -4 || root.refreshing
-            opacity: root.refreshing ? 1 : Math.min(1, -scroller.contentY / 80)
-            BusyIndicator { anchors.centerIn: parent; width: 32; height: 32; running: parent.visible; Accessible.ignored: true }
-        }
 
         ColumnLayout {
             id: col

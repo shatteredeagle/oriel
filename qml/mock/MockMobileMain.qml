@@ -11,6 +11,7 @@ MobileWindow {
     downloads: MockDownloads { id: dl; library: lib }
     reader: MockReader {}
     cross: MockCross {}
+    sync: MockSync {}
     platform: MockPlatform {}
     appInfo: MockAppInfo {}
     // Back to the demo state: used at start-up and by the render harness between scenes.

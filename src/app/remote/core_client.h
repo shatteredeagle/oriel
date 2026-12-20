@@ -299,9 +299,32 @@ public:
     void setEnabled(bool on);
     Q_INVOKABLE void resolve(const QString &bookId, const QString &tag) { call("resolve", {bookId, tag}); }
     Q_INVOKABLE void decline(const QString &bookId, const QString &winner) { call("decline", {bookId, winner}); }
+    // The core asks this UI to convert an ebook position (the media buttons have no UI in the loop): answer with convertAnswer.
+    Q_INVOKABLE void convertAnswer(const QString &tag, bool ok, double sec, const QString &chapter) { call("convertAnswer", {tag, ok, sec, chapter}); }
 signals:
     void enabledChanged();
     void resolved(const QString &tag, const QVariantMap &result);
+    void convertRequested(const QString &tag, const QString &bookId, const QString &cfi);
+protected:
+    void propsChanged(const QSet<QString> &s) override;
+};
+
+// The core's SyncNow (docs/sync.md): replicated state, and syncNow() as a command.
+class RemoteSync : public ProxyBase {
+    Q_OBJECT
+    Q_PROPERTY(QString state READ state NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(qint64 lastSyncedMs READ lastSyncedMs NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    RemoteSync(CoreClient *c, QObject *parent = nullptr);
+    QString state() const { return m_p.contains("state") ? str("state") : QStringLiteral("idle"); }
+    bool busy() const { return state() == QLatin1String("syncing"); }
+    qint64 lastSyncedMs() const { return qint64(m_p.value("lastSyncedMs").toDouble()); }
+    QString error() const { return str("error"); }
+    Q_INVOKABLE void syncNow();
+signals:
+    void changed();
 protected:
     void propsChanged(const QSet<QString> &s) override;
 };
@@ -365,6 +388,7 @@ public:
     RemoteDownloads *downloads() const { return m_downloads; }
     RemoteCatalog *catalog() const { return m_catalog; }
     RemoteCross *cross() const { return m_cross; }
+    RemoteSync *sync() const { return m_sync; }
 
     void start();                           // connect, and keep reconnecting until stop()
     void stop();
@@ -427,6 +451,7 @@ private:
     RemoteDownloads *m_downloads;
     RemoteCatalog *m_catalog;
     RemoteCross *m_cross;
+    RemoteSync *m_sync;
     QHash<QString, RowsModel *> m_models;
     QVector<BookSummary> m_books;               // as replicated, without tokens
     friend class RemotePlayer;

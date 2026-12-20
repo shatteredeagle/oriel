@@ -27,6 +27,7 @@ ApplicationWindow {
     property QtObject downloads
     property QtObject reader
     property QtObject cross                 // continue between listening and reading (CrossFormatService); null when absent
+    property QtObject sync: null            // Sync now (SyncNow in the core, RemoteSync in the UI process): state, busy, error, syncNow(); null when absent
     readonly property alias continuity: continuityObj
     // `platform` (PlatformServices; null in mock mode): the system font scale and the app-info page
     property QtObject platform: null
@@ -112,6 +113,26 @@ ApplicationWindow {
     Component.onCompleted: Qt.callLater(applyBackendSettings)
     onPlayerChanged: Qt.callLater(applyBackendSettings)
     onDownloadsChanged: Qt.callLater(applyBackendSettings)
+    // Sync now (docs/sync.md): pull-to-refresh on Home and Library, the Home button and the Settings row all come here. The result
+    // is a notice when it was asked for outside Settings (which shows the state itself); an error offers Retry.
+    readonly property bool syncing: sync !== null && sync.busy
+    property bool syncAsked: false
+    function syncNow() {
+        if (!sync || sync.busy) return
+        syncAsked = true
+        sync.syncNow()
+    }
+    Connections {
+        target: win.sync
+        ignoreUnknownSignals: true
+        function onChanged() {
+            if (!win.syncAsked || win.sync.state === "syncing" || win.sync.state === "idle") return
+            win.syncAsked = false
+            if (win.currentTab === "settings" && win.stackDepth === 1) return
+            if (win.sync.state === "synced") win.showSnackbar(qsTr("Synced just now"), "", null)
+            else win.showSnackbar(qsTr("Sync failed: %1").arg(win.sync.error), qsTr("Retry"), function () { win.syncNow() })
+        }
+    }
     readonly property var pageProps: ({ library: library, player: player, session: session, downloads: downloads, reader: reader, win: win })
 
     // ---------------------------------------------------------------- theme bindings (desktop never runs these)
@@ -193,6 +214,7 @@ ApplicationWindow {
     // Starts or resumes a book at once, like the desktop openBook(); nothing is opened.
     function playBook(bookId) {
         if (!player) return
+        if (continuity.active) { continuity.listen(bookId, true, prefs.defaultRate, true); return }   // from where you stopped reading, when newer
         if (player.hasBook && player.bookId === bookId) { player.play(); return }
         player.loadBook(bookId)
         player.setRate(prefs.defaultRate)
@@ -249,7 +271,7 @@ ApplicationWindow {
 
     // ---------------------------------------------------------------- shortcuts (tablets, Chromebooks)
     readonly property bool live: loggedIn && player && player.hasBook
-    Shortcut { sequences: ["Space"]; enabled: win.live && !(win.activeFocusItem && win.activeFocusItem.checkable !== undefined); onActivated: win.player.togglePlay() }
+    Shortcut { sequences: ["Space"]; enabled: win.live && !(win.activeFocusItem && win.activeFocusItem.checkable !== undefined); onActivated: continuityObj.togglePlay() }
     Shortcut { sequences: ["Left"]; enabled: win.live; onActivated: win.player.skip(-win.prefs.skipBack) }
     Shortcut { sequences: ["Right"]; enabled: win.live; onActivated: win.player.skip(win.prefs.skipForward) }
     Shortcut { sequences: ["["]; enabled: win.live; onActivated: win.player.setRate(win.prefs.steppedRate(win.player.rate, -1)) }
@@ -320,6 +342,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.leftMargin: win.railMode ? 0 : 0
                     player: win.player
+                    continuity: continuityObj
                     skipForward: win.prefs.skipForward
                     onOpenRequested: win.openNowPlaying()
                 }

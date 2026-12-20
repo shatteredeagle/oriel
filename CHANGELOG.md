@@ -6,6 +6,14 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Added
+
+- **Sync now on the phone.** Pull down on Home or Library, the Sync now button on Home, and a Sync now row in Settings run one pass in the core: library, your progress and anything still waiting to be sent. The notice shows the result, with Retry after an error.
+
+### Changed
+
+- **Play continues from where you stopped reading.** Pressing Play on a book that is already open (transport bar, mini player, Now Playing, reader controls) now starts from the ebook position when you read more recently than you listened, with an Undo notice. The notification, headset, Bluetooth and Android Auto Play buttons do the same silently when the app can convert the position, and write it to the log.
+
 ## [0.2.0] - 2026-12-20
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built; the Android app runs on a phone and in Android Auto. Builds are unsigned.

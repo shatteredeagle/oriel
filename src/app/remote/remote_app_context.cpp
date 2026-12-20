@@ -18,6 +18,16 @@ RemoteAppContext::RemoteAppContext(const CoreClient::Options &opts, QObject *par
         if (authFailed) m_core->reportUnauthorized();
     });
 
+    // The core asks for a conversion when a media button starts a book whose ebook position is newer (OrielCore::playWithContinuity):
+    // the word map and the reader are here. Tags "core:" are the core's; the UI's own (Continuity.qml) never start that way.
+    connect(m_core->cross(), &RemoteCross::convertRequested, m_reader, [this](const QString &tag, const QString &bookId, const QString &cfi) {
+        m_reader->convertPosition(tag, bookId, true, cfi, 0);
+    });
+    connect(m_reader, &ReaderController::positionConverted, this, [this](const QString &token, const QVariantMap &r) {
+        if (token.startsWith(QLatin1String("core:")))
+            m_core->cross()->convertAnswer(token, r.value(QStringLiteral("ok")).toBool(), r.value(QStringLiteral("sec")).toDouble(), r.value(QStringLiteral("chapter")).toString());
+    });
+
     RemotePlayer *p = m_core->player();
     connect(p, &RemotePlayer::bookIdChanged, m_reader, [this, p] { m_reader->probe(p->bookId()); });
     connect(p, &RemotePlayer::chaptersChanged, this, &RemoteAppContext::syncChapters);
@@ -74,6 +84,7 @@ void RemoteAppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("downloads"), m_core->downloads());
     ctx->setContextProperty(QStringLiteral("reader"), m_reader);
     ctx->setContextProperty(QStringLiteral("cross"), m_core->cross());
+    ctx->setContextProperty(QStringLiteral("sync"), m_core->sync());
 }
 
 } // namespace abp::remote

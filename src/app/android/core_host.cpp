@@ -197,16 +197,17 @@ bool loadBook(const QString &bookId, bool thenPlay)
     // The same book is already loaded (a car or the Assistant asks for what was just stopped or parked): loading it again
     // emits no hasBookChanged, so the one-shot below would never fire. Play it where it stands.
     if (p->hasBook() && p->bookId() == bookId) {
-        if (thenPlay) p->play();
+        if (thenPlay) g_host->core->playWithContinuity();   // where you stopped reading, when that is newer (docs/sync.md)
         return true;
     }
     if (thenPlay) {
         // One shot: play when this book has loaded (a failed load simply never fires).
         auto *ctx = new QObject(p);
-        QObject::connect(p, &PlayerController::hasBookChanged, ctx, [p, ctx, bookId] {
+        OrielCore *core = g_host->core.get();
+        QObject::connect(p, &PlayerController::hasBookChanged, ctx, [p, ctx, bookId, core] {
             if (!p->hasBook() || p->bookId() != bookId) return;
             ctx->deleteLater();
-            p->play();
+            core->playWithContinuity();
         });
         QObject::connect(p, &PlayerController::errorChanged, ctx, [p, ctx] { if (!p->error().isEmpty()) ctx->deleteLater(); });
     }

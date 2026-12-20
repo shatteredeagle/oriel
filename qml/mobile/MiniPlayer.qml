@@ -10,6 +10,7 @@ import "../components/Fmt.js" as Fmt
 Rectangle {
     id: root
     property QtObject player
+    property QtObject continuity: null        // Play first moves to where the ebook was left, when that is newer (docs/sync.md)
     property int skipForward: 30
     signal openRequested()
     color: Theme.surface
@@ -71,7 +72,7 @@ Rectangle {
             glyph: root.player && root.player.playing ? "pause" : "play"
             glyphSize: 28
             tip: root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
-            onClicked: root.player.togglePlay()
+            onClicked: root.continuity ? root.continuity.togglePlay() : root.player.togglePlay()
         }
         IconButton {
             glyph: "fwd"; badge: String(root.skipForward); glyphSize: 30

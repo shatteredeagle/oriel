@@ -25,6 +25,19 @@ Rectangle {
     property string noticesText: ""
     function scrollToTop() { scroller.contentY = 0 }
     function sizeText(b) { return St.sizeText(b) }
+    // Sync now (docs/sync.md): the state as one line; the row below starts a pass and, after an error, retries it
+    property double nowMs: Date.now()
+    Timer { interval: 15000; running: root.win.sync && root.visible; repeat: true; onTriggered: root.nowMs = Date.now() }
+    readonly property string syncText: {
+        const s = root.win.sync
+        if (!s) return ""
+        if (s.state === "syncing") return qsTr("Syncing…")
+        if (s.state === "error") return qsTr("Sync failed: %1").arg(s.error)
+        const t = s.lastSyncedMs
+        if (t <= 0) return qsTr("Not synced since the app started.")
+        const clock = Qt.formatTime(new Date(t), Locale.ShortFormat)
+        return root.nowMs - t < 60000 ? qsTr("Synced just now (%1)").arg(clock) : qsTr("Last synced at %1").arg(clock)
+    }
     function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
     function loadNotices() {
         if (noticesText.length) return
@@ -208,6 +221,19 @@ Rectangle {
                         confirmText: qsTr("Sign Out") })
                     if (s) s.confirmed.connect(function () { root.session.logout() })
                 }
+            }
+
+            // -------------------------------------------------------------- sync
+            Section { text: qsTr("Sync"); visible: !!root.win.sync }
+            Row56 {
+                objectName: "syncNowRow"
+                visible: !!root.win.sync
+                label: root.win.sync && root.win.sync.state === "error" ? qsTr("Retry sync") : qsTr("Sync now")
+                value: root.syncText
+                note: qsTr("Refreshes the library from the server, pulls your progress and sends any waiting on this phone. Pulling down on Home or Library does the same.")
+                chevron: false
+                enabled: !root.win.syncing
+                onClicked: root.win.syncNow()
             }
 
             // -------------------------------------------------------------- playback
