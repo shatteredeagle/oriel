@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.21)
-project(oriel VERSION 0.1.0 LANGUAGES CXX)
+# The version below is the single source of truth (docs/releasing.md): the app, the Android
+# versionName/versionCode and every package take it from here.
+project(oriel VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,8 +10,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Release scripts pass the tag's version here; otherwise the project version is used.
-set(ABP_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string shown in the app")
+# Derives ABP_VERSION (semver, compiled in), ORIEL_BUILD_ID (git hash on dev builds), ORIEL_VERSION_CODE.
+# Release scripts may pass -DABP_VERSION=<tag version>; -DORIEL_RELEASE=ON drops the build metadata.
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(OrielVersion)
+oriel_resolve_version()
 
 # Development only: lets ABP_DEV_SERVER + ABP_DEV_TOKEN_FILE sign in without the keychain (desktop), and on Android lets
 # <filesDir>/dev-seed.json seed the Keystore store (core_host.cpp). Off by default, so no release build contains it.
@@ -72,8 +77,11 @@ if(WIN32)
     list(APPEND ABP_APP_SOURCES packaging/windows/oriel.rc)
 endif()
 qt_add_executable(oriel ${ABP_APP_SOURCES})
+if(WIN32)   # VERSIONINFO in packaging/windows/oriel.rc
+    string(REPLACE "." "," _rc_ver "${ORIEL_VERSION_CORE}.0")
+    target_compile_definitions(oriel PRIVATE ORIEL_RC_VERSION_NUMERIC=${_rc_ver} ORIEL_RC_VERSION_STRING="${ORIEL_VERSION_FULL}")
+endif()
 
-target_compile_definitions(oriel PRIVATE ABP_VERSION="${ABP_VERSION}")
 target_include_directories(oriel PRIVATE src)
 target_link_libraries(oriel PRIVATE
     Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::WebSockets)
@@ -141,6 +149,8 @@ if(ANDROID)
     # Java (Media3 service, ExoPlayer bridge), manifest, gradle and resources: packaging/android (docs/mobile/android-design.md 11).
     set_target_properties(oriel PROPERTIES
         QT_ANDROID_MIN_SDK_VERSION 28 QT_ANDROID_TARGET_SDK_VERSION 36
+        QT_ANDROID_VERSION_NAME "${ORIEL_VERSION_FULL}"
+        QT_ANDROID_VERSION_CODE ${ORIEL_VERSION_CODE}
         QT_ANDROID_PACKAGE_NAME org.oriel.client
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android")
 endif()
@@ -155,8 +165,8 @@ set_target_properties(oriel PROPERTIES
     MACOSX_BUNDLE ON
     MACOSX_BUNDLE_BUNDLE_NAME "Oriel"
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.oriel.client"
-    MACOSX_BUNDLE_BUNDLE_VERSION "${ABP_VERSION}"
-    MACOSX_BUNDLE_SHORT_VERSION_STRING "${ABP_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${ORIEL_VERSION_CORE}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${ORIEL_VERSION_CORE}"
     MACOSX_BUNDLE_ICON_FILE "oriel"
 )
 if(APPLE)

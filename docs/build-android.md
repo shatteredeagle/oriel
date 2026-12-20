@@ -25,6 +25,10 @@ For the emulator use `android_x86_64/bin/qt-cmake` and a second build directory.
 
 Application id `org.oriel.client`. Gradle needs a JDK with `javac` (the system OpenJDK here is a JRE) and takes about 40 s on first use, 5 s afterwards.
 
+## Version
+
+`versionName` and `versionCode` in the manifest come from the CMake project version (`QT_ANDROID_VERSION_NAME`, `QT_ANDROID_VERSION_CODE`): `versionName` is the full version (`0.2.0+a1b2c3d` on a dev build, `0.2.0` with `-DORIEL_RELEASE=ON`), `versionCode` is `major*10000 + minor*100 + patch` (0.2.0 is 200). Rules and release steps: [releasing.md](releasing.md). Check an APK with `aapt dump badging oriel.apk | head -1`.
+
 ## What is in the APK
 
 One native library (`liboriel_<abi>.so`), two processes, started by the manifest in `packaging/android/AndroidManifest.xml`:

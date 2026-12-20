@@ -22,7 +22,7 @@ Tests on macOS run on the `cocoa` platform, not `offscreen` (`tests/audio/CMakeL
 
 ## Package a dmg
 
-    QT_ROOT=/opt/homebrew packaging/macos/build-dmg.sh 0.1.0     # or just run it, Homebrew is auto-detected
+    QT_ROOT=/opt/homebrew packaging/macos/build-dmg.sh 0.2.0     # or just run it, Homebrew is auto-detected
 
 Output: `dist/oriel-<version>-macos-<arch>.dmg` (about 57 MB, arm64). The script builds `macos-release` (deployment target 13.0), makes `oriel.icns` from `packaging/icons/oriel-1024.png` (placeholder icon), runs `macdeployqt -qmldir=qml`, deletes plugins whose frameworks Homebrew's split Qt does not provide (QtPdf image plugin, Qt Virtual Keyboard, Qt3D/Timeline quick plugins; leaving them makes macOS load a second copy of QtCore from `/opt/homebrew`), then ad-hoc signs (`codesign -s -`, needed for arm64 to run at all).
 
@@ -42,15 +42,15 @@ Prerequisites: Apple Developer Program membership, a "Developer ID Application" 
 1. Final bundle id in `CMakeLists.txt`.
 2. Sign with hardened runtime and the entitlements in `packaging/macos/entitlements.plist` (JIT and unsigned executable memory, which Qt's QML JavaScript engine needs under the hardened runtime):
 
-        MACOS_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" packaging/macos/build-dmg.sh 0.1.0
+        MACOS_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" packaging/macos/build-dmg.sh 0.2.0
 
    The script then runs `macdeployqt -codesign=...` and re-signs the bundle with `--options runtime --timestamp --entitlements`. Check with `codesign --verify --deep --strict -v oriel.app` and `spctl -a -vv oriel.app` (will say "Unnotarized Developer ID" until step 3).
 3. Notarize and staple the dmg:
 
         xcrun notarytool store-credentials abp-notary --apple-id you@example.com --team-id TEAMID    # once
-        xcrun notarytool submit dist/oriel-0.1.0-macos-arm64.dmg --keychain-profile abp-notary --wait
-        xcrun stapler staple dist/oriel-0.1.0-macos-arm64.dmg
-        spctl -a -t open --context context:primary-signature -vv dist/oriel-0.1.0-macos-arm64.dmg
+        xcrun notarytool submit dist/oriel-0.2.0-macos-arm64.dmg --keychain-profile abp-notary --wait
+        xcrun stapler staple dist/oriel-0.2.0-macos-arm64.dmg
+        spctl -a -t open --context context:primary-signature -vv dist/oriel-0.2.0-macos-arm64.dmg
 
    If notarization rejects the bundle, `xcrun notarytool log <id> --keychain-profile abp-notary` lists the offending binary (usually an unsigned nested dylib; sign it with the same identity and `--options runtime`).
 4. Sign the dmg itself too if wanted: `codesign --sign "$ID" --timestamp dist/*.dmg` before submitting.

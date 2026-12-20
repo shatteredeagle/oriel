@@ -14,7 +14,7 @@ Qt 6.5 or newer (Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, Tes
 
 On a shared machine, prefix heavy builds with `nice -n 19 ionice -c3` and keep to two jobs (the presets already use `-j2`). Each packaging script has to run on its own platform (see Packaging).
 
-Presets: `dev` (Debug, tests), `ci` (Release, tests), `release` (Release, no tests), `macos-release`. Pass `-DABP_VERSION=1.2.3` to change the version string; the packaging scripts do this from the tag.
+Presets: `dev` (Debug, tests), `ci` (Release, tests), `release` (Release, no tests), `macos-release`. The version comes from `project(oriel VERSION ...)` in `CMakeLists.txt` (see [releasing.md](releasing.md)); dev builds append the git hash, `-DORIEL_RELEASE=ON` drops it, and `-DABP_VERSION=1.2.3` overrides the string (the packaging scripts do this from the tag).
 
 CMake globs `qml/` (and the `src/api`, `src/audio` and `tests/*` subdirectories if they have a CMakeLists.txt). A missing lane gives a configure warning, not an error, and `main.cpp` compiles out what is missing.
 

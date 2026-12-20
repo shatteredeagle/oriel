@@ -30,6 +30,8 @@ ApplicationWindow {
     readonly property alias continuity: continuityObj
     // `platform` (PlatformServices; null in mock mode): the system font scale and the app-info page
     property QtObject platform: null
+    // `appInfo` (abp::AppInfo; MockAppInfo in mock mode): the version shown in Settings, About
+    property QtObject appInfo: null
     readonly property alias prefs: prefsObj
     readonly property alias snackbar: snack
     readonly property alias sheetHost: sheets

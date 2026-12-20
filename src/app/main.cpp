@@ -20,6 +20,7 @@
 #include <QtQml>
 
 #include "app_context.h"
+#include "app_info.h"
 #include "gated_nam_factory.h"
 #include "platform_services.h"
 #include "remote/core_process.h"
@@ -181,11 +182,13 @@ int runRemoteUi(QGuiApplication &app)
         ctx.client()->setVisible(st != Qt::ApplicationHidden && st != Qt::ApplicationSuspended);
     });
     abp::PlatformServices platform;
+    abp::AppInfo appInfo;
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
+    engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
@@ -225,7 +228,8 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName("oriel");
     QGuiApplication::setApplicationDisplayName("Oriel");
     QGuiApplication::setOrganizationName("oriel");
-    QGuiApplication::setApplicationVersion(ABP_VERSION);
+    QGuiApplication::setApplicationVersion(abp::AppInfo::fullVersion());
+    qInfo().noquote() << abp::AppInfo::logHeader();   // first line of every log, so a bug report names the build
     QGuiApplication::setWindowIcon(QIcon(":/icons/oriel.svg"));
 
     const QString portable = portableDir();
@@ -289,11 +293,13 @@ int main(int argc, char *argv[])
 #endif
     abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
     abp::PlatformServices platform;
+    abp::AppInfo appInfo;
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
+    engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());

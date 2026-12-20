@@ -2,6 +2,7 @@
 #include "core_host.h"
 #include "auto_bridge.h"
 #include "api/request_gate.h"
+#include "app_info.h"
 #include "download_notifier.h"
 #include "audio/audiooutput.h"
 #include "audio/platform/mediasession.h"
@@ -72,7 +73,7 @@ void installPersistentLog()
     QJniObject::callStaticMethod<void>("org/oriel/OrielLog", "init", "(Landroid/content/Context;)V", ctx.object());
     g_prevHandler = qInstallMessageHandler(persistentHandler);
     abp::installRedactingLogHandler();   // chained in front: the Cloudflare Access secret never reaches the log file
-    qInfo("persistent log attached");
+    qInfo().noquote() << "persistent log attached:" << AppInfo::logHeader();
 }
 #else
 void installPersistentLog() {}

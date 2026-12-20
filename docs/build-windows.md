@@ -12,7 +12,7 @@ Status: everything here was written on Linux. Attempts to build on a Windows mac
 ## Build and package
 
 ```
-pwsh packaging\windows\build-windows.ps1 -Version 0.1.0
+pwsh packaging\windows\build-windows.ps1 -Version 0.2.0
 ```
 
 Outputs in `dist\`: `oriel-<v>-windows-x64-setup.exe` (per-user NSIS, installs to `%LOCALAPPDATA%\Programs\oriel`, no admin prompt, uninstaller under HKCU) and `oriel-<v>-windows-x64-portable.zip`. This follows the usual installer + portable convention. The portable zip holds `oriel.portable`; `main.cpp` then keeps settings and caches in `oriel-data\` beside the exe. Both are unsigned (SmartScreen says "unknown publisher": More info, Run anyway).

@@ -6,7 +6,7 @@ Oriel is an unofficial community project. It is not affiliated with, endorsed by
 
 ## Status
 
-Alpha. Nothing has been released yet; the version in the tree is 0.1.0.
+Alpha. Nothing has been released yet; the version in the tree is 0.2.0 (not yet tagged).
 
 | Platform | State |
 |---|---|

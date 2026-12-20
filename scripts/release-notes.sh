@@ -11,7 +11,7 @@ version="${version#v}"
 notes="$(awk -v v="$version" '
   /^## / {
     if (found) exit
-    h = substr($0, 4)
+    h = substr($0, 4); gsub(/[][]/, "", h)
     if (h == v || index(h, v " ") == 1) { found = 1; next }
   }
   found { print }

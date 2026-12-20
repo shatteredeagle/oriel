@@ -22,6 +22,7 @@ QtObject {
     readonly property QtObject rdr: typeof reader !== "undefined" ? reader : null
     readonly property QtObject crs: typeof cross !== "undefined" ? cross : null
     readonly property QtObject plat: typeof platform !== "undefined" ? platform : null
+    readonly property QtObject inf: typeof appInfo !== "undefined" ? appInfo : null
     readonly property bool mobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
                                    || (typeof oriel_ui !== "undefined" && oriel_ui === "mobile")
 
@@ -46,6 +47,7 @@ QtObject {
             reader: root.rdr
             cross: root.crs
             platform: root.plat
+            appInfo: root.inf
         }
     }
 }

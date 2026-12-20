@@ -13,7 +13,11 @@ add_library(oriel_core STATIC
     offline_backend.h offline_backend.cpp
     network_monitor.h network_monitor.cpp
     reachability.h reachability.cpp
+    app_info.h app_info.cpp
 )
+# the version comes from the top-level project() (cmake/OrielVersion.cmake); a source property so a version change rebuilds one file
+set_source_files_properties(app_info.cpp PROPERTIES COMPILE_DEFINITIONS
+    "ABP_VERSION=\"${ORIEL_VERSION}\";ABP_BUILD_ID=\"${ORIEL_BUILD_ID}\"")
 if(ANDROID)
     target_sources(oriel_core PRIVATE android/network_monitor_android.cpp)
 endif()

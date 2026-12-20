@@ -1040,6 +1040,7 @@ TestCase {
         walkAll(root, function (it) { if (!r && it.text === text && it.clicked !== undefined && it.visible) r = it })
         return r
     }
+    Component { id: mockInfo; MockAppInfo {} }
     function findByName(root, name, visibleOnly) {
         var r = null
         walkAll(root, function (it) { if (!r && it.children !== undefined && it.Accessible && it.Accessible.name === name && (!visibleOnly || it.visible)) r = it })
@@ -1306,8 +1307,18 @@ TestCase {
         verify(s.remoteAccessError.length > 0); verify(!s.busy)
         s.loggedIn = true
 
-        // Settings: status, replace, clear
+        // Settings, About: the version from appInfo (injected here; the real app gets it as a context property)
         a.navigate("settings")
+        var sv = findByPredicate(a.contentItem, function (x) { return x.noticesText !== undefined && x.info !== undefined })
+        verify(sv, "settings view")
+        verify(findByName(sv, "Oriel (development build)", false) !== null || sv.info === null, "no appInfo: placeholder")
+        sv.info = mockInfo.createObject(sv)
+        compare(findByPredicate(sv, function (x) { return x.text === "Oriel 0.2.0" }) !== null, true, "About shows Oriel 0.2.0")
+        compare(findByPredicate(sv, function (x) { return typeof x.text === "string" && x.text.indexOf("a1b2c3d") >= 0 }) !== null, true, "build id on its own line")
+        sv.info.buildId = ""
+        compare(findByPredicate(sv, function (x) { return typeof x.text === "string" && x.text.indexOf("Release build") === 0 }) !== null, true)
+
+        // Settings: status, replace, clear
         var sf = findByPredicate(a.contentItem, function (x) { return x.commitIfFilled !== undefined && x.collapsible === false })
         verify(sf); compare(sf.expanded, true)
         s.setRemoteAccess("0a1b2c3d4e5f.access", "sec")

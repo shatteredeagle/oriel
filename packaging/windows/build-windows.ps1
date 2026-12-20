@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Builds the per-user installer and the portable zip into dist\.
-#   pwsh packaging\windows\build-windows.ps1 -Version 0.1.0
+#   pwsh packaging\windows\build-windows.ps1 -Version 0.2.0   # default: the version in CMakeLists.txt
 # Needs (on PATH or via -QtRoot): Qt 6 MSVC kit (e.g. C:\Qt\6.8.0\msvc2022_64), Visual Studio Build Tools
 # in the environment (run from "x64 Native Tools" or let the script call vcvars64), cmake, ninja,
 # NSIS (makensis) for the installer. Without makensis only the portable zip is produced.
 # UNVERIFIED: written on Linux, never run on Windows yet. See docs/build-windows.md.
 param(
-  [string]$Version = "0.1.0",
+  [string]$Version = "",
   [string]$QtRoot = $env:QT_ROOT,
   [int]$Jobs = 8
 )
 $ErrorActionPreference = "Stop"
-$Version = $Version.TrimStart("v")
 $root = Resolve-Path "$PSScriptRoot\..\.."
 Set-Location $root
+if (-not $Version) {   # the single source of truth: project(oriel VERSION X.Y.Z) in CMakeLists.txt
+  $Version = (Select-String -Path "$root\CMakeLists.txt" -Pattern '^project\(oriel VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+}
+$Version = $Version.TrimStart("v")
 
 if ($QtRoot) { $env:CMAKE_PREFIX_PATH = $QtRoot; $env:PATH = "$QtRoot\bin;$env:PATH" }
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {

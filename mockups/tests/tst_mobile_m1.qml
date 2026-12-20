@@ -447,6 +447,19 @@ TestCase {
         compare(row.tappable, false)
     }
 
+    function test_settings_about_shows_version() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var row = find(st, function (x) { return x.Accessible && x.Accessible.name && x.Accessible.name.indexOf("Version, ") === 0 })
+        verify(row, "version row")
+        compare(row.value, "Oriel 0.2.0")
+        verify(row.note.indexOf("a1b2c3d") >= 0, "build id on the second line")
+        compare(row.tappable, true)
+        a.appInfo.buildId = ""
+        verify(row.note.indexOf("Release build") === 0, "a release build has no hash")
+    }
+
     function test_settings_sign_out_confirm() {
         var a = app()
         a.selectTab(3)

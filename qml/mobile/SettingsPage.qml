@@ -427,9 +427,15 @@ Rectangle {
             // -------------------------------------------------------------- about
             Section { text: qsTr("About Oriel") }
             Row56 {
+                // appInfo (abp::AppInfo, via the window): "Oriel 0.2.0", the build id below it, a tap copies both
+                readonly property QtObject info: root.win.appInfo
                 label: qsTr("Version")
-                value: qsTr("%1 · Qt 6 on %2").arg(Qt.application.version.length ? Qt.application.version : qsTr("development build")).arg(Qt.platform.os)
-                tappable: false
+                value: info ? info.displayName : qsTr("Oriel (development build)")
+                note: info ? (info.buildId.length ? qsTr("Build %1. Tap to copy.").arg(info.buildId) : qsTr("Release build. Tap to copy.")) : ""
+                tappable: info !== null
+                chevron: false
+                onClicked: { versionClip.text = info.copyText; versionClip.selectAll(); versionClip.copy() }
+                TextEdit { id: versionClip; visible: false }
             }
             Hairline {}
             Row56 {

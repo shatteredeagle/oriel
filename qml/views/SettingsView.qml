@@ -15,6 +15,7 @@ Rectangle {
     property QtObject downloads
     property QtObject reader               // ebook reader controller; null hides its settings
     property QtObject cross                // continue between listening and reading; null hides its setting
+    property QtObject info: typeof appInfo !== "undefined" ? appInfo : null   // abp::AppInfo (version); tests inject MockAppInfo
     color: Theme.base
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Settings")
@@ -372,7 +373,21 @@ Rectangle {
             Section { title: qsTr("About Oriel") }
             FormRow {
                 label: qsTr("Version")
-                Label { Layout.topMargin: 6; text: qsTr("%1 · Qt 6 on %2").arg(Qt.application.version.length ? Qt.application.version : qsTr("development build")).arg(Qt.platform.os) }
+                ColumnLayout {
+                    spacing: 2
+                    Label { Layout.topMargin: 6; text: root.info ? root.info.displayName : qsTr("Oriel (development build)") }
+                    Label {
+                        id: buildLine
+                        visible: root.info !== null
+                        text: root.info ? (root.info.buildId.length ? qsTr("Build %1 (click to copy)").arg(root.info.buildId) : qsTr("Release build (click to copy)")) : ""
+                        color: Theme.secondaryText; font.pointSize: Theme.smallPt
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Copy the version and build id")
+                        Accessible.onPressAction: buildLine.copyVersion()
+                        function copyVersion() { versionClip.text = root.info.copyText; versionClip.selectAll(); versionClip.copy() }
+                        TextEdit { id: versionClip; visible: false }
+                        TapHandler { onTapped: buildLine.copyVersion() }
+                    }
+                }
             }
             FormRow {
                 label: qsTr("Licence")
