@@ -4,6 +4,7 @@
 #include "api/types.h"
 #include "audiooutput.h"
 #include <QHash>
+#include <QStringList>
 #include <QVector>
 #include <cmath>
 
@@ -40,11 +41,11 @@ public:
     using IAudioOutput::IAudioOutput;
     void setSource(const QUrl &u, qint64 startMs) override
     {
-        url = u; posMs = startMs; playing = false; sources.append({u, startMs});
+        url = u; posMs = startMs; playing = false; sources.append({u, startMs}); trace << QStringLiteral("setSource");
         if (zeroOnReset) emit positionChanged(0);   // QMediaPlayer does this when its source changes
     }
     void preload(const QUrl &u) override { preloads.append(u); }
-    void play() override { playing = true; }
+    void play() override { playing = true; trace << QStringLiteral("play"); }
     void pause() override { playing = false; }
     void seek(qint64 ms) override { posMs = ms; seeks.append(ms); }
     void setRate(double r) override { rate = r; }
@@ -82,6 +83,7 @@ public:
     QVector<QPair<QUrl, qint64>> sources;
     QVector<QUrl> preloads;
     QVector<qint64> seeks;
+    QStringList trace;          // "setSource" / "play" in the order the output received them
 };
 
 } // namespace abptest

@@ -178,6 +178,7 @@ Rectangle {
                 Layout.fillWidth: true; Layout.topMargin: 8; Layout.minimumHeight: 56
                 text: root.busy ? qsTr("Connecting…") : qsTr("Sign In")
                 highlighted: true
+                palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
                 enabled: !root.busy
                 font.weight: Font.DemiBold
                 Accessible.name: root.busy ? qsTr("Connecting") : qsTr("Sign in")

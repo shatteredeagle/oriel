@@ -24,6 +24,7 @@ BottomSheet {
         prefs: root.win && root.win.prefs ? root.win.prefs : null
         win: root.win
         onCloseRequested: root.close()
-        onReadAlongRequested: { if (root.win && typeof root.win.openReader === "function") root.win.openReader(true) }
+        // the reader is drawn below the sheets: leave Now Playing, or the reader opens out of sight behind it
+        onReadAlongRequested: { if (root.win && typeof root.win.openReader === "function") { root.win.openReader(true); root.close() } }
     }
 }

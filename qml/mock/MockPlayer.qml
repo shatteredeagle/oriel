@@ -58,7 +58,8 @@ QtObject {
     property var adoptedFrom: []
     property bool adopted: false
     property double _restore: 0
-    function loadBookParked(id) { loadBook(id); playing = false }
+    property int parkedLoads: 0           // loads that asked to stay paused (a tile tap); the real core plays after a plain loadBook from a UI
+    function loadBookParked(id) { parkedLoads++; loadBook(id); playing = false }
     function adoptPosition(sec) {
         if (!hasBook || playing) return false
         if (!adopted) { adopted = true; _restore = positionSec }

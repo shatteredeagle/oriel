@@ -425,6 +425,16 @@ Item {
                 reuseItems: true
                 header: root.filterKind === "series" ? seriesBanner : null
                 boundsBehavior: Flickable.DragOverBounds
+                // The series banner settles after the view has positioned itself (its summary fills in once the model has
+                // rows), and a view keeps contentY when its header grows: the banner's top ended up above the viewport,
+                // its title clipped. Keep the beginning in view until the user scrolls.
+                property bool pinTop: true
+                onMovementStarted: pinTop = false
+                Connections {
+                    target: gridView.headerItem
+                    ignoreUnknownSignals: true
+                    function onHeightChanged() { if (gridView.pinTop) gridView.positionViewAtBeginning() }
+                }
                 ScrollBar.vertical: ScrollBar {}
                 PullRefresh { flick: gridView; busy: root.syncing; active: root.canPull; onRequested: root.pullRefresh() }
                 Accessible.role: Accessible.List
@@ -558,6 +568,13 @@ Item {
                 bottomMargin: 8
                 header: root.filterKind === "series" ? seriesBannerList : null
                 boundsBehavior: Flickable.DragOverBounds
+                property bool pinTop: true      // see gridView
+                onMovementStarted: pinTop = false
+                Connections {
+                    target: listView.headerItem
+                    ignoreUnknownSignals: true
+                    function onHeightChanged() { if (listView.pinTop) listView.positionViewAtBeginning() }
+                }
                 ScrollBar.vertical: ScrollBar {}
                 PullRefresh { flick: listView; busy: root.syncing; active: root.canPull; onRequested: root.pullRefresh() }
                 Accessible.role: Accessible.List

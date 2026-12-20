@@ -9,7 +9,9 @@ import "../components/Fmt.js" as Fmt
 // screens), title and chapter title, chapter scrubber, thin whole-book progress line, transport
 // row, then speed / sleep / bookmark / chapters. Swipe down on the handle or cover closes;
 // double tap on the left or right half of the cover skips back or forward.
-// From 840 dp wide: cover and actions on the left, chapters and bookmarks on the right.
+// From 840 dp wide: cover and actions on the left, chapters and bookmarks on the right. A phone on its side is that wide
+// but under ~520 dp tall: the two-column layout cannot fit its cover, scrubber, transport and actions in one column, so
+// cover and title sit left and the controls right (chapters open as a sheet, like in portrait).
 // The shell (MobileWindow) provides `win` with openSheet / showSnackbar / closeSheet; without it
 // (tests, renders) the sheet falls back to a tiny local host so it still works on its own.
 Rectangle {
@@ -31,6 +33,8 @@ Rectangle {
     Accessible.name: qsTr("Now Playing")
 
     readonly property bool wide: width >= 840
+    readonly property bool short: wide && height < 520          // a phone on its side
+    readonly property bool sideChapters: wide && !short         // chapters and bookmarks live in a pane on the right
     readonly property QtObject p: prefs ? prefs : ownPrefs
     readonly property int gutter: Theme.gutter !== undefined ? Theme.gutter : 16
     readonly property bool hasWin: win !== null && win !== undefined
@@ -44,7 +48,7 @@ Rectangle {
         var fmt = (typeof library.ebookFormat === "function" && library.ebookFormat(id)) || "epub"
         if (hasWin && win.continuity && win.continuity.active) win.continuity.read(id, eid, fmt)
         else reader.openEbookItem(eid, fmt)
-        if (hasWin && typeof win.openReader === "function") win.openReader(false)
+        if (hasWin && typeof win.openReader === "function") { win.openReader(false); closeRequested() }   // the reader sits below the sheets: step aside
     }
     readonly property real dragThreshold: 96
     property real dragY: 0
@@ -67,7 +71,7 @@ Rectangle {
         localSnack.text = text; localSnack.action = action; localSnack.cb = cb; localSnack.visible = true; snackTimer.restart()
     }
     function openChapters(tab, renameNear) {
-        if (wide) {
+        if (sideChapters) {
             side.tab = tab
             if (renameNear !== undefined && renameNear >= 0) side.renameNearest(renameNear)
         } else {
@@ -400,7 +404,7 @@ Rectangle {
 
     // ---- expanded: cover and actions left, chapters right -----------------------
     Item {
-        visible: root.player.hasBook && root.wide
+        visible: root.player.hasBook && root.sideChapters
         width: parent.width; height: parent.height
         y: root.dragY
         RowLayout {
@@ -448,6 +452,59 @@ Rectangle {
                 Layout.topMargin: 48
                 player: root.player
                 embedded: true
+            }
+        }
+    }
+
+    // ---- phone on its side: cover and title left, the controls right ---------------
+    Item {
+        objectName: "landscapeBody"
+        visible: root.player.hasBook && root.short
+        width: parent.width; height: parent.height
+        y: root.dragY
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: root.gutter; anchors.rightMargin: root.gutter
+            anchors.topMargin: 4; anchors.bottomMargin: 4
+            spacing: 24
+            ColumnLayout {
+                Layout.preferredWidth: parent.width * 0.4
+                Layout.fillHeight: true
+                spacing: 4
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 4
+                        HandleRow { Layout.fillWidth: true }
+                        CoverArea { Layout.fillWidth: true; Layout.fillHeight: true }
+                    }
+                    DragHandler {
+                        target: null
+                        xAxis.enabled: false
+                        onTranslationChanged: root.dragY = Math.max(0, translation.y)
+                        onActiveChanged: if (!active) root.finishDrag()
+                    }
+                }
+                TitleBlock { Layout.fillWidth: true }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 6
+                Item { Layout.fillHeight: true }
+                Scrubber {
+                    Layout.fillWidth: true
+                    player: root.player
+                    touch: true; chapterScale: true; caption: qsTr("Chapter")
+                    skipBack: root.p.skipBack; skipForward: root.p.skipForward
+                }
+                ProgressBlock { Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12 }
+                TransportRow { Layout.alignment: Qt.AlignHCenter }
+                ActionRow { Layout.fillWidth: true }
+                Item { Layout.fillHeight: true }
             }
         }
     }

@@ -149,6 +149,15 @@ TestCase {
         tryCompare(a, "nowPlayingOpen", true)
         compare(a.snackbar.text, "Resumed from where you stopped reading (Chapter 7)")
     }
+    function test_a_tile_tap_asks_for_a_parked_load_because_a_plain_load_from_a_ui_plays() {
+        // The real core plays a title the moment a UI's loadBook has loaded it (CoreServer::playWhenLoaded). A tile must park it.
+        var a = phone(), id = bid(a, "Dracula")
+        a.openBookPlayer(id)
+        tryCompare(a.player, "bookId", id)
+        compare(a.player.parkedLoads, 1)
+        compare(a.player.playing, false)
+        tryCompare(a, "nowPlayingOpen", true)
+    }
     function test_a_tile_tap_on_the_book_that_is_already_loaded_and_paused_follows_the_reading_too() {
         var a = phone(), id = bid(a, "Pride")
         a.player.loadBook(id)
@@ -314,6 +323,18 @@ TestCase {
         tryCompare(b.player, "adoptions", 1)
         tryCompare(b.player, "playing", true)
         compare(b.player.positionSec, 5000)
+    }
+    function test_the_read_tile_leaves_now_playing_so_the_reader_is_not_hidden_behind_it() {
+        // the reader is drawn below the sheets: with Now Playing left open the reader opened out of sight
+        var a = phone(), id = parked(a)
+        a.openNowPlaying()
+        tryCompare(a, "nowPlayingOpen", true)
+        waitForRendering(a.contentItem, 2000)
+        var tile = byName(a.nowPlayingSheet, "readTile")
+        verify(tile, "Read tile")
+        mouseClick(tile)
+        tryCompare(a, "readerOpen", true)
+        tryCompare(a, "nowPlayingOpen", false)
     }
     function test_playBook_for_media_buttons_follows_the_reading_too() {
         var a = phone(), id = bid(a, "Pride")

@@ -29,7 +29,7 @@ BottomSheet {
             spacing: 8
             Item { Layout.fillWidth: true }
             Button { objectName: "noteGo"; Layout.minimumHeight: Theme.touchMin; text: qsTr("Go to note"); onClicked: { root.goToNote(); root.close() } Accessible.name: qsTr("Go to where the note is in the book") }
-            Button { Layout.minimumHeight: Theme.touchMin; text: qsTr("Close"); highlighted: true; onClicked: root.close(); Accessible.name: qsTr("Close the footnote") }
+            Button { Layout.minimumHeight: Theme.touchMin; text: qsTr("Close"); highlighted: true; palette.dark: Theme.highlight; onClicked: root.close(); Accessible.name: qsTr("Close the footnote") }
         }
     }
 }
