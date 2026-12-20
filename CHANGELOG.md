@@ -6,6 +6,14 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Added
+
+- Android release readiness (milestone A7): an adaptive launcher icon with a monochrome layer for Android 13 themed icons, a headphones status-bar and car attribution icon, release signing from `~/.oriel/keystore.properties` or `ORIEL_KEYSTORE_*` (nothing secret in the tree), `scripts/build-android-release.sh` for the release APK and the AAB, R8 rules for the Media3 service (opt-in), and the Play listing, privacy policy, Data safety, content rating, Android for Cars and closed-test material in `docs/play/`.
+
+### Fixed
+
+- Android: "Pause when headphones are unplugged" now does what the setting says. The player used to pause on unplug whatever the setting was; the core now switches Media3's noisy-audio handling with it (wired, Bluetooth and USB audio).
+
 ## [0.2.0] - 2026-12-20
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built; the Android app runs on a phone and in Android Auto. Builds are unsigned.

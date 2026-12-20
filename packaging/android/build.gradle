@@ -13,6 +13,23 @@ dependencies {
     implementation 'androidx.media3:media3-session:1.11.1'
     implementation 'androidx.media3:media3-datasource:1.11.1'
 }
+
+// Release signing (docs/play/signing.md). Nothing secret is in the tree: the upload keystore and its passwords come from
+// keystore.properties ($ORIEL_KEYSTORE_PROPERTIES, else ~/.oriel/keystore.properties, else next to this file; ignored by VCS) or from the environment
+// ORIEL_KEYSTORE_FILE, ORIEL_KEYSTORE_PASSWORD, ORIEL_KEY_ALIAS, ORIEL_KEY_PASSWORD. Without them the release APK/AAB
+// is left unsigned (apk) and the AAB is unsigned too; Play only needs the upload signature on the AAB.
+def orielSigning = [:]
+def ksProps = new Properties()
+def ksFile = [System.getenv('ORIEL_KEYSTORE_PROPERTIES'), "${System.getProperty('user.home')}/.oriel/keystore.properties", "${projectDir}/keystore.properties"]
+    .findAll { it }.collect { new File(it) }.find { it.isFile() }
+if (ksFile) ksFile.withInputStream { ksProps.load(it) }
+['storeFile': 'ORIEL_KEYSTORE_FILE', 'storePassword': 'ORIEL_KEYSTORE_PASSWORD', 'keyAlias': 'ORIEL_KEY_ALIAS', 'keyPassword': 'ORIEL_KEY_PASSWORD'].each { k, env ->
+    def v = System.getenv(env) ?: ksProps.getProperty(k)
+    if (v) orielSigning[k] = v
+}
+def haveSigning = orielSigning.storeFile && orielSigning.storePassword && orielSigning.keyAlias
+if (!haveSigning) logger.lifecycle('Oriel: no release keystore configured, the release build is NOT signed for Play')
+
 android {
     namespace = androidPackageName
     compileSdkVersion androidCompileSdkVersion
@@ -34,6 +51,29 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     aaptOptions { noCompress 'rcc' }
     packagingOptions { jniLibs { useLegacyPackaging = legacyPackaging.toBoolean() } }
+    signingConfigs {
+        release {
+            if (haveSigning) {
+                storeFile file(orielSigning.storeFile)
+                storePassword orielSigning.storePassword
+                keyAlias orielSigning.keyAlias
+                keyPassword orielSigning.keyPassword ?: orielSigning.storePassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (haveSigning) signingConfig signingConfigs.release
+            // R8 is opt-in until it has been run on a device: ORIEL_MINIFY=1. Rules: proguard-rules.pro.
+            minifyEnabled System.getenv('ORIEL_MINIFY') == '1'
+            shrinkResources false
+            proguardFiles 'proguard-rules.pro'
+        }
+    }
+    bundle {
+        // One AAB, per-ABI and per-density splits left to Play (the APK is arm64 only today).
+        language { enableSplit = false }
+    }
     defaultConfig {
         minSdkVersion qtMinSdkVersion
         targetSdkVersion qtTargetSdkVersion

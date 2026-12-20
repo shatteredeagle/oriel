@@ -82,6 +82,13 @@ public final class PlayerBridge {
     public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { OrielLog.i(TAG, "pause requested by the core"); b.player.setPlayWhenReady(false); } }); }
     public static void seek(final long ms) { post(new Cmd() { public void run(PlayerBridge b) { b.player.seekTo(Math.max(0, ms)); b.reportPosition(); } }); }
     public static void setRate(final float rate) { post(new Cmd() { public void run(PlayerBridge b) { b.player.setPlaybackParameters(new PlaybackParameters(rate, 1f)); } }); }
+    /** The "pause when headphones are unplugged" setting (ACTION_AUDIO_BECOMING_NOISY: wired, Bluetooth, USB audio). Media3
+     *  registers the receiver while the player plays; the flag is applied now, or when the player is created. */
+    public static void setPauseOnUnplug(final boolean on) {
+        if (!UnplugSetting.set(on)) return;
+        OrielLog.i(TAG, "pause on unplug " + on);
+        post(new Cmd() { public void run(PlayerBridge b) { b.player.setHandleAudioBecomingNoisy(on); } });
+    }
     public static void setVolume(final float v) { post(new Cmd() { public void run(PlayerBridge b) { b.applyUserVolume(v); } }); }
     public static void setMuted(final boolean m) { post(new Cmd() { public void run(PlayerBridge b) { b.applyMuted(m); } }); }
     public static void stop() { post(new Cmd() { public void run(PlayerBridge b) { lastSourceUrl = null; OrielLog.i(TAG, "stop requested by the core"); b.player.stop(); b.player.clearMediaItems(); } }); }
@@ -142,7 +149,7 @@ public final class PlayerBridge {
             .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx, http)))
             .setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(UnplugSetting.get())
             .setWakeMode(C.WAKE_MODE_NETWORK)   // CPU wake lock + Wi-Fi lock while playing
             .build();
         player.addAnalyticsListener(new AnalyticsListener() {

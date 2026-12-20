@@ -25,6 +25,6 @@ Honest list as of the first integration. Verified items are in the README.
 - Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, but the user is not told yet.
 
 ## Release blockers
-- Final icon is still placeholder artwork. Bundle id `org.oriel.client` is the chosen id.
+- The Android icon is now an adaptive icon with a themed (monochrome) layer drawn from the logo, but the logo itself is still the placeholder headphones. Bundle id `org.oriel.client` is the chosen id.
 - Licence texts and source offer are not wired into the installer, dmg or AppImage.
 - Code signing on all platforms.

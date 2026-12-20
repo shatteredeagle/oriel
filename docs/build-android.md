@@ -25,6 +25,12 @@ For the emulator use `android_x86_64/bin/qt-cmake` and a second build directory.
 
 Application id `org.oriel.client`. Gradle needs a JDK with `javac` (the system OpenJDK here is a JRE) and takes about 40 s on first use, 5 s afterwards.
 
+## Release APK and AAB
+
+    scripts/build-android-release.sh /tmp/oriel-release    # arm64-v8a, ORIEL_RELEASE=ON: release APK + bundleRelease AAB
+
+Outputs are under `<build>/android-build/build/outputs/{apk,bundle}/release/`. They are signed with the upload key when `~/.oriel/keystore.properties` or the `ORIEL_KEYSTORE_*` variables exist, unsigned otherwise; `ORIEL_DEBUG_SIGN_AAB=1` signs with a throw-away key to prove the AAB path. How to create the keystore: [play/signing.md](play/signing.md). Release checklist, permissions, foreground service declarations and R8: [play/release-readiness.md](play/release-readiness.md). Play Store material: [play/](play/README.md).
+
 ## Version
 
 `versionName` and `versionCode` in the manifest come from the CMake project version (`QT_ANDROID_VERSION_NAME`, `QT_ANDROID_VERSION_CODE`): `versionName` is the full version (`0.2.0+a1b2c3d` on a dev build, `0.2.0` with `-DORIEL_RELEASE=ON`), `versionCode` is `major*10000 + minor*100 + patch` (0.2.0 is 200). Rules and release steps: [releasing.md](releasing.md). Check an APK with `aapt dump badging oriel.apk | head -1`.

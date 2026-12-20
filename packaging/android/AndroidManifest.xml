@@ -16,20 +16,23 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android Auto's connection state (CarState, no Car App Library): the host exposes it as a content provider. -->
     <queries>
         <provider android:authorities="androidx.car.app.connection" />
     </queries>
-    <!-- %%INSERT_PERMISSIONS -->
-    <!-- %%INSERT_FEATURES -->
+    <!-- Deliberately no Qt permission and feature placeholders here (the INSERT_PERMISSIONS and INSERT_FEATURES ones): androiddeployqt would add what Qt Multimedia
+         asks for in every app (CAMERA, RECORD_AUDIO, BLUETOOTH, MODIFY_AUDIO_SETTINGS, WRITE_EXTERNAL_STORAGE and the matching
+         uses-feature entries). Oriel records nothing, has no camera use, no classic Bluetooth API and keeps files in its own
+         storage; Play lists every permission to users and asks for a justification. The list above is complete. Re-check the
+         merged manifest (docs/play/release-readiness.md) after every Qt upgrade. -->
     <supports-screens android:anyDensity="true" android:largeScreens="true"
         android:normalScreens="true" android:smallScreens="true" />
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:hardwareAccelerated="true"
-        android:label="-- %%INSERT_APP_NAME%% --"
-        android:icon="-- %%INSERT_APP_ICON%% --"
+        android:label="@string/oriel_app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="true">
 
@@ -40,7 +43,7 @@
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
-            android:label="-- %%INSERT_APP_NAME%% --"
+            android:label="@string/oriel_app_name"
             android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>

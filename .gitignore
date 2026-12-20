@@ -3,3 +3,7 @@
 *.user
 CMakeLists.txt.user
 packaging/macos/oriel.icns
+# Android release signing material (docs/play/signing.md): never commit
+keystore.properties
+*.jks
+*.keystore

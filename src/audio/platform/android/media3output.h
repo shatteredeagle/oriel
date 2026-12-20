@@ -22,6 +22,8 @@ public:
     void seek(qint64 ms) override;
     void setRate(double rate) override;
     void setVolume(double linear) override;
+    // Pause when the audio route turns noisy (headphones, Bluetooth or USB audio unplugged): Media3 does it, see PlayerBridge.
+    void setPauseOnUnplug(bool on);
     void setMuted(bool muted) override;
     void stop() override;
     qint64 positionMs() const override { return positionMs_; }
