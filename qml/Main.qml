@@ -21,6 +21,7 @@ QtObject {
     readonly property QtObject dls: typeof downloads !== "undefined" ? downloads : null
     readonly property QtObject rdr: typeof reader !== "undefined" ? reader : null
     readonly property QtObject crs: typeof cross !== "undefined" ? cross : null
+    readonly property QtObject syn: typeof sync !== "undefined" ? sync : null
     readonly property QtObject plat: typeof platform !== "undefined" ? platform : null
     readonly property QtObject inf: typeof appInfo !== "undefined" ? appInfo : null
     readonly property bool mobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
@@ -35,6 +36,7 @@ QtObject {
             downloads: root.dls
             reader: root.rdr
             cross: root.crs
+            sync: root.syn
         }
     }
     property Instantiator mobileShell: Instantiator {
