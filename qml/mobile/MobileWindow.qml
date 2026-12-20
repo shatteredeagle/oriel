@@ -186,6 +186,7 @@ ApplicationWindow {
         else if (key === "closeplayer") closeSheet()
         else if (key === "reader") openReader(false)
         else if (key === "back") { if (readerOpen) closeReader(); else if (currentStack.depth > 1) currentStack.pop() }
+        else if (key.indexOf("ebook:") === 0) { if (reader) { reader.openEbookItem(key.substring(6), "epub"); openReader(false) } }
         else if (key.indexOf("book:") === 0) openBook(key.substring(5))
         else if (key.indexOf("series:") === 0) { tabIndex = 1; openGroup("series", key.substring(7)) }
     }

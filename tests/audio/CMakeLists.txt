@@ -33,6 +33,7 @@ if(TARGET Qt6::DBus AND TARGET abp_audio)
 endif()
 
 if(APPLE)
+    abp_audio_test(tst_avplayeroutput)   # the iOS audio engine, run against real AVFoundation on the Mac
     enable_language(OBJCXX)
     add_executable(tst_macmediasession tst_macmediasession.mm)
     target_link_libraries(tst_macmediasession PRIVATE abp_audio Qt6::Test Qt6::Gui "-framework MediaPlayer")
