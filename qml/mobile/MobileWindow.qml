@@ -68,6 +68,8 @@ ApplicationWindow {
     width: 360
     height: 800
     visible: true
+    // iOS (Qt 6.9+): draw under the status bar and home indicator; Theme.safe* come from SafeArea below
+    flags: Qt.platform.os === "ios" ? (Qt.Window | Qt.ExpandedClientAreaHint) : Qt.Window
     color: Theme.window
     title: qsTr("Oriel")
     font.pointSize: Theme.basePt
