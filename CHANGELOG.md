@@ -14,6 +14,11 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ### Fixed
 
+- Android: Listen on a book that was not loaded sent `play` to the player before its source (`CoreServer::playWhenLoaded` played from inside `hasBookChanged`, ahead of `setSource`). The bridge answered "nothing to play" and paused the core, then the book started anyway: audio running, the UI paused with an error, and no progress synced. The play now follows the load.
+- Android: a tile tap (Home, Continue) started the book instead of only opening the full player: a plain `loadBook` from a UI means "listen" to the core. Tiles and the paused Continue path now use the parked load.
+- Phone Now Playing on its side (about 900 x 360 dp): the transport and the action row were below the screen. Cover and title sit left, the controls right; chapters open as a sheet.
+- Phone Home: an empty "Continue" shelf (a blank strip with a second heading) showed above the "Nothing in progress" block.
+- Phone series page: the banner's top (title, cover fan) sat above the viewport once its summary had filled in.
 - Android: "Pause when headphones are unplugged" now does what the setting says. The player used to pause on unplug whatever the setting was; the core now switches Media3's noisy-audio handling with it (wired, Bluetooth and USB audio).
 ### Added
 

@@ -149,6 +149,15 @@ TestCase {
         tryCompare(a, "nowPlayingOpen", true)
         compare(a.snackbar.text, "Resumed from where you stopped reading (Chapter 7)")
     }
+    function test_a_tile_tap_asks_for_a_parked_load_because_a_plain_load_from_a_ui_plays() {
+        // The real core plays a title the moment a UI's loadBook has loaded it (CoreServer::playWhenLoaded). A tile must park it.
+        var a = phone(), id = bid(a, "Dracula")
+        a.openBookPlayer(id)
+        tryCompare(a.player, "bookId", id)
+        compare(a.player.parkedLoads, 1)
+        compare(a.player.playing, false)
+        tryCompare(a, "nowPlayingOpen", true)
+    }
     function test_a_tile_tap_on_the_book_that_is_already_loaded_and_paused_follows_the_reading_too() {
         var a = phone(), id = bid(a, "Pride")
         a.player.loadBook(id)

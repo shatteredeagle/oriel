@@ -15,6 +15,7 @@ TestCase {
 
     Component { id: sceneC; NpScene {} }
     Component { id: wideC; NpScene { width: 900; height: 1280 } }
+    Component { id: sideC; NpScene { width: 914; height: 360 } }     // a phone on its side
 
     function scene(c) {
         var s = createTemporaryObject(c ? c : sceneC, tc)
@@ -373,5 +374,27 @@ TestCase {
         s.sheet.addBookmark()
         tap(byText(s.sheet, qsTr("Rename")))
         compare(localOpen(s), false)
+    }
+
+    // ---- phone on its side ---------------------------------------------------------------
+    // 914 x 360 dp is "wide" but far too short for the tablet column: the transport and the action row went below the screen.
+    function test_landscape_phone_keeps_every_control_on_screen() {
+        var s = scene(sideC)
+        verify(s.sheet.wide)
+        verify(s.sheet.short)
+        compare(s.sheet.sideChapters, false)
+        var names = ["play", "speedTile", "sleepTile", "bookmarkTile", "chaptersTile"]
+        var found = 0
+        for (var i = 0; i < names.length; ++i) {
+            var it = byName(s.sheet, names[i])
+            verify(it, names[i] + " is shown")
+            var r = it.mapToItem(s.sheet, 0, 0)
+            verify(r.y >= 0 && r.y + it.height <= s.sheet.height + 0.5, names[i] + " inside the sheet: y=" + r.y + " h=" + it.height)
+            ++found
+        }
+        compare(found, 5)
+        // chapters open as a sheet, not as a pane
+        tap(byName(s.sheet, "chaptersTile"))
+        compare(localOpen(s), true)
     }
 }

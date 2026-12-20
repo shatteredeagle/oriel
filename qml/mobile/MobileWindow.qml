@@ -227,7 +227,10 @@ ApplicationWindow {
         if (!player || (library && typeof library.isEbookOnly === "function" && library.isEbookOnly(bookId))) { openBook(bookId); return }
         if (continuity.active) continuity.listen(bookId, false, prefs.defaultRate)   // paused: where you stopped reading, when that is newer
         else if (!(player.hasBook && player.bookId === bookId)) {
-            player.loadBook(bookId)
+            // loadBook from a UI means "listen": the core plays the title as soon as it has loaded (CoreServer::playWhenLoaded).
+            // A tile must only load it, paused.
+            if (typeof player.loadBookParked === "function") player.loadBookParked(bookId)
+            else player.loadBook(bookId)
             player.setRate(prefs.defaultRate)
         }
         openNowPlaying()

@@ -357,7 +357,11 @@ void CoreServer::playWhenLoaded(const QString &bookId)
     connect(pl, &PlayerController::hasBookChanged, ctx, [pl, ctx, bookId] {
         if (!pl->hasBook() || pl->bookId() != bookId) return;
         ctx->deleteLater();
-        pl->play();
+        // hasBookChanged is emitted while onSessionStarted is still running, before it hands the first file to the output.
+        // Playing from inside the signal sent "play" to an output that had no source yet (the Android bridge answered
+        // "nothing to play" and paused the core while the player then started anyway: audio running, UI paused, no
+        // progress synced). Let the load finish first.
+        QTimer::singleShot(0, pl, [pl, bookId] { if (pl->hasBook() && pl->bookId() == bookId) pl->play(); });
     });
     connect(pl, &PlayerController::errorChanged, ctx, [pl, ctx] { if (!pl->error().isEmpty()) ctx->deleteLater(); });
     QTimer::singleShot(60000, ctx, [ctx] { ctx->deleteLater(); });

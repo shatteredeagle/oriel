@@ -78,6 +78,7 @@ class TstRemote : public QObject {
     QTemporaryDir dir;
     MemoryStore store;
     int serial = 0;
+    bool parkHosts = false;        // the Android service core: autoPlayOnLoad off
 
     struct Host {                 // one core plus its server
         abptest::FakeOutput out;
@@ -105,6 +106,7 @@ class TstRemote : public QObject {
         o.coversDir = dir.filePath(tag + "-covers");
         o.mediaSession = false;
         o.player.tickIntervalMs = 0;
+        o.player.autoPlayOnLoad = !parkHosts;
         h->core = std::make_unique<OrielCore>(o);
         h->server = std::make_unique<CoreServer>(h->core.get());
         return h;
@@ -322,6 +324,27 @@ private slots:
         p->stop();
         QTRY_VERIFY(!host->core->player()->hasBook());
         QTRY_VERIFY(!p->hasBook());
+    }
+
+    // A UI "listen" (loadBook then play) on a core that never autoplays: the output must get its source BEFORE the play.
+    // Played from inside hasBookChanged, play() reached the Android bridge while its player was empty; the bridge reported
+    // "nothing to play", the core paused, and the book then started anyway (audio running, UI paused, progress not synced).
+    void uiListenPlaysAfterTheSourceIsSet()
+    {
+        MockAbs mock;
+        parkHosts = true;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        ui->player()->loadBook("li_fixture_threefile");
+        QTRY_VERIFY(host->core->player()->playing());
+        QVERIFY(!host->out.trace.isEmpty());
+        QCOMPARE(host->out.trace.first(), QStringLiteral("setSource"));
+        QCOMPARE(host->out.trace.count(QStringLiteral("play")), 1);
+        QVERIFY(host->out.playing);
+        parkHosts = false;
     }
 
     void positionIsPushedOnlyWhileVisible()

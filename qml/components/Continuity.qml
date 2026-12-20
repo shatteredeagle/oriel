@@ -84,7 +84,9 @@ QtObject {
         _forget(req)
         var id = req.id
         if (!_loaded(id) && !req.loadStarted) {
-            player.loadBook(id)
+            // not autoplay: a plain loadBook from a UI makes the core play the title once loaded, so park it
+            if (!req.autoplay && typeof player.loadBookParked === "function") player.loadBookParked(id)
+            else player.loadBook(id)
             if (req.rate > 0) player.setRate(req.rate)
             req.loadStarted = true
             if (req.autoplay) player.play()

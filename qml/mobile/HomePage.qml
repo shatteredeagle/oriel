@@ -254,6 +254,7 @@ Rectangle {
             Shelf {
                 id: continueShelf
                 title: qsTr("Continue")
+                shown: root.continueRows.length > 0      // empty: the "Nothing in progress" block below stands in for it
                 model: root.continueRows
                 delegate: BookCard {
                     required property var modelData
