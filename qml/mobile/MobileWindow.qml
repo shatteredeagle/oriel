@@ -177,6 +177,17 @@ ApplicationWindow {
     function openGroup(kind, name) {
         currentStack.push(libraryPageC, Object.assign({ filterKind: kind, filterValue: name }, pageProps))
     }
+    // Development and smoke-test driver (ABP_DEV_SHOT_PAGES in main.cpp, scripts/ios/sim-run.sh): one string to a place in the app.
+    // "home" | "library" | "downloads" | "settings" | "nowplaying" | "reader" | "back" | "book:<id>" | "series:<name>"
+    function navigate(key) {
+        var i = tabs.findIndex(function (t) { return t.key === key })
+        if (i >= 0) { tabIndex = i; return }
+        if (key === "nowplaying") openNowPlaying()
+        else if (key === "reader") openReader(false)
+        else if (key === "back") { if (readerOpen) closeReader(); else if (currentStack.depth > 1) currentStack.pop() }
+        else if (key.indexOf("book:") === 0) openBook(key.substring(5))
+        else if (key.indexOf("series:") === 0) { tabIndex = 1; openGroup("series", key.substring(7)) }
+    }
     function openNowPlaying() {
         if (!player || !player.hasBook) return
         if (nowPlayingSheet) { if (!nowPlayingSheet.shown) nowPlayingSheet.open(); return }   // one at a time; reopen if it is closing

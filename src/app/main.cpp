@@ -311,6 +311,17 @@ int main(int argc, char *argv[])
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &ctx, &abp::AppContext::shutdown);
     ctx.session()->restore(); // reads the OS keychain; never a plain-text file
 #ifdef ABP_DEV_TOKEN
+    // Development only: ABP_DEV_LOGIN_URL + ABP_DEV_LOGIN_USER + ABP_DEV_LOGIN_PASS_FILE sign in through the real login path
+    // (so the credential store, the Keychain on iOS, is exercised) when nothing was restored. Used by the iOS simulator smoke run.
+    if (!qEnvironmentVariableIsEmpty("ABP_DEV_LOGIN_URL")) {
+        QTimer::singleShot(2000, &app, [&ctx] {
+            if (ctx.session()->loggedIn()) { std::fprintf(stderr, "DEV restored a session from the credential store\n"); return; }
+            QFile f(qEnvironmentVariable("ABP_DEV_LOGIN_PASS_FILE"));
+            if (!f.open(QIODevice::ReadOnly)) { std::fprintf(stderr, "DEV login: cannot read the password file\n"); return; }
+            std::fprintf(stderr, "DEV logging in\n");
+            ctx.session()->login(qEnvironmentVariable("ABP_DEV_LOGIN_URL"), qEnvironmentVariable("ABP_DEV_LOGIN_USER"), QString::fromUtf8(f.readAll()).trimmed());
+        });
+    }
     devAutoplay(ctx, app);
     devScreenshots(app);
 #endif
