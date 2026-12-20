@@ -261,9 +261,9 @@ private slots:
         QCOMPARE(idsOf("series:Saga"), (QStringList{"book:b", "book:a"}));        // volume order
         QCOMPARE(idsOf("list:authors"), (QStringList{"author:Ann%20Author", "author:Bob%20Writer"}));
         QCOMPARE(idsOf("author:Bob%20Writer"), (QStringList{"book:b", "book:c"}));
-        const SnapshotItem &it = s.nodes["tab:continue"].items[1];                 // book a
+        const SnapshotItem it = s.nodes["tab:continue"].items[1];                 // book a
         QCOMPARE(it.pct, 500); QCOMPARE(it.state, 1); QVERIFY(it.downloaded); QVERIFY(!it.browsable);
-        const SnapshotItem &fin = s.nodes["tab:downloads"].items[1];               // book c
+        const SnapshotItem fin = s.nodes["tab:downloads"].items[1];               // book c
         QCOMPARE(fin.pct, 1000); QCOMPARE(fin.state, 2);
         QCOMPARE(s.nodes["list:series"].items[0].count, 2);
     }
