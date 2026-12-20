@@ -174,6 +174,7 @@ void RemoteSession::propsChanged(const QSet<QString> &s)
 {
     if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy"})) emit changed();
     if (any(s, {"remoteAccessConfigured", "remoteAccessHint", "remoteAccessBlocked", "remoteAccessError"})) emit accessChanged();
+    if (any(s, {"gatewayJson"})) emit gatewayChanged();
     if (any(s, {"currentLibraryId"})) emit currentLibraryChanged();
 }
 
@@ -503,6 +504,9 @@ void CoreClient::onMessage(const QJsonObject &m)
             RequestGate &g = RequestGate::instance();
             if (a.joined() != g.access().joined()) g.setAccess(a);
             g.setServerHost(QUrl(m["server"].toString()).host());
+            // Oriel gateway mode: the session lives in the core; the UI process needs it for covers (kept in memory only).
+            g.setGatewayHost(m["gwHost"].toString());
+            g.setGatewaySession(m["gwSession"].toString(), qint64(m["gwExpires"].toDouble()));
         }
         const QString tk = m["token"].toString();
         if (tk != m_token) {

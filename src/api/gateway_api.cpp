@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+#include "gateway_api.h"
+#include "request_gate.h"
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QNetworkReply>
+#include <QPointer>
+
+namespace abp {
+
+GatewayApi::GatewayApi(QNetworkAccessManager *nam, QObject *parent) : QObject(parent), m_nam(nam) {}
+
+qint64 GatewayApi::serverNow() const { return QDateTime::currentSecsSinceEpoch() + m_offset; }
+void GatewayApi::noteServerTime(qint64 serverUnix)
+{
+    if (serverUnix > 1000000000) m_offset = serverUnix - QDateTime::currentSecsSinceEpoch();
+}
+
+void GatewayApi::post(const QString &path, const QJsonObject &body, Reply cb)
+{
+    QUrl u = m_base;
+    QString p = u.path();
+    while (p.endsWith(QLatin1Char('/'))) p.chop(1);
+    u.setPath(p + path);
+    QNetworkRequest req(u);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("oriel"));
+    req.setAttribute(RequestGate::kControlRequest, true);
+    req.setTransferTimeout(15000);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    QNetworkReply *r = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    QPointer<GatewayApi> self(this);
+    connect(r, &QNetworkReply::finished, this, [self, r, cb] {
+        r->deleteLater();
+        if (!self) return;
+        GwReply out;
+        out.http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray raw = r->readAll();
+        const QJsonDocument doc = QJsonDocument::fromJson(raw);
+        if (doc.isObject()) out.body = doc.object();
+        const QByteArray date = r->rawHeader("Date");
+        if (!date.isEmpty()) {
+            const QDateTime d = QDateTime::fromString(QString::fromLatin1(date), Qt::RFC2822Date);
+            if (d.isValid()) out.serverTime = d.toSecsSinceEpoch();
+        }
+        if (out.body.value(QStringLiteral("serverTime")).isDouble()) out.serverTime = qint64(out.body.value(QStringLiteral("serverTime")).toDouble());
+        if (out.serverTime) self->noteServerTime(out.serverTime);
+        out.retryAfterSec = r->rawHeader("Retry-After").toInt();
+        if (out.http == 0 || !doc.isObject()) {
+            out.network = out.http == 0 || out.http >= 500;
+            out.error = out.http == 0 ? r->errorString() : QStringLiteral("unexpected answer (HTTP %1)").arg(out.http);
+            if (out.http >= 500 && !doc.isObject()) out.error = QStringLiteral("gateway error (HTTP %1)").arg(out.http);
+            cb(out);
+            return;
+        }
+        if (out.http >= 200 && out.http < 300) out.ok = true;
+        else out.error = out.str("error");
+        if (out.http >= 500) out.network = true;
+        cb(out);
+    });
+}
+
+void GatewayApi::pairStart(const QJsonObject &jwk, const QString &name, const QString &platform, const QString &appVersion, Reply cb)
+{
+    post(QStringLiteral("/pair/start"), {{"publicKey", jwk}, {"name", name.left(64)}, {"platform", platform.left(32)}, {"appVersion", appVersion.left(32)}}, std::move(cb));
+}
+
+bool GatewayApi::parsePairStarted(const GwReply &r, PairStarted *o)
+{
+    if (!r.ok) return false;
+    o->deviceId = r.str("deviceId");
+    o->userCode = r.str("userCode");
+    o->fingerprint = r.str("fingerprint");
+    o->expiresIn = r.body.value(QStringLiteral("expiresIn")).toInt();
+    return !o->deviceId.isEmpty() && !o->userCode.isEmpty() && o->expiresIn > 0;
+}
+
+static QJsonObject signedBody(const QString &deviceId, const DeviceIdentity::Signed &s)
+{
+    return {{"deviceId", deviceId}, {"nonce", s.nonce}, {"ts", double(s.ts)}, {"sig", s.sig}};
+}
+
+void GatewayApi::pairPoll(const QString &deviceId, const DeviceIdentity::Signed &s, Reply cb) { post(QStringLiteral("/pair/poll"), signedBody(deviceId, s), std::move(cb)); }
+void GatewayApi::session(const QString &deviceId, const DeviceIdentity::Signed &s, Reply cb) { post(QStringLiteral("/session"), signedBody(deviceId, s), std::move(cb)); }
+
+bool GatewayApi::parseSession(const GwReply &r, SessionGrant *o)
+{
+    if (!r.ok) return false;
+    o->token = r.str("token");
+    o->expiresAt = qint64(r.body.value(QStringLiteral("expiresAt")).toDouble());
+    o->expiresIn = r.body.value(QStringLiteral("expiresIn")).toInt();
+    return !o->token.isEmpty() && o->expiresIn > 0;
+}
+
+void GatewayApi::claim(const QString &deviceId, const QString &claimCode, const DeviceIdentity::Signed &s, Reply cb)
+{
+    QJsonObject b = signedBody(deviceId, s);
+    b.insert(QStringLiteral("claimCode"), claimCode);
+    post(QStringLiteral("/pair/claim"), b, std::move(cb));
+}
+
+void GatewayApi::approve(const QString &approverId, const QString &targetId, const QString &userCode, const DeviceIdentity::Signed &s, Reply cb)
+{
+    post(QStringLiteral("/admin/approve"),
+         {{"deviceId", targetId}, {"userCode", userCode},
+          {"approver", QJsonObject{{"deviceId", approverId}, {"nonce", s.nonce}, {"ts", double(s.ts)}, {"sig", s.sig}}}},
+         std::move(cb));
+}
+
+QString GatewayApi::describe(const GwReply &r)
+{
+    if (r.network) return QObject::tr("Could not reach the gateway. Check the address and your connection.");
+    const QString e = r.error;
+    if (e == QLatin1String("rate_limited")) return QObject::tr("Too many attempts. Wait a minute and try again.");
+    if (e == QLatin1String("pending_cap")) return QObject::tr("The gateway has too many open requests. Try again in a few minutes.");
+    if (e == QLatin1String("bad_claim")) return QObject::tr("That claim code is wrong, used or expired.");
+    if (e == QLatin1String("wrong_code")) return QObject::tr("That code does not match. Check it on the other device.");
+    if (e == QLatin1String("code_burned")) return QObject::tr("Too many wrong codes: that request was cancelled. The other device must ask again.");
+    if (e == QLatin1String("approver_not_allowed")) return QObject::tr("This device is not allowed to approve other devices.");
+    if (e == QLatin1String("not_pending")) return QObject::tr("That request is no longer waiting.");
+    if (e == QLatin1String("unknown_device")) return QObject::tr("The gateway does not know that device.");
+    if (e == QLatin1String("bad_timestamp")) return QObject::tr("This device's clock is off. Fix the time and try again.");
+    if (e.isEmpty()) return QObject::tr("The gateway did not answer as expected.");
+    return QObject::tr("The gateway refused the request (%1).").arg(e);
+}
+
+} // namespace abp

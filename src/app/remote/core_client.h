@@ -213,6 +213,7 @@ class RemoteSession : public ProxyBase {
     Q_PROPERTY(QString remoteAccessHint READ remoteAccessHint NOTIFY accessChanged)
     Q_PROPERTY(bool remoteAccessBlocked READ remoteAccessBlocked NOTIFY accessChanged)
     Q_PROPERTY(QString remoteAccessError READ remoteAccessError NOTIFY accessChanged)
+    Q_PROPERTY(QString gatewayJson READ gatewayJson NOTIFY gatewayChanged)
 public:
     RemoteSession(CoreClient *c, QObject *parent = nullptr);
     QString serverUrl() const { return str("serverUrl"); }
@@ -232,9 +233,16 @@ public:
     QString remoteAccessError() const { return str("remoteAccessError"); }
     Q_INVOKABLE void setRemoteAccess(const QString &idOrToken, const QString &secret = {}) { call("setRemoteAccess", {idOrToken, secret}); }
     Q_INVOKABLE void clearRemoteAccess() { call("clearRemoteAccess"); }
+    QString gatewayJson() const { return str("gatewayJson"); }
+    Q_INVOKABLE void gatewayRequestAccess(const QString &url) { call("gatewayRequestAccess", {url}); }
+    Q_INVOKABLE void gatewayCancel() { call("gatewayCancel"); }
+    Q_INVOKABLE void gatewayClaim(const QString &code) { call("gatewayClaim", {code}); }
+    Q_INVOKABLE void gatewayForget() { call("gatewayForget"); }
+    Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { call("gatewayApprove", {linkOrId, code}); }
 signals:
     void changed();
     void accessChanged();
+    void gatewayChanged();
     void currentLibraryChanged();
 protected:
     void propsChanged(const QSet<QString> &s) override;

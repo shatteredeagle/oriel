@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "abs_client.h"
+#include "gateway_manager.h"
 #include "request_gate.h"
 #include "token_store.h"
 #include <QSettings>
@@ -21,6 +22,8 @@ class Session : public QObject {
     Q_PROPERTY(QString remoteAccessHint READ remoteAccessHint NOTIFY accessChanged)       // last 4 of the id, "" when none
     Q_PROPERTY(bool remoteAccessBlocked READ remoteAccessBlocked NOTIFY accessChanged)    // the gateway refused our last request
     Q_PROPERTY(QString remoteAccessError READ remoteAccessError NOTIFY accessChanged)     // why the last save was refused, "" if fine
+    // Oriel gateway mode (docs/remote-access.md): the whole situation as one JSON document (see GatewayManager::json), for the UI.
+    Q_PROPERTY(QString gatewayJson READ gatewayJson NOTIFY gatewayChanged)
 public:
     // Takes none of the pointers' ownership unless they are null (then defaults are created as children).
     explicit Session(QObject *parent = nullptr, AbsClient *client = nullptr, ITokenStore *store = nullptr,
@@ -40,6 +43,14 @@ public:
     Q_INVOKABLE void setRemoteAccess(const QString &idOrToken, const QString &secret = {});
     Q_INVOKABLE void clearRemoteAccess();
 
+    QString gatewayJson() const { return m_gateway->json(); }
+    GatewayManager *gateway() const { return m_gateway; }
+    Q_INVOKABLE void gatewayRequestAccess(const QString &gatewayUrl) { m_gateway->requestAccess(gatewayUrl); }
+    Q_INVOKABLE void gatewayCancel() { m_gateway->cancel(); }
+    Q_INVOKABLE void gatewayClaim(const QString &code) { m_gateway->claim(code); }
+    Q_INVOKABLE void gatewayForget() { m_gateway->forget(); }
+    Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { m_gateway->approveDevice(linkOrId, code); }
+
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void logout();
     Q_INVOKABLE void restore();
@@ -47,6 +58,7 @@ public:
 signals:
     void changed();
     void accessChanged();
+    void gatewayChanged();
     void loggingOut();   // emitted just before the token is dropped
 
 private:
@@ -57,6 +69,7 @@ private:
     static QString account(const QString &url, const QString &user) { return user + QLatin1Char('@') + url; }
 
     AbsClient *m_client;
+    GatewayManager *m_gateway = nullptr;
     ITokenStore *m_store;
     QSettings *m_settings;
     QString m_serverUrl, m_username, m_error, m_accessError;

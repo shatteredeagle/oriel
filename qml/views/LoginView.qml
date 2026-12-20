@@ -96,7 +96,7 @@ Rectangle {
             }
         }
 
-        RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true }
+        RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; serverText: root.serverText }
         RemoteAccessBanner { session: root.session; suppress: root.shownError === qsTr("Remote access token rejected or missing"); actionText: qsTr("Show"); onOpenRequested: access.open() }
 
         // Inline error: text plus a bordered box, never colour alone.

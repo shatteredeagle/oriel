@@ -144,7 +144,7 @@ QUrl StreamProxy::wrap(const QUrl &real)
 bool StreamProxy::needed(const QUrl &u)
 {
     RequestGate &g = RequestGate::instance();
-    return g.hasAccess() && g.allows(u.host()) && (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https"));
+    return g.hasCredential() && g.allows(u.host()) && (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https"));
 }
 
 void StreamProxy::onConnection()

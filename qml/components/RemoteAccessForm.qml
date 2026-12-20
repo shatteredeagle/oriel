@@ -14,6 +14,12 @@ ColumnLayout {
     property bool collapsible: false     // sign-in page: starts closed behind a heading row
     property bool expanded: !collapsible
     property bool paste: touch           // offer "Paste token" (Android and the phone shell)
+    property string serverText: ""       // the sign-in page's server address (offered as the gateway address)
+    readonly property var gw: {
+        try { return JSON.parse(session && session.gatewayJson ? session.gatewayJson : "{}") } catch (e) { return {} }
+    }
+    readonly property bool gatewayOn: !!gw.paired || (gw.phase !== undefined && gw.phase !== "none")
+    property bool advanced: false         // the legacy Cloudflare Access token fields
     readonly property bool configured: session ? session.remoteAccessConfigured : false
     readonly property string hint: session ? session.remoteAccessHint : ""
     readonly property string failure: session ? session.remoteAccessError : ""
@@ -47,7 +53,6 @@ ColumnLayout {
     // when the gateway refuses us the sign-in page opens the section by itself: that is where the fix is
     readonly property bool refused: session ? session.remoteAccessBlocked : false
     onRefusedChanged: if (refused) expanded = true
-    Component.onCompleted: if (refused) expanded = true
 
     // ---------------------------------------------------------------- heading row (sign-in page)
     AbstractButton {
@@ -56,7 +61,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: root.touch ? 48 : 32
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Remote access (Cloudflare Access)") + (root.configured ? ", " + qsTr("configured") : "")
+        Accessible.name: qsTr("Remote access") + (root.configured || root.gatewayOn ? ", " + qsTr("configured") : "")
         Accessible.description: root.expanded ? qsTr("Expanded") : qsTr("Collapsed")
         onClicked: root.expanded = !root.expanded
         background: Rectangle { color: head.down ? Theme.hover : "transparent"; radius: 6; border.width: head.visualFocus ? 2 : 0; border.color: Theme.highlight }
@@ -65,14 +70,14 @@ ColumnLayout {
             Glyph { Layout.preferredWidth: 18; Layout.preferredHeight: 18; name: "chevron-right"; color: Theme.secondaryText; rotation: root.expanded ? 90 : 0 }
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Remote access (Cloudflare Access)")
+                text: qsTr("Remote access")
                 color: Theme.text
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Accessible.ignored: true
             }
             Label {
-                visible: root.configured
+                visible: root.configured || root.gatewayOn
                 text: qsTr("On")
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
@@ -81,9 +86,38 @@ ColumnLayout {
         }
     }
 
-    // ---------------------------------------------------------------- body
+    // ---------------------------------------------------------------- the Oriel gateway (the default)
     ColumnLayout {
         visible: root.expanded
+        Layout.fillWidth: true
+        spacing: 8
+        Label { text: qsTr("Connect through the Oriel gateway"); color: Theme.text; font.weight: Font.DemiBold }
+        GatewayPanel { Layout.fillWidth: true; session: root.session; touch: root.touch; serverText: root.serverText }
+    }
+
+    // ---------------------------------------------------------------- Advanced (legacy): Cloudflare Access service token
+    AbstractButton {
+        id: advHead
+        visible: root.expanded
+        Layout.fillWidth: true
+        Layout.preferredHeight: root.touch ? 48 : 32
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Advanced (legacy): Cloudflare Access token") + (root.configured ? ", " + qsTr("configured") : "")
+        Accessible.description: root.advanced ? qsTr("Expanded") : qsTr("Collapsed")
+        onClicked: root.advanced = !root.advanced
+        background: Rectangle { color: advHead.down ? Theme.hover : "transparent"; radius: 6; border.width: advHead.visualFocus ? 2 : 0; border.color: Theme.highlight }
+        contentItem: RowLayout {
+            spacing: 6
+            Glyph { Layout.preferredWidth: 18; Layout.preferredHeight: 18; name: "chevron-right"; color: Theme.secondaryText; rotation: root.advanced ? 90 : 0 }
+            Label { Layout.fillWidth: true; text: qsTr("Advanced (legacy): Cloudflare Access token"); color: Theme.text; elide: Text.ElideRight; Accessible.ignored: true }
+        }
+    }
+    onConfiguredChanged: if (configured) advanced = true
+    Component.onCompleted: if (refused || configured) { if (refused) expanded = true; if (configured) advanced = true }
+
+    // ---------------------------------------------------------------- body (legacy token)
+    ColumnLayout {
+        visible: root.expanded && root.advanced
         Layout.fillWidth: true
         spacing: 8
 

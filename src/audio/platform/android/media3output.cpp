@@ -38,14 +38,18 @@ Media3AudioOutput::~Media3AudioOutput() = default;
 // ExoPlayer reads with its own data source (no Qt): hand it the gateway headers the url's host needs, or clear them.
 void Media3AudioOutput::pushHeaders(const QUrl &url)
 {
-    QString id, secret;
+    QString id, secret, session;
+    lastUrl_ = url;
     if (headers_)
         for (const auto &h : headers_(url)) {
+            if (h.first.compare("X-Oriel-Session", Qt::CaseInsensitive) == 0) session = QString::fromLatin1(h.second);
             if (h.first.compare("CF-Access-Client-Id", Qt::CaseInsensitive) == 0) id = QString::fromLatin1(h.second);
             else if (h.first.compare("CF-Access-Client-Secret", Qt::CaseInsensitive) == 0) secret = QString::fromLatin1(h.second);
         }
     QJniObject::callStaticMethod<void>(kBridge, "setAccessHeaders", "(Ljava/lang/String;Ljava/lang/String;)V",
                                        QJniObject::fromString(id).object<jstring>(), QJniObject::fromString(secret).object<jstring>());
+    // The Oriel gateway session goes in a header too (never in the url): Media3 can send one.
+    QJniObject::callStaticMethod<void>(kBridge, "setGatewaySession", "(Ljava/lang/String;)V", QJniObject::fromString(session).object<jstring>());
 }
 
 void Media3AudioOutput::setSource(const QUrl &url, qint64 startMs)

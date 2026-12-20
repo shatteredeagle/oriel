@@ -330,8 +330,17 @@ Rectangle {
             }
 
             // -------------------------------------------------------------- remote access
-            Section { text: qsTr("Remote access (Cloudflare Access)") }
+            Section { text: qsTr("Remote access") }
             RemoteAccessForm {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                session: root.session
+                serverText: root.session ? root.session.serverUrl : ""
+                touch: true
+            }
+            Section { text: qsTr("Devices"); visible: devices.visible }
+            DevicesPanel {
+                id: devices
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
                 session: root.session

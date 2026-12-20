@@ -33,6 +33,8 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
         m_store->write(acct, access, [](const QString &) {});
         if (!refresh.isEmpty()) m_store->write(acct + QStringLiteral("#refresh"), refresh, [](const QString &) {});
     });
+    m_gateway = new GatewayManager(m_store, m_settings, makeNam(this), this);
+    connect(m_gateway, &GatewayManager::changed, this, &Session::gatewayChanged);
     connect(&RequestGate::instance(), &RequestGate::accessChanged, this, &Session::accessChanged);
     connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, &Session::accessChanged);
 }
@@ -148,7 +150,8 @@ void Session::logout()
 void Session::restore()
 {
     const int gen = ++m_gen;
-    loadAccess([this, gen] { if (gen == m_gen) restoreWithAccess(); });
+    // Gateway mode first (its session must exist before the first request), then the Access token, then the stored sign-in.
+    m_gateway->restore([this, gen] { loadAccess([this, gen] { if (gen == m_gen) restoreWithAccess(); }); });
 }
 
 void Session::restoreWithAccess()

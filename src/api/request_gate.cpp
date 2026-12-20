@@ -5,10 +5,13 @@
 #include <QJsonObject>
 #include <QMutexLocker>
 #include <QRegularExpression>
+#include <QUrlQuery>
 
 namespace abp {
 
 const char *RequestGate::kBlockedMessage = "Remote access token rejected or missing";
+const char *RequestGate::kSessionHeader = "X-Oriel-Session";
+const char *RequestGate::kSessionParam = "oriel_session";
 
 static bool printableAscii(const QString &s)
 {
@@ -66,6 +69,9 @@ void RequestGate::resetForTest()
         m_access = {};
         m_serverHost.clear();
         m_extraHost.clear();
+        m_gatewayHost.clear();
+        m_gwSession.clear();
+        m_gwExpires = 0;
     }
     setBlocked(false);
 }
@@ -95,12 +101,56 @@ QString RequestGate::baseDomain(const QString &host)
     return parts.at(parts.size() - 2) + QLatin1Char('.') + parts.last();
 }
 
+void RequestGate::setGatewayHost(const QString &host)
+{
+    {
+        QMutexLocker l(&m_mu);
+        const QString h = host.toLower();
+        if (h == m_gatewayHost) return;
+        m_gatewayHost = h;
+        if (h.isEmpty()) { m_gwSession.clear(); m_gwExpires = 0; }
+    }
+    emit gatewayChanged();
+    emit accessChanged();
+}
+QString RequestGate::gatewayHost() const { QMutexLocker l(&m_mu); return m_gatewayHost; }
+bool RequestGate::gatewayMode() const { QMutexLocker l(&m_mu); return !m_gatewayHost.isEmpty(); }
+QString RequestGate::gatewaySession() const { QMutexLocker l(&m_mu); return m_gwSession; }
+qint64 RequestGate::gatewayExpiresAt() const { QMutexLocker l(&m_mu); return m_gwExpires; }
+bool RequestGate::hasCredential() const { QMutexLocker l(&m_mu); return m_access.valid() || !m_gwSession.isEmpty(); }
+
+void RequestGate::setGatewaySession(const QString &token, qint64 expiresAt)
+{
+    {
+        QMutexLocker l(&m_mu);
+        if (token == m_gwSession && expiresAt == m_gwExpires) return;
+        m_gwSession = token;
+        m_gwExpires = expiresAt;
+    }
+    setBlocked(false);   // a fresh session: whatever waited behind the refusal may try again
+    emit gatewayChanged();
+    emit accessChanged();
+}
+void RequestGate::clearGatewaySession() { setGatewaySession({}, 0); }
+
+QUrl RequestGate::withSessionQuery(const QUrl &url) const
+{
+    QMutexLocker l(&m_mu);
+    if (m_gwSession.isEmpty() || url.host().toLower() != m_gatewayHost) return url;
+    QUrl u(url);
+    QUrlQuery q(u);
+    q.removeAllQueryItems(QString::fromLatin1(kSessionParam));
+    q.addQueryItem(QString::fromLatin1(kSessionParam), m_gwSession);
+    u.setQuery(q);
+    return u;
+}
+
 bool RequestGate::allows(const QString &hostIn) const
 {
     const QString host = hostIn.toLower();
     if (host.isEmpty()) return false;
     QMutexLocker l(&m_mu);
-    if (host == m_serverHost || host == m_extraHost) return true;
+    if (host == m_serverHost || host == m_extraHost || (!m_gatewayHost.isEmpty() && host == m_gatewayHost)) return true;
     if (m_serverHost.isEmpty()) return false;
     QHostAddress ip;
     if (ip.setAddress(m_serverHost) || !m_serverHost.contains(QLatin1Char('.'))) return false;
@@ -111,8 +161,14 @@ RequestGate::Headers RequestGate::headersFor(const QUrl &url) const
 {
     if (!allows(url.host())) return {};
     QMutexLocker l(&m_mu);
-    if (!m_access.valid()) return {};
-    return {{"CF-Access-Client-Id", m_access.id.toLatin1()}, {"CF-Access-Client-Secret", m_access.secret.toLatin1()}};
+    Headers h;
+    if (m_access.valid()) {
+        h.append({"CF-Access-Client-Id", m_access.id.toLatin1()});
+        h.append({"CF-Access-Client-Secret", m_access.secret.toLatin1()});
+    }
+    // The session goes to the gateway's own host only (not to the BookBridge host or a sibling subdomain).
+    if (!m_gwSession.isEmpty() && url.host().toLower() == m_gatewayHost) h.append({QByteArray(kSessionHeader), m_gwSession.toLatin1()});
+    return h;
 }
 
 void RequestGate::apply(QNetworkRequest &req) const
@@ -125,6 +181,7 @@ QString RequestGate::scrub(QString text) const
     QMutexLocker l(&m_mu);
     if (m_access.secret.size() >= 4) text.replace(m_access.secret, QStringLiteral("<redacted>"));
     if (m_access.id.size() >= 8) text.replace(m_access.id, QStringLiteral("<redacted>"));
+    if (m_gwSession.size() >= 16) text.replace(m_gwSession, QStringLiteral("<redacted>"));
     return text;
 }
 
@@ -137,17 +194,25 @@ bool RequestGate::isAccessHost(const QString &host)
 bool RequestGate::isGatewayRefusal(int status, const QList<QNetworkReply::RawHeaderPair> &headers, const QUrl &target)
 {
     if (!target.isEmpty() && isAccessHost(target.host())) return true;
-    bool serverCloudflare = false, powered = false;
+    bool serverCloudflare = false, powered = false, json = false, noStore = false;
     QByteArray location;
     for (const auto &h : headers) {
         const QByteArray n = h.first.toLower();
         if (n.startsWith("cf-access")) return true;
+        if (n == "x-oriel-gateway-error") return true;   // the Oriel gateway names its own refusals (proposed header; see docs/remote-access.md)
+        if (n == "content-type" && h.second.toLower().startsWith("application/json")) json = true;
+        if (n == "cache-control" && h.second.toLower().contains("no-store")) noStore = true;
         if (n == "server" && h.second.trimmed().toLower().startsWith("cloudflare")) serverCloudflare = true;
         if (n == "x-powered-by") powered = true;
         if (n == "location") location = h.second;
     }
     if ((status == 302 || status == 303 || status == 307) && isAccessHost(QUrl(QString::fromLatin1(location)).host())) return true;
-    return (status == 401 || status == 403) && serverCloudflare && !powered;
+    if (status != 401 && status != 403) return false;
+    // Through the Oriel gateway the Worker strips Server and X-Powered-By from Audiobookshelf's answers, so the Access rule below
+    // would take every ABS 401 (expired token) for a refusal. The gateway's own errors are the JSON `no-store` kind
+    // ({"error":"no_session"|"device_revoked"}), Audiobookshelf's are text.
+    if (instance().gatewayMode()) return json && noStore;
+    return serverCloudflare && !powered;
 }
 
 void RequestGate::setBlocked(bool b)
@@ -170,6 +235,7 @@ bool RequestGate::inspect(QNetworkReply *r)
 
 QNetworkReply *GatedNam::createRequest(Operation op, const QNetworkRequest &orig, QIODevice *body)
 {
+    if (orig.attribute(RequestGate::kControlRequest).toBool()) return QNetworkAccessManager::createRequest(op, orig, body);
     QNetworkRequest req(orig);
     RequestGate::instance().apply(req);
     QNetworkReply *reply = QNetworkAccessManager::createRequest(op, req, body);
@@ -192,7 +258,7 @@ static void redactingHandler(QtMsgType t, const QMessageLogContext &c, const QSt
 {
     QString m = RequestGate::instance().scrub(msg);
     // Header values that slipped into a message, whatever the secret is.
-    static const QRegularExpression re(QStringLiteral("(?i)(cf-access-client-(?:id|secret)\\s*[:=]\\s*)[^\\s,;&\"']+"));
+    static const QRegularExpression re(QStringLiteral("(?i)((?:cf-access-client-(?:id|secret)|x-oriel-session|oriel_session)\\s*[:=]\\s*)[^\\s,;&\"']+"));
     m.replace(re, QStringLiteral("\\1<redacted>"));
     if (g_prevHandler) g_prevHandler(t, c, m);
 }

@@ -125,7 +125,11 @@ void RealtimeClient::connectNow()
     connect(m_ws, &QWebSocket::disconnected, this, [this] {
         if (m_state == State::Stopped || !m_ws) return;
         qInfo("realtime: disconnected");
+        // The Oriel gateway closes a socket of a revoked device with 4401 `device_revoked`: stop knocking, let the gateway session
+        // say what is true (a revoked device then shows the re-pair screen) and come back only if it still has access.
+        const bool revoked = int(m_ws->closeCode()) == 4401;
         teardown();
+        if (revoked) { RequestGate::instance().reportGatewayRevoked(); m_revokedClose = true; }
         scheduleReconnect();
     });
     connect(m_ws, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
@@ -209,7 +213,8 @@ void RealtimeClient::scheduleReconnect()
     int ms = m_minBackoff;
     for (int i = 0; i < m_attempt && ms < m_maxBackoff; ++i) ms *= 2;
     ms = std::min(ms, m_maxBackoff);
-    if (RequestGate::instance().blocked()) ms = std::max(ms, m_blockedBackoff);   // the edge said no: do not knock every few seconds
+    if (RequestGate::instance().blocked() || m_revokedClose) ms = std::max(ms, m_blockedBackoff);
+    m_revokedClose = false;   // the edge said no: do not knock every few seconds
     ms += int(QRandomGenerator::global()->bounded(std::max(1, ms / 5)));   // up to 20 % jitter: no thundering herd after a server restart
     if (m_attempt < 30) ++m_attempt;
     ++m_reconnects;

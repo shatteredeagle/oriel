@@ -114,8 +114,9 @@ void CoreServer::setupMirrors()
         {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate"}};
     PropMirror session{"session", m_core->session(),
         {"serverUrl", "username", "loggedIn", "error", "busy", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
-         "remoteAccessBlocked", "remoteAccessError"}, {},
-        {"login", "logout", "restore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess"}, {}};
+         "remoteAccessBlocked", "remoteAccessError", "gatewayJson"}, {},
+        {"login", "logout", "restore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess", "gatewayRequestAccess", "gatewayCancel",
+         "gatewayClaim", "gatewayForget", "gatewayApprove"}, {}};
     PropMirror downloads{"downloads", m_core->downloads(),
         {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB", "freeBytes", "deviceBytes", "wifiOnly", "waitingForWifi"}, {},
         {"download", "cancel", "pause", "resume", "pauseAll", "retryFailed", "remove", "removeAll", "clearCache"}, {"cacheLimitMB", "wifiOnly"}};
@@ -176,7 +177,8 @@ void CoreServer::setupMirrors()
 // The Cloudflare Access service token and the host it is for: the UI process loads covers itself and needs both (local socket only).
 QString CoreServer::accessKey() const
 {
-    return RequestGate::instance().access().joined() + QLatin1Char('\n') + m_core->session()->serverUrl();
+    const RequestGate &g = RequestGate::instance();
+    return g.access().joined() + QLatin1Char('\n') + m_core->session()->serverUrl() + QLatin1Char('\n') + g.gatewayHost() + QLatin1Char('\n') + g.gatewaySession();
 }
 
 void CoreServer::noteTokenChanged()
@@ -247,7 +249,8 @@ void CoreServer::onMessage(Peer *p, const QJsonObject &m)
         onCall(p, m);
     } else if (t == QLatin1String("getToken")) {
         send(p, {{"t", "token"}, {"id", m["id"]}, {"token", m_core->authToken()}, {"access", RequestGate::instance().access().joined()},
-                 {"server", m_core->session()->serverUrl()}});
+                 {"server", m_core->session()->serverUrl()}, {"gwHost", RequestGate::instance().gatewayHost()},
+                 {"gwSession", RequestGate::instance().gatewaySession()}, {"gwExpires", double(RequestGate::instance().gatewayExpiresAt())}});
     } else if (t == QLatin1String("unauthorized")) {
         emit unauthorizedReported();
         // The core owns the refresh token: a request now either refreshes (tokenRefreshed -> tokenChanged) or drops the session.

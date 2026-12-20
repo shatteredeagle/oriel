@@ -34,10 +34,13 @@ public:
 
     // True while a UI client is connected and visible: position reports every 250 ms instead of 1 s.
     static void setUiVisible(bool visible);
+    // The gateway session rolled (every ~30 min): hand the new X-Oriel-Session to ExoPlayer's data source (later range requests use it).
+    void refreshHeaders() { if (!lastUrl_.isEmpty()) pushHeaders(lastUrl_); }
 
 private:
     void pushHeaders(const QUrl &url);
     HeaderProvider headers_;
+    QUrl lastUrl_;
     qint64 positionMs_ = 0;
 };
 
