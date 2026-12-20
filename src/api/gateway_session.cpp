@@ -105,7 +105,7 @@ void GatewaySession::onReply(const GwReply &r, int)
         m_failures = 0;
         m_clockRetried = false;
         m_expiresAt = g.expiresAt ? g.expiresAt : QDateTime::currentSecsSinceEpoch() + g.expiresIn;
-        if (r.body.contains(QStringLiteral("canApprove"))) m_canApprove = r.body.value(QStringLiteral("canApprove")).toBool();
+        if (r.body.contains(QStringLiteral("canApprove"))) { m_canApprove = r.body.value(QStringLiteral("canApprove")).toBool(); m_canApproveKnown = true; }
         RequestGate::instance().setGatewaySession(g.token, m_expiresAt);
         setState(State::Active);
         // Silent refresh before it lapses: 20 % of the lifetime early (at least 15 s, at most 5 min), by our own clock from now.

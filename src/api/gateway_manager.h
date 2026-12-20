@@ -32,6 +32,8 @@ public:
     QString gatewayUrl() const { return m_url; }
     bool canApprove() const { return paired() && m_canApprove; }
     QString json() const;
+    // Test seam: the live test stands in for a gateway that reports `canApprove` on /session (docs/API.md does not yet).
+    void setCanApproveForTest(bool b) { m_canApprove = b; emit changed(); }
 
     void requestAccess(const QString &gatewayUrl);
     void cancel();                                // stop an open request (before approval)

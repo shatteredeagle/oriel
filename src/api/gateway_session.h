@@ -27,6 +27,7 @@ public:
     QString error() const { return m_error; }
     QString deviceId() const { return m_deviceId; }
     bool canApprove() const { return m_canApprove; }
+    bool canApproveKnown() const { return m_canApproveKnown; }   // the gateway told us (a future `canApprove` field of /session)
     qint64 expiresAt() const { return m_expiresAt; }
     static QString stateName(State s);
 
@@ -56,7 +57,7 @@ private:
     State m_state = State::Idle;
     QString m_error, m_deviceId;
     qint64 m_expiresAt = 0;
-    bool m_canApprove = false, m_inflight = false, m_clockRetried = false;
+    bool m_canApprove = false, m_canApproveKnown = false, m_inflight = false, m_clockRetried = false;
     int m_failures = 0, m_gen = 0, m_minRetryMs = 2000, m_maxRetryMs = 60000, m_forcedGapMs = 5000, m_leadMs = 0;
     qint64 m_lastFetchMs = 0;
 };

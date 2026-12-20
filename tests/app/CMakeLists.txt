@@ -83,3 +83,11 @@ target_compile_definitions(tst_version PRIVATE ORIEL_EXPECTED_VERSION_CORE="${PR
 add_test(NAME core_version COMMAND tst_version)
 set_tests_properties(core_version PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 60)
 add_test(NAME core_version_rules COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/version_rules.cmake")
+
+# Oriel pairing gateway against the real Worker running locally (opt-in: ABP_GATEWAY_DIR=<oriel-gateway checkout>; skipped otherwise):
+# ctest -R '^core_gateway_live'
+add_executable(tst_gateway_live tst_gateway_live.cpp)
+target_link_libraries(tst_gateway_live PRIVATE abp_api Qt6::Test)
+target_compile_definitions(tst_gateway_live PRIVATE ABP_GATEWAY_RIG="${CMAKE_CURRENT_SOURCE_DIR}/gateway_live_server.mjs")
+add_test(NAME core_gateway_live COMMAND tst_gateway_live)
+set_tests_properties(core_gateway_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 240 SKIP_RETURN_CODE 77)

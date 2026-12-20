@@ -25,6 +25,8 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | Third-party code inside Qt Multimedia: dr_libs (Unlicense or MIT-0), Signalsmith Stretch (MIT) | permissive | Part of the Qt Multimedia library | https://doc.qt.io/qt-6/qtmultimedia-index.html |
 | Qt TextToSpeech (optional, "Listen" in the ebook reader; speech engines are the OS's, or speechd/flite plugins on Linux) | LGPL-3.0-only (same options as above) | Shared library plus plugins, unmodified | https://code.qt.io/cgit/qt/qtspeech.git/ |
 | QtKeychain | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
+| micro-ecc (vendored, `third_party/micro-ecc`, v1.1 commit 24c60e2) | BSD-2-Clause, Copyright (c) 2014 Kenneth MacKay | Static, compiled in; ECDSA P-256 for the pairing gateway device key | https://github.com/kmackay/micro-ecc |
+| QR Code generator library by Project Nayuki (vendored, `third_party/qrcodegen`) | MIT | Static, compiled in; draws the pairing QR code | https://www.nayuki.io/page/qr-code-generator-library |
 | Libraries that Qt itself bundles or depends on (ICU, HarfBuzz, FreeType, libpng, PCRE2, zlib, double-conversion, md4c and others) | mixed permissive and LGPL; see Qt's list | Shipped with the Qt libraries | https://doc.qt.io/qt-6/licenses-used-in-qt.html |
 
 The EPUB reader (`src/reader`) adds **no third-party code or library**. EPUBs are zip files and Qt only offers

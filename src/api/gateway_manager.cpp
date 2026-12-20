@@ -30,6 +30,13 @@ void GatewayManager::build()
     connect(m_pairing, &PairingClient::changed, this, &GatewayManager::changed);
     connect(m_pairing, &PairingClient::approved, this, &GatewayManager::onApproved);
     connect(m_session, &GatewaySession::changed, this, &GatewayManager::changed);
+    connect(m_session, &GatewaySession::sessionRefreshed, this, [this] {   // an admin-approved device learns its privilege here, when the gateway says so
+        if (m_session->canApproveKnown() && m_session->canApprove() != m_canApprove) {
+            m_canApprove = m_session->canApprove();
+            m_settings->setValue(QStringLiteral("gateway/canApprove"), m_canApprove);
+            emit changed();
+        }
+    });
     connect(m_pairing, &PairingClient::changed, this, [this] {
         if (m_pairing->state() == PairingClient::State::Waiting) m_tick.start(); else m_tick.stop();
     });

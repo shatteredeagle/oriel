@@ -1,4 +1,55 @@
-# Remote access behind Cloudflare Access
+# Remote access
+
+Oriel can reach a server that sits behind Cloudflare in two ways. The first is the **Oriel gateway** (recommended): the device holds no Cloudflare secret, the owner approves it once. The second is the older **Cloudflare Access service token** (see "Advanced (legacy)" below, section 1 onward).
+
+## Connect through the Oriel gateway
+
+The gateway is a Cloudflare Worker you run (repository `oriel-gateway`, see its `docs/API.md`). It is the only holder of the Access token; devices hold a key and a 30 minute session.
+
+**On the device** (sign-in screen, or Settings > Remote access): enter the gateway address (the same address as your server, if the gateway serves it) and tap **Request access**. The screen shows a **code** (for example `ABCD-2F7K`), the device's **key fingerprint**, a countdown (the code lives 10 minutes) and a QR code. The QR code and the pairing link hold only the gateway address and the device id (`oriel-gateway://pair?u=...&d=dev_...`), never the code or any secret.
+
+**The owner** compares the fingerprint with the one on the admin page, then types the code there (or on an already approved device that may approve, below). When approved, the device connects and signs in as usual. States shown: waiting, connected, denied, expired, revoked (each with a sentence and a way to ask again).
+
+**First device:** the owner runs `npm run claim` on the gateway and gets a one-time code (15 minutes). On the waiting screen, enter it under **Claim with code**: the device is approved at once and may approve later devices.
+
+**Devices** (Settings, shown only on a device that may approve): paste the new device's pairing link (or its `dev_` id) and type the code on its screen, then **Approve**. The approval is signed by this device's key. A device approved this way cannot approve others. The list of devices, Deny and Revoke are owner actions on the gateway's admin page (the gateway has no device-signed list or revoke).
+
+Revoking a device: its next session fetch answers "revoked", Oriel clears the session and shows "This device's access to the gateway was revoked"; an open websocket closed by the gateway with code 4401 does the same and is not retried.
+
+### What is stored where
+
+| What | Where |
+|---|---|
+| Device private key | Android: generated inside the Android Keystore and not exportable (`org.oriel.core.DeviceKey`; the vault-encrypted software key is the fallback). Linux, macOS, Windows: the OS keychain (QtKeychain, account `oriel:gateway-key`), 32 bytes |
+| Gateway address, device id, "may approve" | settings (`gateway/url`, `gateway/deviceId`, `gateway/canApprove`), not secret |
+| Session token (30 min) | memory only, in `RequestGate`; never written to disk. On the phone it is shared with the UI process over the private local socket |
+| Fingerprint, code | shown on screen only. The fingerprint is SHA-256 of the public JWK, first 10 bytes |
+
+### How requests carry the session
+
+- `X-Oriel-Session: <token>` on every request to the gateway host (API, downloads, covers, the socket.io handshake), added in `RequestGate::headersFor`. It goes to the gateway host only, not to the BookBridge host or a sibling subdomain.
+- Desktop audio goes through the loopback stream relay (it adds the header), so no token is in a media url. Android audio: Media3's data source gets the header (`PlayerBridge.setGatewaySession`, `UrlAuth.requestProperties`) and is updated whenever the session rolls. `RequestGate::withSessionQuery` (`?oriel_session=`, GET/HEAD only) exists for a player that cannot send headers; nothing uses it by default. The gateway refuses the query form on writes.
+- The session is refreshed silently at 80 % of its life (never later than 15 s before expiry). A refusal from the gateway (JSON 401/403 with `Cache-Control: no-store`, or the header `X-Oriel-Gateway-Error`) triggers one new session at once (at most every 5 s); the answer decides: new session, or "revoked". Network failures keep the old session until it expires and retry with backoff (2 s to 60 s). The device's clock is corrected from `serverTime` / the `Date` header.
+
+### Migrating from the token mode
+
+Nothing is removed. Request access through the gateway, then point the server address at the gateway; once it works, open **Advanced (legacy)** and press Clear on the Access token. Both can be set at once (the gateway session goes to the gateway host, the Access headers as before).
+
+### Security notes
+
+- The gateway URL must be https (plain http only to localhost / private addresses, for tests).
+- If the gateway reports a fingerprint different from the key the device holds, the request is abandoned ("do not approve").
+- Pairing and session requests carry no credential and are never read as "the app is blocked".
+- ABS's own 401 (expired ABS token) is told apart from the gateway's: through the Worker both lack `Server`/`X-Powered-By`, so in gateway mode only the Worker's JSON `no-store` errors count as refusals. Recommended on the gateway: a header such as `X-Oriel-Gateway-Error: no_session|device_revoked` on its own errors (the client already honours it).
+- An admin-approved device with `canApprove` is not told by the gateway that it may approve; Oriel shows Devices only on a claimed device, or when `/session` returns `canApprove` (not in API.md yet).
+
+### Tests
+
+`tests/api/tst_gateway.cpp` (fake gateway: key vectors checked against the gateway's own `util.js`, state machines, gate rules, QR payload), `tests/app/tst_gateway_live.cpp` (opt-in, the real Worker under `wrangler dev`: `ABP_GATEWAY_DIR=~/code/oriel-gateway ctest -R core_gateway_live`), QML tests in `mockups/tests/tst_ui.qml` and `tst_mobile_m1.qml`, Java `SigFormat` / `UrlAuth` in `packaging/android/test`.
+
+---
+
+## Advanced (legacy): Cloudflare Access service token
 
 Use this when Audiobookshelf (and the BookBridge ebook server) sit behind a Cloudflare Tunnel whose Access policy only accepts a **service token**. Oriel then sends the token with every request, so the same address works at home and away with no mode switch. If your server is not behind Cloudflare Access, ignore this page: with no token set, Oriel adds nothing.
 
@@ -13,7 +64,7 @@ In the Cloudflare Zero Trust dashboard:
 
 ## 2. Give it to Oriel
 
-Where: **Remote access (Cloudflare Access)** on the sign-in screen (collapsed; it opens by itself when the gateway refuses the app), and the same section in **Settings**. Desktop and phone are the same.
+Where: **Remote access > Advanced (legacy)** on the sign-in screen (collapsed; it opens by itself when the gateway refuses the app), and the same section in **Settings**. Desktop and phone are the same.
 
 Accepted input, in one field or two:
 
