@@ -67,13 +67,12 @@ Rectangle {
     readonly property bool mirror: reader !== null && reader.rtl === true && mode !== "scroll"
     readonly property bool keysLive: visible && ready && !typing && !popupOpen
     readonly property bool speaking: reader !== null && reader.tts !== undefined && reader.tts !== null && reader.tts.active === true
-    // Space pages in a plain ebook; while an audiobook is loaded it stays play/pause (the pages follow the audio)
-    readonly property bool spacePages: keysLive && ebookOnly && !onButton && !speaking
+    // Space is play/pause everywhere (the player owns it); the reader never uses it to turn pages
     // chapter keys that the player also uses (Ctrl+Left/Right, [ ]) belong to the reader only for a plain ebook
     readonly property bool chapterKeys: keysLive && ebookOnly
     readonly property var shortcutList: [
         { keys: qsTr("Left, Right, Page Up, Page Down"), what: qsTr("Previous or next page (a screenful when scrolling); Left and Right swap in right-to-left books") },
-        { keys: qsTr("Space, Shift+Space"), what: qsTr("Next or previous page (plain ebooks; with an audiobook Space plays and pauses)") },
+        { keys: qsTr("Space"), what: qsTr("Play or pause the audiobook (the same everywhere)") },
         { keys: qsTr("Up, Down"), what: qsTr("Scroll a few lines (scroll mode); previous or next page (paged)") },
         { keys: qsTr("Home, End"), what: qsTr("Start or end of the chapter") },
         { keys: qsTr("Ctrl+Home, Ctrl+End"), what: qsTr("Start or end of the book") },
@@ -388,8 +387,6 @@ Rectangle {
     Shortcut { sequences: ["Right"]; enabled: root.keysLive; onActivated: { if (root.mirror) root.reader.prevPage(); else root.reader.nextPage() } }
     Shortcut { sequences: ["PgUp"]; enabled: root.keysLive; onActivated: root.reader.prevPage() }
     Shortcut { sequences: ["PgDown"]; enabled: root.keysLive; onActivated: root.reader.nextPage() }
-    Shortcut { sequences: ["Space"]; enabled: root.spacePages; onActivated: root.reader.nextPage() }
-    Shortcut { sequences: ["Shift+Space"]; enabled: root.keysLive && !root.onButton; onActivated: root.reader.prevPage() }
     Shortcut { sequences: ["Up"]; enabled: root.keysLive; onActivated: { if (root.mode === "scroll") root.reader.scrollLines(-3); else root.reader.prevPage() } }
     Shortcut { sequences: ["Down"]; enabled: root.keysLive; onActivated: { if (root.mode === "scroll") root.reader.scrollLines(3); else root.reader.nextPage() } }
     Shortcut { sequences: ["Home"]; enabled: root.keysLive; onActivated: root.reader.chapterStart() }

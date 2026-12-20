@@ -65,7 +65,7 @@ All keys need the reader to be the page on show, a book open, and no popup open.
 | Keys | Action |
 | --- | --- |
 | Left, Right, Page Up, Page Down | Previous or next page; in scroll mode a screenful (a line of overlap stays) |
-| Space, Shift+Space | Next or previous page (plain ebooks; see below) |
+| Space | Play or pause the audiobook (the player owns it everywhere; the reader never pages with it) |
 | Up, Down | Scroll mode: three lines. Page modes: previous or next page |
 | Home, End | Start or end of the chapter |
 | Ctrl+Home, Ctrl+End | Start or end of the book |
@@ -84,8 +84,8 @@ The list is in the reader: **Aa**, then **Keyboard shortcuts**, or press `?` or 
 
 The player has global keys for Space (play and pause), Ctrl+Left and Ctrl+Right (skip), `[` and `]` (speed). Two shortcuts with the same key cancel each other in Qt, so who owns a key depends on what is open:
 
-- **A plain ebook** (no audio; the reader page shows an ebook item): the reader owns Space, Shift+Space, Ctrl+Left, Ctrl+Right, `[` and `]`.
-- **Read Along** (audiobook with its text, the page follows the audio): the player keeps those keys, because the audio drives the pages. Space still plays and pauses, Shift+Space goes to the previous page, and the player's own N and P (chapters) move the audio, which the reader follows. Left, Right, Page Up and Page Down page by hand as before (which pauses follow mode).
+- **A plain ebook** (no audio; the reader page shows an ebook item): the reader owns Ctrl+Left, Ctrl+Right, `[` and `]`. Space is play/pause on every page; page with Left, Right, Page Up and Page Down.
+- **Read Along** (audiobook with its text, the page follows the audio): the player keeps those keys, because the audio drives the pages. Space plays and pauses, and the player's own N and P (chapters) move the audio, which the reader follows. Left, Right, Page Up and Page Down page by hand as before (which pauses follow mode).
 - While **Listen** (text to speech) is reading, Space pauses and resumes the speech (`ReaderListen.qml`), as before.
 
 ## Tests

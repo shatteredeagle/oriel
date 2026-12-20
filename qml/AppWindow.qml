@@ -214,9 +214,9 @@ ApplicationWindow {
     // Plain keys are ignored while a text field has focus (it claims them first).
     // Space is also left alone when a button or combo box is focused, so it can press it.
     // The reader owns Space while it is reading a book aloud (ReaderListen.qml).
-    // A plain ebook on the reader page owns Space and the chapter keys (Ctrl+Left/Right, [ and ]): they turn pages and chapters.
+    // Space is play/pause on every page, including the reader. A plain ebook on the reader page owns the chapter keys (Ctrl+Left/Right, [ and ]).
     readonly property bool readerOwnsKeys: page === "reader" && reader !== null && reader.ebookOnly === true
-    readonly property bool spaceFree: !readerOwnsKeys && !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
+    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
                                       && !(reader && reader.tts && reader.tts.active)
     // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
     readonly property bool arrowsSkip: page === "nowplaying"

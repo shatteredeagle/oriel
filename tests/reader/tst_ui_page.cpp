@@ -207,9 +207,9 @@ void TstUiPage::realViewScrollsAndAnswersKeys()
     QTRY_VERIFY(reader.atChapterEnd());
     QTest::keyClick(&view, Qt::Key_Home);
     QTRY_VERIFY(reader.atChapterStart());
-    QTest::keyClick(&view, Qt::Key_Space);
+    QTest::keyClick(&view, Qt::Key_PageDown);                 // Space is the player's play/pause, never a page key
     QTRY_VERIFY(reader.scrollPosition() > 0);
-    QTest::keyClick(&view, Qt::Key_Space, Qt::ShiftModifier);
+    QTest::keyClick(&view, Qt::Key_PageUp);
     QTRY_VERIFY(reader.atChapterStart());
     const int spine = reader.chapterSpine();
     QTest::keyClick(&view, Qt::Key_End, Qt::ControlModifier);

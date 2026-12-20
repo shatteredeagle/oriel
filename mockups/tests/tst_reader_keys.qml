@@ -79,11 +79,11 @@ TestCase {
         compare(a.reader.moves.length, 0)
     }
 
-    function test_space_pages_a_plain_ebook_but_plays_an_audiobook() {
+    function test_space_never_pages_even_in_a_plain_ebook() {
         var a = desk(true)
-        keyClick(Qt.Key_Space); compare(a.reader.page, 1)
-        keyClick(Qt.Key_Space); compare(a.reader.page, 2)
-        keyClick(Qt.Key_Space, Qt.ShiftModifier); compare(a.reader.page, 1)
+        keyClick(Qt.Key_Space); compare(a.reader.page, 0)
+        keyClick(Qt.Key_Space, Qt.ShiftModifier); compare(a.reader.page, 0)
+        compare(a.reader.moves.length, 0)
     }
 
     function test_space_stays_play_pause_in_read_along() {
