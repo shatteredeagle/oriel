@@ -380,7 +380,9 @@ private slots:
         while (t.elapsed() < 1000) { host->out.advance(20); host->core->player()->tick(); QTest::qWait(10); }
         const int pushed = host->server->positionFrames() - f0;
         QVERIFY2(pushed >= 2 && pushed <= 6, qPrintable(QString::number(pushed)));
-        QTRY_COMPARE(ui->player()->positionSec(), host->core->player()->positionSec());
+        // Pushes are throttled (at most 4 a second) and the last tick of the loop can fall inside the window with
+        // nothing after it to push it, so the UI may lag the core by up to a window: compare with a tolerance.
+        QTRY_VERIFY(qAbs(ui->player()->positionSec() - host->core->player()->positionSec()) < 1.0);
 
         ui->setVisible(false);
         QTRY_VERIFY(!host->server->anyClientVisible());

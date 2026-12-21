@@ -18,7 +18,7 @@ if (-not $Version) {   # the single source of truth: project(oriel VERSION X.Y.Z
 }
 $Version = $Version.TrimStart("v")
 
-if ($QtRoot) { $env:CMAKE_PREFIX_PATH = $QtRoot; $env:PATH = "$QtRoot\bin;$env:PATH" }
+if ($QtRoot) { $env:CMAKE_PREFIX_PATH = if ($env:CMAKE_PREFIX_PATH) { "$QtRoot;$env:CMAKE_PREFIX_PATH" } else { $QtRoot }; $env:PATH = "$QtRoot\bin;$env:PATH" }
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
   $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
   cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && set" | ForEach-Object {
@@ -34,6 +34,12 @@ $stage = "$root\build\win-stage\oriel"
 Remove-Item -Recurse -Force "$root\build\win-stage" -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$root\build\release\oriel.exe" $stage
+# QtKeychain is not a Qt module: windeployqt only finds its DLL when it sits next to the exe. Look for it in the
+# CMAKE_PREFIX_PATH entries (bin\ or lib\) or the QTKEYCHAIN_ROOT variable.
+foreach ($p in (@($env:QTKEYCHAIN_ROOT) + ($env:CMAKE_PREFIX_PATH -split ';')) | Where-Object { $_ }) {
+  $dll = Get-ChildItem -Path $p -Recurse -Filter "qt6keychain.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($dll) { Copy-Item $dll.FullName $stage; break }
+}
 windeployqt --release --compiler-runtime --qmldir "$root\qml" --no-translations "$stage\oriel.exe"
 if ($LASTEXITCODE) { throw "windeployqt failed" }
 # Licence texts: <install dir>\licenses (also in the portable zip), plus the check that no GPL FFmpeg is bundled.

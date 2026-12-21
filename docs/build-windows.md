@@ -38,3 +38,16 @@ Outputs in `dist\`: `oriel-<v>-windows-x64-setup.exe` (per-user NSIS, installs t
 - `installer.nsi` (never passed through makensis; `FileFunc` GetSize / EstimatedSize added this round).
 - The `install(SCRIPT)` deploy rule in the top-level `CMakeLists.txt` (`qt_generate_deploy_qml_app_script`).
 - The Linux configure and the `abp_audio` target still build with these changes (checked on a Linux machine), which proves only that the Windows-only blocks do not break other platforms.
+
+## First CI results (GitHub Actions, `windows-latest`, `.github/workflows/windows.yml`)
+
+`windows.yml` is the first thing that ever built Oriel on Windows. It is `continue-on-error`, so it reports without blocking; the run page is the current truth, this section records what the first runs found (2026-12-21).
+
+- **Qt 6.12.1 cannot be installed with `jurplel/install-qt-action` on Windows.** aqtinstall 3.3.0 looks for `qt6_6121/qt6_6121/Updates.xml`, but the Windows repository for 6.11 and newer uses `qt6_6121/qt6_6121_msvc2022_64/` (checked on download.qt.io). 6.10.3 installs fine, so the workflow uses `win64_msvc2022_64` 6.10.3 until aqtinstall catches up. Linux, macOS and Android are not affected.
+- **QtKeychain** is built from source by `scripts/ci/build-qtkeychain.sh` (Ninja, MSVC, installed to `C:\qtkeychain`); that part worked and is cached. Add `C:\qtkeychain\bin` to `PATH` to run the executables.
+- **Fixed: `smtc.cpp` did not compile.** MSVC 14.52 rejects `<experimental/coroutine>` with `STL1011`, which C++/WinRT pulls in under `/std:c++17`. `src/audio/CMakeLists.txt` now compiles that one file with `/std:c++20`.
+- **Fixed: `NowPlayingSheet.qml` did not compile with Qt 6.10** (`readonly property bool short`, a reserved word: "Expected token identifier" in qmlcachegen). Renamed to `lowHeight`. This was a latent bug on every platform that builds with an older Qt.
+- **Fixed: tests hung.** The test executables link `qt6keychain.dll`, which was not next to the Qt DLLs; Windows then waits on a hidden missing-DLL dialog and 46 of 51 tests ran into their timeout. Copying `qt6keychain.dll` into Qt's `bin` before ctest fixed it.
+- **Result with that fixed: 49 of 51 ctest tests pass on Windows** (`windows-latest`, MSVC 14.52, Qt 6.10.3). Failing: `api_realtime` and `api_extras` (the log of the failing assertions is uploaded as the `windows-ctest-log` artifact by the next run; look there). `tst_android_java_logic` is excluded (needs `sh`).
+- **Packaging works**: `build-windows.ps1` produced the portable zip and (with NSIS on the runner) the installer; 73 MB artifact. `windeployqt` needs `qt6keychain.dll` in Qt's `bin` too (it treats the name as a Qt module). Both are CI workarounds in `windows.yml` and `release.yml`; a proper fix is for the script to copy the DLL next to the exe and tell windeployqt not to resolve it. The result was never run on a real Windows desktop: SMTC, the installer and the SmartScreen behaviour are still unverified.
+- A full `windows.yml` run takes 25 to 40 minutes (no compiler cache for MSVC; the test targets dominate the build). Billed at 2x.

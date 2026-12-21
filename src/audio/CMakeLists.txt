@@ -79,6 +79,8 @@ if(WIN32 AND MSVC)
     target_sources(abp_audio PRIVATE platform/win/smtc.h platform/win/smtc.cpp)
     target_link_libraries(abp_audio PUBLIC WindowsApp)
     target_compile_definitions(abp_audio PUBLIC ABP_HAVE_SMTC)
+    # C++/WinRT with the current MSVC STL wants <coroutine> (C++20); <experimental/coroutine> is a hard error there.
+    set_source_files_properties(platform/win/smtc.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20")
 endif()
 # Android: ExoPlayer in the Media3 playback service (Java in packaging/android), reached through JNI.
 # Replaces QtAudioOutput and the OS session of the desktop builds; see docs/mobile/android-design.md section 5.

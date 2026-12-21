@@ -1,0 +1,105 @@
+# Windows build, reported but never blocking: nobody had built Oriel on Windows before this workflow.
+# What fails here is recorded in docs/build-windows.md. See docs/ci.md.
+name: windows
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'packaging/windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.10.3   # aqtinstall 3.3.0 cannot list 6.11+ for Windows (new repo layout); see docs/build-windows.md
+
+jobs:
+  build:
+    name: windows-x64
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4.3.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qtmultimedia qtwebsockets qtimageformats qtspeech
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1.13.0
+
+      - name: Cache QtKeychain
+        id: qk
+        uses: actions/cache@v4.2.0
+        with:
+          path: C:\qtkeychain
+          key: qtkeychain-0.15.0-win-qt${{ env.QT_VERSION }}-${{ hashFiles('scripts/ci/build-qtkeychain.sh') }}
+      - name: Build QtKeychain
+        if: steps.qk.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci/build-qtkeychain.sh "C:/qtkeychain"
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DABP_BUILD_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;C:/qtkeychain"
+      - name: Build
+        shell: bash
+        run: cmake --build build/ci
+      - name: ctest
+        continue-on-error: true
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          # the test executables link qt6keychain.dll: without it Windows shows a hidden "missing DLL" dialog and the
+          # test hangs until the ctest timeout (first run: 46 of 51 tests timed out). Put it next to the Qt DLLs.
+          cp /c/qtkeychain/bin/qt6keychain.dll "$QT_ROOT_DIR/bin/"
+          # tests hung until their 300 s timeout in the first run (docs/build-windows.md): short timeout, parallel,
+          # and the step may fail without stopping the packaging. tst_android_java_logic needs sh.
+          ctest --test-dir build/ci --output-on-failure --timeout 60 -j 4 -E tst_android_java_logic --output-log ctest-windows.log
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4.6.0
+        with:
+          name: windows-ctest-log
+          path: |
+            ctest-windows.log
+            build/ci/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+      - name: Package (portable zip and installer)
+        shell: pwsh
+        env:
+          QT_ROOT: ${{ env.QT_ROOT_DIR }}
+        run: |
+          $env:PATH = "C:\qtkeychain\bin;$env:PATH"
+          # windeployqt treats qt6keychain.dll as a Qt module and looks for it in Qt's bin directory
+          Copy-Item C:\qtkeychain\bin\qt6keychain.dll "$env:QT_ROOT_DIR\bin\"
+          $env:CMAKE_PREFIX_PATH = "$env:QT_ROOT_DIR;C:\qtkeychain"
+          pwsh packaging/windows/build-windows.ps1
+      - name: Upload packages
+        uses: actions/upload-artifact@v4.6.0
+        with:
+          name: oriel-windows-x64
+          path: dist/*
+          if-no-files-found: warn
+          retention-days: 14

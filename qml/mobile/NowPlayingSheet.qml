@@ -33,8 +33,8 @@ Rectangle {
     Accessible.name: qsTr("Now Playing")
 
     readonly property bool wide: width >= 840
-    readonly property bool short: wide && height < 520          // a phone on its side
-    readonly property bool sideChapters: wide && !short         // chapters and bookmarks live in a pane on the right
+    readonly property bool lowHeight: wide && height < 520          // a phone on its side
+    readonly property bool sideChapters: wide && !lowHeight         // chapters and bookmarks live in a pane on the right
     readonly property QtObject p: prefs ? prefs : ownPrefs
     readonly property int gutter: Theme.gutter !== undefined ? Theme.gutter : 16
     readonly property bool hasWin: win !== null && win !== undefined
@@ -486,7 +486,7 @@ Rectangle {
     // ---- phone on its side: cover and title left, the controls right ---------------
     Item {
         objectName: "landscapeBody"
-        visible: root.player.hasBook && root.short
+        visible: root.player.hasBook && root.lowHeight
         width: parent.width; height: parent.height
         y: root.dragY
         RowLayout {
