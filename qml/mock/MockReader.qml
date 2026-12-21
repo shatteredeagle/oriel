@@ -12,6 +12,10 @@ QtObject {
     property bool available: false        // the Read Along button shows when this is true
     property string status: ""
     property bool busy: false
+    readonly property bool failed: !isOpen && !busy && status.length > 0 && _format === "epub"
+    property int retries: 0
+    function retry() { ++retries; status = ""; if (_ebookId.length) openEbookItem(_ebookId, _format) }
+    property string _format: "epub"
     property bool isOpen: false
     readonly property bool nativePage: false
     property string bookTitle: qsTr("The Tiny Test Book")
@@ -178,7 +182,8 @@ QtObject {
     }
     function openEbookItem(id, format) {
         openedItems = openedItems.concat([id + ":" + format])
-        _ebookId = id
+        _ebookId = id; _format = format
+        status = ""
         ebookOnly = true; available = false; following = false
         chapterSpine = 1; page = 0
         _loaded = format === "epub"

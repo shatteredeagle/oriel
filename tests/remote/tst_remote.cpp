@@ -476,6 +476,28 @@ private slots:
         ui.stop();
     }
 
+    void watchdogDoesNotBlameTheCoreForOurOwnFreeze()
+    {
+        // The UI process is the frozen one (backgrounded, Doze): its timers and its socket reads stop together. On thaw the
+        // silence is the UI's own, so a healthy core must not be dropped and reconnected.
+        MockAbs mock;
+        auto host = startHost("a");
+        CoreClient::Options o;
+        o.socketName = sockName;
+        o.pingMs = 50;
+        o.watchdogMs = 300;
+        CoreClient ui(o);
+        QSignalSpy hung(&ui, &CoreClient::coreUnresponsive);
+        ui.start();
+        QTRY_VERIFY(ui.isConnected());
+        QTest::qWait(150);
+        QTest::qSleep(1500);                    // the whole process is stopped: nothing runs, nothing is read
+        QTest::qWait(400);
+        QCOMPARE(hung.count(), 0);
+        QVERIFY(ui.isConnected());
+        ui.stop();
+    }
+
     void versionMismatchIsRefusedCleanly()
     {
         MockAbs mock;

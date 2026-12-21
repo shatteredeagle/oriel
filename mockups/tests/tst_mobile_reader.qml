@@ -416,6 +416,33 @@ TestCase {
         compare(row("Reader theme").value, "Sepia")
         a.prefs.readerKeepScreenOn = true
     }
+    function test_failed_open_shows_the_reason_and_retry() {
+        var a = app()
+        a.reader.openEbookItem("ebook-1", "epub")
+        a.reader.isOpen = false
+        a.reader._loaded = false                  // the download failed: opening the page finds nothing
+        a.reader.status = "Cannot download the book: timed out"
+        a.openReader(false)
+        tryVerify(function () { return a.readerOpen })
+        var retry = byName(a.contentItem, "readerRetry")
+        verify(retry, "a Retry button when the book did not open")
+        verify(retry.Accessible.name.length > 0)
+        var before = a.reader.openedItems.length
+        click(retry)
+        compare(a.reader.retries, 1)
+        compare(a.reader.openedItems.length, before + 1, "the same book is requested again")
+        compare(a.reader.openedItems[before], "ebook-1:epub")
+        tryVerify(function () { return a.reader.isOpen })
+        compare(byName(a.contentItem, "readerRetry"), null, "no Retry once the book is open")
+    }
+    function test_busy_download_has_no_retry_and_pdf_has_none() {
+        var a = app()
+        a.reader.openEbookItem("ebook-2", "pdf")
+        a.openReader(false)
+        tryVerify(function () { return a.readerOpen })
+        verify(a.reader.status.length > 0)
+        compare(byName(a.contentItem, "readerRetry"), null, "an unsupported format cannot be retried")
+    }
     function test_without_a_reader_nothing_opens() {
         var a = app()
         a.reader = null

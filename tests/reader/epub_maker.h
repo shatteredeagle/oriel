@@ -52,6 +52,8 @@ struct Options {
     bool ltrSpine = false;       // <spine page-progression-direction="ltr"> (explicit left to right)
     bool rtlHtml = false;        // dir="rtl" on <html> of every chapter
     QString language = QStringLiteral("en");
+    int guideText = -1;          // <guide><reference type="text"> pointing at this chapter (the "start reading" mark)
+    int landmarkBody = -1;       // EPUB 3 nav landmarks: bodymatter pointing at this chapter
 };
 
 // chapters: (title, body xhtml). Returns the epub bytes.
@@ -70,10 +72,18 @@ inline QByteArray make(const QList<QPair<QString, QString>> &chapters, const Opt
             .arg(o.rtlHtml ? QStringLiteral(" dir=\"rtl\"") : QString(), chapters[i].first.toHtmlEscaped(), chapters[i].second);
         files << qMakePair(QStringLiteral("OEBPS/c%1.xhtml").arg(i), html.toUtf8());
     }
+    if (o.landmarkBody >= 0) {
+        manifest += QStringLiteral("<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>");
+        files << qMakePair(QStringLiteral("OEBPS/nav.xhtml"), QStringLiteral(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>n</title></head><body>"
+            "<nav epub:type=\"toc\"><ol><li><a href=\"c0.xhtml\">Start</a></li></ol></nav>"
+            "<nav epub:type=\"landmarks\"><ol><li><a epub:type=\"bodymatter\" href=\"c%1.xhtml\">Start</a></li></ol></nav></body></html>").arg(o.landmarkBody).toUtf8());
+    }
+    const QString guide = o.guideText >= 0 ? QStringLiteral("<guide><reference type=\"text\" title=\"Beginning\" href=\"c%1.xhtml#x\"/></guide>").arg(o.guideText) : QString();
     const QString opf = QStringLiteral("<?xml version=\"1.0\" encoding=\"utf-8\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">"
         "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">urn:x:1</dc:identifier><dc:title>Test</dc:title><dc:language>%1</dc:language></metadata>"
-        "<manifest>%2</manifest><spine%3>%4</spine></package>")
-        .arg(o.language, manifest, o.rtlSpine ? QStringLiteral(" page-progression-direction=\"rtl\"") : o.ltrSpine ? QStringLiteral(" page-progression-direction=\"ltr\"") : QString(), spine);
+        "<manifest>%2</manifest><spine%3>%4</spine>%5</package>")
+        .arg(o.language, manifest, o.rtlSpine ? QStringLiteral(" page-progression-direction=\"rtl\"") : o.ltrSpine ? QStringLiteral(" page-progression-direction=\"ltr\"") : QString(), spine, guide);
     files << qMakePair(QStringLiteral("OEBPS/content.opf"), opf.toUtf8());
     return zip(files);
 }

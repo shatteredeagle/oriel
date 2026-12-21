@@ -306,6 +306,14 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
         m_watch.setInterval(m_opts.pingMs);
         connect(&m_watch, &QTimer::timeout, this, [this] {
             if (m_sock.state() != QLocalSocket::ConnectedState) return;
+            // This process may be the frozen one (backgrounded UI, Doze, the OEM freezer): its timers stop and so does reading the
+            // socket, so on thaw the silence is ours. Blame the core only for silence we were awake to hear.
+            const qint64 gap = m_lastTick.isValid() ? m_lastTick.restart() : (m_lastTick.start(), 0);
+            if (gap > qint64(m_opts.pingMs) * 3 + 1000 || m_sock.bytesAvailable() > 0) {
+                m_lastRx.restart();
+                sendRaw({{"t", "ping"}});
+                return;
+            }
             if (m_opts.watchdogMs > 0 && m_lastRx.isValid() && m_lastRx.elapsed() > m_opts.watchdogMs) {
                 qWarning("remote: the core has been silent for %lld ms, dropping the connection", qint64(m_lastRx.elapsed()));
                 m_sock.abort();
@@ -346,7 +354,7 @@ void CoreClient::start()
     m_running = true;
     m_incompatible = false;
     m_delay = m_opts.retryMs;
-    if (m_opts.pingMs > 0) m_watch.start();
+    if (m_opts.pingMs > 0) { m_lastTick.invalidate(); m_watch.start(); }
     if (m_sock.state() == QLocalSocket::UnconnectedState) connectNow();
 }
 

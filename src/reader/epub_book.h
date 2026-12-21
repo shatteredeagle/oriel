@@ -41,6 +41,9 @@ public:
     // Uncompressed size of a spine document: a cheap stand-in for its share of the book (reading progress).
     qint64 spineBytes(int spineIndex) const { return spineIndex >= 0 && spineIndex < m_spine.size() ? m_zip.uncompressedSize(m_spine[spineIndex].path) : 0; }
     int spineIndexForPath(const QString &path) const;
+    // Where a reader with no saved place starts: the book's own "start reading" mark (<guide> reference type text/bodymatter,
+    // or an EPUB 3 landmark bodymatter), so cover, title and copyright pages are skipped. -1 when the book names none.
+    int startSpine() const { return m_startSpine; }
     // Title of the TOC entry that points at this spine item, or "" .
     QString chapterTitle(int spineIndex) const;
     // Joins a link written in `fromPath`'s document with the document's folder; resolves "..", %xx, drops #fragment.
@@ -52,6 +55,7 @@ private:
     ZipReader m_zip;
     QString m_title, m_author;
     bool m_rtl = false;
+    int m_startSpine = -1;
     QVector<SpineItem> m_spine;
     QVector<TocEntry> m_toc;
 };

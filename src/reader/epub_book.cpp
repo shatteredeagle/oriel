@@ -70,6 +70,7 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
     QHash<QString, Item> manifest;
     QStringList spineIds, spineLinear;
     QString tocId;
+    QString startHref;      // <guide><reference type="text|bodymatter">
     bool ppdLtr = false;
     walkAll(opf.get(), [&](const DomNode *n) {
         if (n->name == QLatin1String("title") && b->m_title.isEmpty()) b->m_title = textOf(n);
@@ -81,6 +82,10 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
             const QString ppd = n->attr(QStringLiteral("page-progression-direction")).trimmed().toLower();
             if (ppd == QLatin1String("rtl")) b->m_rtl = true;
             else if (ppd == QLatin1String("ltr")) ppdLtr = true;
+        }
+        else if (n->name == QLatin1String("reference")) {
+            const QString t = n->attr(QStringLiteral("type")).trimmed().toLower();
+            if ((t == QLatin1String("text") || t == QLatin1String("bodymatter")) && startHref.isEmpty()) startHref = n->attr(QStringLiteral("href"));
         }
         else if (n->name == QLatin1String("itemref")) {
             spineIds << n->attr(QStringLiteral("idref"));
@@ -104,6 +109,19 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
         if (it.key() == tocId || it->type == QLatin1String("application/x-dtbncx+xml")) ncx = resolvePath(opfPath, it->href);
     }
     b->parseToc(nav, ncx);
+    if (startHref.isEmpty() && !nav.isEmpty() && b->m_zip.contains(nav)) {      // EPUB 3 landmarks
+        if (auto d = parseXml(b->m_zip.read(nav))) {
+            walkAll(d.get(), [&](const DomNode *n) {
+                if (n->name == QLatin1String("a") && startHref.isEmpty() && n->attr(QStringLiteral("type")).toLower().split(QLatin1Char(' ')).contains(QStringLiteral("bodymatter")))
+                    startHref = QStringLiteral("\x01") + n->attr(QStringLiteral("href"));   // relative to the nav document
+            });
+        }
+    }
+    if (!startHref.isEmpty()) {
+        const bool fromNav = startHref.startsWith(QLatin1Char('\x01'));
+        const QString p = EpubBook::resolvePath(fromNav ? nav : opfPath, fromNav ? startHref.mid(1) : startHref);
+        b->m_startSpine = b->spineIndexForPath(p);
+    }
     // No page-progression-direction (or "default"): the first readable document may say dir="rtl" on <html> or <body>.
     if (!b->m_rtl && !ppdLtr) {
         for (const SpineItem &it : std::as_const(b->m_spine)) {

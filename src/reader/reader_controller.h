@@ -44,6 +44,7 @@ class ReaderController : public QObject {
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)       // word map ready for the loaded audiobook
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)             // progress / error text for the reader
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    Q_PROPERTY(bool failed READ failed NOTIFY statusChanged)                // the book did not open and `status` says why: show it with Retry
     Q_PROPERTY(QString warning READ warning NOTIFY warningChanged)         // e.g. the EPUB is not the one the map was built for
     Q_PROPERTY(bool isOpen READ isOpen NOTIFY openChanged)
     Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY chapterChanged)
@@ -130,6 +131,7 @@ public:
     QString status() const { return m_status; }
     QString warning() const { return m_warning; }
     bool busy() const { return m_busy; }
+    bool failed() const { return !m_open && !m_busy && !m_status.isEmpty() && !m_formatRefused; }
     // Audiobook loaded in the player (Audiobookshelf item id); "" when none. Resets the reader when it changes.
     Q_INVOKABLE void probe(const QString &absId);
     void setAudioChapters(const QVector<AudioChapter> &chapters);
@@ -195,6 +197,8 @@ public:
     bool ebookOnly() const { return m_ebookOnly; }
     QString currentEbookId() const { return m_ebookId; }
     double readProgress() const;
+    // Tries again after a failed open (download, parse, probe): same book, same format.
+    Q_INVOKABLE void retry();
     Q_INVOKABLE void openEbookItem(const QString &id, const QString &format = QStringLiteral("epub"));
 
     // ---- continue between listening and reading (docs/sync.md)
@@ -404,7 +408,8 @@ private:
     QString m_absId, m_testing;
     QString m_playerBook;                   // what the player has loaded, kept while a plain ebook is open
     bool m_ebookOnly = false;
-    QString m_ebookId, m_startCfi, m_lastSavedCfi;
+    bool m_formatRefused = false;       // a PDF and the like: no point in Retry
+    QString m_ebookId, m_ebookFormat, m_startCfi, m_lastSavedCfi;
     QTimer m_save;
     PositionConverter *m_conv = nullptr;
     bool m_holdSave = false;                // an adopted location is on show: nothing is saved until the user moves
