@@ -559,6 +559,32 @@ private slots:
     }
 
     // The `library` object's extras (item detail, loading/error/refresh, lastUpdate) behave the same in the core and in the UI process.
+    // "Mark as finished" from the phone UI: its replica shows it at once, the core owns the queue and the PATCH, and the state
+    // comes back through the books stream
+    void markFinishedFromTheUiIsQueuedAndSentByTheCore()
+    {
+        MockAbs mock;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        LibraryModel *core = host->core->library(), *rep = ui->library();
+        QTRY_COMPARE(rep->totalCount(), core->totalCount());
+        const QString id = QStringLiteral("dc203264-9cec-5164-95fb-ee1df9462ecd");   // 25 % in me.json
+        QVERIFY(!rep->isFinishedBook(id));
+        rep->markFinished(id, true);
+        QVERIFY(rep->isFinishedBook(id));                                  // optimistic in the UI process
+        QTRY_VERIFY(core->isFinishedBook(id));                             // the core applied the command
+        QTRY_VERIFY(mock.count("PATCH", QByteArray("/api/me/progress/") + id.toLatin1()) >= 1);
+        QCOMPARE(mock.last().json().value("isFinished").toBool(), true);
+        QTRY_VERIFY(host->core->finishedMarks()->dirtyIds().isEmpty());
+        rep->markFinished(id, false);                                      // the Undo
+        QTRY_VERIFY(!core->isFinishedBook(id));
+        QTRY_VERIFY(!rep->isFinishedBook(id));
+        QTRY_COMPARE(mock.last().json().value("isFinished").toBool(), false);
+    }
+
     void libraryExtrasReplicate()
     {
         MockAbs mock;

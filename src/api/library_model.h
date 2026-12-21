@@ -39,7 +39,7 @@ public:
     };
     enum SortKey { SortTitle, SortAuthor, SortSeries, SortAdded, SortProgress, SortDuration };
     Q_ENUM(SortKey)
-    enum Filter { FilterAll, FilterInProgress, FilterNotStarted, FilterFinished };
+    enum Filter { FilterAll, FilterInProgress, FilterNotStarted, FilterFinished, FilterNotFinished };
     Q_ENUM(Filter)
 
     explicit LibraryModel(QObject *parent = nullptr);
@@ -61,6 +61,20 @@ public:
     Q_INVOKABLE QString ebookItemIdOf(const QString &bookId) const;
     // Reading progress of the ebook item `ebookItemId` (a merged entry shows it next to its audio progress).
     void updateEbookProgress(const QString &ebookItemId, double progress);
+    // The user's "Mark as finished / not finished" (docs/sync.md). Updates the entry at once (optimistic; finishing remembers the
+    // position it had, so the matching "not finished" puts it back) and emits finishedRequested for the owner of the data (OrielCore;
+    // the phone UI forwards it to the core). Finished: progress 1 and, when the entry has an ebook, reading progress 1. Not finished
+    // keeps the position unless it is at the very end, then it starts from 0.
+    Q_INVOKABLE void markFinished(const QString &bookId, bool finished);
+    // What markFinished(bookId, finished) would do to the entry, without doing it: {positionSec, durationSec, ebookFraction, progress}
+    // (-1 = untouched). Empty map for an unknown id.
+    QVariantMap planFinished(const QString &bookId, bool finished) const;
+    // Sets the flag and the two progress values of an entry without any request (the core applying a server or queued value).
+    void setFinishedState(const QString &bookId, bool finished, double progress, double ebookProgress = -1, qint64 lastUpdate = 0);
+    Q_INVOKABLE bool isFinishedBook(const QString &itemId) const;
+    // The entry that holds an ABS item: itemId itself, or the entry whose merged ebook companion it is. "" when unknown.
+    Q_INVOKABLE QString titleOf(const QString &itemId) const;
+    Q_INVOKABLE QString entryOf(const QString &itemId) const;
     // Description and chapters of one title ({description, chapters:[{title,startSec,endSec}]}). Answers from the cache or
     // returns null and asks for it (itemDetailRequested); itemDetailReady(bookId) follows when setItemDetail delivers it.
     Q_INVOKABLE QVariant itemDetail(const QString &bookId);
@@ -110,6 +124,8 @@ signals:
     void itemDetailReady(const QString &bookId);
     void itemDetailFailed(const QString &bookId);
     void itemDetailRequested(const QString &bookId);   // for the owner of the data: fetch it, then setItemDetail
+    // A user marked an entry (not) finished; plan = planFinished() computed before the entry changed. For the owner of the data.
+    void finishedRequested(const QString &bookId, bool finished, const QVariantMap &plan);
     void refreshRequested();
 
 private:
@@ -125,6 +141,8 @@ private:
     QString m_seriesFilter, m_authorFilter;
     GroupModel *m_series, *m_authors;
     QHash<QString, QVariantMap> m_detail;
+    struct PreMark { double progress = 0, ebookProgress = 0; };
+    QHash<QString, PreMark> m_preMark;   // position an entry had when it was marked finished: the matching "not finished" restores it
     QSet<QString> m_detailPending;
     bool m_loading = false;
     QString m_error;

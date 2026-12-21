@@ -4,7 +4,7 @@ import QtQuick.Controls
 import "Fmt.js" as Fmt
 
 // Context menu for one book (right click or the Menu key).
-//   menu.book = { bookId, title, author, series }; menu.popup()
+//   menu.book = { bookId, title, author, series, finished }; menu.popup()
 Menu {
     id: menu
     width: 290
@@ -12,6 +12,7 @@ Menu {
     property var book: ({ bookId: "", title: "", author: "", series: "", ebookItemId: "" })
     property QtObject downloads         // may be null: download entries disappear
     property bool ebookOnly: false      // no audio: "Read" instead of "Play"; downloads are the ebook file
+    property bool canMark: false        // the model can mark a book (not) finished: adds "Mark as finished" / "Mark as not finished"
     property bool hasEbook: false       // the entry has an ebook as well: adds "Read" (plain ebook, no audio follow) and "Read Along"
     property int revision: downloads && downloads.revision !== undefined ? downloads.revision : 0
     // An ebook-only item downloads its ebook; an audiobook downloads its audio, and its ebook has its own entries below.
@@ -27,6 +28,7 @@ Menu {
     signal read(string bookId)          // open the ebook in the reader
     signal readAlong(string bookId)     // play the audio and follow it in the reader
     signal showFiltered(string kind, string value)
+    signal markFinished(string bookId, bool finished)   // wanted state: true = "Mark as finished"
 
     MenuItem {
         visible: !menu.ebookOnly
@@ -45,6 +47,14 @@ Menu {
         height: visible ? implicitHeight : 0
         text: qsTr("Read Along")
         onTriggered: menu.readAlong(menu.book.bookId)
+    }
+    MenuSeparator { visible: menu.canMark; height: visible ? implicitHeight : 0 }
+    MenuItem {
+        objectName: "markFinishedItem"
+        visible: menu.canMark
+        height: visible ? implicitHeight : 0
+        text: menu.book.finished ? qsTr("Mark as not finished") : qsTr("Mark as finished")
+        onTriggered: menu.markFinished(menu.book.bookId, !menu.book.finished)
     }
     MenuSeparator { visible: menu.downloads !== null; height: visible ? implicitHeight : 0 }
     // the item's main download: audio, or the ebook file for an ebook-only item

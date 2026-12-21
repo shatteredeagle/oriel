@@ -69,7 +69,14 @@ ApplicationWindow {
     function openBookPlayer(id) { log("openBookPlayer", [id]) }       // a tile tap on the phone: full player, nothing plays
     function openNowPlaying() { log("openNowPlaying", []) }
     function openReader() { log("openReader", []) }
-    function showSnackbar(text, actionText, cb) { log("showSnackbar", [text]) }
+    property string snackAction: ""
+    property var snackCallback: null
+    function showSnackbar(text, actionText, cb) { snackAction = actionText || ""; snackCallback = cb || null; log("showSnackbar", [text]) }
+    // "Mark as finished": the same helper the window owns, so the pages find win.finishedActions
+    FinishedActions { id: fin; library: lib; notify: function (t, a, cb) { host.showSnackbar(t, a, cb) } }
+    readonly property alias finishedActions: fin
+    function markFinished(id, finished, title) { fin.mark(id, finished, title && title.length ? title : lib.titleOf(id)) }
+    function markSeries(name, ids, finished) { log("markSeries", [name, ids.length, finished]) }
     function openGroup(kind, name) { log("openGroup", [kind, name]); showGroup(kind, name) }
     function openSheet(comp, props) {
         closeSheet()

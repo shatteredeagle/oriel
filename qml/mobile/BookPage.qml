@@ -418,6 +418,13 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     font.weight: root.known && root.row.isFinished ? Font.DemiBold : Font.Normal
                 }
+                ActionButton {
+                    objectName: "markFinishedButton"
+                    Layout.fillWidth: true
+                    visible: root.known && bookKit.canMark
+                    text: root.known && root.row.isFinished ? qsTr("Mark as not finished") : qsTr("Mark as finished")
+                    onClicked: bookKit.toggleFinished(root.bookId, root.row.title)
+                }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: 4

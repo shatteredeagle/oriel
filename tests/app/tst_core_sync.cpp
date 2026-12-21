@@ -6,6 +6,7 @@
 #include "fakes.h"
 #include "mock_server.h"
 #include "audio_sync.h"
+#include "finished_marks.h"
 #include "oriel_core.h"
 #include "sync_now.h"
 #include <QSettings>
@@ -261,6 +262,114 @@ private slots:
         QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);
         QVERIFY(mock->count("GET", "/api/me") > gets);   // and the catch-up pull
         QTRY_VERIFY(!st()->get(kLibBook).dirty);
+    }
+
+    // ---- "Mark as finished / not finished" (docs/sync.md): the user's choice wins over older server state
+    const BookSummary *entry(const char *id) const
+    {
+        for (const BookSummary &b : core->library()->allBooks()) if (b.bookId == id) return &b;
+        return nullptr;
+    }
+    QJsonObject lastProgressPatch() const
+    {
+        for (int i = mock->seen.size() - 1; i >= 0; --i)
+            if (mock->seen.at(i).method == "PATCH" && mock->seen.at(i).path.startsWith("/api/me/progress/")) return mock->seen.at(i).json();
+        return {};
+    }
+
+    void markFinishedChangesTheLibraryAtOnceAndPatchesTheServer()
+    {
+        QVERIFY(!entry(kLibBook)->isFinished);
+        core->library()->markFinished(kLibBook, true);
+        QVERIFY(entry(kLibBook)->isFinished);                  // optimistic: no round trip yet
+        QCOMPARE(entry(kLibBook)->progress, 1.0);
+        QTRY_VERIFY(mock->count("PATCH", QByteArray("/api/me/progress/") + kLibBook) >= 1);
+        const QJsonObject b = lastProgressPatch();
+        QCOMPARE(b.value("isFinished").toBool(), true);
+        QCOMPARE(b.value("progress").toDouble(), 1.0);
+        QCOMPARE(b.value("currentTime").toDouble(), 89304.7);
+        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());   // accepted: nothing left to send
+    }
+
+    void notFinishedKeepsThePositionAndTheUndoRestoresIt()
+    {
+        core->library()->markFinished(kLibBook, true);
+        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        core->library()->markFinished(kLibBook, false);         // the Undo
+        QVERIFY(!entry(kLibBook)->isFinished);
+        QCOMPARE(entry(kLibBook)->progress, 0.25);              // back where it was before the mark
+        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        const QJsonObject b = lastProgressPatch();
+        QCOMPARE(b.value("isFinished").toBool(), false);
+        QCOMPARE(b.value("currentTime").toDouble(), 22326.175);   // the position was kept, not reset
+    }
+
+    void notFinishedOnABookThatEndedStartsOver()
+    {
+        // Dracula is finished on the server (progress 1): "not finished" with the position at the very end restarts it
+        const char *dracula = "20ac5f47-67cf-57ce-b1b2-7ddeacc8f85a";
+        QVERIFY(entry(dracula)->isFinished);
+        core->library()->markFinished(dracula, false);
+        QVERIFY(!entry(dracula)->isFinished);
+        QCOMPARE(entry(dracula)->progress, 0.0);
+        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        QCOMPARE(lastProgressPatch().value("currentTime").toDouble(), 0.0);
+        QCOMPARE(lastProgressPatch().value("isFinished").toBool(), false);
+    }
+
+    void aMarkMadeOfflineIsQueuedAndSentWhenTheNetworkReturns()
+    {
+        mock->forceStatus = 503;                                 // the server is unreachable
+        core->library()->markFinished(kLibBook, true);
+        QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);   // tried
+        QCOMPARE(core->finishedMarks()->dirtyIds(), QStringList{QString::fromLatin1(kLibBook)});
+        QVERIFY(entry(kLibBook)->isFinished);                    // the tile still shows it
+        // it is on disk: a new store on the same file still owes it
+        FinishedMarks again(QDir(dir.filePath("data")).filePath("finished-marks.json"));
+        QCOMPARE(again.dirtyIds(), QStringList{QString::fromLatin1(kLibBook)});
+        mock->forceStatus = 0;
+        mock->seen.clear();
+        core->noteNetworkRegained();
+        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        QCOMPARE(lastProgressPatch().value("isFinished").toBool(), true);
+    }
+
+    void aServerEchoCannotFlipTheMarkBack()
+    {
+        mock->forceStatus = 503;
+        core->library()->markFinished(kLibBook, true);
+        QTRY_VERIFY(!core->finishedMarks()->dirtyIds().isEmpty());
+        // the socket (or a pull) still carries the older row: 25 %, not finished
+        core->applyRemoteProgress(kLibBook, prog(22326.175, serverNow() + 60000, 89304.7), "socket", "Other");
+        QVERIFY(entry(kLibBook)->isFinished);
+        QCOMPARE(entry(kLibBook)->progress, 1.0);
+        mock->forceStatus = 0;
+        core->noteNetworkRegained();
+        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        // accepted a moment ago: a late echo of the old row is still ignored
+        core->applyRemoteProgress(kLibBook, prog(22326.175, serverNow(), 89304.7), "socket");
+        QVERIFY(entry(kLibBook)->isFinished);
+    }
+
+    void aLibraryRefreshDoesNotUndoAQueuedMark()
+    {
+        mock->forceStatus = 503;
+        core->library()->markFinished(kLibBook, true);
+        QVERIFY(!core->finishedMarks()->dirtyIds().isEmpty());
+        QVector<BookSummary> fresh = core->library()->allBooks();   // what a refresh brings: the server's older state
+        for (BookSummary &b : fresh) if (b.bookId == kLibBook) { b.isFinished = false; b.progress = 0.25; }
+        core->library()->setBooks(fresh);
+        QVERIFY(entry(kLibBook)->isFinished);
+    }
+
+    void theQueueOfPositionsDoesNotPutTheOldPositionBack()
+    {
+        st()->noteServerValue(kLibBook, 100);
+        st()->record(kLibBook, 300, 89304.7, QDateTime::currentMSecsSinceEpoch());   // an offline position the server has not got
+        QVERIFY(st()->get(kLibBook).dirty);
+        core->library()->markFinished(kLibBook, true);
+        QVERIFY(!st()->get(kLibBook).dirty);                     // it must not be uploaded over the mark
+        QCOMPARE(st()->get(kLibBook).positionSec, 89304.7);
     }
 
     void foregroundAndCarCatchUp()

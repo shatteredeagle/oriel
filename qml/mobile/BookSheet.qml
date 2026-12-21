@@ -41,6 +41,7 @@ Item {
         if (!ebookOnly) e.push({ key: "listen", text: qsTr("Listen"), glyph: "headphones", group: 0 })
         if (ebookOnly || hasEbook) e.push({ key: "read", text: qsTr("Read"), glyph: "ebook", group: 0 })
         if (hasEbook && !ebookOnly) e.push({ key: "readAlong", text: qsTr("Read Along"), glyph: "readalong", group: 0 })
+        if (kit.canMark) e.push({ key: "markFinished", text: kit.markLabel(kit.isFinished(bookId)), glyph: "check", group: 0 })
         if (downloads && dlKey !== "") {
             if (dlState === "" || dlState === "failed")
                 e.push({ key: "download", text: dlState === "failed" ? qsTr("Retry Download") : qsTr("Download"), glyph: "download", group: 1 })
@@ -64,13 +65,14 @@ Item {
 
     function trigger(key) {
         // close first: the host may tear this sheet down, and the action only needs what is captured here
-        var id = bookId, author = authorNames[0], series = seriesLabel, dk = dlKey, ek = ebookDlKey, dls = downloads, k = kit
+        var id = bookId, ttl = title, author = authorNames[0], series = seriesLabel, dk = dlKey, ek = ebookDlKey, dls = downloads, k = kit
         closeRequested()
         k.closeSheet()
         switch (key) {
         case "listen": k.listen(id); break
         case "read": k.read(id); break
         case "readAlong": k.readAlong(id); break
+        case "markFinished": k.toggleFinished(id, ttl); break
         case "download": dls.download(dk); break
         case "cancel": dls.cancel(dk); break
         case "remove": dls.remove(dk); break

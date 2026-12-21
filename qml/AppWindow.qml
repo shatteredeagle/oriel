@@ -70,6 +70,43 @@ ApplicationWindow {
         player: win.player; reader: win.reader; library: win.library; cross: win.cross
         notify: function (text, action, cb) { undoBar.show(text, action, cb) }
     }
+    // "Mark as finished / not finished" for one book, a selection or a series, with the Undo notice (docs/sync.md)
+    FinishedActions {
+        id: finishedObj
+        library: win.library
+        notify: function (text, action, cb) { undoBar.show(text, action, cb) }
+    }
+    readonly property alias finishedActions: finishedObj
+    function markFinished(id, finished, title) { finishedObj.mark(id, finished, title && title.length ? title : titleOf(id)) }
+    // The series button asks first: marking a whole series is many changes at once.
+    function markSeries(name, ids, finished) {
+        seriesConfirm.seriesName = name; seriesConfirm.ids = ids; seriesConfirm.wanted = finished
+        seriesConfirm.open()
+    }
+    readonly property alias seriesConfirmDialog: seriesConfirm   // tests
+    Dialog {
+        id: seriesConfirm
+        objectName: "seriesConfirm"
+        property string seriesName: ""
+        property var ids: []
+        property bool wanted: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: wanted ? qsTr("Mark series as finished?") : qsTr("Mark series as not finished?")
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onAccepted: finishedObj.markAll(ids, wanted, qsTr("“%1”").arg(seriesName))
+        contentItem: Item {
+            implicitWidth: 340
+            implicitHeight: confirmText.implicitHeight
+            Label {
+                id: confirmText
+                objectName: "seriesConfirmText"
+                width: parent.width; wrapMode: Text.Wrap
+                text: finishedObj.seriesConfirm(seriesConfirm.seriesName, seriesConfirm.ids, seriesConfirm.wanted)
+            }
+        }
+    }
     Pane {
         id: undoBar
         objectName: "undoBar"
@@ -135,6 +172,11 @@ ApplicationWindow {
         filterKind = kind; filterValue = value
         page = "library"; lastPage = "library"
         drawerOpen = false
+    }
+    function titleOf(id) {
+        if (library && typeof library.titleOf === "function") return library.titleOf(id)
+        var i = library && typeof library.indexOfBook === "function" ? library.indexOfBook(id) : -1
+        return i >= 0 && typeof library.get === "function" ? library.get(i).title : ""
     }
     function toggleNowPlaying() {
         if (page === "nowplaying") page = lastPage
@@ -462,6 +504,8 @@ ApplicationWindow {
                     onReadBook: id => win.readBook(id)
                     onReadAlong: id => win.readAlong(id)
                     onShowFiltered: (kind, value) => win.showFiltered(kind, value)
+                    onMarkFinished: (id, finished) => win.markFinished(id, finished, win.titleOf(id))
+                    onMarkSeries: (name, ids, finished) => win.markSeries(name, ids, finished)
                     onSortBy: key => win.sortByColumn(key)
                 }
                 GroupView {
@@ -491,8 +535,11 @@ ApplicationWindow {
                     player: win.player; downloads: win.downloads; reader: win.reader; library: win.library
                     onReadRequested: win.page = "reader"
                     onEbookReadRequested: id => win.readBook(id)
+                    onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
                 }
-                ReaderView { id: readerView; reader: win.reader; onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
+                ReaderView { id: readerView; reader: win.reader; library: win.library
+                    onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
+                    onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
             }
         }
 

@@ -193,7 +193,7 @@ public:
     //  onEbookData(id, epub, startCfi) or onEbookFailed(id, error). While reading, the position goes back out as
     //  progressChanged(id, cfi, fraction, finished): after a short pause on a page, and when the reader closes.
     bool ebookOnly() const { return m_ebookOnly; }
-    QString currentEbookId() const { return m_ebookId; }
+    Q_INVOKABLE QString currentEbookId() const { return m_ebookId; }
     double readProgress() const;
     Q_INVOKABLE void openEbookItem(const QString &id, const QString &format = QStringLiteral("epub"));
 

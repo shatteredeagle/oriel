@@ -23,6 +23,7 @@ add_library(abp_api STATIC
     book_merge.h book_merge.cpp
     cover_cache.h cover_cache.cpp
     ebook_pending.h ebook_pending.cpp
+    finished_marks.h finished_marks.cpp
     audio_pending.h audio_pending.cpp
     audio_sync.h audio_sync.cpp
     cross_format.h cross_format.cpp

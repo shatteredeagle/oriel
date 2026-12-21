@@ -171,6 +171,7 @@ QtObject {
 
     property string _playerBook: ""        // what the player has loaded, kept while a plain ebook is open
     property string _ebookId: ""
+    function currentEbookId() { return _ebookId }
     function probe(id) {
         _playerBook = id
         if (ebookOnly && (id.length === 0 || isOpen)) return

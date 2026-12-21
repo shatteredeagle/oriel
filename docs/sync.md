@@ -63,6 +63,20 @@ On top of that:
 
 Every decision is logged (persistent log on Android, `qInfo` on the desktop): source (`socket`, `pull`, `queue`, `login`), book id, local and server position, and the outcome. Positions that did not change are logged at debug level only.
 
+## Marking a book finished (an explicit user action)
+
+"Mark as finished" and "Mark as not finished" (what the Audiobookshelf web app calls mark as read) are the one place where the user states the result instead of the app measuring it, so they do not go through the baseline rule: **the user's choice wins over whatever older state the server still holds**, until the server has it.
+
+What happens (`LibraryModel::markFinished`, `OrielCore::onFinishedRequested`, `src/api/finished_marks.*`):
+
+1. The library entry changes at once (the tile shows the check, the Continue shelves and the series counts follow, the "Finished" / "Not finished" filters re-evaluate). Finishing sets progress to 1 (audio) and reading progress to 1 (ebook). "Not finished" **keeps the position**: an Undo puts back exactly what the mark replaced; a position at the very end (99 % or more, e.g. a book that was listened to the end) starts again from 0, since "not finished" at 100 % would still read as done.
+2. The request is written to `finished-marks.json` (item ids, the flag, the position to hold) and sent: `PATCH /api/me/progress/{itemId}` with `isFinished` plus the position (`currentTime`, `progress`, `duration` for audio; `ebookProgress` for reading). A merged audiobook + ebook entry owes one PATCH per item (two ids), a single item with both formats one PATCH with both. `AbsClient::patchFinished` reports `finishedDelivered` or `finishedFailed(retry)`.
+3. Offline or a server error keeps the mark queued: it is retried when the network is regained, at sign-in and every 60 s (the same triggers as the position queues, `syncFinishedMarks()` runs next to `syncPendingEbookPositions()`). A refusal that will not change (404) drops the mark and the server's state returns at the next pull. The queue survives a restart.
+4. While a mark is unsent, and for 15 s after the server accepted it (`FinishedMarks::kGraceMs`), every server row for that book (socket `user_item_progress_updated`, `user_updated`, a catch-up pull, the first `/api/me` of a library refresh) is ignored by `OrielCore::applyRemoteProgress`, and a library refresh re-applies the mark on top of the fresh list (`reapplyFinishedMarks`). So an echo of the older row cannot flip the check back; our own PATCH echoes with the new value and agrees.
+5. The audio position queue (`AudioPendingStore`) is set to the position the mark holds (`adopt`: baseline and position, no longer dirty), so a position recorded offline before the mark is not uploaded over it; an ebook position that was still queued gets the same finished flag. A book that is playing here is paused when it is marked finished.
+
+The Undo of every mark is another mark in the other direction (a snackbar on the phone, the notice bar on the desktop). Not covered: marking several books at once from a selection (there is no selection mode); the series button marks every volume of the series, after a confirmation that names the count.
+
 ## Sync now
 
 The cached library (`catalog.json`) refreshes at launch and at sign-in only, so a renamed title or series does not show until the next start. Settings, "Sync", "Sync Now" (and Ctrl+R / Cmd+R, or F5, from anywhere in the window) runs one pass on demand; on the phone the same pass starts from Home, Library and Settings (below): `SyncNow` (`src/app/sync_now.*`, published to QML as `sync`) does

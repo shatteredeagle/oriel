@@ -84,6 +84,10 @@ Item {
     }
     function openContents(tab) { return openSub(contentsC, { reader: reader, tab: tab === undefined ? 0 : tab }) }
     function openSettings() { return openSub(settingsC, { reader: reader, prefs: prefs }) }
+    // "..." in the top bar: Mark as finished / not finished for the open book
+    readonly property string ebookItem: ready && typeof reader.currentEbookId === "function" ? reader.currentEbookId() : ""
+    readonly property bool canMark: !!win && !!win.library && typeof win.library.markFinished === "function" && ebookItem.length > 0
+    function openMore() { return openSub(moreC, { win: win, ebookItem: ebookItem }) }
     function openListen() { return openSub(listenC, { reader: reader }) }
     function openSearch() { searchOpen = true; showChrome(); searchField.forceActiveFocus() }
     function closeSearch() {
@@ -288,6 +292,7 @@ Item {
                     contentItem: Label { text: "Aa"; color: root.chromeFg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
                     background: Rectangle { radius: width / 2; color: parent.down ? Qt.alpha(root.fg, 0.14) : "transparent" }
                 }
+                IconButton { objectName: "moreBtn"; glyph: "more"; tip: qsTr("More actions for this book"); color: root.chromeFg; visible: root.canMark; onClicked: root.openMore() }
             }
             // search mode replaces the bar
             RowLayout {
@@ -430,4 +435,5 @@ Item {
     Component { id: noteC; ReaderNoteSheet {} }
     Component { id: footnoteC; ReaderFootnoteSheet {} }
     Component { id: confirmC; ConfirmSheet {} }
+    Component { id: moreC; ReaderMoreSheet {} }
 }

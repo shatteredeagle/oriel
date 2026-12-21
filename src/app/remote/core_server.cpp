@@ -126,7 +126,7 @@ void CoreServer::setupMirrors()
         {"refresh", "selectLibrary", "selectIndex", "reloadItems"}, {"preferredLibraryId"}};
     // The book list is the `books` stream; the model's own extras are commands: itemDetail answers with a `detail` message
     // (now when cached, else when the core's fetch finishes), refresh reloads the catalog.
-    PropMirror library{"library", m_core->library(), {}, {}, {"itemDetail", "refresh"}, {}};
+    PropMirror library{"library", m_core->library(), {}, {}, {"itemDetail", "refresh", "markFinished"}, {}};
     // Continue between listening and reading: the setting, the "which format moved last" question, and the Undo bookkeeping.
     PropMirror cross{"cross", m_core->cross(), {"enabled"}, {}, {"resolve", "decline", "convertAnswer"}, {"enabled"}};
     // Sync now (docs/sync.md): one user-triggered pass in the core; the phone UI shows its state and starts it.

@@ -91,6 +91,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
     if (o.minFreeBytes > 0) m_dlManager->setMinFreeBytes(o.minFreeBytes);
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
+    m_marks = new FinishedMarks(QDir(dlRoot).filePath(QStringLiteral("finished-marks.json")), this);
     m_cross = new CrossFormatService(QDir(dlRoot).filePath(QStringLiteral("cross-format.json")), m_library, m_client, m_settings, this);
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_downloads->setNetworkMonitor(o.networkMonitor ? o.networkMonitor : createNetworkMonitor(this));
@@ -313,6 +314,29 @@ void OrielCore::wireLibrary()
     m_library->setLoading(m_catalog->loading());
     m_library->setError(m_catalog->error());
     connect(m_library, &LibraryModel::refreshRequested, m_catalog, &LibraryCatalog::refresh);
+    // "Mark as finished" (docs/sync.md): the user's choice wins over older server state until the server has it.
+    connect(m_library, &LibraryModel::finishedRequested, this, &OrielCore::onFinishedRequested);
+    connect(m_library, &QAbstractItemModel::modelReset, this, &OrielCore::reapplyFinishedMarks);   // a library refresh must not undo a queued mark
+    connect(m_client, &AbsClient::finishedDelivered, this, [this](const QString &item, bool finished) {
+        const qint64 sent = m_finInflight.take(item);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        for (const QString &id : m_marks->dirtyIds()) {
+            const FinishedMark m = m_marks->get(id);
+            if (m.owed.contains(item) && m.finished == finished && m.setAt == sent) m_marks->delivered(id, item, now);
+        }
+        syncFinishedMarks();       // a newer mark that was waiting for this answer
+    });
+    connect(m_client, &AbsClient::finishedFailed, this, [this](const QString &item, bool retry) {
+        const qint64 sent = m_finInflight.take(item);
+        if (retry) return;         // stays queued: network regained, sign-in or the 60 s timer sends it again
+        for (const QString &id : m_marks->dirtyIds()) {
+            const FinishedMark m = m_marks->get(id);
+            if (m.owed.contains(item) && m.setAt == sent) {
+                qWarning("sync: the server refused marking %s; the mark is dropped and the server's state returns at the next pull", qPrintable(id));
+                m_marks->drop(id);
+            }
+        }
+    });
     connect(m_library, &LibraryModel::itemDetailRequested, m_client, &AbsClient::fetchItemDetail);
     connect(m_client, &AbsClient::itemDetailReady, m_library, [this](const BookDetail &d) {
         if (!d.summary.bookId.isEmpty()) m_library->setItemDetail(d.summary.bookId, detailToMap(d));
@@ -337,9 +361,68 @@ void OrielCore::noteListening(bool finished)
     m_library->updateProgress(id, finished ? 1.0 : p, finished || p >= 0.999, QDateTime::currentMSecsSinceEpoch() + m_client->skewMs());
 }
 
+void OrielCore::onFinishedRequested(const QString &bookId, bool finished, const QVariantMap &plan)
+{
+    if (!m_writer) return;
+    const BookSummary *b = nullptr;
+    for (const BookSummary &x : m_library->allBooks()) if (x.bookId == bookId) { b = &x; break; }
+    if (!b) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    FinishedMark m;
+    m.id = bookId;
+    m.finished = finished;
+    m.audioId = b->hasAudio ? bookId : QString();
+    m.ebookId = b->ebookFormat.isEmpty() ? QString() : m_library->ebookItemIdOf(bookId);
+    m.positionSec = m.audioId.isEmpty() ? -1 : plan.value(QStringLiteral("positionSec"), -1).toDouble();
+    m.durationSec = b->durationSec;
+    m.ebookFraction = m.ebookId.isEmpty() ? -1 : plan.value(QStringLiteral("ebookFraction"), -1).toDouble();
+    m.setAt = now;
+    if (!m.valid()) return;
+    m_marks->put(m);
+    qInfo("sync: mark book=%s %s (queued)", qPrintable(bookId), finished ? "finished" : "not finished");
+    // The queue of positions must not undo it: a position we still owe the server, or a reading position that carries its own
+    // finished flag, now agrees with the mark. The baseline of the audio store is the value the PATCH below will set.
+    if (m_audioSync && !m.audioId.isEmpty() && m.positionSec >= 0 && m_audioSync->store()->has(m.audioId))
+        m_audioSync->store()->adopt(m.audioId, m.positionSec, now);
+    if (m_pending && !m.ebookId.isEmpty()) {
+        EbookPosition e = m_pending->get(m.ebookId);
+        if (e.valid() && e.dirty) { e.finished = finished ? 1 : 0; if (m.ebookFraction >= 0) e.fraction = m.ebookFraction; m_pending->put(e); }
+    }
+    if (finished && m_player->hasBook() && m_player->playing() && (m_player->bookId() == m.audioId)) m_player->pause();
+    syncFinishedMarks();
+}
+
+void OrielCore::syncFinishedMarks()
+{
+    if (!m_writer || !m_session->loggedIn() || !m_client->hasToken()) return;
+    for (const QString &id : m_marks->dirtyIds()) {
+        const FinishedMark m = m_marks->get(id);
+        for (const QString &item : m.owed) {
+            if (m_finInflight.contains(item)) continue;       // its answer re-runs this
+            m_finInflight.insert(item, m.setAt);
+            m_client->patchFinished(item, m.finished, item == m.audioId ? m.positionSec : -1, m.durationSec,
+                                    item == m.ebookId ? m.ebookFraction : -1);
+        }
+    }
+}
+
+// Re-applies the marks that still guard their book on top of the library (a refresh just replaced it with server state).
+void OrielCore::reapplyFinishedMarks()
+{
+    if (m_reapplying || !m_writer || !m_marks) return;
+    m_reapplying = true;
+    for (const FinishedMark &m : m_marks->guardingAll(QDateTime::currentMSecsSinceEpoch())) {
+        double list = m.finished ? 1.0 : 0.0;
+        if (!m.finished) list = m.positionSec >= 0 && m.durationSec > 0 ? m.positionSec / m.durationSec : std::max(0.0, m.ebookFraction);
+        m_library->setFinishedState(m.id, m.finished, list, m.ebookFraction);
+    }
+    m_reapplying = false;
+}
+
 void OrielCore::syncPendingEbookPositions()
 {
     if (!m_writer || !m_session->loggedIn() || !m_client->hasToken()) return;
+    syncFinishedMarks();
     for (const QString &id : m_pending->dirtyIds()) {
         m_client->syncEbookProgress(m_pending->get(id));
     }
@@ -515,7 +598,8 @@ void OrielCore::onPulled(const QHash<QString, BookProgress> &all, const char *so
 {
     if (!m_writer) return;
     for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
-        if (updateCache) m_client->noteRemoteProgress(it.key(), it.value());
+        if (updateCache && !(m_marks && m_marks->guarding(it.key(), QDateTime::currentMSecsSinceEpoch()).valid()))
+            m_client->noteRemoteProgress(it.key(), it.value());
         applyRemoteProgress(it.key(), it.value(), source, {}, true);
     }
     if (m_audioSync) m_audioSync->store()->flush();
@@ -534,6 +618,11 @@ void OrielCore::setExtraHeaders(const QString &lines)
 void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, const char *source, const QString &device, bool batch)
 {
     if (!m_writer || id.isEmpty()) return;
+    if (m_marks && m_marks->guarding(id, QDateTime::currentMSecsSinceEpoch()).valid()) {
+        // The user marked this book (not) finished and the server may not have it yet (or only just): its row is older than that choice.
+        qInfo("sync: %s book=%s ignored, a finished mark is guarding it", source, qPrintable(id));
+        return;
+    }
     if (!batch) m_client->noteRemoteProgress(id, bp);   // a pull replaced the cache as a whole already
     if (m_cross) m_cross->observeRow(id, bp);           // which format moved last (continue between listening and reading)
     const BookSummary *known = nullptr;

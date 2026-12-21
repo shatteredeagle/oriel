@@ -83,6 +83,25 @@ ApplicationWindow {
         notify: function (text, action, cb) { win.showSnackbar(text, action, cb) }
     }
 
+    // "Mark as finished / not finished" for books and series, with the Undo snackbar (docs/sync.md)
+    FinishedActions {
+        id: finishedObj
+        library: win.library
+        notify: function (text, action, cb) { win.showSnackbar(text, action, cb) }
+    }
+    readonly property alias finishedActions: finishedObj
+    function markFinished(id, finished, title) { finishedObj.mark(id, finished, title && title.length ? title : (library && typeof library.titleOf === "function" ? library.titleOf(id) : "")) }
+    // A whole series changes many books at once: ask first, naming how many.
+    function markSeries(name, ids, finished) {
+        var s = openSheet(confirmSheetC, {
+            title: finished ? qsTr("Mark series as finished?") : qsTr("Mark series as not finished?"),
+            message: finishedObj.seriesConfirm(name, ids, finished),
+            confirmText: finished ? qsTr("Mark as finished") : qsTr("Mark as not finished") })
+        if (s) s.confirmed.connect(function () { finishedObj.markAll(ids, finished, qsTr("“%1”").arg(name)) })
+        return s
+    }
+    Component { id: confirmSheetC; ConfirmSheet {} }
+
     // Settings the backend applies itself (the playback service must honour them with no UI on screen): pushed on start and on
     // every change. Objects that lack a property (the mocks) are skipped; a remote proxy keeps a value written before the core
     // is reachable and sends it on connect. Keys and units: docs/mobile/ipc-protocol.md.

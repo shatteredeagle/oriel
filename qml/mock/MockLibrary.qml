@@ -18,6 +18,25 @@ ListModel {
     property var withEbookIds: []            // audiobooks that also have an ebook
     function isEbookOnly(id) { return ebookOnlyIds.indexOf(id) >= 0 }
     function hasEbook(id) { return ebookOnlyIds.indexOf(id) >= 0 || withEbookIds.indexOf(id) >= 0 || companionIds[id] !== undefined }
+    property var finishedById: ({})          // book id -> true/false once the user marked it (overrides the mock data)
+    property var markLog: []                 // [{ id, finished }] in call order (tests)
+    signal finishedRequested(string bookId, bool finished)
+    function entryOf(id) {
+        if (indexOfBook(id) >= 0) return id
+        for (var k in companionIds) if (companionIds[k] === id) return k
+        return ""
+    }
+    function titleOf(id) { var i = indexOfBook(entryOf(id)); return i >= 0 ? get(i).title : "" }
+    function isFinishedBook(id) { var i = indexOfBook(entryOf(id)); return i >= 0 && get(i).isFinished }
+    // Stand-in for LibraryModel::markFinished: the entry changes at once; finishing sets progress to 1, "not finished" keeps the position
+    function markFinished(itemId, finished) {
+        var id = entryOf(itemId)
+        var i = indexOfBook(id)
+        if (i < 0) return
+        var o = Object.assign({}, finishedById); o[id] = finished; finishedById = o
+        markLog = markLog.concat([{ id: id, finished: finished }])
+        finishedRequested(id, finished)
+    }
     property var lastUpdateById: ({})        // book id -> ms since epoch: "most recent first" on Home (0 = never)
     // catalog state, as on the real model: refresh() flips `loading` for a moment (a render or test may set either)
     property bool loading: false
@@ -58,7 +77,8 @@ ListModel {
                 narrator: b.narrator, series: b.series,
                 durationSec: b.durationSec,
                 coverUrl: b.hasCover ? Qt.resolvedUrl("../../mockups/covers/" + b.bookId + ".jpg").toString() : "",
-                progress: b.progress, isFinished: b.isFinished, addedAt: b.addedAt,
+                progress: finishedById[b.bookId] === true ? 1 : (finishedById[b.bookId] === false && b.isFinished ? 0 : b.progress),
+                isFinished: finishedById[b.bookId] !== undefined ? finishedById[b.bookId] : b.isFinished, addedAt: b.addedAt,
                 hasAudio: ebookOnlyIds.indexOf(b.bookId) < 0, hasEbook: hasEbook(b.bookId),
                 ebookItemId: ebookItemIdOf(b.bookId), ebookProgress: ebookProgressById[ebookItemIdOf(b.bookId)] || 0,
                 lastUpdate: lastUpdateById[b.bookId] || 0
@@ -75,6 +95,7 @@ ListModel {
     onWithEbookIdsChanged: rebuild()
     onCompanionIdsChanged: rebuild()
     onLastUpdateByIdChanged: rebuild()
+    onFinishedByIdChanged: rebuild()
     onEbookProgressByIdChanged: rebuild()
     Component.onCompleted: rebuild()
 

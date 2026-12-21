@@ -17,6 +17,7 @@
 #include "api/browse_snapshot.h"
 #include "api/cover_cache.h"
 #include "api/ebook_pending.h"
+#include "api/finished_marks.h"
 #include "api/library_catalog.h"
 #include "api/library_model.h"
 #include "api/realtime_client.h"
@@ -87,6 +88,9 @@ public:
     OfflineBackend *backend() const { return m_backend; }
     PlayerController *player() const { return m_player; }
     EbookPendingStore *ebookPositions() const { return m_pending; }
+    FinishedMarks *finishedMarks() const { return m_marks; }       // "Mark as finished" choices the server has not accepted yet (docs/sync.md)
+    // Sends the queued "mark as finished / not finished" requests now (also runs from syncPendingEbookPositions: sign-in, 60 s, network regained).
+    void syncFinishedMarks();
     CrossFormatService *cross() const { return m_cross; }
     // Start playing the loaded book the way a Play button does when no UI is in the loop (notification, headset, car, MPRIS,
     // Android Auto "play this"): when the ebook position is the most recent one (docs/sync.md "Listening and reading") and a
@@ -143,6 +147,8 @@ private:
     void setupMediaSession();
     void wireLibrary();
     void noteListening(bool finished);
+    void onFinishedRequested(const QString &bookId, bool finished, const QVariantMap &plan);
+    void reapplyFinishedMarks();
     void scheduleSnapshot();
     void evaluateRealtime();
     bool busy() const;
@@ -164,6 +170,9 @@ private:
     IPlaybackBackend *m_playBackend;          // m_backend for the writer, a guard around it otherwise
     PlayerController *m_player;
     EbookPendingStore *m_pending = nullptr;
+    FinishedMarks *m_marks = nullptr;
+    QHash<QString, qint64> m_finInflight;     // item id -> setAt of the mark being sent
+    bool m_reapplying = false;
     CrossFormatService *m_cross = nullptr;
     SyncNow *m_syncNow = nullptr;
     quint64 m_resumeGen = 0;                  // bumps when the book changes or playback stops: a late conversion answer is dropped

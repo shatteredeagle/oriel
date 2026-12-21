@@ -158,6 +158,7 @@ Item {
         case "progress": if (!(started(m) && !m.isFinished)) return false; break
         case "notstarted": if (started(m) || m.isFinished) return false; break
         case "finished": if (!m.isFinished) return false; break
+        case "unfinished": if (m.isFinished) return false; break
         case "downloaded": if (kit.dlStateOfItem(m.bookId) !== "done") return false; break
         }
         var words = query.toLowerCase().split(/\s+/)
@@ -389,6 +390,7 @@ Item {
                 Repeater {
                     model: [{ key: "all", label: qsTr("All") }, { key: "progress", label: qsTr("In progress") },
                             { key: "notstarted", label: qsTr("Not started") }, { key: "finished", label: qsTr("Finished") },
+                            { key: "unfinished", label: qsTr("Not finished") },
                             { key: "downloaded", label: qsTr("Downloaded") }]
                     Chip {
                         required property var modelData
@@ -449,6 +451,7 @@ Item {
                     library: root.library; name: root.filterValue; descending: root.seriesDescending
                     onStartRequested: id => root.startSeriesBook(id)
                     onOrderToggled: root.toggleSeriesOrder()
+                    onMarkRequested: (ids, finished) => root.win.markSeries(root.filterValue, ids, finished)
                 }
             }
             Component {
@@ -464,6 +467,7 @@ Item {
                         library: root.library; name: root.filterValue; descending: root.seriesDescending
                         onStartRequested: id => root.startSeriesBook(id)
                         onOrderToggled: root.toggleSeriesOrder()
+                        onMarkRequested: (ids, finished) => root.win.markSeries(root.filterValue, ids, finished)
                     }
                 }
             }
@@ -525,6 +529,14 @@ Item {
                                     glyphColor: "white"
                                     Accessible.ignored: true
                                 }
+                            }
+                            Rectangle {
+                                objectName: "finishedBadge"
+                                visible: cell.isFinished
+                                x: 5; y: parent.height - height - 5; width: 22; height: 22; radius: 11
+                                color: Theme.highlight
+                                Glyph { anchors.centerIn: parent; width: 13; height: 13; name: "check"; stroke: 2.6; color: Theme.highlightedText; Accessible.ignored: true }
+                                Accessible.ignored: true      // the tile's own name already says "Finished"
                             }
                             Rectangle {
                                 visible: cell.dl === "done"

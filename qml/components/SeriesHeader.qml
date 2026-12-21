@@ -19,6 +19,11 @@ Rectangle {
     property var _summary: Fmt.seriesSummary([], false)
     signal startRequested(string bookId)  // open the next unfinished book (same path as a tile)
     signal orderToggled()
+    // "Mark series as finished" / "Mark series as not finished": the host confirms (a dialog or a sheet naming the count) and acts.
+    // `bookIds` are the volumes of the series in order, finished = the state wanted.
+    signal markRequested(var bookIds, bool finished)
+    property bool canMark: !!library && typeof library.markFinished === "function"
+    readonly property var _ids: { var a = []; for (var i = 0; i < _summary.books.length; ++i) a.push(_summary.books[i].bookId); return a }
 
     readonly property int cover: compact ? 64 : 96
     readonly property int step: Math.round(cover * 0.3)
@@ -148,6 +153,15 @@ Rectangle {
                     text: root.descending ? qsTr("Latest first") : qsTr("In order")
                     Accessible.name: root.descending ? qsTr("Volume order: latest first. Switch to series order") : qsTr("Volume order: series order. Switch to latest first")
                     onClicked: root.orderToggled()
+                }
+                Button {
+                    objectName: "seriesMark"
+                    flat: true
+                    visible: root.canMark && root._summary.count > 0
+                    height: root.compact ? 48 : implicitHeight
+                    text: root._summary.allDone ? qsTr("Mark series as not finished") : qsTr("Mark series as finished")
+                    Accessible.name: text
+                    onClicked: root.markRequested(root._ids, !root._summary.allDone)
                 }
             }
         }

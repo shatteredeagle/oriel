@@ -14,6 +14,17 @@ Rectangle {
     property QtObject reader               // may be null; the Read button needs reader.available
     property QtObject library              // may be null; says whether the loaded book also has an ebook
     signal readRequested()
+    signal markFinishedRequested(string bookId, bool finished, string title)   // "Mark as finished / not finished" for the loaded book
+    property int _rev: 0
+    readonly property bool canMark: library !== null && typeof library.markFinished === "function" && player.bookId !== undefined && String(player.bookId) !== ""
+    readonly property bool bookFinished: { _rev; return canMark && typeof library.isFinishedBook === "function" && library.isFinishedBook(String(player.bookId)) }
+    Connections {       // the flag lives in the model: re-read it when a row changes
+        target: root.library
+        ignoreUnknownSignals: true
+        function onDataChanged() { root._rev++ }
+        function onModelReset() { root._rev++ }
+        function onRowsInserted() { root._rev++ }
+    }
     signal ebookReadRequested(string bookId)   // read the ebook of the loaded book, without following the audio
     readonly property bool hasEbook: library !== null && typeof library.hasEbook === "function" && player.bookId !== undefined
                                      && player.bookId !== "" && library.hasEbook(String(player.bookId))
@@ -103,6 +114,31 @@ Rectangle {
                 onClicked: root.ebookReadRequested(root.ebookItemId)
                 Accessible.name: qsTr("Read the ebook of this book, without audio")
                 ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Read the ebook; the audio does not move the page")
+            }
+        }
+        RowLayout {
+            visible: root.canMark
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            spacing: 6
+            Glyph {
+                visible: root.bookFinished
+                Layout.preferredWidth: 14; Layout.preferredHeight: 14
+                name: "check"; stroke: 2.4; color: Theme.highlight
+            }
+            Label {
+                visible: root.bookFinished
+                text: qsTr("Finished")
+                color: Theme.secondaryText
+                font.pointSize: Theme.smallPt
+            }
+            Item { Layout.fillWidth: true }
+            Button {
+                objectName: "nowPlayingMarkFinished"
+                text: root.bookFinished ? qsTr("Mark as not finished") : qsTr("Mark as finished")
+                flat: root.bookFinished
+                onClicked: root.markFinishedRequested(String(root.player.bookId), !root.bookFinished, root.player.title)
+                Accessible.name: root.bookFinished ? qsTr("Mark this book as not finished") : qsTr("Mark this book as finished")
             }
         }
         RowLayout {

@@ -24,6 +24,8 @@ Rectangle {
     signal readBook(string bookId)      // read the entry's ebook without audio
     signal readAlong(string bookId)     // listen and follow along in the reader
     signal showFiltered(string kind, string value)
+    signal markFinished(string bookId, bool finished)           // the menu's "Mark as finished / not finished" (wanted state)
+    signal markSeries(string name, var bookIds, bool finished)  // the series banner's button; the window confirms and acts
     signal sortBy(int key)
     readonly property bool seriesPage: kind === "series"
 
@@ -42,7 +44,7 @@ Rectangle {
     function popupFor(item, row) {
         menu.ebookOnly = ebookOnlyBook(row.bookId)
         menu.hasEbook = hasEbookBook(row.bookId)
-        menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series, ebookItemId: ebookItemOf(row.bookId) }
+        menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series, ebookItemId: ebookItemOf(row.bookId), finished: row.isFinished === true }
         menu.popup()
     }
     readonly property alias bookMenu: menu          // test hook
@@ -51,12 +53,14 @@ Rectangle {
         var m = library.get(i)
         menu.ebookOnly = ebookOnlyBook(m.bookId)
         menu.hasEbook = hasEbookBook(m.bookId)
-        menu.book = { bookId: m.bookId, title: m.title, author: m.author, series: m.series, ebookItemId: ebookItemOf(m.bookId) }
+        menu.book = { bookId: m.bookId, title: m.title, author: m.author, series: m.series, ebookItemId: ebookItemOf(m.bookId), finished: m.isFinished === true }
         menu.popup(root, x, y)
     }
     BookMenu {
         id: menu
         downloads: root.downloads
+        canMark: !!root.library && typeof root.library.markFinished === "function"
+        onMarkFinished: (id, finished) => root.markFinished(id, finished)
         onPlay: id => root.openBook(id)
         onRead: id => root.readBook(id)
         onReadAlong: id => root.readAlong(id)
@@ -167,6 +171,7 @@ Rectangle {
             descending: root.sortDescending
             onStartRequested: id => root.openBook(id)
             onOrderToggled: root.sortBy(2)
+            onMarkRequested: (ids, finished) => root.markSeries(root.kindValue, ids, finished)
         }
     }
     Component {
@@ -234,6 +239,29 @@ Rectangle {
                             Accessible.role: Accessible.StaticText
                             Accessible.name: root.formatName(cell.hasAudio, cell.hasEbook)
                         }
+                    }
+                    // finished badge: a check in a disc on the cover's bottom-left corner
+                    Rectangle {
+                        objectName: "finishedBadge"
+                        visible: cell.isFinished
+                        x: 6; y: parent.height - height - 6
+                        width: 22; height: 22; radius: 11
+                        color: Theme.highlight
+                        Glyph { anchors.centerIn: parent; width: 13; height: 13; name: "check"; stroke: 2.6; color: Theme.highlightedText; Accessible.ignored: true }
+                        Accessible.ignored: true      // the tile's own name already says "Finished"
+                    }
+                    // "..." on hover or focus: the visible way to the right-click menu
+                    GlyphButton {
+                        objectName: "tileMore"
+                        visible: opacity > 0
+                        opacity: hover.hovered || cell.current || activeFocus ? 1 : 0
+                        x: 4; y: 4
+                        width: 30; height: 30; glyphSize: 18
+                        glyph: "more"
+                        tip: qsTr("More actions for %1").arg(Fmt.cleanTitle(cell.title))
+                        background: Rectangle { radius: 15; color: Qt.alpha("black", 0.6) }
+                        palette.buttonText: "white"
+                        onClicked: { grid.currentIndex = cell.index; root.popupFor(cell, cell) }
                     }
                     // selection ring
                     Rectangle {
@@ -365,6 +393,7 @@ Rectangle {
                     descending: root.sortDescending
                     onStartRequested: id => root.openBook(id)
                     onOrderToggled: root.sortBy(2)
+                    onMarkRequested: (ids, finished) => root.markSeries(root.kindValue, ids, finished)
                 }
             }
             Rectangle {
@@ -534,6 +563,16 @@ Rectangle {
                             horizontalAlignment: Text.AlignRight
                         }
                     }
+                }
+                GlyphButton {
+                    objectName: "rowMore"
+                    Layout.preferredWidth: 28; Layout.preferredHeight: 28
+                    opacity: row.hovered || row.current || activeFocus ? 1 : 0
+                    enabled: opacity > 0
+                    glyph: "more"; glyphSize: 16
+                    tip: qsTr("More actions for %1").arg(Fmt.cleanTitle(row.title))
+                    palette.buttonText: parent.fg2
+                    onClicked: { table.currentIndex = row.index; root.popupFor(row, row) }
                 }
             }
         }

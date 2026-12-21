@@ -9,8 +9,21 @@ import "../components"
 Rectangle {
     id: root
     property QtObject reader
+    property QtObject library              // may be null; only used for "Mark as finished"
     property bool darkChrome: Theme.isDark
     signal closeRequested()
+    signal markFinishedRequested(string itemId, bool finished, string title)   // the ebook item being read; the window resolves its entry
+    property int _rev: 0
+    readonly property string ebookItem: ready && typeof reader.currentEbookId === "function" ? reader.currentEbookId() : ""
+    readonly property bool canMark: library !== null && typeof library.markFinished === "function" && ebookItem.length > 0
+    readonly property bool bookFinished: { _rev; return canMark && typeof library.isFinishedBook === "function" && library.isFinishedBook(ebookItem) }
+    Connections {
+        target: root.library
+        ignoreUnknownSignals: true
+        function onDataChanged() { root._rev++ }
+        function onModelReset() { root._rev++ }
+        function onRowsInserted() { root._rev++ }
+    }
     color: Theme.base
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Reader")
@@ -19,6 +32,7 @@ Rectangle {
     readonly property bool ebookOnly: reader !== null && reader.ebookOnly === true     // no audio: a plain ebook
     // lets the render harness and tests read what the page area measures
     readonly property alias stage: stage
+    readonly property alias moreMenu: moreMenu     // test hook: the "More" menu (Mark as finished)
     objectName: "readerView"
     property bool searchOpen: false
     property string externalUrl: ""
@@ -159,6 +173,24 @@ Rectangle {
                 enabled: root.reader !== null
                 onClicked: displayPopup.opened ? displayPopup.close() : displayPopup.open()
                 Accessible.name: qsTr("Text size, theme and layout")
+            }
+            Button {
+                id: moreBtn
+                objectName: "readerMore"
+                text: qsTr("More")
+                flat: true
+                focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
+                visible: root.canMark
+                onClicked: moreMenu.popup(moreBtn, 0, moreBtn.height)
+                Accessible.name: qsTr("More actions for this book")
+            }
+            Menu {
+                id: moreMenu
+                MenuItem {
+                    objectName: "readerMarkFinished"
+                    text: root.bookFinished ? qsTr("Mark as not finished") : qsTr("Mark as finished")
+                    onTriggered: root.markFinishedRequested(root.ebookItem, !root.bookFinished, "")
+                }
             }
         }
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.separator }

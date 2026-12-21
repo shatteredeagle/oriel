@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "library_model.h"
+#include <QDateTime>
 #include <limits>
 #include <QCollator>
 #include <algorithm>
@@ -187,6 +188,95 @@ bool LibraryModel::hasEbook(const QString &bookId) const
     return false;
 }
 
+namespace {
+constexpr double kAtEnd = 0.99;   // a position this far in counts as "at the end": "not finished" restarts it instead of leaving 99 %
+}
+
+QVariantMap LibraryModel::planFinished(const QString &bookId, bool finished) const
+{
+    for (const BookSummary &b : m_all) {
+        if (b.bookId != bookId) continue;
+        const bool hasEbook = !b.ebookFormat.isEmpty();
+        const auto pre = m_preMark.constFind(bookId);
+        // the position to hold: finished = the end; not finished = what it was (before the mark, else what it is), 0 when that is the end
+        double audio = -1, ebook = -1, list;
+        if (finished) {
+            if (b.hasAudio && b.durationSec > 0) audio = b.durationSec;
+            if (hasEbook) ebook = 1;
+            list = 1;
+        } else {
+            const double wasAudio = pre != m_preMark.constEnd() ? pre->progress : b.progress;
+            const double wasEbook = pre != m_preMark.constEnd() ? pre->ebookProgress : b.ebookProgress;
+            const double keepAudio = wasAudio >= kAtEnd ? 0.0 : wasAudio;
+            const double keepEbook = wasEbook >= kAtEnd ? 0.0 : wasEbook;
+            if (b.hasAudio && b.durationSec > 0) audio = keepAudio * b.durationSec;
+            if (hasEbook) ebook = keepEbook;
+            list = b.hasAudio ? keepAudio : keepEbook;   // an ebook-only entry shows its reading progress as `progress`
+        }
+        return {{"positionSec", audio}, {"durationSec", b.durationSec}, {"ebookFraction", ebook}, {"progress", list}};
+    }
+    return {};
+}
+
+QString LibraryModel::entryOf(const QString &itemId) const
+{
+    for (const BookSummary &b : m_all)
+        if (b.bookId == itemId) return itemId;
+    for (const BookSummary &b : m_all)
+        if (!b.ebookItemId.isEmpty() && b.ebookItemId == itemId) return b.bookId;
+    return {};
+}
+
+QString LibraryModel::titleOf(const QString &itemId) const
+{
+    const QString id = entryOf(itemId);
+    for (const BookSummary &b : m_all)
+        if (b.bookId == id) return b.title;
+    return {};
+}
+
+bool LibraryModel::isFinishedBook(const QString &itemId) const
+{
+    const QString id = entryOf(itemId);
+    for (const BookSummary &b : m_all)
+        if (b.bookId == id) return b.isFinished;
+    return false;
+}
+
+void LibraryModel::markFinished(const QString &itemId, bool finished)
+{
+    const QString bookId = entryOf(itemId);
+    const QVariantMap plan = planFinished(bookId, finished);
+    if (plan.isEmpty()) return;
+    emit finishedRequested(bookId, finished, plan);     // first: the owner reads the entry as it was
+    for (const BookSummary &b : std::as_const(m_all)) {
+        if (b.bookId != bookId) continue;
+        if (finished) m_preMark.insert(bookId, {b.progress, b.hasAudio ? b.ebookProgress : b.progress});
+        else m_preMark.remove(bookId);
+        break;
+    }
+    const double eb = plan.value("ebookFraction").toDouble();
+    setFinishedState(bookId, finished, plan.value("progress").toDouble(), eb, QDateTime::currentMSecsSinceEpoch());
+}
+
+void LibraryModel::setFinishedState(const QString &bookId, bool finished, double progress, double ebookProgress, qint64 lastUpdate)
+{
+    for (int i = 0; i < m_all.size(); ++i) {
+        if (m_all[i].bookId != bookId) continue;
+        m_all[i].isFinished = finished;
+        m_all[i].progress = std::clamp(progress, 0.0, 1.0);
+        if (ebookProgress >= 0 && m_all[i].hasAudio) m_all[i].ebookProgress = std::clamp(ebookProgress, 0.0, 1.0);
+        if (lastUpdate > 0) m_all[i].lastUpdate = lastUpdate;
+        if (m_filter != FilterAll || m_sortKey == SortProgress) {
+            rebuild();
+        } else {
+            const int row = m_view.indexOf(i);
+            if (row >= 0) emit dataChanged(index(row), index(row), {ProgressRole, IsFinishedRole, EbookProgressRole, LastUpdateRole});
+        }
+        return;
+    }
+}
+
 QString LibraryModel::ebookItemIdOf(const QString &bookId) const
 {
     for (const BookSummary &b : m_all)
@@ -231,6 +321,7 @@ bool LibraryModel::accepts(const BookSummary &b) const
     case FilterInProgress: if (b.isFinished || (b.progress <= 0 && b.ebookProgress <= 0)) return false; break;
     case FilterNotStarted: if (b.isFinished || b.progress > 0 || b.ebookProgress > 0) return false; break;
     case FilterFinished: if (!b.isFinished) return false; break;
+    case FilterNotFinished: if (b.isFinished) return false; break;
     }
     if (!m_seriesFilter.isEmpty() && !seriesNames(b.series).contains(m_seriesFilter))
         return false;

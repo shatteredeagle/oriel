@@ -422,4 +422,32 @@ TestCase {
         a.openReader(true)
         compare(a.readerOpen, false)
     }
+
+    // ---- Mark as finished / not finished ---------------------------------------------------
+    function test_more_button_marks_the_open_book_finished() {
+        var a = app()
+        var id = a.library.get(2).bookId
+        a.library.ebookOnlyIds = [id]
+        a.reader.openEbookItem(id, "epub")
+        a.openReader(false)
+        tryVerify(function () { return a.readerOpen && a.reader.isOpen })
+        var page = byName(a.contentItem, "readerPage")
+        verify(page)
+        page.autoHideMs = 0
+        wait(250)
+        var more = byName(page, "moreBtn")
+        verify(more, "the top bar has a More button")
+        verify(!a.library.isFinishedBook(id))
+        click(more)
+        tryVerify(function () { return topSheet(a) !== null })
+        var row = byName(topSheet(a), "readerMarkFinished")
+        verify(row, "the sheet offers Mark as finished")
+        compare(row.text, "Mark as finished")
+        click(row)
+        verify(a.library.isFinishedBook(id))
+        tryVerify(function () { return a.snackbar.shown })
+        compare(a.snackbar.actionText, "Undo")
+        a.snackbar.callback()
+        verify(!a.library.isFinishedBook(id))
+    }
 }

@@ -1482,4 +1482,121 @@ TestCase {
         a.session.logout()
         verify(!a.loggedIn)
     }
+
+    // ---- Mark as finished / not finished (docs/sync.md)
+    function isFin(a, id) { return a.library.get(a.library.indexOfBook(id)).isFinished }
+
+    function test_context_menu_marks_a_book_finished_and_undo_restores_it() {
+        var a = app()
+        a.navigate("library")
+        var id = a.library.get(2).bookId
+        var was = isFin(a, id)
+        a.openMenu("book")
+        var item = menuItem(a.view.bookMenu, was ? "Mark as not finished" : "Mark as finished")
+        verify(item, "the entry names the state it will set: " + menuTexts(a.view.bookMenu))
+        item.triggered()
+        compare(isFin(a, id), !was)
+        compare(a.library.markLog[a.library.markLog.length - 1].id, id)
+        tryCompare(a.undoNotice, "visible", true)
+        verify(a.undoNotice.text.indexOf(was ? "as not finished" : "as finished") > 0, a.undoNotice.text)
+        compare(a.undoNotice.action, "Undo")
+        a.undoNotice.callback()
+        compare(isFin(a, id), was)
+        a.closeMenus()
+    }
+
+    function test_marking_a_book_shows_the_badge_and_the_status() {
+        var a = app()
+        a.navigate("library")
+        var id = a.library.get(0).bookId
+        a.markFinished(id, true, "")
+        verify(isFin(a, id))
+        tryVerify(function () { var b = findNamed(a.view, "finishedBadge"); return b !== null && b.visible })
+        compare(a.library.get(0).progress, 1)
+    }
+
+    function test_every_tile_and_row_has_a_more_button_for_the_menu() {
+        var a = app()
+        a.navigate("library")
+        var b = null
+        tryVerify(function () { b = findNamed(a.view, "tileMore"); return b !== null })
+        verify(b.tip.indexOf("More actions for ") === 0)
+        b.clicked()
+        tryVerify(function () { return a.view.bookMenu.opened })
+        verify(menuItem(a.view.bookMenu, "Mark as finished") || menuItem(a.view.bookMenu, "Mark as not finished"))
+        a.closeMenus()
+        a.viewMode = "list"
+        tryVerify(function () { return findNamed(a.view, "rowMore") !== null })
+        verify(findNamed(a.view, "rowMore").tip.indexOf("More actions for ") === 0)
+    }
+
+    function test_series_mark_asks_first_names_the_count_and_undoes() {
+        var a = app()
+        a.showFiltered("series", "Oz")
+        var h = null
+        tryVerify(function () { h = findNamed(a.view, "seriesHeader"); return !!h && h.summary.count === 14 })
+        var ids = h.summary.books.map(function (b) { return b.bookId })
+        var before = ids.map(function (id) { return isFin(a, id) })
+        var open = before.filter(function (f) { return !f }).length
+        verify(open > 0, "the demo series is not finished")
+        var btn = findNamed(h, "seriesMark")
+        verify(btn.visible)
+        compare(btn.text, "Mark series as finished")
+        btn.clicked()
+        tryCompare(a.seriesConfirmDialog, "opened", true)
+        var text = findNamed(a.seriesConfirmDialog.contentItem, "seriesConfirmText")
+        verify(text.text.indexOf(open + (open === 1 ? " book" : " books")) >= 0 && text.text.indexOf("“Oz”") > 0, text.text)
+        for (var i = 0; i < ids.length; ++i) compare(isFin(a, ids[i]), before[i])      // nothing changed yet
+        a.seriesConfirmDialog.accept()
+        for (i = 0; i < ids.length; ++i) verify(isFin(a, ids[i]), "volume " + i)
+        tryCompare(a.undoNotice, "visible", true)
+        verify(a.undoNotice.text.indexOf("Oz") > 0 && a.undoNotice.text.indexOf("finished") > 0, a.undoNotice.text)
+        tryVerify(function () { h = findNamed(a.view, "seriesHeader"); return !!h && h.summary.allDone })
+        compare(findNamed(h, "seriesMark").text, "Mark series as not finished")
+        a.undoNotice.callback()
+        for (i = 0; i < ids.length; ++i) compare(isFin(a, ids[i]), before[i])
+    }
+
+    function test_series_mark_can_be_cancelled() {
+        var a = app()
+        a.showFiltered("series", "Oz")
+        var h = null
+        tryVerify(function () { h = findNamed(a.view, "seriesHeader"); return !!h && h.summary.count === 14 })
+        var n = a.library.markLog.length
+        findNamed(h, "seriesMark").clicked()
+        tryCompare(a.seriesConfirmDialog, "opened", true)
+        a.seriesConfirmDialog.reject()
+        compare(a.library.markLog.length, n)
+    }
+
+    function test_now_playing_has_a_mark_button() {
+        var a = app()
+        a.navigate("nowplaying")
+        var id = String(a.player.bookId)
+        var b = null
+        tryVerify(function () { b = findNamed(a.contentItem, "nowPlayingMarkFinished"); return !!b && b.visible })
+        compare(b.text, "Mark as finished")
+        b.clicked()
+        verify(isFin(a, id))
+        tryVerify(function () { var x = findNamed(a.contentItem, "nowPlayingMarkFinished"); return !!x && x.text === "Mark as not finished" })
+    }
+
+    function test_reader_menu_marks_the_open_book() {
+        var a = app()
+        var id = a.library.get(2).bookId
+        a.library.ebookOnlyIds = [id]
+        a.readBook(id)
+        tryVerify(function () { return a.reader.isOpen })
+        var rv = findNamed(a.contentItem, "readerView")
+        var more = null
+        tryVerify(function () { more = findNamed(rv, "readerMore"); return !!more && more.visible })
+        var was = isFin(a, id)
+        more.clicked()
+        tryVerify(function () { return rv.moreMenu.opened })
+        var item = menuItem(rv.moreMenu, was ? "Mark as not finished" : "Mark as finished")
+        verify(item)
+        item.triggered()
+        compare(isFin(a, id), !was)
+        compare(a.library.markLog[a.library.markLog.length - 1].id, id)
+    }
 }

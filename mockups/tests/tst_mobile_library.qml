@@ -334,25 +334,25 @@ TestCase {
         var a = host()
         // audio only: Listen, Download, no Read
         var s = openSheetFor(a, a.bid("Moby"))
-        compare(keys(s), ["listen", "download", "author"])
-        verify(s.entries[1].text === "Download")
+        compare(keys(s), ["listen", "markFinished", "download", "author"])
+        verify(s.entries[2].text === "Download")
         a.closeSheet()
         // series member
         s = openSheetFor(a, a.bid("The Wonderful"))
-        compare(keys(s), ["listen", "download", "author", "series"])
+        compare(keys(s), ["listen", "markFinished", "download", "author", "series"])
         a.closeSheet()
         // ebook only: Read, ebook download, no Listen, no Read Along
         s = openSheetFor(a, a.bid("Persuasion"))
-        compare(keys(s), ["read", "download", "author"])
+        compare(keys(s), ["read", "markFinished", "download", "author"])
         a.closeSheet()
         // audio + ebook: everything; the ebook is downloaded already so it can be removed
         s = openSheetFor(a, a.bid("The Prince"))
-        compare(keys(s), ["listen", "read", "readAlong", "download", "ebookRemove", "author"])
+        compare(keys(s), ["listen", "read", "readAlong", "markFinished", "download", "ebookRemove", "author"])
         a.closeSheet()
         // Pride is downloaded as audio: Remove Download + Download Ebook
         s = openSheetFor(a, a.bid("Pride"))
-        compare(keys(s), ["listen", "read", "readAlong", "remove", "ebookDownload", "author"])
-        compare(s.entries[3].text, "Remove Download")
+        compare(keys(s), ["listen", "read", "readAlong", "markFinished", "remove", "ebookDownload", "author"])
+        compare(s.entries[4].text, "Remove Download")
     }
 
     function test_book_sheet_without_downloads_object() {
@@ -360,7 +360,7 @@ TestCase {
         var p = a.activePage
         var s = sheetComponent.createObject(a.contentItem, { win: a, library: a.library, player: a.player, downloads: null, reader: a.reader,
                                                               bookId: a.bid("Pride"), title: "Pride", author: "Jane Austen", series: "" })
-        compare(keys(s), ["listen", "read", "readAlong", "author"])
+        compare(keys(s), ["listen", "read", "readAlong", "markFinished", "author"])
         s.destroy()
     }
     Component { id: sheetComponent; BookSheet {} }
@@ -373,7 +373,7 @@ TestCase {
         compare(a.downloads.stateOf(id), "queued")
         verify(!a.sheet, "an entry closes the sheet")
         s = openSheetFor(a, id)
-        compare(keys(s)[1], "cancel")
+        compare(keys(s)[2], "cancel")
         mouseClick(find(s, "bookEntry-cancel"))
         compare(a.downloads.stateOf(id), "")
         s = openSheetFor(a, id)
@@ -605,5 +605,73 @@ TestCase {
         a.reader.available = true
         audit(a.activePage)
         verify(checked > 20)
+    }
+
+    // ------------------------------------------------------------ Mark as finished / not finished
+    function isFin(a, id) { return a.library.get(a.library.indexOfBook(id)).isFinished }
+
+    function test_book_sheet_marks_finished_and_the_snackbar_undoes_it() {
+        var a = host()
+        var id = a.bid("Moby")
+        var s = openSheetFor(a, id)
+        var e = find(s, "bookEntry-markFinished")
+        verify(e)
+        compare(e.text, "Mark as finished")
+        mouseClick(e)
+        verify(!a.sheet, "an entry closes the sheet")
+        verify(isFin(a, id))
+        compare(a.snackAction, "Undo")
+        compare(a.lastCall("showSnackbar").args[0].indexOf("Marked"), 0)
+        a.snackCallback()
+        verify(!isFin(a, id))
+        // a finished title offers the opposite
+        a.library.markFinished(id, true)
+        s = openSheetFor(a, id)
+        compare(find(s, "bookEntry-markFinished").text, "Mark as not finished")
+        mouseClick(find(s, "bookEntry-markFinished"))
+        verify(!isFin(a, id))
+    }
+
+    function test_book_page_has_a_mark_button() {
+        var a = host()
+        var p = bookPage(a, "Moby")
+        var b = find(p, "markFinishedButton")
+        verify(b && b.visible)
+        compare(b.text, "Mark as finished")
+        b.clicked()
+        verify(isFin(a, p.bookId))
+        tryCompare(find(p, "markFinishedButton"), "text", "Mark as not finished")
+        tryCompare(find(p, "statusLine"), "text", "Finished")
+        compare(a.snackAction, "Undo")
+        find(p, "markFinishedButton").clicked()
+        verify(!isFin(a, p.bookId))
+    }
+
+    function test_series_page_asks_before_marking_the_series() {
+        var a = host()
+        a.showGroup("series", "Oz")
+        wait(50)
+        var p = a.activePage
+        var b = null
+        tryVerify(function () { b = find(p, "seriesMark"); return !!b })
+        compare(b.text, "Mark series as finished")
+        b.clicked()
+        compare(a.countCalls("markSeries"), 1)
+        compare(a.lastCall("markSeries").args, ["Oz", 14, true])
+    }
+
+    function test_finished_filter_chips_and_the_badge() {
+        var a = host()
+        var p = a.activePage
+        tap(find(p, "chip-unfinished"))
+        compare(p.shownCount, matching(a, function (m) { return !m.isFinished }))
+        tap(find(p, "chip-finished"))
+        var n = p.shownCount
+        verify(n > 0)
+        verify(find(p, "finishedBadge"), "finished tiles carry a check")
+        a.library.markFinished(a.bid("Moby"), true)
+        tryCompare(p, "shownCount", n + 1)
+        a.library.markFinished(a.bid("Moby"), false)
+        tryCompare(p, "shownCount", n)
     }
 }

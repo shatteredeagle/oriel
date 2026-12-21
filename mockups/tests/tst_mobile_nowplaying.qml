@@ -397,4 +397,19 @@ TestCase {
         tap(byName(s.sheet, "chaptersTile"))
         compare(localOpen(s), true)
     }
+
+    // ---- Mark as finished / not finished ---------------------------------------------------
+    function test_finished_tile_marks_the_loaded_title() {
+        var s = scene(), id = s.player.bookId
+        var t = byName(s.sheet, "finishedTile")
+        verify(t, "Finished tile")
+        verify(t.height >= 48 && t.width >= 48, "size " + t.width + "x" + t.height)
+        verify(!s.library.isFinishedBook(id))
+        tap(t)
+        verify(s.library.isFinishedBook(id))
+        tryVerify(function () { return byName(s.sheet, "finishedTile").lit })
+        tap(byName(s.sheet, "finishedTile"))
+        verify(!s.library.isFinishedBook(id))
+        tryVerify(function () { return !byName(s.sheet, "finishedTile").lit })
+    }
 }

@@ -538,6 +538,27 @@ void AbsClient::syncEbookProgress(const EbookPosition &local)
     });
 }
 
+void AbsClient::patchFinished(const QString &itemId, bool finished, double positionSec, double durationSec, double ebookFraction)
+{
+    QJsonObject body{{"isFinished", finished}};
+    if (positionSec >= 0) {
+        body.insert("currentTime", positionSec);
+        body.insert("progress", durationSec > 0 ? std::clamp(positionSec / durationSec, 0.0, 1.0) : (finished ? 1.0 : 0.0));
+        if (durationSec > 0) body.insert("duration", durationSec);
+    }
+    if (ebookFraction >= 0) body.insert("ebookProgress", std::clamp(ebookFraction, 0.0, 1.0));
+    send("PATCH", QStringLiteral("/api/me/progress/%1").arg(itemId), &body, [this, itemId, finished](const Result &r) {
+        if (!r.error.isEmpty()) {
+            const bool retry = !(r.status >= 400 && r.status < 500 && r.status != 401 && r.status != 408 && r.status != 429);
+            emit finishedFailed(itemId, retry);
+            return;
+        }
+        BookProgress &p = m_progress[itemId];     // keep the cache current: a re-open or a library refresh reads it
+        p.isFinished = finished;
+        emit finishedDelivered(itemId, finished);
+    });
+}
+
 void AbsClient::fetchProgressFor(const QString &bookId, int timeoutMs)
 {
     send("GET", QStringLiteral("/api/me/progress/%1").arg(bookId), nullptr, [this, bookId](const Result &r) {

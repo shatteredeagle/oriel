@@ -50,6 +50,23 @@ Rectangle {
         else reader.openEbookItem(eid, fmt)
         if (hasWin && typeof win.openReader === "function") { win.openReader(false); closeRequested() }   // the reader sits below the sheets: step aside
     }
+    // "Mark as finished / not finished" for the loaded title: the tile's caption lights up while it is finished
+    property int _rev: 0
+    readonly property bool canMark: !!library && !!player && player.hasBook && typeof library.markFinished === "function"
+    readonly property bool bookFinished: { _rev; return canMark && typeof library.isFinishedBook === "function" && library.isFinishedBook(player.bookId) }
+    Connections {
+        target: root.library
+        ignoreUnknownSignals: true
+        function onDataChanged() { root._rev++ }
+        function onModelReset() { root._rev++ }
+        function onRowsInserted() { root._rev++ }
+    }
+    function toggleFinished() {
+        if (!canMark) return
+        var id = player.bookId, title = typeof library.titleOf === "function" ? library.titleOf(id) : player.title
+        if (hasWin && win.finishedActions) win.finishedActions.toggle(id, title)
+        else library.markFinished(id, !bookFinished)
+    }
     readonly property real dragThreshold: 96
     property real dragY: 0
     Prefs { id: ownPrefs }
@@ -335,6 +352,16 @@ Rectangle {
                 caption: qsTr("Read")
                 Accessible.name: qsTr("Read the ebook")
                 onClicked: root.readEbook()
+            }
+            ActionTile {
+                id: finishedTile
+                objectName: "finishedTile"
+                visible: root.canMark
+                glyph: "check"
+                caption: qsTr("Finished")
+                lit: root.bookFinished
+                Accessible.name: root.bookFinished ? qsTr("Finished. Mark as not finished") : qsTr("Mark as finished")
+                onClicked: root.toggleFinished()
             }
         }
     }

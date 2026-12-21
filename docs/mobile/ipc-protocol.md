@@ -65,7 +65,7 @@ Objects and properties (the QML-visible ones of today's objects, same names). Th
 
 Commands (everything else is refused with `ok:false`, counted, and changes nothing):
 
-- `library`: itemDetail(bookId) (answered with a `detail` message), refresh (reloads the catalog; also forgets cached details).
+- `library`: itemDetail(bookId) (answered with a `detail` message), refresh (reloads the catalog; also forgets cached details), markFinished(bookId, finished) (the user's "Mark as finished / not finished": the core changes the entry, queues the request and sends it; docs/sync.md). The UI's replicated model shows the change at once and sends the command.
 - `player`: loadBook, loadBookParked (loads and never plays, even where `loadBook` from a UI starts playing), togglePlay, play, pause, seek, skip, setRate, toggleMute, nextChapter, prevChapter, seekToChapter, startSleep, startSleepEndOfChapter, cancelSleep, addBookmark, removeBookmark, renameBookmark, stop, adoptPosition(sec) (move a paused book without telling the server; refused while it plays), undoAdoption(prevSec). Settable: volume, muted, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate.
 - `session`: login(url, user, password), logout, restore, selectLibrary. The password crosses the local socket once, in memory; it is never stored by the UI process.
 - `catalog`: refresh, selectLibrary, selectIndex, reloadItems. Settable: preferredLibraryId.

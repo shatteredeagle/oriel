@@ -293,6 +293,10 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
         m_models.insert(QString::fromLatin1(n), new RowsModel(this, this));
     connect(m_models["chapters"], &RowsModel::countChanged, m_player, &RemotePlayer::chaptersChanged);
     // The replicated `library` has the same extras as the in-process one: its requests become commands to the core.
+    // "Mark as finished": the core owns the queue; this UI's model already shows the change.
+    connect(m_library, &LibraryModel::finishedRequested, this, [this](const QString &id, bool finished, const QVariantMap &) {
+        sendCall(QStringLiteral("library"), QStringLiteral("markFinished"), {id, finished});
+    });
     connect(m_library, &LibraryModel::itemDetailRequested, this, [this](const QString &id) {
         if (!sendCall(QStringLiteral("library"), QStringLiteral("itemDetail"), {id})) m_library->failPendingDetails();
     });

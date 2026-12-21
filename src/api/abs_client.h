@@ -98,6 +98,10 @@ public:
     // Offline audio: POST /api/session/local (listening time, when listenedSec > 0), then PATCH /api/me/progress/{id}.
     void uploadAudioPosition(const AudioUpload &u);
     BookProgress progressFor(const QString &bookId) const { return m_progress.value(bookId); }
+    // "Mark as finished / not finished": PATCH /api/me/progress/{itemId} with isFinished and the position to hold (positionSec/progress
+    // for audio, ebookProgress for reading; each -1 = left out). -> finishedDelivered(itemId), or finishedFailed(itemId, retry):
+    // retry true for an unreachable server / 5xx / 401 (keep the mark queued), false for a refusal that will not change (404, 400).
+    void patchFinished(const QString &itemId, bool finished, double positionSec, double durationSec, double ebookFraction);
     // Raw cover bytes (token sent as header). width 0 = server default size.
     void fetchCover(const QString &bookId, int width = 0);
 
@@ -140,6 +144,8 @@ signals:
     void audioPositionFailed(const QString &bookId, bool authFailed);
     // op: "libraries", "items", "item", "me", "sync", "close", "bookmarks", "progress", "cover", "ebook". authFailed = HTTP 401/403.
     void requestFailed(const QString &op, const QString &error, bool authFailed);
+    void finishedDelivered(const QString &itemId, bool finished);
+    void finishedFailed(const QString &itemId, bool retry);
 
 public:
     // Runs the event loop for at most timeoutMs until every request in flight has finished. Call once

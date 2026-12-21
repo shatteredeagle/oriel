@@ -30,6 +30,11 @@ QtObject {
     function dlStateOfItem(id) {
         return ebookOnlyBook(id) ? dlState(ebookKey(ebookItemOf(id))) : dlState(id)
     }
+    readonly property bool canMark: !!library && typeof library.markFinished === "function"
+    function isFinished(id) { return canMark && typeof library.isFinishedBook === "function" && library.isFinishedBook(id) }
+    function markLabel(finished) { return finished ? qsTr("Mark as not finished") : qsTr("Mark as finished") }
+    // flips the state of one title and shows the snackbar with Undo (MobileWindow owns the notice)
+    function toggleFinished(id, title) { if (win && win.finishedActions) win.finishedActions.toggle(id, title) }
     function isLoaded(id) { return !!player && player.hasBook && player.bookId === id }
 
     // "Listened 40% · Read 12%", "Finished", "5 h 3 m", "Ebook · 12% read" ... (the desktop wording)
