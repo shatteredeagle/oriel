@@ -168,7 +168,11 @@ void RemotePlayer::propsChanged(const QSet<QString> &s)
 
 // ---- RemoteSession -----------------------------------------------------------------------------------------------
 
-RemoteSession::RemoteSession(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("session"), parent) {}
+RemoteSession::RemoteSession(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("session"), parent)
+{
+    connect(c, &CoreClient::connectedChanged, this, &RemoteSession::changed);
+}
+bool RemoteSession::ready() const { return m_client->isConnected(); }
 QAbstractItemModel *RemoteSession::libraries() const { return m_client->model(QStringLiteral("libraries")); }
 void RemoteSession::propsChanged(const QSet<QString> &s)
 {

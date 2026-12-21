@@ -20,6 +20,7 @@ Item {
         if (u.indexOf("/api/items/") < 0 || u.indexOf("/cover") < 0 || /[?&]width=/.test(u)) return source
         return u + (u.indexOf("?") < 0 ? "?" : "&") + "width=" + wantPx
     }
+    readonly property int decodeWidth: (Theme.isMobile && wantPx > 0 && source.toString().indexOf("file:") === 0) ? wantPx : 0
     Accessible.role: Accessible.Graphic
     Accessible.name: qsTr("Cover of %1").arg(Fmt.cleanTitle(title))
 
@@ -78,6 +79,9 @@ Item {
         smooth: true
         mipmap: Theme.isMobile
         asynchronous: true
+        // A downloaded cover is the original file, which can be several thousand px tall: decode it at the size it is shown
+        // (the server path asks for ?width=N instead). The full-size texture was also drawn blank in the Downloads list.
+        sourceSize.width: root.decodeWidth
         fillMode: Image.PreserveAspectCrop
         visible: status === Image.Ready
     }

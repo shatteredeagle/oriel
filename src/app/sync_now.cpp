@@ -16,7 +16,13 @@ SyncNow::SyncNow(OrielCore *core) : QObject(core), m_core(core)
     connect(core->catalog(), &LibraryCatalog::errorChanged, this, [this] {
         if (busy() && !m_libDone && !m_core->catalog()->error().isEmpty()) fail(m_core->catalog()->error());
     });
-    connect(core->client(), &AbsClient::progressPulled, this, [this] { if (busy()) { m_pullDone = true; finishIfDone(); } });
+    connect(core->client(), &AbsClient::progressPulled, this, [this] {
+        if (busy()) { m_pullDone = true; finishIfDone(); return; }
+        // The core pulls on its own at start and on reconnect: that is a real sync of the progress, so the Settings line
+        // shows its time instead of "not synced" until the first manual pass.
+        m_last = QDateTime::currentMSecsSinceEpoch();
+        emit changed();
+    });
     connect(core->client(), &AbsClient::requestFailed, this, [this](const QString &op, const QString &err, bool) {
         if (busy() && op == QLatin1String("pull")) { m_pullFailed = true; fail(err); }
     });

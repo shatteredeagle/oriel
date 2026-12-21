@@ -174,8 +174,12 @@ private slots:
         auto host = startHost("a");
         auto ui = makeClient();
         QVERIFY(!ui->isConnected());
+        QVERIFY(!ui->session()->ready());          // loggedIn is only the empty default until the core has answered
+        QSignalSpy readyChanged(ui->session(), &RemoteSession::changed);
         ui->start();
         QTRY_VERIFY(ui->isConnected());
+        QVERIFY(ui->session()->ready());
+        QVERIFY(readyChanged.count() >= 1);
         QCOMPARE(ui->negotiatedProtocol(), kProtocol);
         QVERIFY(!ui->session()->loggedIn());
 

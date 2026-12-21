@@ -21,6 +21,13 @@ Item {
     readonly property alias view: view
     signal picked(string name)
 
+    // The second line of a row: books finished, else the listening time, else (ebook-only rows have no time) the ebook count
+    function detailText(e) {
+        if (e.finished > 0) return qsTr("%1 finished").arg(e.finished)
+        if (e.sec > 0) return Fmt.duration(e.sec)
+        if (e.ebooks > 0) return Fmt.plural(e.ebooks, qsTr("ebook"), qsTr("ebooks"))
+        return ""
+    }
     function seq(m) { var i = Fmt.seriesIndex(m.series); return i.length ? parseFloat(i) : 1e9 }
     function rebuild() {
         var map = {}, i, n = reader.items.count
@@ -29,8 +36,9 @@ Item {
             var names = kind === "author" ? Fmt.authors(m.author)
                       : (m.series.length ? [Fmt.seriesName(m.series)] : [])
             for (var j = 0; j < names.length; ++j) {
-                var e = map[names[j]] || (map[names[j]] = { name: names[j], count: 0, finished: 0, sec: 0, books: [], extra: {} })
+                var e = map[names[j]] || (map[names[j]] = { name: names[j], count: 0, finished: 0, sec: 0, ebooks: 0, books: [], extra: {} })
                 e.count++; e.sec += m.durationSec
+                if (m.hasEbook === true) e.ebooks++
                 if (m.isFinished) e.finished++
                 e.books.push({ title: m.title, author: m.author, coverUrl: m.coverUrl, seq: seq(m) })
                 var ctx = kind === "author" ? (m.series.length ? Fmt.seriesName(m.series) : "") : Fmt.authors(m.author)
@@ -124,7 +132,7 @@ Item {
                     Label {
                         Layout.alignment: Qt.AlignRight
                         visible: text.length > 0
-                        text: row.modelData.finished > 0 ? qsTr("%1 finished").arg(row.modelData.finished) : Fmt.duration(row.modelData.sec)
+                        text: root.detailText(row.modelData)
                         color: Theme.secondaryText; font.pointSize: Theme.smallPt
                     }
                 }

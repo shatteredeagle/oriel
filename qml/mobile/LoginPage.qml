@@ -21,11 +21,20 @@ Rectangle {
     readonly property bool busy: session ? session.busy : false
 
     // How much of this page the on-screen keyboard covers (screen coordinates on both sides, so it is also right when
-    // the system already resized the window).
+    // the system already resized the window). Test hook: tests set keyboardRectOverride ({y, height}) and imVisibleOverride.
+    property var keyboardRectOverride: null
+    property var imVisibleOverride: null
+    // An input method that reports itself visible with a stale or bogus rectangle (seen after Sign Out and after the UI
+    // process restarts, when Android shows the IME switcher but no keys) used to squeeze the form to nothing and leave a
+    // blank page. The overlap is therefore ignored when the rectangle is empty and never takes more than 55% of the page,
+    // so the form and its focused field always stay on screen.
     readonly property real keyboardOverlap: {
-        if (!Qt.inputMethod.visible) return 0
+        var vis = imVisibleOverride !== null ? imVisibleOverride : Qt.inputMethod.visible
+        if (!vis) return 0
+        var rect = keyboardRectOverride ? keyboardRectOverride : Qt.inputMethod.keyboardRectangle
+        if (!(rect.height > 0)) return 0
         var bottom = root.mapToGlobal(0, root.height).y
-        return Math.max(0, bottom - Qt.inputMethod.keyboardRectangle.y)
+        return Math.min(root.height * 0.55, Math.max(0, bottom - rect.y))
     }
 
     function submit() {
@@ -36,18 +45,42 @@ Rectangle {
         if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
         if (!access.commitIfFilled()) { access.open(); return }   // a token typed in the Remote access section is saved first
-        Qt.inputMethod.hide()
+        releaseInput()
         session.login(url, userField.text.trim(), passField.text)
+    }
+    // Drops the focus from the text fields and hides the keyboard. A field that keeps (or is given) the focus while the page
+    // is not on screen made Android show the keyboard over Home right after signing in.
+    function releaseInput() {
+        if (urlField.activeFocus || userField.activeFocus || passField.activeFocus) root.forceActiveFocus()
+        Qt.inputMethod.hide()
     }
     function fill() {
         passField.text = ""; localError = ""
         if (!session) return
         urlField.text = session.serverUrl
-        userField.text = session.username;
-        (session.serverUrl.length ? (session.username.length ? passField : userField) : urlField).forceActiveFocus()
+        userField.text = session.username
+        focusLater.restart()
     }
-    Component.onCompleted: fill()
-    onVisibleChanged: if (visible) fill()
+    // The first field takes the focus (and the keyboard) once the page has been up for a moment, the core's answer about the
+    // saved session is in (session.ready; mocks and the desktop have no such property) and it is still showing. At launch
+    // this page is up for a while before a saved session is restored; a keyboard raised for it stayed on screen over Home
+    // afterwards (Android ignores a hide that follows a show it has not finished).
+    Timer {
+        id: focusLater
+        interval: 900
+        repeat: true
+        onTriggered: {
+            if (!root.visible || !root.session) { stop(); return }
+            if (root.session.ready === false) return            // keep waiting for the core
+            stop()
+            // the session may have filled in its address and user name since fill() ran (it restores from the settings)
+            if (!urlField.text.length) urlField.text = root.session.serverUrl
+            if (!userField.text.length) userField.text = root.session.username
+            var first = urlField.text.length ? (userField.text.length ? passField : userField) : urlField
+            first.forceActiveFocus()
+        }
+    }
+    onVisibleChanged: if (visible) fill(); else { focusLater.stop(); passField.text = ""; releaseInput() }
 
     Flickable {
         id: flick
@@ -98,7 +131,7 @@ Rectangle {
                 id: urlField
                 Layout.fillWidth: true; Layout.minimumHeight: 56
                 placeholderText: "https://books.example.com"
-                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | Qt.ImhPreferLowercase
                 EnterKey.type: Qt.EnterKeyNext
                 enabled: !root.busy
                 Accessible.name: qsTr("Server address")
@@ -130,7 +163,7 @@ Rectangle {
             TextField {
                 id: userField
                 Layout.fillWidth: true; Layout.minimumHeight: 56
-                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | Qt.ImhPreferLowercase
                 EnterKey.type: Qt.EnterKeyNext
                 enabled: !root.busy
                 Accessible.name: qsTr("Username")

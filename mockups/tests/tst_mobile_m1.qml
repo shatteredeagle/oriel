@@ -384,6 +384,9 @@ TestCase {
         var row = find(st, function (x) { return x.objectName === "syncNowRow" })
         verify(row && row.visible, "Sync now row in Settings")
         compare(row.value, "Not synced since the app started.")
+        a.sync.lastSyncedMs = Date.now() - 5 * 60000      // the core pulled on start: the real time shows, not "not synced"
+        verify(row.value.indexOf("Last synced at") === 0, row.value)
+        a.sync.lastSyncedMs = 0
         verify(row.Accessible.name.indexOf("Sync now") === 0)
         row.clicked()
         compare(a.sync.calls, 1)
@@ -620,7 +623,72 @@ TestCase {
         verify(urlField)
         verify(urlField.inputMethodHints & Qt.ImhUrlCharactersOnly)
         verify(urlField.inputMethodHints & Qt.ImhNoAutoUppercase)
+        verify(urlField.inputMethodHints & Qt.ImhNoPredictiveText, "no composing text in the address")
         verify(urlField.height >= 48)
+        // no composing (preedit) text where the IME scrambled characters: user name and password too
+        var userField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Username" && x.inputMethodHints !== undefined })
+        var passField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Password" && x.inputMethodHints !== undefined })
+        verify(userField && passField)
+        verify(userField.inputMethodHints & Qt.ImhNoPredictiveText)
+        verify(userField.inputMethodHints & Qt.ImhNoAutoUppercase)
+        verify(passField.inputMethodHints & Qt.ImhNoPredictiveText)
+        verify(passField.inputMethodHints & Qt.ImhSensitiveData)
+        compare(passField.echoMode, TextInput.Password)
+    }
+
+    // A keyboard that reports itself visible with an empty or oversized rectangle (Android after Sign Out) must not squeeze
+    // the form away: the page used to paint blank with the keyboard strip missing.
+    function test_login_survives_a_bogus_keyboard_rectangle() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        verify(lp); verify(lp.height > 300)
+        lp.imVisibleOverride = true
+        lp.keyboardRectOverride = { x: 0, y: 0, width: lp.width, height: 5000 }     // covers everything
+        verify(lp.keyboardOverlap <= lp.height * 0.55 + 0.5, "overlap capped at 55%: " + lp.keyboardOverlap)
+        lp.keyboardRectOverride = { x: 0, y: 0, width: 0, height: 0 }               // visible but empty
+        compare(lp.keyboardOverlap, 0)
+        var bottom = lp.mapToGlobal(0, lp.height).y
+        lp.keyboardRectOverride = { x: 0, y: bottom - 200, width: lp.width, height: 200 }   // a normal keyboard
+        compare(lp.keyboardOverlap, 200)
+        lp.imVisibleOverride = false
+        compare(lp.keyboardOverlap, 0)
+        lp.imVisibleOverride = null; lp.keyboardRectOverride = null
+    }
+
+    // Signing in must leave no text field focused: the keyboard popped up over Home afterwards.
+    function test_login_releases_focus_when_signed_in() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        var userField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Username" && x.inputMethodHints !== undefined })
+        userField.forceActiveFocus()
+        verify(userField.focus, "focused before sign-in")
+        a.session.loggedIn = true
+        compare(lp.visible, false)
+        verify(!userField.focus && !userField.activeFocus, "no field keeps the focus behind Home")
+    }
+
+    // At launch the login page is up while the saved session is restored; it must not raise the keyboard for that blink.
+    function test_login_takes_no_focus_if_the_session_restores_first() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        var urlField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Server address" && x.inputMethodHints !== undefined })
+        var userField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Username" && x.inputMethodHints !== undefined })
+        var passField = find(lp, function (x) { return x.Accessible && x.Accessible.name === "Password" && x.inputMethodHints !== undefined })
+        verify(!urlField.focus && !userField.focus && !passField.focus, "no field is focused the moment the page shows")
+        a.session.loggedIn = true                    // the session came back before the pause was over
+        wait(1100)
+        verify(!urlField.focus && !userField.focus && !passField.focus, "still nothing focused behind Home")
+        a.session.loggedIn = false                   // signed out: now the page does take the focus
+        tryVerify(function () { return urlField.focus || userField.focus || passField.focus }, 3000)
+        // an empty address gets the focus first, even when the session only learns its address after the page was shown
+        lp.serverText = ""; lp.userText = ""
+        userField.focus = false; urlField.focus = false; passField.focus = false
+        lp.fill()
+        tryVerify(function () { return urlField.focus || userField.focus || passField.focus }, 3000)
+        verify(urlField.focus || urlField.text.length > 0, "address field first, or filled from the session")
     }
 
     // ------------------------------------------------------------------ Remote access (Cloudflare Access), 360 dp
