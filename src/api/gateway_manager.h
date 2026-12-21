@@ -61,6 +61,7 @@ signals:
 private:
     void build();
     void startRequest(const QString &url);
+    static QString deviceLabel();
     void onApproved(const QString &deviceId, bool canApprove);
     void syncPendingRecord();
     void resumePending(bool keyExists);

@@ -9,6 +9,9 @@
 #include <QJsonDocument>
 #include <QSysInfo>
 #include <QUrlQuery>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 
 namespace abp {
 
@@ -255,10 +258,22 @@ void GatewayManager::requestAccess(const QString &gatewayUrl)
     });
 }
 
+// A name the owner can recognise on the admin page. Android reports the host name "localhost", so use the phone model there.
+QString GatewayManager::deviceLabel()
+{
+    QString host = QSysInfo::machineHostName().trimmed();
+#ifdef Q_OS_ANDROID
+    const QString model = QJniObject::getStaticObjectField<jstring>("android/os/Build", "MODEL").toString().trimmed();
+    if (!model.isEmpty()) host = model;
+#endif
+    if (host.isEmpty() || host == QLatin1String("localhost")) host = QSysInfo::prettyProductName();
+    return host.left(40);
+}
+
 void GatewayManager::startRequest(const QString &url)
 {
     m_pendingUrl = url;
-    const QString name = tr("Oriel on %1").arg(QSysInfo::machineHostName());
+    const QString name = tr("Oriel on %1").arg(deviceLabel());
     const QString version = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("dev") : QCoreApplication::applicationVersion();
     m_pairing->start(QUrl(url), name, QSysInfo::productType(), version);
 }
@@ -334,7 +349,7 @@ void GatewayManager::approveDevice(const QString &linkOrId, const QString &codeI
     m_api->approve(m_deviceId, target, code, s, [this](const GwReply &r) {
         m_approveBusy = false;
         m_approveOk = r.ok;
-        if (r.ok) { m_approveMsg = tr("Approved. The other device is now connected (key %1).").arg(r.str("fingerprint")); refreshDevices(); }
+        if (r.ok) { m_approveMsg = tr("Approved. The other device is now connected (key %1).").arg(r.str("fingerprint")); m_devicesMsg.clear(); m_devicesMsgIsError = false; refreshDevices(); }
         else if (r.error == QLatin1String("wrong_code")) m_approveMsg = tr("That code does not match. %n attempt(s) left.", nullptr, r.body.value(QStringLiteral("attemptsLeft")).toInt());
         else m_approveMsg = GatewayApi::describe(r);
         emit changed();

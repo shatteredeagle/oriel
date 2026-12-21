@@ -18,7 +18,9 @@ Rectangle {
     }
     readonly property string message: gw.paired
         ? (gw.phase === "revoked" ? qsTr("This device's access to the gateway was revoked") : qsTr("The Oriel gateway refused the app"))
-        : qsTr("Remote access token rejected or missing")
+        : (["starting", "waiting", "denied", "expired", "error"].indexOf(gw.phase) >= 0
+           ? qsTr("This device is not connected to the Oriel gateway")   // no pairing yet (or forgotten): not a token problem
+           : qsTr("Remote access token rejected or missing"))
     visible: session ? ((session.remoteAccessBlocked || (!!gw.paired && gw.phase === "revoked")) && !suppress) : false
     Layout.fillWidth: true
     implicitHeight: row.implicitHeight + (touch ? 16 : 12)
