@@ -146,12 +146,17 @@ ApplicationWindow {
             var c = 0, n = items.count
             for (var i = 0; i < n; ++i) {
                 var m = items.get(i).model
-                if (m.progress > 0 && !m.isFinished) c++
+                if ((m.progress > 0 || m.ebookProgress > 0) && !m.isFinished) c++
             }
             win.bookCount = n
             win.continueCount = c
         }
         items.onChanged: recount()
+        property Connections _src: Connections {
+            target: stats.model instanceof QtObject ? stats.model : null
+            ignoreUnknownSignals: true
+            function onDataChanged() { Qt.callLater(stats.recount) }
+        }
         Component.onCompleted: recount()
     }
 

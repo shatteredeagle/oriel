@@ -19,5 +19,12 @@ DelegateModel {
     }
     onPredicateChanged: refresh()
     items.onChanged: refresh()
+    // A role change (progress, finished) is a dataChanged, not an items change: re-run the predicate, or a book that
+    // just left "Continue Listening" stays on screen until the view is switched away and back.
+    property Connections _src: Connections {
+        target: dm.model instanceof QtObject ? dm.model : null
+        ignoreUnknownSignals: true
+        function onDataChanged() { Qt.callLater(dm.refresh) }
+    }
     Component.onCompleted: refresh()
 }
