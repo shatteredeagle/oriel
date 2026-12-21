@@ -188,6 +188,7 @@ void ReaderController::reset()
     m_save.stop();
     if (m_ebookOnly) { m_ebookOnly = false; emit ebookOnlyChanged(); }
     m_ebookId.clear();
+    m_formatRefused = false;
     m_startCfi.clear();
     m_lastSavedCfi.clear();
     m_holdSave = false;
@@ -317,6 +318,7 @@ void ReaderController::finishOpen()
             if (!c.path.isEmpty())
                 if (const ChapterDocument *d = docFor(spine)) anchor = qMax(0, d->docOffsetNear(c.path));
         }
+        if (spine < 0 && m_curSpine < 0 && m_book->startSpine() >= 0) spine = m_book->startSpine();   // no place yet: where the book says reading starts, not its cover
         if (spine < 0) spine = m_curSpine >= 0 ? m_curSpine : adjacentSpine(-1, 1);
         if (spine < 0) { m_wantOpen = false; setStatus(tr("This book has no readable chapters."), false); return; }
         m_following = false;
@@ -362,9 +364,28 @@ void ReaderController::closeReader()
 
 // ------------------------------------------------------------------ ebook items
 
+void ReaderController::retry()
+{
+    if (m_ebookOnly && !m_ebookId.isEmpty()) {
+        const QString id = m_ebookId, fmt = m_ebookFormat;
+        reset();
+        openEbookItem(id, fmt);
+        return;
+    }
+    if (m_absId.isEmpty()) return;
+    const QString id = m_absId;
+    reset();
+    probe(id);
+    m_wantOpen = true;     // (probe() resets first) the book opens as soon as it is available
+}
+
 void ReaderController::openEbookItem(const QString &id, const QString &format)
 {
-    if (id.isEmpty()) return;
+    if (id.isEmpty()) {            // nothing to fetch: say so rather than show an empty page
+        reset();
+        setStatus(tr("This title has no ebook to open."), false);
+        return;
+    }
     if (m_ebookOnly && m_ebookId == id && m_book) {
         m_wantOpen = true;
         m_navCount = 0;                                  // a new visit: the conversion of the audio position may still move it
@@ -375,9 +396,13 @@ void ReaderController::openEbookItem(const QString &id, const QString &format)
     reset();
     m_ebookOnly = true;
     m_ebookId = id;
+    m_ebookFormat = format;
+    m_formatRefused = false;
     emit ebookOnlyChanged();
     if (!format.isEmpty() && format.compare(QLatin1String("epub"), Qt::CaseInsensitive) != 0) {
+        m_formatRefused = true;
         setStatus(tr("Oriel reads EPUB books only; this one is a %1.").arg(format.toUpper()), false);
+        emit statusChanged();
         return;
     }
     m_wantOpen = true;

@@ -341,6 +341,14 @@ Rectangle {
                     text: root.reader && root.reader.status.length ? root.reader.status : qsTr("Opening the book…")
                     color: root.reader ? root.reader.textColor : Theme.text
                 }
+                Button {
+                    objectName: "readerRetry"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: root.reader !== null && root.reader.failed === true
+                    text: qsTr("Retry")
+                    onClicked: root.reader.retry()
+                    Accessible.name: qsTr("Try opening the book again")
+                }
             }
         }
 

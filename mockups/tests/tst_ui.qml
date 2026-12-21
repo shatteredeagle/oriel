@@ -840,6 +840,21 @@ TestCase {
         compare(a.reader.isOpen, false)
     }
 
+    function test_desktop_reader_failure_has_retry() {
+        var a = app()
+        var id = a.library.get(0).bookId
+        a.library.ebookOnlyIds = [id]
+        a.openBook(id)
+        a.reader.isOpen = false                 // the download "failed": nothing is open
+        a.reader._loaded = false
+        a.reader.status = "Cannot download the book: timed out"
+        tryVerify(function () { return (function () { var b = findNamed(a.contentItem, "readerRetry"); return b && b.visible })() })
+        a.reader._loaded = true
+        findNamed(a.contentItem, "readerRetry").clicked()
+        compare(a.reader.retries, 1)
+        tryVerify(function () { return a.reader.isOpen })
+    }
+
     // ---- audiobooks that also have an ebook, offline ebooks, kind filter
     function menuTexts(menu) {
         var out = []

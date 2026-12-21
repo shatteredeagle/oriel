@@ -2,6 +2,8 @@
 // Ebook items (no audio): CFI strings, position <-> path round trips, and the controller's standalone mode.
 #include "cfi.h"
 #include "chapter_document.h"
+#include "epub_maker.h"
+#include "epub_book.h"
 #include "reader_controller.h"
 #include <QFile>
 #include <QSignalSpy>
@@ -66,6 +68,14 @@ private slots:
     void closingPlainReadRestoresReadAlong();
     void nonEpubIsExplained();
     void failureIsShown();
+    void failedOpenOffersRetry();
+    void retryReopensTheSameBook();
+    void emptyItemIdIsAnError();
+    void unsupportedFormatHasNoRetry();
+    void startSpineFromGuide();
+    void startSpineFromLandmarks();
+    void opensAtTheBeginningNotTheCover();
+    void savedPlaceBeatsTheBeginning();
 };
 
 void TstEbook::parsesPlainCfi()
@@ -318,6 +328,119 @@ void TstEbook::failureIsShown()
     QVERIFY(m_r->status().contains(QLatin1String("Cannot reach server")));
     m_r->onEbookData(QStringLiteral("item-3"), QByteArray("not an epub"), {});
     QVERIFY(!m_r->isOpen());
+}
+
+static QByteArray coverBook(const epubmaker::Options &o)
+{
+    return epubmaker::make({{QStringLiteral("Cover"), QStringLiteral("<p>COVERPAGE</p>")},
+                            {QStringLiteral("Title"), QStringLiteral("<p>TITLEPAGE</p>")},
+                            {QStringLiteral("Chapter 1"), QStringLiteral("<p>CHAPTERONE starts here.</p>")}}, o);
+}
+
+void TstEbook::failedOpenOffersRetry()
+{
+    makeReader();
+    m_r->openEbookItem(QStringLiteral("item-3"), QStringLiteral("epub"));
+    QVERIFY(m_r->busy());
+    QVERIFY(!m_r->failed());                      // still downloading: no error yet
+    m_r->onEbookFailed(QStringLiteral("item-3"), QStringLiteral("timed out"));
+    QVERIFY(m_r->failed());
+    QVERIFY(!m_r->isOpen());
+    QVERIFY(!m_r->status().isEmpty());
+    // a file that is not an EPUB is an error too
+    m_r->retry();
+    m_r->onEbookData(QStringLiteral("item-3"), QByteArray("garbage"), {});
+    QVERIFY(m_r->failed());
+    QVERIFY(m_r->status().contains(QLatin1String("Cannot open the book")));
+}
+
+void TstEbook::retryReopensTheSameBook()
+{
+    makeReader();
+    m_r->openEbookItem(QStringLiteral("item-4"), QStringLiteral("epub"));
+    m_r->onEbookFailed(QStringLiteral("item-4"), QStringLiteral("offline"));
+    QVERIFY(m_r->failed());
+    QSignalSpy asked(m_r.get(), &ReaderController::ebookRequested);
+    m_r->retry();
+    QCOMPARE(asked.size(), 1);                    // asked for the same item again
+    QCOMPARE(asked.first().first().toString(), QStringLiteral("item-4"));
+    QVERIFY(m_r->busy());
+    QVERIFY(!m_r->failed());
+    m_r->onEbookData(QStringLiteral("item-4"), fixture("tiny.epub"), {});
+    m_r->openReader();
+    QVERIFY(m_r->isOpen());
+    QVERIFY(!m_r->failed());
+}
+
+void TstEbook::emptyItemIdIsAnError()
+{
+    makeReader();
+    QSignalSpy asked(m_r.get(), &ReaderController::ebookRequested);
+    m_r->openEbookItem(QString(), QStringLiteral("epub"));      // a merged entry that lost its ebook item must not look like an empty book
+    QCOMPARE(asked.size(), 0);
+    QVERIFY(!m_r->isOpen());
+    QVERIFY(m_r->status().contains(QLatin1String("no ebook")));
+    QVERIFY(m_r->failed());
+}
+
+void TstEbook::unsupportedFormatHasNoRetry()
+{
+    makeReader();
+    m_r->openEbookItem(QStringLiteral("item-2"), QStringLiteral("pdf"));
+    QVERIFY(!m_r->status().isEmpty());
+    QVERIFY(!m_r->failed());
+}
+
+void TstEbook::startSpineFromGuide()
+{
+    epubmaker::Options o;
+    o.guideText = 2;
+    auto b = EpubBook::open(coverBook(o));
+    QVERIFY(b);
+    QCOMPARE(b->startSpine(), 2);
+    auto plain = EpubBook::open(coverBook({}));
+    QVERIFY(plain);
+    QCOMPARE(plain->startSpine(), -1);
+}
+
+void TstEbook::startSpineFromLandmarks()
+{
+    epubmaker::Options o;
+    o.landmarkBody = 2;
+    auto b = EpubBook::open(coverBook(o));
+    QVERIFY(b);
+    QCOMPARE(b->startSpine(), 2);
+}
+
+void TstEbook::opensAtTheBeginningNotTheCover()
+{
+    // A calibre-style book: cover and title page first, then the story. With no saved place it opens at the story.
+    makeReader();
+    epubmaker::Options o;
+    o.guideText = 2;
+    m_r->openEbookItem(QStringLiteral("item-5"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-5"), coverBook(o), {});
+    m_r->openReader();
+    QVERIFY(m_r->isOpen());
+    QCOMPARE(m_r->chapterSpine(), 2);
+    QVERIFY(m_r->pageText().contains(QLatin1String("CHAPTERONE")));
+    // without a mark the first document is still where it opens
+    makeReader();
+    m_r->openEbookItem(QStringLiteral("item-6"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-6"), coverBook({}), {});
+    m_r->openReader();
+    QCOMPARE(m_r->chapterSpine(), 0);
+}
+
+void TstEbook::savedPlaceBeatsTheBeginning()
+{
+    makeReader();
+    epubmaker::Options o;
+    o.guideText = 2;
+    m_r->openEbookItem(QStringLiteral("item-7"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-7"), coverBook(o), QStringLiteral("epubcfi(/6/2!)"));   // saved at the cover
+    m_r->openReader();
+    QCOMPARE(m_r->chapterSpine(), 0);
 }
 
 QTEST_MAIN(TstEbook)

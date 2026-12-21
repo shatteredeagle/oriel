@@ -451,6 +451,7 @@ private:
     QTimer m_retry;
     QTimer m_watch;                         // ping + silence check (see Options::pingMs)
     QElapsedTimer m_lastRx;
+    QElapsedTimer m_lastTick;               // when the watchdog last ran: a long gap means THIS process was frozen, not the core
     int m_delay;
     bool m_running = false, m_synced = false, m_incompatible = false, m_visible = true, m_welcomed = false;
     int m_proto = 0, m_nextId = 1, m_posFrames = 0;
