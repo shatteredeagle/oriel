@@ -324,11 +324,18 @@ void OrielCore::wireLibrary()
             const FinishedMark m = m_marks->get(id);
             if (m.owed.contains(item) && m.finished == finished && m.setAt == sent) m_marks->delivered(id, item, now);
         }
+        m_finResend.remove(item);
         syncFinishedMarks();       // a newer mark that was waiting for this answer
     });
     connect(m_client, &AbsClient::finishedFailed, this, [this](const QString &item, bool retry) {
         const qint64 sent = m_finInflight.take(item);
-        if (retry) return;         // stays queued: network regained, sign-in or the 60 s timer sends it again
+        if (retry) {               // stays queued: network regained, sign-in or the 60 s timer sends it again
+            // ...and a trigger that came while this attempt was unanswered was skipped (see syncFinishedMarks): it is owed now,
+            // or a mark made as the network returned would wait for the next 60 s tick.
+            if (m_finResend.remove(item)) syncFinishedMarks();
+            return;
+        }
+        m_finResend.remove(item);
         for (const QString &id : m_marks->dirtyIds()) {
             const FinishedMark m = m_marks->get(id);
             if (m.owed.contains(item) && m.setAt == sent) {
@@ -398,7 +405,7 @@ void OrielCore::syncFinishedMarks()
     for (const QString &id : m_marks->dirtyIds()) {
         const FinishedMark m = m_marks->get(id);
         for (const QString &item : m.owed) {
-            if (m_finInflight.contains(item)) continue;       // its answer re-runs this
+            if (m_finInflight.contains(item)) { m_finResend.insert(item); continue; }   // its answer re-runs this (also after a failure)
             m_finInflight.insert(item, m.setAt);
             m_client->patchFinished(item, m.finished, item == m.audioId ? m.positionSec : -1, m.durationSec,
                                     item == m.ebookId ? m.ebookFraction : -1);

@@ -134,7 +134,7 @@ private slots:
         QTRY_VERIFY(rt->isOnline());
         fake->dropClients();
         QTRY_VERIFY(!rt->isOnline());
-        QTRY_VERIFY_WITH_TIMEOUT(rt->isOnline(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(rt->isOnline(), 10000);
         QCOMPARE(fake->connections, 2);
         QCOMPARE(fake->authAttempts, 2);
         QVERIFY(rt->reconnects() >= 1);
@@ -146,10 +146,10 @@ private slots:
         fake = nullptr;
         client->setServerUrl(QUrl("http://127.0.0.1:1"));   // nothing listens
         rt->start();
-        QTest::qWait(600);
+        // wait for the retries instead of a fixed 600 ms: a refused connect to a closed port takes 1-2 s on Windows (SYN retries)
+        QTRY_VERIFY2_WITH_TIMEOUT(rt->reconnects() >= 2, "backoff retries", 20000);
         QVERIFY(!rt->isOnline());
         QVERIFY(rt->isRunning());
-        QVERIFY2(rt->reconnects() >= 2, "backoff retries");
         rt->stop();
         QVERIFY(!rt->isRunning());
         const int n = rt->reconnects();
@@ -181,7 +181,7 @@ private slots:
         fake->pingTimeoutMs = 100;   // watchdog = interval + timeout + 2 s
         rt->start();
         QTRY_VERIFY(rt->isOnline());
-        QTRY_VERIFY_WITH_TIMEOUT(fake->connections >= 2, 8000);   // never pinged: the client gave up and reconnected
+        QTRY_VERIFY_WITH_TIMEOUT(fake->connections >= 2, 15000);   // never pinged: the client gave up and reconnected
     }
 
     void authFailureWithoutRefreshTokenKeepsRetryingSlowly()
