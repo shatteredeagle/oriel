@@ -1,5 +1,7 @@
 # Oriel
 
+[![ci](https://github.com/shatteredeagle/oriel/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/shatteredeagle/oriel/actions/workflows/ci.yml) [![android](https://github.com/shatteredeagle/oriel/actions/workflows/android.yml/badge.svg?branch=master)](https://github.com/shatteredeagle/oriel/actions/workflows/android.yml)
+
 Oriel is a free, MIT-licensed desktop client for [Audiobookshelf](https://www.audiobookshelf.org) servers. It is written in C++ with Qt 6 and QML, uses the system style, follows the system light and dark setting, and has no web view and no Electron.
 
 Oriel is an unofficial community project. It is not affiliated with, endorsed by or sponsored by the Audiobookshelf project or its authors. "Audiobookshelf" is used only to say which server Oriel talks to (see [docs/brand.md](docs/brand.md)).

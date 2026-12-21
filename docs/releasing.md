@@ -67,7 +67,7 @@ Work on `master` (or a release branch for a patch to an older line). The owner t
 4. **Test.** Configure a clean build directory with `-DORIEL_RELEASE=ON`, build, run `ctest` and `bash mockups/tests/run.sh`. `ctest -R core_version` checks that the version is valid semver and equals the CMake version.
 5. **Commit** the changelog and version bump together: `Release X.Y.Z`.
 6. **Tag** (owner): `git tag -a vX.Y.Z -m "Oriel X.Y.Z"` on that commit, then `git push origin vX.Y.Z`. `HEAD` at an exact `v*` tag makes any build from it a release build (no build id).
-7. **Package** from the tag with the scripts in `packaging/` (they take the version from the tag or from `CMakeLists.txt`); see `docs/build-*.md`. For Android build the APK with the same checkout; the manifest takes `versionName` and `versionCode` from CMake.
+7. **CI builds the artifacts.** Pushing the tag runs `.github/workflows/release.yml` (see [ci.md](ci.md)): it checks the tag against the CMake version and the changelog, builds the AppImage, an unsigned macOS dmg, the Android APK and AAB and (experimental) Windows, and opens a draft GitHub Release. Review it, replace the macOS dmg with your signed and notarized build, and publish. To build by hand instead: **Package** from the tag with the scripts in `packaging/` (they take the version from the tag or from `CMakeLists.txt`); see `docs/build-*.md`. For Android build the APK with the same checkout; the manifest takes `versionName` and `versionCode` from CMake.
 8. After the release, the next work goes under `[Unreleased]`. A patch release of an older line is cherry-picked onto a branch from the tag.
 
 Tagging is deliberately left to the project owner. The tag `v0.2.0` has not been created: the tree is at 0.2.0 and waits for it.

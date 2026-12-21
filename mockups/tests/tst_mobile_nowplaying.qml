@@ -381,7 +381,7 @@ TestCase {
     function test_landscape_phone_keeps_every_control_on_screen() {
         var s = scene(sideC)
         verify(s.sheet.wide)
-        verify(s.sheet.short)
+        verify(s.sheet.lowHeight)
         compare(s.sheet.sideChapters, false)
         var names = ["play", "speedTile", "sleepTile", "bookmarkTile", "chaptersTile"]
         var found = 0
