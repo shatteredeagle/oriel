@@ -11,6 +11,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
+#include <QPointer>
+#include <QTimer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
@@ -40,6 +42,7 @@ public:
     QList<SeenRequest> seen;
     int forceStatus = 0;           // when set, every request gets this status with a plain-text body
     QByteArray forceBody = "Boom";
+    int replyDelayMs = 0;          // when set, every reply is written this long after its request arrived (the client sees the request as in flight)
     QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
     QJsonObject ebookProgress;                  // GET /api/me/progress/<id> (empty: 404); PATCH merges into it
     bool htmlOnError = false;
@@ -112,8 +115,14 @@ private:
     }
     void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json", const QByteArray &extra = {})
     {
-        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + extra + "Content-Type: " + type
-                 + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + extra + "Content-Type: " + type
+                 + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+        if (replyDelayMs > 0) {
+            QPointer<QTcpSocket> p(s);
+            QTimer::singleShot(replyDelayMs, this, [p, wire] { if (p) { p->write(wire); p->disconnectFromHost(); } });
+            return;
+        }
+        s->write(wire);
         s->disconnectFromHost();
     }
     void reply(QTcpSocket *s, const SeenRequest &r)

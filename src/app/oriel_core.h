@@ -30,6 +30,7 @@
 #include "offline_backend.h"
 #include <memory>
 #include <QObject>
+#include <QSet>
 #include <QSettings>
 #include <QTimer>
 
@@ -172,6 +173,7 @@ private:
     EbookPendingStore *m_pending = nullptr;
     FinishedMarks *m_marks = nullptr;
     QHash<QString, qint64> m_finInflight;     // item id -> setAt of the mark being sent
+    QSet<QString> m_finResend;                // items whose send was asked for (network regained, sign-in, timer) while one was in flight
     bool m_reapplying = false;
     CrossFormatService *m_cross = nullptr;
     SyncNow *m_syncNow = nullptr;

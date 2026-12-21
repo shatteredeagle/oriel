@@ -320,17 +320,19 @@ private slots:
     void aMarkMadeOfflineIsQueuedAndSentWhenTheNetworkReturns()
     {
         mock->forceStatus = 503;                                 // the server is unreachable
+        mock->replyDelayMs = 200;                                // the failure is still on its way when the network "returns"
         core->library()->markFinished(kLibBook, true);
-        QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);   // tried
+        QTRY_VERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);   // tried (the request is in flight, the 503 not read yet)
         QCOMPARE(core->finishedMarks()->dirtyIds(), QStringList{QString::fromLatin1(kLibBook)});
         QVERIFY(entry(kLibBook)->isFinished);                    // the tile still shows it
         // it is on disk: a new store on the same file still owes it
         FinishedMarks again(QDir(dir.filePath("data")).filePath("finished-marks.json"));
         QCOMPARE(again.dirtyIds(), QStringList{QString::fromLatin1(kLibBook)});
         mock->forceStatus = 0;
+        mock->replyDelayMs = 0;
         mock->seen.clear();
-        core->noteNetworkRegained();
-        QTRY_VERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        core->noteNetworkRegained();   // arrives while the first PATCH is unanswered: must not be lost (it used to wait for the 60 s timer)
+        QTRY_VERIFY_WITH_TIMEOUT(core->finishedMarks()->dirtyIds().isEmpty(), 10000);
         QCOMPARE(lastProgressPatch().value("isFinished").toBool(), true);
     }
 
