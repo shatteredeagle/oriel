@@ -207,6 +207,7 @@ class RemoteSession : public ProxyBase {
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)       // the core's state has arrived: loggedIn is its answer, not the empty default
     Q_PROPERTY(QAbstractItemModel *libraries READ libraries CONSTANT)
     Q_PROPERTY(QString currentLibraryId READ currentLibraryId NOTIFY currentLibraryChanged)
     Q_PROPERTY(bool remoteAccessConfigured READ remoteAccessConfigured NOTIFY accessChanged)
@@ -221,6 +222,7 @@ public:
     bool loggedIn() const { return flag("loggedIn"); }
     QString error() const { return str("error"); }
     bool busy() const { return flag("busy"); }
+    bool ready() const;
     QAbstractItemModel *libraries() const;
     QString currentLibraryId() const { return str("currentLibraryId"); }
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password) { call("login", {url, user, password}); }

@@ -59,6 +59,7 @@ private slots:
     void savesPositionOnClose();
     void restoresSavedPosition();
     void autosavesAfterAPause();
+    void savesWhenTheAppLeavesTheForeground();
     void finishedAtTheLastPage();
     void audioPlayerEmptyingDoesNotCloseTheBook();
     void plainReadWhileAudioPlaysDoesNotFollow();
@@ -213,6 +214,20 @@ void TstEbook::autosavesAfterAPause()
     QTRY_VERIFY_WITH_TIMEOUT(saved.size() == 1, 4000);
     QTest::qWait(3000);
     QCOMPARE(saved.size(), 1);                   // and not again while nothing moved
+}
+
+void TstEbook::savesWhenTheAppLeavesTheForeground()
+{
+    makeReader();
+    openItem();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    m_r->nextPage();
+    QCOMPARE(saved.size(), 0);                   // the 2.5 s pause has not passed
+    emit qGuiApp->applicationStateChanged(Qt::ApplicationInactive);
+    QCOMPARE(saved.size(), 1);                   // the UI process may be frozen or killed next: the place is saved now
+    QVERIFY(cfi::parse(saved.last().at(1).toString()).valid());
+    emit qGuiApp->applicationStateChanged(Qt::ApplicationSuspended);
+    QCOMPARE(saved.size(), 1);                   // nothing moved since
 }
 
 void TstEbook::finishedAtTheLastPage()

@@ -30,8 +30,9 @@ Rectangle {
             var names = kind === "author" ? Fmt.authors(m.author)
                       : (m.series.length ? [Fmt.seriesName(m.series)] : [])
             for (var j = 0; j < names.length; ++j) {
-                var e = map[names[j]] || (map[names[j]] = { name: names[j], count: 0, finished: 0, sec: 0, books: [], extra: {} })
+                var e = map[names[j]] || (map[names[j]] = { name: names[j], count: 0, finished: 0, sec: 0, ebooks: 0, books: [], extra: {} })
                 e.count++; e.sec += m.durationSec
+                if (m.hasEbook === true) e.ebooks++
                 if (m.isFinished) e.finished++
                 e.books.push({ title: m.title, author: m.author, coverUrl: m.coverUrl, seq: seq(m), added: m.addedAt })
                 var ctx = kind === "author" ? (m.series.length ? Fmt.seriesName(m.series) : "") : Fmt.authors(m.author)
@@ -160,7 +161,7 @@ Rectangle {
                 Label {
                     Layout.preferredWidth: 90
                     horizontalAlignment: Text.AlignRight
-                    text: Fmt.duration(row.modelData.sec); color: parent.fg2
+                    text: row.modelData.sec > 0 ? Fmt.duration(row.modelData.sec) : row.modelData.ebooks > 0 ? Fmt.plural(row.modelData.ebooks, qsTr("ebook"), qsTr("ebooks")) : ""; color: parent.fg2
                     font.features: { "tnum": 1 }
                 }
             }

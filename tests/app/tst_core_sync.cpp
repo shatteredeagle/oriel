@@ -302,6 +302,21 @@ private slots:
         QVERIFY(core->library()->totalCount() > 0);
     }
 
+    void aPullTheCoreMakesOnItsOwnCountsAsTheLastSync()
+    {
+        // Settings used to say "Not synced since the app started" until the first manual pass although the core pulls the
+        // progress at start and on reconnect.
+        SyncNow *sn = core->syncNow();
+        QSignalSpy pulled(core->client(), &AbsClient::progressPulled);
+        QSignalSpy changed(sn, &SyncNow::changed);
+        const qint64 before = QDateTime::currentMSecsSinceEpoch();
+        core->catchUp("test");
+        QTRY_VERIFY(pulled.count() >= 1);
+        QTRY_VERIFY(sn->lastSyncedMs() >= before);
+        QCOMPARE(sn->state(), QStringLiteral("idle"));   // no pass of the user's was running
+        QVERIFY(changed.count() >= 1);
+    }
+
     void syncNowReportsAnErrorAndCanBeRetried()
     {
         SyncNow *sn = core->syncNow();

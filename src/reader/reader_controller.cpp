@@ -88,6 +88,12 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_save.setSingleShot(true);
     m_save.setInterval(2500);
     connect(&m_save, &QTimer::timeout, this, &ReaderController::flushProgress);
+    // The phone's UI process is frozen or killed soon after it leaves the foreground: a page turned in the last 2.5 s
+    // used to be lost, and the book came back at an older place. Save now.
+    if (qGuiApp)
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState st) {
+            if (st != Qt::ApplicationActive) flushProgress();
+        });
     initFeatures(o.annotationsPath);
     loadServerSettings();
 }

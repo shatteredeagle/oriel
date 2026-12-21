@@ -14,6 +14,13 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ### Fixed
 
+- Phone login: after Sign Out (and on a relaunch) the page could paint blank while the keyboard strip showed no keys: an input method reporting itself visible with an empty or full-screen rectangle squeezed the form to nothing. The keyboard overlap is now ignored for an empty rectangle and never takes more than 55% of the page.
+- Phone: the keyboard stayed up over Home after signing in or after a relaunch with a saved session. The login page raised it for the moment it was on screen while the session was restored, and Android ignored the hide that followed. The first field now takes the focus 0.9 s after the page appears, once the core has answered about the saved session (`session.ready`) and only if the page is still showing, and the page drops its focus and hides the keyboard when it goes away or Sign In is pressed.
+- Phone login fields: user name and address fields are marked sensitive and lower-case as well, so the input method does not compose (preedit) text in them; the password field already was.
+- Phone series list: an ebook-only series showed "0 m" as its time; it shows the number of ebooks instead (desktop list too).
+- Settings: "Not synced since the app started." showed until the first manual sync although the core pulls your progress at start and on reconnect; any completed pull now counts as the last sync time.
+- Phone reader: a page turned in the last 2.5 s before the app left the foreground was not saved (the reading position is saved after a pause), so the book came back a few pages early or at the cover. The position is saved as soon as the app is no longer active.
+- Phone Downloads: a downloaded book's own cover (a local file) was drawn as a blank box in the list row; local covers are now decoded at the size they are shown.
 - Android: Listen on a book that was not loaded sent `play` to the player before its source (`CoreServer::playWhenLoaded` played from inside `hasBookChanged`, ahead of `setSource`). The bridge answered "nothing to play" and paused the core, then the book started anyway: audio running, the UI paused with an error, and no progress synced. The play now follows the load.
 - Android: a tile tap (Home, Continue) started the book instead of only opening the full player: a plain `loadBook` from a UI means "listen" to the core. Tiles and the paused Continue path now use the parked load.
 - Phone Now Playing on its side (about 900 x 360 dp): the transport and the action row were below the screen. Cover and title sit left, the controls right; chapters open as a sheet.

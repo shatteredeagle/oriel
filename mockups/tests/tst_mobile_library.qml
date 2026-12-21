@@ -223,6 +223,27 @@ TestCase {
         compare(g2.rows[0].name, "Mark Twain")
     }
 
+    function test_series_row_detail_for_ebook_only_series() {
+        var a = host()
+        var p = a.activePage
+        mouseClick(find(p, "section-series"))
+        var g = p.groups.children[0]
+        // no listening time (ebook-only series): the row says how many ebooks, never "0 m"
+        compare(g.detailText({ finished: 0, sec: 0, ebooks: 3 }), "3 ebooks")
+        compare(g.detailText({ finished: 0, sec: 0, ebooks: 1 }), "1 ebook")
+        compare(g.detailText({ finished: 0, sec: 0, ebooks: 0 }), "")
+        compare(g.detailText({ finished: 2, sec: 0, ebooks: 3 }), "2 finished")
+        verify(g.detailText({ finished: 0, sec: 3600, ebooks: 0 }).length > 0)
+        // the rows count the books that have an ebook
+        var ids = []
+        for (var i = 0; i < a.library.count; ++i) if (a.library.get(i).series.indexOf("Oz #") === 0) ids.push(a.library.get(i).bookId)
+        a.library.withEbookIds = ids.slice(0, 2)
+        g.rebuild()
+        var oz = null
+        for (var k = 0; k < g.rows.length; ++k) if (g.rows[k].name === "Oz") oz = g.rows[k]
+        verify(oz); compare(oz.ebooks, 2)
+    }
+
     function test_series_page_lists_volumes_in_order_and_restores_sort() {
         var a = host()
         a.library.sortKey = 3                       // someone else's order
