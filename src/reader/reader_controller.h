@@ -51,6 +51,8 @@ class ReaderController : public QObject {
     Q_PROPERTY(QString chapterTitle READ chapterTitle NOTIFY chapterChanged)
     Q_PROPERTY(int chapterSpine READ chapterSpine NOTIFY chapterChanged)
     Q_PROPERTY(QVariantList toc READ toc NOTIFY chapterChanged)
+    Q_PROPERTY(bool frontMatter READ frontMatter NOTIFY chapterChanged)      // the page on show is before the book's start-reading mark (cover, title page, contents)
+    Q_PROPERTY(bool canGoToStart READ canGoToStart NOTIFY chapterChanged)    // the book has a start mark and the reader is not on it
     Q_PROPERTY(int page READ page NOTIFY pageChanged)                        // 0-based, within the chapter
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pageChanged)
     Q_PROPERTY(bool following READ following NOTIFY followingChanged)
@@ -142,6 +144,9 @@ public:
     QString chapterTitle() const;
     int chapterSpine() const { return m_curSpine; }
     QVariantList toc() const { return m_toc; }
+    bool frontMatter() const;
+    bool canGoToStart() const;
+    bool notStarted(int spine, int offset) const;
     int page() const { return qMax(0, m_page); }
     int pageCount() const { return m_pager.pageCount(); }
     bool following() const { return m_following; }
@@ -152,6 +157,7 @@ public:
     Q_INVOKABLE void nextPage();
     Q_INVOKABLE void prevPage();
     Q_INVOKABLE void goToToc(int index);
+    Q_INVOKABLE void goToStart();        // "Start of story": the book's start-reading mark
     Q_INVOKABLE void jumpToAudio();
     Q_INVOKABLE void playFromHere();
     Q_INVOKABLE void setViewport(double width, double height, double dpr);
@@ -416,6 +422,7 @@ private:
     bool m_adopted = false;                 // the reader shows a location adopted from the audio
     int m_navCount = 0;                     // user navigations since the ebook was requested
     QString m_pendingAdoptCfi, m_pendingAdoptChapter;   // the conversion answered before the EPUB arrived
+    QString m_openedCfi;     // where an ebook item opened: the same place is not a reading position to save
     QString m_ownCfi;                       // the reader's own saved place (what the host passed for this open)
     QTimer m_relayout;
     bool m_probing = false;

@@ -72,6 +72,9 @@ private slots:
     void retryReopensTheSameBook();
     void emptyItemIdIsAnError();
     void unsupportedFormatHasNoRetry();
+    void unreadCoverPositionOpensAtTheStart();
+    void openingWithoutPagingSavesNothing();
+    void startOfStoryAction();
     void startSpineFromGuide();
     void startSpineFromLandmarks();
     void opensAtTheBeginningNotTheCover();
@@ -330,6 +333,15 @@ void TstEbook::failureIsShown()
     QVERIFY(!m_r->isOpen());
 }
 
+// calibre layout: a one-page cover, a title page, a copyright page, then the story (a long one).
+static QByteArray calibreBook(const epubmaker::Options &o)
+{
+    return epubmaker::make({{QStringLiteral("Cover"), QStringLiteral("<p>COVERPAGE</p>")},
+                            {QStringLiteral("Title"), QStringLiteral("<p>TITLEPAGE by Someone. ") + QString(QStringLiteral("Dedication and notes. ")).repeated(60) + QStringLiteral("</p>")},
+                            {QStringLiteral("Copyright"), QStringLiteral("<p>COPYRIGHT all rights reserved. ") + QString(QStringLiteral("Publisher details. ")).repeated(60) + QStringLiteral("</p>")},
+                            {QStringLiteral("Chapter 1"), QStringLiteral("<p>CHAPTERONE starts here. ") + QString(QStringLiteral("Words of the story go on and on. ")).repeated(400) + QStringLiteral("</p>")}}, o);
+}
+
 static QByteArray coverBook(const epubmaker::Options &o)
 {
     return epubmaker::make({{QStringLiteral("Cover"), QStringLiteral("<p>COVERPAGE</p>")},
@@ -434,13 +446,76 @@ void TstEbook::opensAtTheBeginningNotTheCover()
 
 void TstEbook::savedPlaceBeatsTheBeginning()
 {
+    // a place read from (here: the title page after the cover, well past 0.5%) is kept
     makeReader();
     epubmaker::Options o;
-    o.guideText = 2;
+    o.guideText = 3;
     m_r->openEbookItem(QStringLiteral("item-7"), QStringLiteral("epub"));
-    m_r->onEbookData(QStringLiteral("item-7"), coverBook(o), QStringLiteral("epubcfi(/6/2!)"));   // saved at the cover
+    m_r->onEbookData(QStringLiteral("item-7"), calibreBook(o), QStringLiteral("epubcfi(/6/6!)"));   // spine 2, a front-matter page
     m_r->openReader();
-    QCOMPARE(m_r->chapterSpine(), 0);
+    QCOMPARE(m_r->chapterSpine(), 2);
+    QVERIFY(m_r->frontMatter());
+}
+
+void TstEbook::unreadCoverPositionOpensAtTheStart()
+{
+    // The owner's bug: an earlier open that never paged saved the cover (spine 0, top); it must not beat the start mark.
+    makeReader();
+    epubmaker::Options o;
+    o.guideText = 3;
+    m_r->openEbookItem(QStringLiteral("item-8"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-8"), calibreBook(o), QStringLiteral("epubcfi(/6/2!)"));
+    m_r->openReader();
+    QVERIFY(m_r->isOpen());
+    QCOMPARE(m_r->chapterSpine(), 3);
+    QVERIFY(!m_r->frontMatter());
+    QVERIFY(!m_r->canGoToStart());
+    makeReader();
+    m_r->openEbookItem(QStringLiteral("item-9"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-9"), calibreBook(o), QStringLiteral("epubcfi(/6/2!/4/2)"));
+    m_r->openReader();
+    QCOMPARE(m_r->chapterSpine(), 3);
+}
+
+void TstEbook::openingWithoutPagingSavesNothing()
+{
+    makeReader();
+    epubmaker::Options o;
+    o.guideText = 3;
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    m_r->openEbookItem(QStringLiteral("item-10"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-10"), calibreBook(o), {});
+    m_r->openReader();
+    QCOMPARE(m_r->chapterSpine(), 3);
+    m_r->closeReader();
+    QCOMPARE(saved.count(), 0);            // an opening nobody paged is not a reading position
+    // once the user moves it is saved
+    makeReader();
+    QSignalSpy saved2(m_r.get(), &ReaderController::progressChanged);
+    m_r->openEbookItem(QStringLiteral("item-11"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-11"), calibreBook(o), {});
+    m_r->openReader();
+    m_r->prevChapter();
+    m_r->closeReader();
+    QVERIFY(saved2.count() >= 1);
+}
+
+void TstEbook::startOfStoryAction()
+{
+    makeReader();
+    epubmaker::Options o;
+    o.guideText = 3;
+    m_r->openEbookItem(QStringLiteral("item-12"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-12"), calibreBook(o), QStringLiteral("epubcfi(/6/4!)"));   // the title page
+    m_r->openReader();
+    QCOMPARE(m_r->chapterSpine(), 1);
+    QVERIFY(m_r->frontMatter());
+    QVERIFY(m_r->canGoToStart());
+    m_r->goToStart();
+    QCOMPARE(m_r->chapterSpine(), 3);
+    QVERIFY(!m_r->frontMatter());
+    QVERIFY(!m_r->canGoToStart());
+    QVERIFY(m_r->pageText().contains(QLatin1String("CHAPTERONE")));
 }
 
 QTEST_MAIN(TstEbook)

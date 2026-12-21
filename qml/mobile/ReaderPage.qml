@@ -200,6 +200,7 @@ Item {
             font.italic: stage.gapShown
             color: Qt.alpha(root.fg, 0.62)
             text: !root.ready ? "" : stage.gapShown ? qsTr("Audio not in text here — holding your place")
+                : root.reader.frontMatter === true ? qsTr("%1 · Front matter · Page %2 of %3").arg(root.reader.chapterTitle).arg(root.reader.page + 1).arg(root.reader.pageCount)
                 : qsTr("%1 · Page %2 of %3").arg(root.reader.chapterTitle).arg(root.reader.page + 1).arg(root.reader.pageCount)
             Accessible.ignored: !stage.gapShown
             Accessible.role: Accessible.StaticText

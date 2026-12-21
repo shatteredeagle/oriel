@@ -37,6 +37,17 @@ BottomSheet {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: root.reader ? root.reader.toc : []
+                header: ItemDelegate {
+                    objectName: "startOfStory"
+                    width: ListView.view.width
+                    height: visible ? Theme.touchMin + 8 : 0
+                    visible: !!root.reader && root.reader.canGoToStart === true
+                    leftPadding: Theme.gutter; rightPadding: Theme.gutter
+                    Accessible.name: qsTr("Start of story")
+                    onClicked: { root.reader.goToStart(); root.close() }
+                    contentItem: Label { text: qsTr("Start of story"); elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: Theme.highlight; font.weight: Font.DemiBold; Accessible.ignored: true }
+                    background: Rectangle { color: parent.down ? Theme.hover : "transparent" }
+                }
                 ScrollBar.vertical: ScrollBar {}
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Chapters")

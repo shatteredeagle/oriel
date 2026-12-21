@@ -180,12 +180,18 @@ Rectangle {
                 text: qsTr("More")
                 flat: true
                 focusPolicy: Qt.TabFocus      // a click does not take the keys from the page (Space pages)
-                visible: root.canMark
+                visible: root.canMark || (root.reader !== null && root.reader.canGoToStart === true)
                 onClicked: moreMenu.popup(moreBtn, 0, moreBtn.height)
                 Accessible.name: qsTr("More actions for this book")
             }
             Menu {
                 id: moreMenu
+                MenuItem {
+                    objectName: "readerStartOfStory"
+                    text: qsTr("Start of story")
+                    enabled: root.reader !== null && root.reader.canGoToStart === true
+                    onTriggered: root.reader.goToStart()
+                }
                 MenuItem {
                     objectName: "readerMarkFinished"
                     text: root.bookFinished ? qsTr("Mark as not finished") : qsTr("Mark as finished")
@@ -360,7 +366,7 @@ Rectangle {
             Layout.leftMargin: 12; Layout.rightMargin: 12
             spacing: 8
             Label {
-                text: root.ready ? qsTr("Page %1 of %2").arg(root.reader.page + 1).arg(root.reader.pageCount) : ""
+                text: !root.ready ? "" : root.reader.frontMatter === true ? qsTr("Front matter · Page %1 of %2").arg(root.reader.page + 1).arg(root.reader.pageCount) : qsTr("Page %1 of %2").arg(root.reader.page + 1).arg(root.reader.pageCount)
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
                 font.features: { "tnum": 1 }

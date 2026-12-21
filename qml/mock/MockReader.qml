@@ -21,6 +21,9 @@ QtObject {
     property string bookTitle: qsTr("The Tiny Test Book")
     property string chapterTitle: toc[chapterSpine - 1] ? toc[chapterSpine - 1].title : ""
     property int chapterSpine: 1
+    property bool frontMatter: false
+    property bool canGoToStart: false
+    function goToStart() { _note("goToStart"); chapterSpine = 1; page = 0; frontMatter = false; canGoToStart = false; userMoved() }
     property var toc: [{ title: "One", level: 0, spine: 1, fragment: "" }, { title: "Two", level: 0, spine: 2, fragment: "" }, { title: "Late in Two", level: 1, spine: 2, fragment: "late" }]
     property int page: 0
     property int pageCount: 3

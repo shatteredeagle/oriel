@@ -193,6 +193,21 @@ TestCase {
         compare(a.reader.chapterSpine, 2)
         tryCompare(s, "shown", false)
     }
+    function test_contents_sheet_offers_start_of_story() {
+        var a = app()
+        var page = openReader(a)
+        a.reader.frontMatter = true
+        a.reader.canGoToStart = true
+        click(byName(page, "contentsBtn"))
+        var s = topSheet(a)
+        verify(s && s.tocList)
+        var hdr = byName(s, "startOfStory")
+        verify(hdr && hdr.visible)
+        click(hdr)
+        compare(a.reader.canGoToStart, false)
+        compare(a.reader.frontMatter, false)
+        tryCompare(s, "shown", false)
+    }
     function test_search_results_sheet() {
         var a = app()
         var page = openReader(a)

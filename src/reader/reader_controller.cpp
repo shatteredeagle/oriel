@@ -197,6 +197,7 @@ void ReaderController::reset()
     m_pendingAdoptCfi.clear();
     m_pendingAdoptChapter.clear();
     m_ownCfi.clear();
+    m_openedCfi.clear();
     if (m_open) { m_open = false; emit openChanged(); }
     m_wantOpen = false;
     m_probing = false;
@@ -318,12 +319,16 @@ void ReaderController::finishOpen()
             if (!c.path.isEmpty())
                 if (const ChapterDocument *d = docFor(spine)) anchor = qMax(0, d->docOffsetNear(c.path));
         }
+        // A place still in the front matter before the book's start mark and not read from (the first document at its top, or under
+        // 0.5% of the book) is "not started": an earlier open that never paged left it. Open at the start mark instead.
+        if (spine >= 0 && notStarted(spine, anchor)) spine = -1, anchor = 0;
         if (spine < 0 && m_curSpine < 0 && m_book->startSpine() >= 0) spine = m_book->startSpine();   // no place yet: where the book says reading starts, not its cover
         if (spine < 0) spine = m_curSpine >= 0 ? m_curSpine : adjacentSpine(-1, 1);
         if (spine < 0) { m_wantOpen = false; setStatus(tr("This book has no readable chapters."), false); return; }
         m_following = false;
         m_open = true;
         showChapter(spine, m_curSpine == spine && anchor == 0 ? viewStart() : anchor);
+        m_openedCfi = currentLocation();
         emit followingChanged();
         emit openChanged();
         return;
@@ -343,6 +348,43 @@ void ReaderController::finishOpen()
     showChapter(spine, spine == m_curSpine && m_audioPos.spineIndex != spine ? 0 : anchor);
     emit followingChanged();
     emit openChanged();
+}
+
+// True for a saved place that is only the unread front matter of a book that has a start-reading mark.
+bool ReaderController::notStarted(int spine, int offset) const
+{
+    if (!m_book || m_book->startSpine() < 0 || spine < 0 || spine >= m_book->startSpine()) return false;
+    if (spine == adjacentSpine(-1, 1) && offset <= 0) return true;
+    double total = 0, before = 0;
+    for (int i = 0; i < m_book->spine().size(); ++i) {
+        if (!m_book->spine()[i].linear) continue;
+        const double w = double(m_book->spineBytes(i));
+        total += w;
+        if (i < spine) before += w;
+    }
+    if (total <= 0) return false;
+    double inside = 0;
+    if (offset > 0)
+        if (const ChapterDocument *d = const_cast<ReaderController *>(this)->docFor(spine); d && d->plainText().size() > 0)
+            inside = double(offset) / d->plainText().size() * double(m_book->spineBytes(spine));
+    return (before + inside) / total < 0.005;
+}
+
+bool ReaderController::frontMatter() const
+{
+    return m_book && m_curSpine >= 0 && m_book->startSpine() > m_curSpine;
+}
+
+bool ReaderController::canGoToStart() const
+{
+    return m_open && m_book && m_book->startSpine() >= 0 && m_curSpine != m_book->startSpine();
+}
+
+void ReaderController::goToStart()
+{
+    if (!m_open || !m_book || m_book->startSpine() < 0) return;
+    showChapter(m_book->startSpine(), 0);
+    userMoved();
 }
 
 void ReaderController::closeReader()
@@ -552,6 +594,7 @@ void ReaderController::flushProgress()
     if (m_holdSave) return;           // an adopted place nobody has read from yet is not a reading position
     const QString loc = currentLocation();
     const bool atEnd = adjacentSpine(m_curSpine, 1) < 0 && atChapterEnd();
+    if (loc == m_openedCfi && !atEnd) return;   // still where the book opened, never paged or scrolled: nothing to remember (and never an unread cover position)
     if (loc == m_lastSavedCfi && !atEnd) return;
     m_lastSavedCfi = loc;
     emit progressChanged(m_ebookId, loc, atEnd ? 1.0 : readProgress(), atEnd);
