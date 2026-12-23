@@ -63,6 +63,9 @@ ApplicationWindow {
 
     Prefs { id: prefsObj }
     Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
+    Binding { target: Theme; property: "tapToSeek"; value: prefsObj.tapToSeek }
+    // after a big jump (a stray click on the progress bar), a notice with Undo
+    SeekUndo { player: win.player; notify: function (text, action, cb) { undoBar.show(text, action, cb) } }
 
     // Listening and reading as one position: Listen / Read start from wherever the other format was used last (docs/sync.md)
     Continuity {

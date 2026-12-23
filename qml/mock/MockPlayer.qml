@@ -64,10 +64,10 @@ QtObject {
         if (!hasBook || playing) return false
         if (!adopted) { adopted = true; _restore = positionSec }
         adoptedFrom = adoptedFrom.concat([sec]); ++adoptions
-        seek(sec)
+        _jump(sec)                              // adoption is not an explicit seek: the real player does not report it as one
         return true
     }
-    function undoAdoption(prev) { adopted = false; seek(prev) }
+    function undoAdoption(prev) { adopted = false; _jump(prev) }
     function buildChapters(total, seed) {
         chapters.clear()
         var n = Math.max(6, Math.round(total / 2700)), h = Fmt.hash(seed), w = [], sum = 0, i
@@ -93,7 +93,11 @@ QtObject {
     function togglePlay() { playing ? pause() : play() }
     function play() { if (hasBook) playing = true }
     function pause() { playing = false }
-    function seek(sec) { positionSec = Math.max(0, Math.min(durationSec, sec)); updateChapter() }
+    signal seeked(real sec)
+    signal positionChanged()                  // the real player's name for it (SeekUndo listens to this)
+    onPositionSecChanged: positionChanged()
+    function _jump(sec) { positionSec = Math.max(0, Math.min(durationSec, sec)); updateChapter() }
+    function seek(sec) { _jump(sec); seeked(positionSec) }
     function skip(sec) { seek(positionSec + sec) }
     function setRate(r) { rate = r }
     function setVolume(v) {

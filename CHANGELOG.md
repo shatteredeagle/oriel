@@ -14,6 +14,8 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 - Android release readiness (milestone A7): an adaptive launcher icon with a monochrome layer for Android 13 themed icons, a headphones status-bar and car attribution icon, release signing from `~/.oriel/keystore.properties` or `ORIEL_KEYSTORE_*` (nothing secret in the tree), `scripts/build-android-release.sh` for the release APK and the AAB, R8 rules for the Media3 service (opt-in), and the Play listing, privacy policy, Data safety, content rating, Android for Cars and closed-test material in `docs/play/`.
 
 ### Fixed
+- The progress bar no longer jumps when you click or tap beside the handle (an easy accident that lost your place): only dragging the handle seeks. Settings > "Click the progress bar to seek" turns the old behaviour back on.
+- Any seek of more than 90 seconds shows "Jumped from 1:02:10" with Undo for about 9 seconds (desktop and phone).
 - Continue Listening and the sidebar count now update the moment a book is marked finished (they used to refresh only after switching views).
 
 - Mark as finished: a mark whose first send failed while the network came back at the same moment could sit queued until the next 60 s tick. The trigger (network regained, sign-in, Sync now) arrived while the failing PATCH was unanswered, was skipped as "already in flight", and nothing re-ran it when the failure came in. A skipped trigger is now remembered and the send is repeated once the in-flight attempt fails (`OrielCore::m_finResend`).

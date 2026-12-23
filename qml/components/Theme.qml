@@ -43,6 +43,7 @@ QtObject {
     // Accessibility > Reduce motion (Settings): the app's own animations (page turns, fades, the scrubber's easing) are skipped.
     // AppWindow binds this to the preference; `Theme.ms(180)` is the duration to give an animation.
     property bool reduceMotion: false
+    property bool tapToSeek: false          // from Prefs: a click on the progress bar seeks (default: only dragging the handle does)
     function ms(duration) { return reduceMotion ? 0 : duration }
 
     // Touch tokens, all in dp (Qt Quick units are device independent on Android).

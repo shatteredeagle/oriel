@@ -60,6 +60,15 @@ RowLayout {
         Accessible.name: qsTr("Playback position")
         Accessible.description: qsTr("%1 of %2").arg(Fmt.clock(root.shown)).arg(Fmt.clock(to))
         onPressedChanged: if (!pressed && !root.touch) root.player.seek(value)
+        // A click beside the handle must not jump (too easy to do by accident): only a grab of the handle drags, unless the
+        // user turned on Settings > "Click the progress bar to seek".
+        MouseArea {
+            objectName: "seekGuard"
+            z: 10
+            anchors.fill: parent
+            enabled: !Theme.tapToSeek
+            onPressed: mouse => { mouse.accepted = Math.abs(mouse.x - (slider.handle.x + slider.handle.width / 2)) > slider.handle.width / 2 + 8 }
+        }
         Keys.onLeftPressed: root.player.skip(-root.skipBack)
         Keys.onRightPressed: root.player.skip(root.skipForward)
     }
@@ -96,6 +105,13 @@ RowLayout {
             Accessible.onIncreaseAction: root.accessibleIncrease()
             Accessible.onDecreaseAction: root.accessibleDecrease()
             onPressedChanged: if (!pressed && root.touch) root.player.seek(value)
+            MouseArea {
+                objectName: "seekGuard"
+                z: 10
+                anchors.fill: parent
+                enabled: !Theme.tapToSeek
+                onPressed: mouse => { mouse.accepted = Math.abs(mouse.x - (tslider.handle.x + tslider.handle.width / 2)) > tslider.handle.width / 2 + 14 }
+            }
             background: Item {
                 x: tslider.leftPadding; y: 0
                 width: tslider.availableWidth; height: 48

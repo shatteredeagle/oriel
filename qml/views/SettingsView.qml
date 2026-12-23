@@ -223,6 +223,17 @@ Rectangle {
                 Note { text: qsTr("What Ctrl+T starts. The sleep menu in the playback bar offers the others.") }
             }
             FormRow {
+                label: qsTr("Seeking")
+                CheckBox {
+                    objectName: "tapToSeekSwitch"
+                    text: qsTr("Click the progress bar to seek")
+                    checked: root.prefs.tapToSeek
+                    onToggled: root.prefs.tapToSeek = checked
+                    Accessible.name: qsTr("Click the progress bar to seek")
+                }
+                Note { text: qsTr("Off: only dragging the handle moves the position, so a stray click cannot lose your place. A big jump always offers Undo.") }
+            }
+            FormRow {
                 label: qsTr("Progress")
                 Note { Layout.topMargin: 6; text: qsTr("Synced to your server every 15 seconds while playing, and on pause and seek.") }
             }

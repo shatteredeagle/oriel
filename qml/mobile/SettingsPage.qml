@@ -276,6 +276,14 @@ Rectangle {
                 on: root.win.prefs.pauseOnUnplug
                 onFlipped: v => root.win.prefs.pauseOnUnplug = v
             }
+            Hairline {}
+            SwitchRow {
+                objectName: "tapToSeekSwitch"
+                label: qsTr("Tap the progress bar to seek")
+                note: qsTr("Off: only dragging the handle moves the position, so a stray tap cannot lose your place. A big jump always offers Undo.")
+                on: root.win.prefs.tapToSeek
+                onFlipped: v => root.win.prefs.tapToSeek = v
+            }
             Hairline { visible: !!root.win.cross }
             SwitchRow {
                 objectName: "continueSwitch"

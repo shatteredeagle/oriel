@@ -229,7 +229,7 @@ TestCase {
     function parked(a) {
         var id = bid(a, "Pride")
         a.player.loadBook(id)                       // loaded, paused, at the audio position
-        a.player.seek(300)
+        a.player._jump(300)                    // a setup jump, not a user seek (a seek would offer the "Jumped from" Undo)
         compare(a.player.playing, false)
         return id
     }

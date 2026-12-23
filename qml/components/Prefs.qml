@@ -20,6 +20,7 @@ QtObject {
     property bool pauseOnUnplug: true
     property bool wifiOnly: true
     property bool reduceMotion: false          // Settings > Accessibility: no animations in the app (AppWindow hands it to Theme)
+    property bool tapToSeek: false             // Settings > Playback: a click on the progress bar jumps there (off: only dragging the handle seeks)
     property string bookRates: "{}"    // JSON {bookId: rate}: the speed remembered per book
     // phone reader (mobile/ReaderPage.qml). Font size, family, theme and line spacing are the ReaderController's own
     // persisted settings (shared with the desktop reader); these are the ones only the phone page has.
@@ -35,7 +36,7 @@ QtObject {
     readonly property var cacheChoices: [512, 1024, 2048, 5120, 10240]
 
     property var _store: null
-    readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending", "headsetButtons", "pauseOnUnplug", "wifiOnly", "reduceMotion", "bookRates", "readerKeepScreenOn", "readerMargin", "readerTapForward"]
+    readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending", "headsetButtons", "pauseOnUnplug", "wifiOnly", "reduceMotion", "tapToSeek", "bookRates", "readerKeepScreenOn", "readerMargin", "readerTapForward"]
 
     function nearestRate(r) {
         var best = 0

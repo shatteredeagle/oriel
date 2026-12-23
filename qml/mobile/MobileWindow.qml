@@ -158,6 +158,8 @@ ApplicationWindow {
 
     // ---------------------------------------------------------------- theme bindings (desktop never runs these)
     Binding { target: Theme; property: "isMobile"; value: true }
+    Binding { target: Theme; property: "tapToSeek"; value: prefsObj.tapToSeek }
+    SeekUndo { player: win.player; notify: function (text, action, cb) { win.showSnackbar(text, action, cb) } }
     // a Binding on a singleton does not hand the old value back when it goes (tests create and destroy windows)
     Component.onDestruction: {
         Theme.isMobile = Qt.platform.os === "android" || Qt.platform.os === "ios"
