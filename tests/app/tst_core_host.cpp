@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Android core host and token store contract, on a desktop: serviceCoreOptions, startCoreWith / stopCore (one core,
 // one writer, restart), the last-played record (written on pause, survives a restart, never autoplays), and the
-// VaultTokenStore marshalling over a fake vault (the Keystore side is tested on a device, android/a2-harness).
+// VaultTokenStore marshalling over a fake vault (the Keystore side is tested on a device, tools/android-harness/a2-harness).
 #include "api/platform/android/token_store_android.h"
 #include "app/android/core_host.h"
 #include "fakes.h"

@@ -47,7 +47,7 @@ signals:
     void revoked();
 
 private:
-    void fetch(bool forced);
+    void fetch();
     void onReply(const GwReply &r, int gen);
     void setState(State s, const QString &err = {});
     void scheduleRetry(int hintMs = 0);

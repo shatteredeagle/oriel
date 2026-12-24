@@ -117,13 +117,13 @@ private slots:
         QVERIFY(ok.second.contains("Books"));
         // media-style url: the session in the query, GET only
         {
-            QNetworkRequest qr(g.withSessionQuery(QUrl(gw + "/api/libraries")));
+            QNetworkRequest qr(QUrl(gw + "/api/libraries?" + RequestGate::kSessionParam + "=" + g.gatewaySession()));
             qr.setAttribute(RequestGate::kControlRequest, true);   // no header: the query alone must authenticate a GET
             QNetworkReply *qp = nam->get(qr);
             QVERIFY(waitFor([&] { return qp->isFinished(); }));
             QCOMPARE(qp->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
             qp->deleteLater();
-            QNetworkRequest post(g.withSessionQuery(QUrl(gw + "/api/echo")));
+            QNetworkRequest post(QUrl(gw + "/api/echo?" + RequestGate::kSessionParam + "=" + g.gatewaySession()));
             post.setAttribute(RequestGate::kControlRequest, true);
             QNetworkReply *pp = nam->post(post, QByteArray("x"));
             QVERIFY(waitFor([&] { return pp->isFinished(); }));

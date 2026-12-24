@@ -541,8 +541,6 @@ private slots:
         QVERIFY(!has("https://bridge.example.com/koreader"));   // allowed host, but not the gateway
         QVERIFY(!has("https://evil.example.org/api"));
         QVERIFY(!has("https://other.example.com/"));
-        QCOMPARE(g.withSessionQuery(QUrl("https://books.example.com/api/items/1/cover?width=400")).query(), QString("width=400&oriel_session=SESSIONTOKEN0123456789"));
-        QCOMPARE(g.withSessionQuery(QUrl("https://evil.example.org/x")).query(), QString());
         QCOMPARE(g.scrub("failed: SESSIONTOKEN0123456789 at"), QString("failed: <redacted> at"));
         QVERIFY(g.hasCredential());
         g.clearGatewaySession();

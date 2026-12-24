@@ -6,7 +6,7 @@ holder and a `MediaController` client). It compiles the real Java from `packagin
 path in `packaging/build.gradle`: edit it for your checkout). Not shipped; delete once the real app target
 runs the same checks.
 
-Build: `qt-cmake -S android/a2-harness -B <dir> -G Ninja -DQT_HOST_PATH=... ` then `ninja apk` (env: docs/mobile/a0-setup.md).
+Build: `qt-cmake -S tools/android-harness/a2-harness -B <dir> -G Ninja -DQT_HOST_PATH=... ` then `ninja apk` (env: docs/mobile/a0-setup.md).
 Run: grant POST_NOTIFICATIONS, `am start-foreground-service -n org.oriel.a2harness/org.oriel.harness.HarnessQtService`,
 then append commands to `files/cmd` with `run-as` (see the header of `main.cpp`). Serve two ~60 s mp3 files over http
 (`adb reverse` makes them reachable); the url may carry `?token=...` to check it ends up in a header.

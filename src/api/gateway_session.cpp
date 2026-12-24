@@ -8,7 +8,7 @@ namespace abp {
 GatewaySession::GatewaySession(GatewayApi *api, DeviceIdentity *identity, QObject *parent) : QObject(parent), m_api(api), m_identity(identity)
 {
     m_timer.setSingleShot(true);
-    connect(&m_timer, &QTimer::timeout, this, [this] { fetch(false); });
+    connect(&m_timer, &QTimer::timeout, this, [this] { fetch(); });
     // The gate saw the gateway refuse a request (session expired early, device revoked): ask for a new session. The answer tells which.
     connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, [this](bool b) {
         if (b && RequestGate::instance().gatewayMode()) refreshNow();
@@ -47,7 +47,7 @@ void GatewaySession::start(const QUrl &gateway, const QString &deviceId)
     m_inflight = false;
     m_lastFetchMs = 0;
     RequestGate::instance().setGatewayHost(gateway.host());
-    fetch(true);
+    fetch();
 }
 
 void GatewaySession::stop()
@@ -67,7 +67,7 @@ void GatewaySession::refreshNow()
     if (m_deviceId.isEmpty() || m_state == State::Revoked || m_inflight) return;
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     if (nowMs - m_lastFetchMs < m_forcedGapMs) return;   // a session we just got was refused too: do not loop
-    fetch(true);
+    fetch();
 }
 
 void GatewaySession::scheduleRetry(int hintMs)
@@ -80,9 +80,8 @@ void GatewaySession::scheduleRetry(int hintMs)
     m_timer.start(ms);
 }
 
-void GatewaySession::fetch(bool forced)
+void GatewaySession::fetch()
 {
-    Q_UNUSED(forced)
     if (m_deviceId.isEmpty() || m_inflight) return;
     if (!m_identity->ready()) { setState(State::Error, tr("The device key is missing. Request access again.")); return; }
     const auto s = m_identity->signSession(m_deviceId, m_api->serverNow());

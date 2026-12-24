@@ -133,18 +133,6 @@ void RequestGate::setGatewaySession(const QString &token, qint64 expiresAt)
 }
 void RequestGate::clearGatewaySession() { setGatewaySession({}, 0); }
 
-QUrl RequestGate::withSessionQuery(const QUrl &url) const
-{
-    QMutexLocker l(&m_mu);
-    if (m_gwSession.isEmpty() || url.host().toLower() != m_gatewayHost) return url;
-    QUrl u(url);
-    QUrlQuery q(u);
-    q.removeAllQueryItems(QString::fromLatin1(kSessionParam));
-    q.addQueryItem(QString::fromLatin1(kSessionParam), m_gwSession);
-    u.setQuery(q);
-    return u;
-}
-
 bool RequestGate::allows(const QString &hostIn) const
 {
     const QString host = hostIn.toLower();
