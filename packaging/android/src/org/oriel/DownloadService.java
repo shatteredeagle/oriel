@@ -64,8 +64,10 @@ public final class DownloadService extends Service {
             .setContentTitle(head)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setContentIntent(open(c))
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+            .setContentIntent(open(c));
+        if (android.os.Build.VERSION.SDK_INT >= 31) {   // API 31; minSdk is 28
+            try { b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE); } catch (Throwable t) { /* cosmetic only */ }
+        }
         if (waitingWifi) b.setContentText(c.getString(res(c, "string", "oriel_dl_waiting_wifi")));
         else if (waitingNet) b.setContentText(c.getString(res(c, "string", "oriel_dl_waiting_net")));
         else { b.setContentText(c.getString(res(c, "string", "oriel_dl_progress"), pct)); b.setProgress(100, pct, false); }

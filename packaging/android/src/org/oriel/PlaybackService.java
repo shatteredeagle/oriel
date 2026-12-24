@@ -131,12 +131,14 @@ public class PlaybackService extends MediaLibraryService {
                 .setOngoing(true).build();
         }
         try {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            // The three-argument form is API 29; minSdk is 28.
+            if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(NOTIFICATION_ID, n);
             OrielLog.i(TAG, "startForeground ok");
             // A service that was only bound has no onStartCommand: do not sit in the foreground with a placeholder.
             handler.removeCallbacks(idleCheck);
             handler.postDelayed(idleCheck, IDLE_GRACE_MS);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             OrielLog.e(TAG, "startForeground failed: " + e, e);
         }
     }

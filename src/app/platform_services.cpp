@@ -56,6 +56,24 @@ bool PlatformServices::needsNotificationPermission() const
 #endif
 }
 
+bool PlatformServices::notificationsEnabled() const
+{
+#ifdef Q_OS_ANDROID
+    return android::notificationsEnabled();
+#else
+    return false;
+#endif
+}
+
+bool PlatformServices::openNotificationSettings()
+{
+#ifdef Q_OS_ANDROID
+    return android::openNotificationSettings();
+#else
+    return false;
+#endif
+}
+
 void PlatformServices::answerNotificationPrompt(bool allow)
 {
 #ifdef Q_OS_ANDROID

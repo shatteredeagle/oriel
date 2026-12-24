@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE void setKeepScreenOn(bool on);
     Q_INVOKABLE bool needsNotificationPermission() const;   // Android 13+: not granted and not yet answered (the UI explains, then asks)
     Q_INVOKABLE void answerNotificationPrompt(bool allow);  // allow: show the system dialog; either way the prompt is not shown again
+    Q_INVOKABLE bool notificationsEnabled() const;          // Android: this app may post notifications right now (false elsewhere)
+    Q_INVOKABLE bool openNotificationSettings();            // Android: the system notification settings of this app
     Q_INVOKABLE void refresh();            // re-read the system values (the app came back to the foreground)
     // Test hook: pretend the system reports this scale.
     void setFontScaleForTests(double s) { setFontScale(s); }
@@ -67,6 +69,8 @@ double readFontScale();                    // Configuration.fontScale of the app
 bool shareLog();                           // false when nothing could be shared
 bool openAppInfo();                        // false when the activity could not be started
 bool needsNotificationPermission();        // org.oriel.UiLauncher: SDK 33+, POST_NOTIFICATIONS not granted, prompt not answered yet
+bool notificationsEnabled();               // org.oriel.UiLauncher: NotificationManager.areNotificationsEnabled()
+bool openNotificationSettings();           // org.oriel.UiLauncher: ACTION_APP_NOTIFICATION_SETTINGS
 void answerNotificationPrompt(bool allow); // org.oriel.UiLauncher: remembers the answer; on allow, the system permission dialog
 void setKeepScreenOn(bool on);             // FLAG_KEEP_SCREEN_ON on the activity window (posted to the Android UI thread)
 }
