@@ -14,7 +14,11 @@ BottomSheet {
     required property var win
     fullScreen: true
 
+    // where the action tiles start, in the coordinates of `item` (the shell keeps its notices above them), or -1
+    function actionsTopIn(item) { return sheetContent.actionsTopIn(item) }
+
     NowPlayingSheet {
+        id: sheetContent
         anchors.fill: parent
         library: root.library
         player: root.player
