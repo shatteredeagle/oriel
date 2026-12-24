@@ -579,6 +579,57 @@ TestCase {
         compare(a.session.loggedIn, false)
     }
 
+    // U9: with changes waiting on the phone, sign-out offers "Sync now, then sign out" (and a plain sign out that says so)
+    function signOutSheet(a) {
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var so = find(st, function (x) { return x.Accessible && x.Accessible.name.indexOf("Sign Out") === 0 })
+        verify(so)
+        so.clicked()
+        wait(300)
+        return a.sheetHost.entries[0]
+    }
+    function test_sign_out_clean_queue_keeps_the_plain_text() {
+        var a = app()
+        a.sync.pendingCount = 0
+        var sh = signOutSheet(a)
+        verify(sh.message.indexOf("already on the server") >= 0)
+        compare(sh.alternateText, "")
+        compare(sh.confirmText, "Sign Out")
+    }
+    function test_sign_out_pending_syncs_first_then_signs_out() {
+        var a = app()
+        a.sync.pendingCount = 3
+        var sh = signOutSheet(a)
+        verify(sh.message.indexOf("3 change") >= 0 && sh.message.indexOf("not reached the server") >= 0)
+        compare(sh.confirmText, "Sync now, then sign out")
+        compare(sh.alternateText, "Sign out without syncing")
+        var ok = find(sh, function (x) { return x.Accessible && x.Accessible.name === "Sync now, then sign out" })
+        mouseClick(ok)
+        compare(a.sync.calls, 1)
+        compare(a.session.loggedIn, true, "still signed in while the pass runs")
+        a.sync.finish(true)
+        compare(a.session.loggedIn, false)
+    }
+    function test_sign_out_pending_stays_signed_in_when_sync_fails() {
+        var a = app()
+        a.sync.pendingCount = 2
+        var sh = signOutSheet(a)
+        mouseClick(find(sh, function (x) { return x.Accessible && x.Accessible.name === "Sync now, then sign out" }))
+        a.sync.finish(false, "Server unreachable")
+        compare(a.session.loggedIn, true)
+        var st = a.currentStack.currentItem
+        verify(find(st, function (x) { return x.Accessible && x.Accessible.name.indexOf("Could not sync everything") >= 0 }), "the page says so")
+    }
+    function test_sign_out_pending_can_sign_out_anyway() {
+        var a = app()
+        a.sync.pendingCount = 1
+        var sh = signOutSheet(a)
+        mouseClick(find(sh, function (x) { return x.objectName === "confirmAlternate" }))
+        compare(a.sync.calls, 0)
+        compare(a.session.loggedIn, false)
+    }
+
     function test_settings_licence_page_and_back() {
         var a = app()
         a.selectTab(3)
@@ -711,8 +762,10 @@ TestCase {
         named(form, "Gateway address").text = "https://oriel.example.com"
         req.clicked()
         compare(a.session.gw.phase, "waiting")
-        var qrItem = named(form, "QR code with the gateway address and this device's id, no secret")
-        verify(qrItem && qrItem.width <= 360, "QR fits the phone")
+        compare(named(form, "QR code with the gateway address and this device's id, no secret"), null, "no QR: nothing can scan it")
+        var copyBtn = named(form, "Copy the pairing link")
+        verify(copyBtn, "Copy button shown")
+        tryVerify(function () { return copyBtn.height >= 48 && copyBtn.width <= 360 }, 3000, "touch size, fits the phone: " + copyBtn.width + "x" + copyBtn.height)
         a.session.gatewayCancel()
         form.advanced = true
         var id = named(form, "Cloudflare Access Client ID"), secret = named(form, "Cloudflare Access Client Secret")

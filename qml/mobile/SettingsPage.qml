@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import "../components"
 import "../components/Fmt.js" as Fmt
 import "Status.js" as St
+import "../components/SignOutText.js" as SignOutText
 
 // Settings (android-design.md 4.7): Account, Playback, Downloads, Reader, Ebook sync server (BookBridge), Battery, About.
 // Rows are 56 dp and open a choice sheet or toggle in place; nothing here needs a hover or a right click.
@@ -60,6 +61,46 @@ Rectangle {
     }
     Component { id: choiceC; ChoiceSheet {} }
     Component { id: confirmC; ConfirmSheet {} }
+    // Sign out: with changes still waiting on this phone the sheet offers "Sync now, then sign out" (sign out only once the
+    // pass finished and nothing is left) next to a plain sign out that says what it loses.
+    property bool signOutAfterSync: false
+    property bool signOutSawBusy: false
+    property string signOutNote: ""
+    function startSignOut() {
+        const s = root.win.sync
+        if (s && s.refreshPending) s.refreshPending()
+        const pending = s ? s.pendingCount : 0
+        const sheet = root.win.openSheet(confirmC, {
+            title: qsTr("Sign out of %1?").arg(root.session.serverUrl.replace(/^https?:\/\//, "")),
+            message: SignOutText.body(pending),
+            confirmText: pending > 0 ? SignOutText.syncAndSignOutText() : qsTr("Sign Out"),
+            alternateText: pending > 0 ? SignOutText.signOutAnywayText() : "" })
+        if (!sheet) return
+        if (pending > 0) {
+            sheet.confirmed.connect(function () {
+                root.signOutNote = ""
+                root.signOutAfterSync = true
+                root.signOutSawBusy = s.state === "syncing"
+                s.syncNow()
+                root.signOutSawBusy = root.signOutSawBusy || s.state === "syncing"
+            })
+            sheet.alternate.connect(function () { root.session.logout() })
+        } else {
+            sheet.confirmed.connect(function () { root.session.logout() })
+        }
+    }
+    Connections {
+        target: root.win.sync
+        enabled: root.signOutAfterSync
+        function onChanged() {
+            const s = root.win.sync
+            if (s.state === "syncing") { root.signOutSawBusy = true; return }
+            if (!root.signOutSawBusy) return
+            root.signOutAfterSync = false
+            if (s.state === "synced" && s.pendingCount === 0) root.session.logout()
+            else root.signOutNote = SignOutText.failedText()
+        }
+    }
     Component {
         id: legalC
         Rectangle {
@@ -212,15 +253,13 @@ Rectangle {
             Row56 { label: qsTr("Signed in as"); value: root.session ? root.session.username : ""; tappable: false }
             Hairline {}
             Row56 {
+                objectName: "signOutRow"
                 label: qsTr("Sign Out")
+                value: root.signOutAfterSync ? qsTr("Syncing, then signing out…") : ""
+                note: root.signOutNote
                 chevron: false
-                onClicked: {
-                    var s = root.win.openSheet(confirmC, {
-                        title: qsTr("Sign out of %1?").arg(root.session.serverUrl.replace(/^https?:\/\//, "")),
-                        message: qsTr("Your listening progress is already on the server. Downloaded books stay on this device."),
-                        confirmText: qsTr("Sign Out") })
-                    if (s) s.confirmed.connect(function () { root.session.logout() })
-                }
+                enabled: !root.signOutAfterSync
+                onClicked: root.startSignOut()
             }
 
             // -------------------------------------------------------------- sync

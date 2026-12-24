@@ -13,7 +13,9 @@ BottomSheet {
     property string message: ""
     property string confirmText: qsTr("OK")
     property string cancelText: qsTr("Cancel")
+    property string alternateText: ""      // optional second action (e.g. "Sign out without syncing"); hidden when empty
     signal confirmed()
+    signal alternate()
     contentHeight: col.implicitHeight + 16
     ColumnLayout {
         id: col
@@ -35,6 +37,16 @@ BottomSheet {
             palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
             Accessible.name: root.confirmText
             onClicked: { root.confirmed(); root.close() }
+        }
+        Button {
+            objectName: "confirmAlternate"
+            visible: root.alternateText.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+            Layout.minimumHeight: Theme.touchMin
+            text: root.alternateText
+            Accessible.name: root.alternateText
+            onClicked: { root.alternate(); root.close() }
         }
         Button {
             Layout.fillWidth: true

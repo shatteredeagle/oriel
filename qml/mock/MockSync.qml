@@ -8,6 +8,10 @@ QtObject {
     property string error: ""
     property double lastSyncedMs: 0
     property int calls: 0
+    property int pendingCount: 0            // changes waiting on this device; a good pass clears it unless keepPending
+    property bool keepPending: false
+    function refreshPending() {}
+    onPendingCountChanged: changed()
     property bool autoFinish: false         // true: succeeds after a short delay (demo / render)
     readonly property bool busy: state === "syncing"
     signal changed()
@@ -22,7 +26,7 @@ QtObject {
         if (autoFinish) done.restart()
     }
     function finish(ok, err) {
-        if (ok) { lastSyncedMs = Date.now(); state = "synced" }
+        if (ok) { if (!keepPending) pendingCount = 0; lastSyncedMs = Date.now(); state = "synced" }
         else { error = err || "Server unreachable"; state = "error" }
     }
     property Timer done: Timer { interval: 600; onTriggered: s.finish(true) }

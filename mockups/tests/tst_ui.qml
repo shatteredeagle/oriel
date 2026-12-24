@@ -1492,9 +1492,15 @@ TestCase {
         var code = findByPredicate(panel, function (x) { return x.text === "ABCD-2F7K" })
         verify(code && code.visible, "user code shown")
         verify(findByPredicate(panel, function (x) { return typeof x.text === "string" && x.text.indexOf("E94A-16C0") === 0 && x.visible }), "fingerprint shown")
-        var qr = findByName(panel, "QR code with the gateway address and this device's id, no secret", true)
-        verify(qr, "QR shown"); verify(qr.rows.length >= 21)
-        verify(s.gw.qrText.indexOf("ABCD") < 0, "the code is not in the QR text")
+        // U7: no QR (nothing can scan it); the pairing link is shown with a Copy button
+        compare(findByName(panel, "QR code with the gateway address and this device's id, no secret", false), null)
+        var link = findByName(panel, "Pairing link for another approved device", true)
+        verify(link, "pairing link shown"); verify(link.text.indexOf("oriel-gateway://pair") === 0)
+        var copy = findByName(panel, "Copy the pairing link", true)
+        verify(copy, "Copy button shown")
+        copy.clicked()
+        compare(copy.text, "Copied")
+        verify(s.gw.qrText.indexOf("ABCD") < 0, "the code is not in the link")
         verify(findByName(panel, "Pairing code: A B C D   dash   2 F 7 K", false) !== null || findByPredicate(panel, function (x) { return x.Accessible && x.Accessible.name.indexOf("Pairing code") === 0 }) !== null, "code has a spoken form")
         // wrong claim code, then the right one
         findByName(panel, "One-time claim code", true).text = "NOPE"

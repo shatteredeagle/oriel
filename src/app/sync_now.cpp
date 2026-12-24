@@ -2,6 +2,9 @@
 #include "sync_now.h"
 #include "api/audio_sync.h"
 #include "oriel_core.h"
+#include "api/ebook_pending.h"
+#include "api/finished_marks.h"
+#include "api/audio_pending.h"
 #include <QDateTime>
 
 namespace abp {
@@ -11,6 +14,10 @@ SyncNow::SyncNow(OrielCore *core) : QObject(core), m_core(core)
     m_guard.setSingleShot(true);
     m_guard.setInterval(90000);   // requests have their own timeouts; this only keeps the button from sticking
     connect(&m_guard, &QTimer::timeout, this, [this] { if (busy()) fail(tr("The server did not answer in time.")); });
+
+    m_pendingTimer.setInterval(3000);
+    connect(&m_pendingTimer, &QTimer::timeout, this, &SyncNow::refreshPending);
+    m_pendingTimer.start();
 
     connect(core->catalog(), &LibraryCatalog::itemsLoaded, this, [this] { if (busy()) { m_libDone = true; finishIfDone(); } });
     connect(core->catalog(), &LibraryCatalog::errorChanged, this, [this] {
@@ -32,11 +39,23 @@ SyncNow::SyncNow(OrielCore *core) : QObject(core), m_core(core)
         });
 }
 
+void SyncNow::refreshPending()
+{
+    int n = 0;
+    if (m_core->audioSync()) n += int(m_core->audioSync()->store()->dirtyIds().size());
+    if (m_core->finishedMarks()) n += m_core->finishedMarks()->size();
+    if (m_core->ebookPositions()) n += m_core->ebookPositions()->size();
+    if (n == m_pendingCount) return;
+    m_pendingCount = n;
+    emit changed();
+}
+
 void SyncNow::setState(const QString &s, const QString &err)
 {
     m_state = s;
     m_error = err;
     if (s != QLatin1String("syncing")) m_guard.stop();
+    refreshPending();
     emit changed();
 }
 
