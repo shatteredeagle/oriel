@@ -57,7 +57,7 @@ Rectangle {
             var m = src.items.get(i).model
             var r = { bookId: m.bookId, title: m.title, author: m.author, coverUrl: m.coverUrl, progress: m.progress,
                       isFinished: m.isFinished, addedAt: m.addedAt, durationSec: m.durationSec,
-                      ebookProgress: m.ebookProgress || 0, hasEbook: m.hasEbook === true, hasAudio: m.hasAudio !== false,
+                      series: m.series || "", ebookProgress: m.ebookProgress || 0, hasEbook: m.hasEbook === true, hasAudio: m.hasAudio !== false,
                       lastUpdate: m.lastUpdate || 0 }
             rows.push(r); map[r.bookId] = r
         }
@@ -93,6 +93,21 @@ Rectangle {
     Connections { target: root.player; ignoreUnknownSignals: true; function onBookIdChanged() { root.recompute() } }
 
     function cardStatus(r) { return St.status(r.progress, r.isFinished, r.durationSec, r.ebookProgress, r.hasEbook) }
+    // Long press on a tile (and the accessible "more actions" element): the same sheet the library tiles open.
+    function openBookSheet(id) {
+        if (!win || typeof win.openSheet !== "function") return null
+        var m = byId[id]
+        var title = m ? m.title : "", author = m ? m.author : "", series = m ? m.series : ""
+        if (!m && downloads && downloads.model) {            // a downloaded title the library has not listed (offline)
+            for (var i = 0; i < downloads.model.count; ++i) {
+                var r = downloads.model.get(i)
+                if (r.bookId === id) { title = r.title; author = r.author; break }
+            }
+        }
+        return win.openSheet(bookSheetC, { win: win, library: library, player: player, downloads: downloads, reader: reader,
+                                           bookId: id, title: title, author: author, series: series })
+    }
+    Component { id: bookSheetC; BookSheet {} }
     function playOrOpen(r) { if (r.hasAudio) win.openBookPlayer(r.bookId); else win.openBook(r.bookId) }
 
     FontMetrics { id: fm; font.pointSize: Theme.basePt }
@@ -178,6 +193,7 @@ Rectangle {
                 property bool downloaded: false
                 signal play()
                 signal open()
+                signal more()                       // long press, or the accessible "more actions" element
                 width: root.cardW
                 height: coverBtn.height + 8 + textBtn.height
 
@@ -188,6 +204,7 @@ Rectangle {
                                      + (card.status.length ? ", " + card.status : "") + (card.downloaded ? qsTr(", downloaded") : "")
                     Accessible.role: Accessible.Button
                     onClicked: card.play()
+                    onPressAndHold: card.more()
                     contentItem: Item {
                         CoverImage {
                             anchors.fill: parent
@@ -219,6 +236,15 @@ Rectangle {
                     }
                     background: Rectangle { radius: 8; color: "transparent"; border.width: coverBtn.visualFocus ? 2 : 0; border.color: Theme.highlight }
                 }
+                // Screen readers have no long press: this 48 dp element opens the same sheet. It has no touch handling
+                // of its own, so a finger still reaches the cover underneath.
+                Item {
+                    objectName: "tileMore"
+                    width: 48; height: 48
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("More actions for %1").arg(Fmt.cleanTitle(card.title))
+                    Accessible.onPressAction: card.more()
+                }
                 AbstractButton {
                     id: textBtn
                     y: coverBtn.height + 8
@@ -227,6 +253,7 @@ Rectangle {
                     Accessible.name: qsTr("Open %1").arg(Fmt.cleanTitle(card.title))
                     Accessible.role: Accessible.Button
                     onClicked: card.open()
+                    onPressAndHold: card.more()
                     contentItem: Column {
                         id: textCol
                         spacing: 2
@@ -265,6 +292,7 @@ Rectangle {
                     downloaded: root.downloads ? root.downloads.stateOf(modelData.bookId) === "done" : false
                     onPlay: root.playOrOpen(modelData)
                     onOpen: root.win.openBook(modelData.bookId)
+                    onMore: root.openBookSheet(modelData.bookId)
                 }
             }
             // nothing in progress: say what to do, with a thumb-sized action
@@ -294,6 +322,7 @@ Rectangle {
                     hasAudio: !modelData.isEbook
                     onPlay: if (modelData.isEbook) root.win.openBook(modelData.bookId); else root.win.openBookPlayer(modelData.bookId)
                     onOpen: root.win.openBook(modelData.bookId)
+                    onMore: root.openBookSheet(modelData.bookId)
                 }
             }
 
@@ -309,6 +338,7 @@ Rectangle {
                     downloaded: root.downloads ? root.downloads.stateOf(modelData.bookId) === "done" : false
                     onPlay: root.playOrOpen(modelData)
                     onOpen: root.win.openBook(modelData.bookId)
+                    onMore: root.openBookSheet(modelData.bookId)
                 }
             }
 
