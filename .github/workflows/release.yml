@@ -43,7 +43,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: v
         run: |
           tag="${{ github.event.inputs.tag }}"
@@ -54,13 +54,34 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Releasing $tag ($version)"
 
+  ci-gate:
+    name: ci passed for this commit
+    needs: verify
+    # Only a real tag push releases anything; dry runs and PRs skip the gate.
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Require a successful ci run for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&status=success" --jq '.total_count')"
+          if [ "$n" -lt 1 ]; then
+            echo "::error::No successful ci run for ${{ github.sha }}. Wait for ci to pass on the tagged commit (or re-run it), then re-run this workflow."
+            exit 1
+          fi
+          echo "ci passed for ${{ github.sha }}"
+
   linux:
     name: linux appimage
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -68,7 +89,7 @@ jobs:
             libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
             libxcb-shape0 libegl1 libpulse-dev libasound2-dev libdbus-1-dev libva-dev libspeechd-dev fonts-dejavu-core fonts-noto-core libfuse2t64 patchelf file
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4.3.0
+        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:
           version: ${{ env.QT_VERSION }}
           modules: qtmultimedia qtwebsockets qtimageformats qtspeech
@@ -82,7 +103,7 @@ jobs:
           export CMAKE_PREFIX_PATH="$QT_ROOT_DIR:$HOME/qtkeychain"   # environment lists use : on Unix
           export LD_LIBRARY_PATH="$HOME/qtkeychain/lib:$HOME/qtkeychain/lib64:$LD_LIBRARY_PATH"
           packaging/linux/build-appimage.sh "${{ needs.verify.outputs.version }}"
-      - uses: actions/upload-artifact@v4.6.0
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: oriel-linux-x86_64
           path: dist/*.AppImage
@@ -94,7 +115,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - run: brew install ninja qt qtkeychain
       - name: Build dmg (ad-hoc signed only, NOT notarized)
         env:
@@ -106,7 +127,7 @@ jobs:
           cd dist
           for f in *.dmg; do mv "$f" "${f%.dmg}-unsigned.dmg"; done
           ls -la
-      - uses: actions/upload-artifact@v4.6.0
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: oriel-macos-unsigned
           path: dist/*.dmg
@@ -123,13 +144,13 @@ jobs:
       ORIEL_KEY_ALIAS: ${{ secrets.ORIEL_KEY_ALIAS }}
       ORIEL_KEY_PASSWORD: ${{ secrets.ORIEL_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/setup-java@v4.7.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
         with:
           distribution: temurin
           java-version: '21'
       - name: Install host Qt
-        uses: jurplel/install-qt-action@v4.3.0
+        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:
           version: ${{ env.QT_VERSION }}
           host: linux
@@ -140,7 +161,7 @@ jobs:
           cache: true
           set-env: false
       - name: Install Android Qt
-        uses: jurplel/install-qt-action@v4.3.0
+        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:
           version: ${{ env.QT_VERSION }}
           host: all_os
@@ -191,7 +212,7 @@ jobs:
           cp "$(find "$out/apk/release" -name '*.apk' | head -1)" "dist/oriel-$v-android-arm64-$m.apk"
           cp "$out/bundle/release/android-build-release.aab" "dist/oriel-$v-android-$m.aab"
           ls -la dist
-      - uses: actions/upload-artifact@v4.6.0
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: oriel-android
           path: dist/*
@@ -201,17 +222,19 @@ jobs:
     name: windows zip (experimental)
     needs: verify
     runs-on: windows-latest
+    # Kept non-blocking on purpose: the Windows build/tests still fail (docs/build-windows.md). The release job
+    # annotates a failed Windows job in its summary so it is visible.
     continue-on-error: true
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: jurplel/install-qt-action@v4.3.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:
           version: 6.10.3   # aqtinstall cannot fetch 6.11+ for Windows yet
           arch: win64_msvc2022_64
           modules: qtmultimedia qtwebsockets qtimageformats qtspeech
           cache: true
-      - uses: ilammy/msvc-dev-cmd@v1.13.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       - name: Build QtKeychain
         shell: bash
         run: scripts/ci/build-qtkeychain.sh "C:/qtkeychain"
@@ -225,7 +248,7 @@ jobs:
           # windeployqt treats qt6keychain.dll as a Qt module and looks for it in Qt's bin directory
           Copy-Item C:\qtkeychain\bin\qt6keychain.dll "$env:QT_ROOT_DIR\bin\"
           pwsh packaging/windows/build-windows.ps1 -Version "${{ needs.verify.outputs.version }}"
-      - uses: actions/upload-artifact@v4.6.0
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: oriel-windows-x64
           path: dist/*
@@ -233,19 +256,25 @@ jobs:
 
   release:
     name: draft release
-    needs: [verify, linux, macos, android, windows]
+    needs: [verify, ci-gate, linux, macos, android, windows]
     # Windows is experimental: a failed windows job does not stop the release, it just has no Windows files.
-    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.macos.result == 'success' && needs.android.result == 'success' && github.event_name == 'push' && !inputs.dry_run }}
+    if: ${{ !cancelled() && needs['ci-gate'].result == 'success' && needs.linux.result == 'success' && needs.macos.result == 'success' && needs.android.result == 'success' && github.event_name == 'push' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/download-artifact@v4.1.8
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           path: artifacts
           merge-multiple: true
+      - name: Surface Windows result
+        run: |
+          if [ "${{ needs.windows.result }}" != success ]; then
+            echo "::warning title=Windows build::The experimental Windows job ended as ${{ needs.windows.result }}; this release has no Windows files."
+            echo "### Windows job: ${{ needs.windows.result }} (release has no Windows files)" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Notes and checksums
         run: |
           scripts/release-notes.sh "${{ needs.verify.outputs.version }}" > notes.md

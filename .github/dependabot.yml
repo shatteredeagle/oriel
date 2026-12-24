@@ -9,3 +9,12 @@ updates:
         patterns: ['*']
     commit-message:
       prefix: 'ci'
+  - package-ecosystem: gradle
+    directory: /packaging/android
+    schedule:
+      interval: monthly
+    groups:
+      gradle:
+        patterns: ['*']
+    commit-message:
+      prefix: 'build'
