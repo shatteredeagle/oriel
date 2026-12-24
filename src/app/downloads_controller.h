@@ -107,6 +107,8 @@ private:
     QPointer<INetworkMonitor> m_net;
     bool m_wifiOnly = true, m_waiting = false;
     QTimer m_netPoll;
+    QTimer m_bumpTimer;
+    bool m_bumpPending = false;
     mutable QElapsedTimer m_storageAge;
     mutable double m_free = 0, m_device = 0;
 };

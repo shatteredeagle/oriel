@@ -5,8 +5,8 @@
 // `pending` is SyncNow.pendingCount: audio positions, finished marks and ebook positions not yet accepted by the server.
 function body(pending) {
     if (pending > 0)
-        return qsTr("%n change(s) from this device have not reached the server yet (listening positions, finished marks, ebook positions). Sync them first, or they are lost when you sign out. Downloaded books stay on this device.", "", pending)
-    return qsTr("Your listening progress is already on the server. Downloaded books stay on this device.")
+        return qsTr("%n change(s) from this device have not reached the server yet (listening positions, finished marks, ebook positions). Sync them first, or they stay on this device and are sent when this account signs in again. Downloaded books are kept for this account too.", "", pending)
+    return qsTr("Your listening progress is already on the server. Downloaded books are kept on this device for this account.")
 }
 function syncAndSignOutText() { return qsTr("Sync now, then sign out") }
 function signOutAnywayText() { return qsTr("Sign out without syncing") }

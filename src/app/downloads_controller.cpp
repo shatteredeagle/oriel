@@ -89,7 +89,16 @@ DownloadsController::DownloadsController(DownloadManager *mgr, AbsClient *client
     auto bump = [this] { ++m_revision; applyPolicy(); emit revisionChanged(); emit storageChanged(); };
     connect(mgr, &DownloadManager::bookAdded, this, bump);
     connect(mgr, &DownloadManager::bookRemoved, this, bump);
-    connect(mgr, &DownloadManager::bookChanged, this, bump);
+    // Progress arrives ~10 times a second per book and every bump walks the whole list: the first change goes out at once, the
+    // ones inside the next 250 ms are folded into one more bump at the end of the window.
+    m_bumpTimer.setSingleShot(true);
+    m_bumpTimer.setInterval(250);
+    connect(&m_bumpTimer, &QTimer::timeout, this, [this, bump] { if (m_bumpPending) { m_bumpPending = false; bump(); m_bumpTimer.start(); } });
+    connect(mgr, &DownloadManager::bookChanged, this, [this, bump] {
+        if (m_bumpTimer.isActive()) { m_bumpPending = true; return; }
+        bump();
+        m_bumpTimer.start();
+    });
     if (covers) {
         if (settings && settings->contains(QStringLiteral("cache/limitMB")))
             covers->setMaxBytes(qint64(qMax(16, settings->value(QStringLiteral("cache/limitMB")).toInt())) * 1024 * 1024);

@@ -141,6 +141,8 @@ public:
 
 signals:
     void snapshotWritten();
+    // The stores, downloads and caches now belong to another account (or none): objects that cache them re-read.
+    void accountChanged();
     // The reading position of an ebook moved on another device and was adopted here (the open reader follows).
     void ebookFollowed(const QString &bookId, const QString &cfi, double fraction);
 
@@ -156,6 +158,12 @@ private:
     bool stashActive(const QString &tag);
     bool restoreStash(const QString &tag);
     void reloadStores();
+    void writeTransition(const QString &from, const QString &to, const char *phase);
+    void writeOwner();
+    void finishTransition();
+    void recoverTransition();
+    void holdOfflinePositions(const QString &tag, bool hold);
+    QString annotationsDir() const;
     QList<QPair<QString, QString>> accountFiles() const;   // (directory, file name) of every per-account file
     void setupMediaSession();
     void wireLibrary();

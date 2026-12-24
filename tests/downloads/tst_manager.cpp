@@ -489,6 +489,70 @@ private slots:
         QVERIFY(waitState(*m, id2, DownloadInfo::Done));
     }
 
+    void releaseAllStopsTransfersKeepsFilesAndReloadRestores()
+    {
+        const QString id = newBook();
+        route(id, 1).bytesPerTick = 4096;
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->enqueue(id);
+        QVERIFY(waitFor([&] { return m->info(id).bytesDone > 20 * 1024; }));
+        m->releaseAll();
+        QVERIFY(!m->info(id).valid);
+        QVERIFY(!m->hasWork());
+        QVERIFY(QFileInfo::exists(m->bookDir(id)));                 // files are the caller's to move, not deleted
+        const int seenNow = http->seen.size();
+        QTest::qWait(300);
+        QCOMPARE(http->seen.size(), seenNow);                       // nothing is fetched any more
+        route(id, 1).bytesPerTick = 0;
+        m->reload();
+        QVERIFY(m->info(id).valid);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+    }
+
+    void resumeSendsIfRangeAndRestartsWhenTheFileChanged()
+    {
+        const QString id = newBook();
+        route(id, 1).etag = "\"v1\"";
+        route(id, 1).bytesPerTick = 4096;
+        {
+            auto m = mgr();
+            m->setMinFreeBytes(0);
+            m->enqueue(id);
+            QVERIFY(waitFor([&] { return m->info(id).bytesDone > 60 * 1024; }));
+        }
+        // the same size, other bytes, other ETag
+        QByteArray other = t1;
+        for (char &c : other) c = char(c ^ 0x5a);
+        route(id, 1).body = other;
+        route(id, 1).etag = "\"v2\"";
+        route(id, 1).bytesPerTick = 0;
+        http->seen.clear();
+        auto m2 = mgr();
+        m2->setMinFreeBytes(0);
+        QVERIFY(waitState(*m2, id, DownloadInfo::Done));
+        bool sentIfRange = false;
+        for (const SeenGet &g : std::as_const(http->seen))
+            if (g.path.endsWith("t1.mp3") && !g.range.isEmpty()) sentIfRange |= g.ifRange == "\"v1\"";
+        QVERIFY(sentIfRange);
+        QCOMPARE(slurp(m2->bookDir(id) + "/track-000-1.mp3"), other);   // not a stitch of two files
+    }
+
+    void concurrentBooksReserveEachOthersSpace()
+    {
+        const QString a = newBook(), b = newBook();
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        route(a, 1).bytesPerTick = 1024;
+        const qint64 one = t1.size() + t2.size();
+        m->setFreeSpaceProvider([one](const QString &) { return one + one / 2; });   // room for one and a half books
+        m->enqueue(a);
+        QVERIFY(waitFor([&] { return m->info(a).state == DownloadInfo::Downloading; }));
+        m->enqueue(b);
+        QVERIFY(waitState(*m, b, DownloadInfo::Failed));
+        QVERIFY(m->info(b).error.contains("Not enough storage"));
+    }
+
     void restartPersistence()
     {
         const QString done = newBook(), paused = newBook(), failedId = newBook();

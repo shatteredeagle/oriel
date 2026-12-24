@@ -63,6 +63,10 @@ public:
     void setHold(bool hold);
     bool held() const { return m_hold; }
     QString rootDir() const { return m_root; }
+    // Account change (docs/sync.md): stops every transfer and forgets every book WITHOUT touching their files or the index on
+    // disk (the caller moves those aside), then reload() reads whatever index.json the caller put in place.
+    void releaseAll();
+    void reload();
     // Diagnostics/tests only: fetch at most this many bytes of each file (Range: bytes=0-(n-1)) and treat
     // that as the file's size. The result is a truncated file; never enable it in the app. 0 = off.
     void setByteCapForTests(qint64 n) { m_cap = n; }
@@ -107,6 +111,7 @@ private:
         QString mime, fileName;
         QUrl url;
         qint64 sizeBytes = 0;
+        QString validator;      // ETag (or Last-Modified) of the bytes in the .part file; sent as If-Range on resume
         qint64 doneBytes = 0;
         bool complete = false;
     };
@@ -163,6 +168,7 @@ private:
     DownloadInfo infoOf(const Book &b) const;
     void emitProgress(Book &b, bool force);
     bool enoughSpace(Book &b);
+    qint64 remainingBytes(const Book &b) const;
 
     IDownloadSource *m_source;
     QString m_root;
