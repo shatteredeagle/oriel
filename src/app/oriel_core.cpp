@@ -19,7 +19,9 @@
 #include "reachability.h"
 #include "sync_now.h"
 #include <QDateTime>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QFileInfo>
 #include <QEventLoop>
 #include <QFile>
 #include <QLockFile>
@@ -30,6 +32,29 @@
 #include <QTimer>
 
 namespace abp {
+
+namespace {
+QString accountKeyOf(const QString &user, const QString &url)
+{
+    QString u = url.trimmed().toLower();
+    while (u.endsWith(QLatin1Char('/'))) u.chop(1);
+    if (user.trimmed().isEmpty() || u.isEmpty()) return {};
+    return user.trimmed().toLower() + QLatin1Char('@') + u;
+}
+QString tagOf(const QString &key)
+{
+    if (key.isEmpty()) return QStringLiteral("_unowned");
+    return QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+}
+bool moveFile(const QString &from, const QString &to)
+{
+    QDir().mkpath(QFileInfo(to).path());
+    QFile::remove(to);
+    if (QFile::rename(from, to)) return true;
+    if (QFile::copy(from, to)) { QFile::remove(from); return true; }   // another volume
+    return false;
+}
+}
 
 // Wraps the real backend for a core that is not the writer: sessions are not started and progress never leaves.
 class OrielCore::WriterGuard : public IPlaybackBackend {
@@ -61,12 +86,21 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     if (o.writerMode == CoreOptions::WriterMode::Enforce) {
         QDir().mkpath(m_dataDir);
         m_lock = std::make_unique<QLockFile>(QDir(m_dataDir).filePath(QStringLiteral("writer.lock")));
-        m_lock->setStaleLockTime(30000);
+        // 0: a lock is never "stale" because it is old. A live owner that holds it for hours keeps it; a crashed owner is still
+        // cleared by the PID check.
+        m_lock->setStaleLockTime(0);
         m_writer = m_lock->tryLock(0);
         if (!m_writer) m_lock.reset();
     }
 
+    m_dlRoot = dlRoot;
     m_settings = o.settings ? o.settings : new QSettings(this);
+    if (m_writer) {
+        // Files left by an earlier run belong to the account that was signed in then (the one the session restores now).
+        QSettings fallback(QStringLiteral("oriel"), QStringLiteral("oriel"));
+        QSettings *ss = o.sessionSettings ? o.sessionSettings : &fallback;
+        reconcileOwnerAtStart(accountKeyOf(ss->value(QStringLiteral("server/username")).toString(), ss->value(QStringLiteral("server/url")).toString()));
+    }
     m_client = new AbsClient(this);
     m_library = new LibraryModel(this);
     m_catalog = new LibraryCatalog(m_client, m_library, this);
@@ -276,9 +310,94 @@ void OrielCore::shutdown()
     }
 }
 
+QList<QPair<QString, QString>> OrielCore::accountFiles() const
+{
+    return {{m_dlRoot, QStringLiteral("audio-positions.json")}, {m_dlRoot, QStringLiteral("ebook-positions.json")},
+            {m_dlRoot, QStringLiteral("finished-marks.json")}, {m_dlRoot, QStringLiteral("cross-format.json")},
+            {m_dataDir, QStringLiteral("catalog.json")},       {m_dataDir, QStringLiteral("browse.json")}};
+}
+
+// Moves the files in place to accounts/<tag>/. True when something moved.
+bool OrielCore::stashActive(const QString &tag)
+{
+    bool any = false;
+    for (const auto &f : accountFiles()) {
+        const QString src = QDir(f.first).filePath(f.second);
+        if (!QFile::exists(src)) continue;
+        any |= moveFile(src, QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second)));
+    }
+    return any;
+}
+
+bool OrielCore::restoreStash(const QString &tag)
+{
+    bool any = false;
+    for (const auto &f : accountFiles()) {
+        const QString src = QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second));
+        if (QFile::exists(src)) any |= moveFile(src, QDir(f.first).filePath(f.second));
+    }
+    return any;
+}
+
+void OrielCore::reloadStores()
+{
+    if (m_audioSync) m_audioSync->store()->reload();
+    if (m_pending) m_pending->reload();
+    if (m_marks) m_marks->reload();
+    if (m_cross) m_cross->store()->reload();
+    m_finInflight.clear();
+    m_finResend.clear();
+}
+
+// Before the stores are read: files without an owner belong to the account signed in at first load (migration from builds
+// that kept no owner); files of another account, or any file when nobody is signed in, are put aside.
+void OrielCore::reconcileOwnerAtStart(const QString &initialKey)
+{
+    QFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/owner.txt")));
+    m_owner = f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+    f.close();
+    bool haveFiles = false;
+    for (const auto &af : accountFiles()) haveFiles |= QFile::exists(QDir(af.first).filePath(af.second));
+    if (m_owner.isEmpty()) {
+        if (!initialKey.isEmpty()) m_owner = initialKey;            // legacy files (or none): the signed-in account owns them
+        else if (haveFiles) stashActive(tagOf({}));                  // nobody signed in: held, never restored
+    } else if (m_owner != initialKey) {
+        stashActive(tagOf(m_owner));                                 // a different account (or none) is signing in: hold these
+        m_owner = initialKey;
+        if (!initialKey.isEmpty()) restoreStash(tagOf(initialKey));   // its held queue comes back
+    }
+    QDir().mkpath(QFileInfo(f.fileName()).path());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(m_owner.toUtf8());
+}
+
+// `key` empty: signed out. Called on every session change, before anything can be uploaded.
+void OrielCore::bindAccount(const QString &key)
+{
+    if (!m_writer || key == m_owner) return;
+    qInfo("accounts: the stores change owner (%s -> %s)", m_owner.isEmpty() ? "none" : "account", key.isEmpty() ? "none" : "account");
+    m_catalog->resetForAccountChange();    // stops the catalog's own save timer first
+    stashActive(tagOf(m_owner));          // held for that account; files that had no owner go to "_unowned"
+    reloadStores();                        // empty now: nothing of the old account can be sent
+    m_covers->clear();
+    m_owner = key;
+    if (!key.isEmpty()) restoreStash(tagOf(key));
+    reloadStores();
+    m_lastSnapshotKey.clear();
+    QFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/owner.txt")));
+    QDir().mkpath(QFileInfo(f.fileName()).path());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(m_owner.toUtf8());
+    if (!key.isEmpty() && m_opts.persistCatalog) m_catalog->setPersistPath(catalogPath());   // the account's own cached library, if held
+    if (m_audioSync && !key.isEmpty() && m_client->hasToken()) m_audioSync->syncAll();
+}
+
 void OrielCore::onSessionChanged()
 {
     const bool in = m_session->loggedIn();
+    if (m_writer) {
+        const QString key = accountKeyOf(m_session->username(), m_session->serverUrl());
+        if (!key.isEmpty()) bindAccount(key);
+        else if (m_wasLoggedIn && !in) bindAccount({});   // signed out
+    }
     if (in) {
         if (m_itemSource) {                      // downloads authenticate like the client does
             m_itemSource->setServerUrl(m_client->serverUrl());

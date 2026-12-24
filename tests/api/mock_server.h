@@ -149,11 +149,14 @@ private:
             return send(s, 200, fixture("ping.json"));
         if (path == "/login") {
             const QJsonObject b = r.json();
-            if (r.method == "POST" && b.value("username").toString() == "alice" && b.value("password").toString() == kPassword)
+            const QString who = b.value("username").toString();
+            if (r.method == "POST" && (who == "alice" || who == "bob") && b.value("password").toString() == kPassword)
             {
-                if (!loginReturnsTokens) return send(s, 200, fixture("login-ok.json"));
+                if (!loginReturnsTokens && who == "alice") return send(s, 200, fixture("login-ok.json"));
                 QJsonObject d = QJsonDocument::fromJson(fixture("login-ok.json")).object();
                 QJsonObject u = d.value("user").toObject();
+                u.insert("username", who);   // a second account ("bob") for the account-switch tests
+                if (!loginReturnsTokens) { d.insert("user", u); return send(s, 200, QJsonDocument(d).toJson()); }
                 u.insert("accessToken", QString::fromLatin1(validToken));
                 u.insert("refreshToken", QString::fromLatin1(refreshTokenValue));
                 u.remove("token");

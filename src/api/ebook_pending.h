@@ -34,6 +34,7 @@ public:
     void markSynced(const QString &id, const QString &cfi);   // only if the stored position is still `cfi`; also the new baseline
     void setBaseline(const QString &id, const QString &serverCfi);   // first value wins; later ones only through markSynced
     void drop(const QString &id);
+    void reload() { m_all.clear(); load(); }   // the file now belongs to another account (see OrielCore)
     QStringList dirtyIds() const;
     int size() const { return m_all.size(); }
 

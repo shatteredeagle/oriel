@@ -18,11 +18,13 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QWindow>
 #include <QtQml>
 
 #include "app_context.h"
 #include "app_info.h"
 #include "gated_nam_factory.h"
+#include "single_instance.h"
 #include "platform_services.h"
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
@@ -276,6 +278,27 @@ int main(int argc, char *argv[])
         if (a == QLatin1String("--remote")) return runRemoteUi(app);
 #endif
 
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    // One window per data directory: a second launch raises the first and exits (two writers would both queue and upload
+    // positions). ORIEL_MULTI_INSTANCE=1 turns it off (development).
+    std::unique_ptr<abp::SingleInstance> single;
+    if (qEnvironmentVariableIsEmpty("ORIEL_MULTI_INSTANCE")) {
+        const QString dir = !portable.isEmpty() ? portable : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        single = std::make_unique<abp::SingleInstance>(dir, QStringLiteral("oriel-instance"));
+        if (!single->acquire()) {
+            qInfo("oriel is already running: asked it to come to the front");
+            return 0;
+        }
+        QObject::connect(single.get(), &abp::SingleInstance::raiseRequested, &app, [] {
+            for (QWindow *w : QGuiApplication::topLevelWindows()) {
+                if (w->windowStates() & Qt::WindowMinimized) w->showNormal();
+                w->show();
+                w->raise();
+                w->requestActivate();
+            }
+        });
+    }
+#endif
     abp::AppOptions opts;
 #ifdef ABP_DEV_TOKEN
     // Development only (cmake -DABP_DEV_TOKEN=ON; not part of release builds): sign in with an API key

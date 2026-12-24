@@ -71,6 +71,7 @@ public:
     // The user undid an adoption of `winner`'s position: do not offer it again until that format moves.
     void decline(const QString &id, Format winner);
     void drop(const QString &id);
+    void reload() { m_all.clear(); load(); }   // the file now belongs to another account (see OrielCore)
 
 private:
     void load();

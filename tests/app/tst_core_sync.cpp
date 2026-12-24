@@ -443,6 +443,127 @@ private slots:
         QVERIFY(sn->error().isEmpty());
     }
 
+    // ---- S1: every queue and cache belongs to one account
+    int writes() const   // requests that change something on the server (no GET, no login)
+    {
+        int n = 0;
+        for (const SeenRequest &r : mock->seen)
+            if (r.method != "GET" && !r.path.startsWith("/login") && !r.path.startsWith("/auth")) ++n;
+        return n;
+    }
+    void queueSomethingOffline()
+    {
+        mock->forceStatus = 503;                                     // the server is unreachable
+        core->library()->markFinished(kLibBook, true);
+        st()->record(kLibBook, 4321, 10000, QDateTime::currentMSecsSinceEpoch(), 30);
+        EbookPosition e;
+        e.id = kLibBook; e.cfi = "epubcfi(/6/8)"; e.fraction = 0.3; e.savedAt = QDateTime::currentMSecsSinceEpoch();
+        core->ebookPositions()->put(e);
+        QTRY_VERIFY(!core->finishedMarks()->dirtyIds().isEmpty());
+        QVERIFY(!st()->dirtyIds().isEmpty());
+        QTest::qWait(300);                                           // retries of the failed attempts have come and gone; the server stays down
+    }
+    void signOutAndInAs(const QString &user)
+    {
+        core->session()->logout();
+        QTRY_VERIFY(!core->session()->loggedIn());
+        mock->forceStatus = 0;
+        core->session()->login(mock->url().toString(), user, QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY2(core->session()->loggedIn(), qPrintable(core->session()->error()));
+        QTRY_VERIFY(core->library()->totalCount() > 0);
+    }
+
+    void aQueueOfOneAccountIsNeverUploadedForAnother()
+    {
+        queueSomethingOffline();
+        const QString catalog = core->catalogPath();
+        mock->seen.clear();
+        signOutAndInAs("bob");
+        core->noteNetworkRegained();
+        core->syncPendingEbookPositions();
+        core->audioSync()->syncAll();
+        QTest::qWait(600);                                            // every trigger has had its chance
+        QCOMPARE(writes(), 0);                                        // nothing of alice's reached bob's account
+        QCOMPARE(mock->count("POST", "/api/session/"), 0);
+        QVERIFY(st()->dirtyIds().isEmpty());
+        QVERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        QVERIFY(core->ebookPositions()->dirtyIds().isEmpty());
+        QVERIFY(core->accountOwner().startsWith("bob@"));
+        // alice's files are held beside the live ones, not deleted
+        QVERIFY(QFile::exists(QDir(dir.filePath("data")).filePath("accounts")));
+        QVERIFY(QFileInfo(catalog).exists());                         // bob's own catalog, written after his refresh
+    }
+
+    void theSameAccountSigningBackInGetsItsQueueSent()
+    {
+        queueSomethingOffline();
+        mock->seen.clear();
+        core->session()->logout();
+        QTRY_VERIFY(!core->session()->loggedIn());
+        QVERIFY(st()->dirtyIds().isEmpty());                          // held on disk while signed out, not live
+        QVERIFY(core->finishedMarks()->dirtyIds().isEmpty());
+        mock->forceStatus = 0;
+        core->session()->login(mock->url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core->session()->loggedIn());
+        QTRY_VERIFY_WITH_TIMEOUT(core->finishedMarks()->dirtyIds().isEmpty(), 10000);   // the mark went out
+        QTRY_VERIFY_WITH_TIMEOUT(st()->dirtyIds().isEmpty() || mock->count("PATCH", "/api/me/progress/") >= 2, 10000);
+        QVERIFY(mock->count("PATCH", "/api/me/progress/") >= 1);
+    }
+
+    void aSwitchAndBackKeepsEachAccountsQueueSeparate()
+    {
+        queueSomethingOffline();
+        signOutAndInAs("bob");
+        st()->record(kPlayBook, 55, 900, QDateTime::currentMSecsSinceEpoch());   // bob's own queue
+        signOutAndInAs("alice");
+        QVERIFY(!st()->has(kPlayBook));                               // bob's entry is not alice's
+        QVERIFY(core->accountOwner().startsWith("alice@"));
+    }
+
+    void cachesOfTheOldAccountAreGoneAtOnceAfterSignOut()
+    {
+        QVERIFY(QFile::exists(core->catalogPath()) || core->catalog()->saveNow());
+        core->session()->logout();
+        QTRY_VERIFY(!core->session()->loggedIn());
+        QCOMPARE(core->library()->totalCount(), 0);
+        QVERIFY(!QFile::exists(core->catalogPath()));
+        QVERIFY(!QFile::exists(core->snapshotPath()));
+        QCOMPARE(core->catalog()->libraries()->rowCount(), 0);
+    }
+
+    void filesWithoutAnOwnerBelongToTheAccountSignedInAtFirstLoad()
+    {
+        queueSomethingOffline();
+        const QString data = dir.filePath("data");
+        delete core;
+        core = nullptr;
+        QFile::remove(QDir(data).filePath("accounts/owner.txt"));      // what a build before this change left
+        for (const char *who : {"alice", "bob"}) {
+            auto *ss = new QSettings(dir.filePath("session.ini"), QSettings::IniFormat, this);
+            ss->setValue("server/username", who);
+            ss->sync();
+            CoreOptions o;
+            abptest::FakeOutput fo;
+            o.output = &fo;
+            o.tokenStore = &store;
+            o.settings = new QSettings(dir.filePath("app.ini"), QSettings::IniFormat, this);
+            o.sessionSettings = ss;
+            o.downloadsDir = data;
+            o.coversDir = dir.filePath("covers");
+            o.mediaSession = false;
+            o.watchNetwork = false;
+            OrielCore c(o);
+            if (QByteArray(who) == "alice") {
+                QVERIFY(c.accountOwner().startsWith("alice@"));
+                QVERIFY(!c.audioSync()->store()->dirtyIds().isEmpty());   // adopted, kept
+            } else {
+                QVERIFY(c.accountOwner().startsWith("bob@"));             // another account on the next start: held aside
+                QVERIFY(c.audioSync()->store()->dirtyIds().isEmpty());
+                QVERIFY(c.finishedMarks()->dirtyIds().isEmpty());
+            }
+        }
+    }
+
     void syncNowWhileSignedOutIsAnError()
     {
         core->session()->logout();

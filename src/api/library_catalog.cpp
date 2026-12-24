@@ -124,6 +124,21 @@ bool LibraryCatalog::setPersistPath(const QString &path)
     return true;
 }
 
+void LibraryCatalog::resetForAccountChange()
+{
+    m_persistTimer.stop();
+    m_waiting.clear();
+    m_got.clear();
+    m_real.clear();
+    m_list.setLibraries({});
+    m_books->setBooks({});
+    const bool hadCurrent = !m_current.isEmpty();
+    m_current.clear();
+    if (m_fromCache) { m_fromCache = false; emit fromCacheChanged(); }
+    setLoading(false);
+    if (hadCurrent) emit currentChanged();
+}
+
 bool LibraryCatalog::saveNow()
 {
     m_persistTimer.stop();

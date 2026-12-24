@@ -39,6 +39,7 @@ public:
     QStringList dirtyIds() const;
     void delivered(const QString &id, const QString &targetItem, qint64 nowMs);   // one target accepted
     void drop(const QString &id);
+    void reload() { m_all.clear(); load(); }   // the file now belongs to another account (see OrielCore)
     int size() const { return m_all.size(); }
     // The mark that covers a server item id (audio or ebook item of an entry), if it still guards it at nowMs: unsent, or accepted
     // less than kGraceMs ago. Returns an invalid mark otherwise.
