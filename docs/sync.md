@@ -167,3 +167,13 @@ The same rule applies when you press Play on a book that is already open, wherev
 ### Not covered
 
 A title whose ebook is not an EPUB (PDF) is not converted. Pressing Pause while a Play from the media buttons waits for the conversion (a few seconds at most) does nothing: the book is not playing yet.
+
+## Accounts
+
+The local stores belong to one `user@server` (`accounts/owner.txt`). When another account, or none, becomes current, the old account's files are moved to `accounts/<tag>/` and held; the same account signing in again gets them back. Held per account: the position queues, finished marks, cross-format state, library caches, the downloads (`index.json` and `books/`), `lastplayed.json`, reader annotations (`reader/annotations.json`) and the `offline/position/*` settings (kept as `heldOfflinePositions/<tag>/*`). At a change the player stops and every transfer is stopped before the files move, so nothing of the old account keeps running with the new account's token.
+
+A change is crash-safe: `accounts/transition.json` (from, to, phase) is written before any file moves and removed after `owner.txt` is written. If the app died in between, the next start finishes the change from the marker, so one account's files are never filed under another's tag.
+
+Not shown anywhere: queues held for an account that is not signed in. Settings only shows the current account's pending count. A "n changes are waiting for user@server" line is not built.
+
+Downloads resume with `If-Range` (ETag, else Last-Modified, stored per track in the index): a file replaced on the server is fetched again from the start instead of stitched together. Free space is checked against the books already downloading too.

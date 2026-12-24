@@ -132,6 +132,7 @@ int startCoreWith(const QString &dataDirIn, const CoreParts &parts)
     h->sessionSettings = new QSettings(QDir(dir).filePath(QStringLiteral("core-session.ini")), QSettings::IniFormat, app);
     h->core = std::make_unique<OrielCore>(serviceCoreOptions(dir, parts, h->appSettings, h->sessionSettings));
     h->tracker = new LastPlayedTracker(h->core->player(), dir, h->core->isWriter(), h->core.get());
+    QObject::connect(h->core.get(), &OrielCore::accountChanged, h->tracker, [t = h->tracker] { t->reload(); });
     g_host = h;
     // Restores the signed-in state from the token store; no network use beyond validating the token and loading the
     // library, and no playback.

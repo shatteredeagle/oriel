@@ -43,8 +43,8 @@ void SyncNow::refreshPending()
 {
     int n = 0;
     if (m_core->audioSync()) n += int(m_core->audioSync()->store()->dirtyIds().size());
-    if (m_core->finishedMarks()) n += m_core->finishedMarks()->size();
-    if (m_core->ebookPositions()) n += m_core->ebookPositions()->size();
+    if (m_core->finishedMarks()) n += int(m_core->finishedMarks()->dirtyIds().size());
+    if (m_core->ebookPositions()) n += int(m_core->ebookPositions()->dirtyIds().size());
     if (n == m_pendingCount) return;
     m_pendingCount = n;
     emit changed();

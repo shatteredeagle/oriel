@@ -24,7 +24,10 @@
 #include <QFileInfo>
 #include <QEventLoop>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLockFile>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
@@ -49,6 +52,10 @@ QString tagOf(const QString &key)
 bool moveFile(const QString &from, const QString &to)
 {
     QDir().mkpath(QFileInfo(to).path());
+    if (QFileInfo(from).isDir()) {   // the downloaded books: one rename, never a copy of gigabytes
+        if (QFileInfo::exists(to)) QDir(to).removeRecursively();
+        return QDir().rename(from, to);
+    }
     QFile::remove(to);
     if (QFile::rename(from, to)) return true;
     if (QFile::copy(from, to)) { QFile::remove(from); return true; }   // another volume
@@ -310,11 +317,40 @@ void OrielCore::shutdown()
     }
 }
 
+QString OrielCore::annotationsDir() const
+{
+    // The reader keeps its highlights and notes in <AppData>/reader/annotations.json (AnnotationStore::defaultPath).
+    if (m_opts.dataDir.isEmpty() && m_opts.downloadsDir.isEmpty())
+        return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("reader"));
+    return QDir(m_dataDir).filePath(QStringLiteral("reader"));
+}
+
 QList<QPair<QString, QString>> OrielCore::accountFiles() const
 {
     return {{m_dlRoot, QStringLiteral("audio-positions.json")}, {m_dlRoot, QStringLiteral("ebook-positions.json")},
             {m_dlRoot, QStringLiteral("finished-marks.json")}, {m_dlRoot, QStringLiteral("cross-format.json")},
-            {m_dataDir, QStringLiteral("catalog.json")},       {m_dataDir, QStringLiteral("browse.json")}};
+            {m_dataDir, QStringLiteral("catalog.json")},       {m_dataDir, QStringLiteral("browse.json")},
+            {m_dlRoot, QStringLiteral("index.json")},          {m_dlRoot, QStringLiteral("books")},   // the downloads and their index
+            {m_dataDir, QStringLiteral("lastplayed.json")},    {annotationsDir(), QStringLiteral("annotations.json")}};
+}
+
+// The offline playback position of books without a position queue lives in the app settings (offline_backend.cpp); it is
+// per account like the files, held under heldOfflinePositions/<tag>/.
+void OrielCore::holdOfflinePositions(const QString &tag, bool hold)
+{
+    if (!m_settings) return;
+    const QString live = QStringLiteral("offline/position"), held = QStringLiteral("heldOfflinePositions/") + tag;
+    const QString from = hold ? live : held, to = hold ? held : live;
+    m_settings->beginGroup(from);
+    const QStringList keys = m_settings->allKeys();
+    QVariantList vals;
+    for (const QString &k : keys) vals << m_settings->value(k);
+    m_settings->endGroup();
+    for (int i = 0; i < keys.size(); ++i) {
+        m_settings->setValue(to + QLatin1Char('/') + keys[i], vals[i]);
+        m_settings->remove(from + QLatin1Char('/') + keys[i]);
+    }
+    if (!keys.isEmpty()) m_settings->sync();
 }
 
 // Moves the files in place to accounts/<tag>/. True when something moved.
@@ -323,9 +359,10 @@ bool OrielCore::stashActive(const QString &tag)
     bool any = false;
     for (const auto &f : accountFiles()) {
         const QString src = QDir(f.first).filePath(f.second);
-        if (!QFile::exists(src)) continue;
+        if (!QFileInfo::exists(src)) continue;
         any |= moveFile(src, QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second)));
     }
+    holdOfflinePositions(tag, true);
     return any;
 }
 
@@ -334,9 +371,52 @@ bool OrielCore::restoreStash(const QString &tag)
     bool any = false;
     for (const auto &f : accountFiles()) {
         const QString src = QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second));
-        if (QFile::exists(src)) any |= moveFile(src, QDir(f.first).filePath(f.second));
+        if (QFileInfo::exists(src)) any |= moveFile(src, QDir(f.first).filePath(f.second));
     }
+    holdOfflinePositions(tag, false);
     return any;
+}
+
+// A change of owner is two phases (hold the old account's files, bring back the new one's). The marker names both accounts and the
+// phase, and is written first; owner.txt is written last. A crash in between is finished at the next start (recoverTransition),
+// so one account's files are never filed under another's tag.
+void OrielCore::writeTransition(const QString &from, const QString &to, const char *phase)
+{
+    QSaveFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/transition.json")));
+    QDir().mkpath(QFileInfo(f.fileName()).path());
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(QJsonObject{{"from", from}, {"to", to}, {"phase", QString::fromLatin1(phase)}}).toJson(QJsonDocument::Compact));
+    f.commit();
+}
+
+void OrielCore::writeOwner()
+{
+    QSaveFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/owner.txt")));
+    QDir().mkpath(QFileInfo(f.fileName()).path());
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(m_owner.toUtf8());
+    f.commit();
+}
+
+void OrielCore::finishTransition()
+{
+    writeOwner();
+    QFile::remove(QDir(m_dlRoot).filePath(QStringLiteral("accounts/transition.json")));
+}
+
+void OrielCore::recoverTransition()
+{
+    QFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/transition.json")));
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    if (!o.contains(QLatin1String("to"))) { QFile::remove(f.fileName()); return; }
+    const QString from = o.value("from").toString(), to = o.value("to").toString();
+    qWarning("accounts: finishing an interrupted account change");
+    if (o.value("phase").toString() == QLatin1String("stash")) stashActive(tagOf(from));   // the files in place are still the old account's
+    if (!to.isEmpty()) restoreStash(tagOf(to));                                              // in phase "restore" the old ones are held already
+    m_owner = to;
+    finishTransition();
 }
 
 void OrielCore::reloadStores()
@@ -353,21 +433,26 @@ void OrielCore::reloadStores()
 // that kept no owner); files of another account, or any file when nobody is signed in, are put aside.
 void OrielCore::reconcileOwnerAtStart(const QString &initialKey)
 {
+    recoverTransition();
     QFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/owner.txt")));
     m_owner = f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
     f.close();
     bool haveFiles = false;
-    for (const auto &af : accountFiles()) haveFiles |= QFile::exists(QDir(af.first).filePath(af.second));
+    for (const auto &af : accountFiles()) haveFiles |= QFileInfo::exists(QDir(af.first).filePath(af.second));
     if (m_owner.isEmpty()) {
         if (!initialKey.isEmpty()) m_owner = initialKey;            // legacy files (or none): the signed-in account owns them
-        else if (haveFiles) stashActive(tagOf({}));                  // nobody signed in: held, never restored
+        else if (haveFiles) {                                        // nobody signed in: held, never restored
+            writeTransition(m_owner, {}, "stash");
+            stashActive(tagOf({}));
+        }
     } else if (m_owner != initialKey) {
+        writeTransition(m_owner, initialKey, "stash");
         stashActive(tagOf(m_owner));                                 // a different account (or none) is signing in: hold these
+        writeTransition(m_owner, initialKey, "restore");
         m_owner = initialKey;
         if (!initialKey.isEmpty()) restoreStash(tagOf(initialKey));   // its held queue comes back
     }
-    QDir().mkpath(QFileInfo(f.fileName()).path());
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(m_owner.toUtf8());
+    finishTransition();
 }
 
 // `key` empty: signed out. Called on every session change, before anything can be uploaded.
@@ -375,18 +460,26 @@ void OrielCore::bindAccount(const QString &key)
 {
     if (!m_writer || key == m_owner) return;
     qInfo("accounts: the stores change owner (%s -> %s)", m_owner.isEmpty() ? "none" : "account", key.isEmpty() ? "none" : "account");
+    // Nothing of the old account may keep running: the player (its last position goes to the old queue), the transfers (they
+    // carry the old token), then the caches.
+    if (m_player && m_player->hasBook()) m_player->stop();
+    if (m_itemSource) m_itemSource->setToken({});
+    if (m_dlManager) m_dlManager->releaseAll();
     m_catalog->resetForAccountChange();    // stops the catalog's own save timer first
-    stashActive(tagOf(m_owner));          // held for that account; files that had no owner go to "_unowned"
+    const QString from = m_owner;
+    writeTransition(from, key, "stash");
+    stashActive(tagOf(from));             // held for that account; files that had no owner go to "_unowned"
+    writeTransition(from, key, "restore");
     reloadStores();                        // empty now: nothing of the old account can be sent
     m_covers->clear();
     m_owner = key;
     if (!key.isEmpty()) restoreStash(tagOf(key));
     reloadStores();
+    if (m_dlManager) m_dlManager->reload();   // the new account's own downloads (none when it has none)
     m_lastSnapshotKey.clear();
-    QFile f(QDir(m_dlRoot).filePath(QStringLiteral("accounts/owner.txt")));
-    QDir().mkpath(QFileInfo(f.fileName()).path());
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(m_owner.toUtf8());
+    finishTransition();
     if (!key.isEmpty() && m_opts.persistCatalog) m_catalog->setPersistPath(catalogPath());   // the account's own cached library, if held
+    emit accountChanged();
     if (m_audioSync && !key.isEmpty() && m_client->hasToken()) m_audioSync->syncAll();
 }
 

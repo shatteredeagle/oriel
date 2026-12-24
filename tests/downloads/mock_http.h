@@ -9,7 +9,7 @@
 #include <QTimer>
 
 struct SeenGet {
-    QByteArray path, range, auth;
+    QByteArray path, range, auth, ifRange;
 };
 
 class MockHttp : public QObject {
@@ -21,6 +21,7 @@ public:
         qint64 extraBytes = 0;        // append junk beyond the advertised Content-Length (corrupt)
         int status = 0;               // forced status (e.g. 404) with a tiny body
         int bytesPerTick = 0;         // throttle: bytes per 4 ms tick; 0 = send at once
+        QByteArray etag;              // sent as ETag; a Range request with an If-Range that differs gets the whole body (200)
     };
     QMap<QByteArray, Route> routes;   // key: path without query
     QByteArray requiredToken;         // when set, "Authorization: Bearer <it>" is required
@@ -70,7 +71,7 @@ private:
         QByteArray path = rl.value(1);
         const int q = path.indexOf('?');
         if (q >= 0) path = path.left(q);
-        seen.append({path, h.value("range"), h.value("authorization")});
+        seen.append({path, h.value("range"), h.value("authorization"), h.value("if-range")});
 
         if (!requiredToken.isEmpty() && h.value("authorization") != "Bearer " + requiredToken) {
             reply(s, 401, "Unauthorized", {});
@@ -84,7 +85,8 @@ private:
         qint64 start = 0, endPos = r.body.size() - 1;
         bool partial = false;
         const QByteArray range = h.value("range");
-        if (!range.isEmpty() && !r.ignoreRange && range.startsWith("bytes=")) {
+        const QByteArray ifRange = h.value("if-range");
+        if (!range.isEmpty() && !r.ignoreRange && range.startsWith("bytes=") && (ifRange.isEmpty() || ifRange == r.etag)) {
             const QList<QByteArray> p = range.mid(6).split('-');
             start = p.value(0).toLongLong();
             if (!p.value(1).isEmpty()) endPos = qMin<qint64>(endPos, p.value(1).toLongLong());
@@ -98,6 +100,7 @@ private:
         QByteArray head = partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n";
         head += "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nConnection: close\r\n";
         head += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
+        if (!r.etag.isEmpty()) head += "ETag: " + r.etag + "\r\n";
         if (partial)
             head += "Content-Range: bytes " + QByteArray::number(start) + "-" + QByteArray::number(endPos) + "/" + QByteArray::number(r.body.size()) + "\r\n";
         head += "\r\n";

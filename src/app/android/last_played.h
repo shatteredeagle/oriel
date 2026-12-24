@@ -36,6 +36,8 @@ public:
     void flush();
     // Test and harness hook: record a book without a player.
     void record(const LastPlayedInfo &info);
+    // Account change: forget the book in memory and read what the files in place now say (none for an account without one).
+    void reload() { m_cur = load(m_dir); }
 
 private:
     void capture();

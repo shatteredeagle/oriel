@@ -602,6 +602,7 @@ TestCase {
         a.sync.pendingCount = 3
         var sh = signOutSheet(a)
         verify(sh.message.indexOf("3 change") >= 0 && sh.message.indexOf("not reached the server") >= 0)
+        verify(sh.message.indexOf("stay on this device") >= 0 && sh.message.indexOf("lost") < 0, "kept, not lost")
         compare(sh.confirmText, "Sync now, then sign out")
         compare(sh.alternateText, "Sign out without syncing")
         var ok = find(sh, function (x) { return x.Accessible && x.Accessible.name === "Sync now, then sign out" })
