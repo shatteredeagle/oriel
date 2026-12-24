@@ -54,6 +54,26 @@ This is a plain-language working summary, not legal advice and not a legal concl
   contain" the GPL or LGPLv3 optional components.
 * No font files and no image assets other than Oriel's own icon exist under `qml/` or `packaging/`.
 
+## What was checked for the Android APK (2026-12-24, Qt 6.12.1 arm64-v8a build)
+
+* `packaging/android/build.gradle` declares `androidx.core:core:1.17.0` and Media3 `media3-exoplayer`,
+  `media3-session`, `media3-datasource` at 1.11.1. `./gradlew --offline dependencies --configuration
+  releaseRuntimeClasspath` in the Android build directory resolves 40 artifacts: AndroidX (Annotation, Collection,
+  Concurrent, Core, Lifecycle, Arch Core, Media, ExifInterface, Startup, Tracing, Profile Installer and others),
+  Media3 (8 modules), Guava 33.3.1-android with failureaccess, Kotlin stdlib 2.2.10, kotlinx.coroutines 1.8.1,
+  JetBrains annotations 23.0.0 and JSpecify 1.0.0. All are Apache-2.0. Re-run the report and update
+  `THIRD-PARTY-NOTICES.md` whenever `build.gradle` or a Qt upgrade changes this list (Qt's Gradle template also pulls
+  AndroidX pieces).
+* The APK also carries `libssl_3.so` and `libcrypto_3.so` (OpenSSL 3.1.8, prebuilt by KDAB `android_openssl`
+  commit b71f147, Apache-2.0), Qt (LGPL, as shared libraries inside the APK), and the same static micro-ecc and Nayuki code
+  as the desktop builds. FFmpeg is not used on Android (Media3 plays the audio).
+* Texts: `LICENSES/Apache-2.0.txt` and `LICENSES/BSD-2-Clause-micro-ecc.txt` were added. The APK carries
+  `THIRD-PARTY-NOTICES.md` and every `LICENSES/*.txt` inside the app (`qrc:/legal/`, see `CMakeLists.txt`) and the
+  release page and repository carry them too. The in-app Licences view shows the notices file; the texts are in the resource for the record. Not verified: the opened content of the APK on a device, any per-library
+  NOTICE files, and whether Qt's Android Gradle template adds dependencies not seen in the release report.
+* LGPL on Android: Qt stays as separate `.so` files in the APK, but relinking an APK needs re-signing with the user's own key;
+  the replace steps in `THIRD-PARTY-NOTICES.md` do not cover Android yet (open item).
+
 ## Qt and the LGPL: how Oriel meets it
 
 LGPL-3.0 section 4 (combined works) asks for: a notice that Qt is used and covered by the LGPL,
@@ -101,6 +121,7 @@ Qt Multimedia's FFmpeg backend loads whichever `libav*` it was linked against. R
 | macOS `.app` | `Contents/Resources/licenses/` | `MACOSX_PACKAGE_LOCATION` in `CMakeLists.txt`; `build-dmg.sh` checks the folder and puts `LICENSE` and the notices next to the app in the dmg |
 | Windows installer | `licenses\` in the install dir; installer licence page shows MIT plus a pointer | `build-windows.ps1` stages the files and generates the page text, `installer.nsi` shows it when `/DLICENSEFILE` is given |
 | Windows portable zip | `licenses\` | same staging folder |
+| Android APK / AAB | inside the app | the notices and every `LICENSES/*.txt` compiled in as `qrc:/legal/...` (`CMakeLists.txt`); no separate files are written into `assets/` |
 | In the app | Settings > About > Licences | `THIRD-PARTY-NOTICES.md` compiled in as `qrc:/legal/THIRD-PARTY-NOTICES.md` |
 
 ## iOS and the App Store (caveat from `docs/mobile-plan.md`)

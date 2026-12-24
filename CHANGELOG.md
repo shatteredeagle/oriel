@@ -6,6 +6,12 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
+
+### Added after the first 0.2.0 build (0.2.0 is still not tagged)
+
 - Mark as finished / Mark as not finished (the web app's "mark as read"), for audiobooks and ebooks, on the desktop and the phone: the book's context menu (right click, a "..." on hover or focus on tiles and rows, long press and the overflow on the phone), the book page, Now Playing (a Finished tile on the phone, a button on the desktop), the reader's menu, and "Mark series as finished / not finished" on the series banner (asks first and names the book count). Every mark shows a notice with Undo; finished titles carry a check badge on their tile; the phone library has a "Not finished" chip next to "Finished". The change shows at once and is queued on disk (`finished-marks.json`), so a mark made offline goes to the server when the network is back. A queued or just-sent mark wins over older server rows (a socket echo, a catch-up pull or a library refresh cannot flip it back), and the position queue no longer uploads an older position over it. "Not finished" keeps the position (an Undo restores exactly what the mark replaced; a book that ended starts again from 0). Merged audiobook + ebook titles mark both items. See docs/sync.md, "Marking a book finished".
 - Series page header: opening a series now shows a banner above the books (cover fan, series name, authors, book count, total listening time, ebooks, "3 of 8 finished" with a progress bar, a Start series / Continue button and a volume-order switch). It scrolls with the grid or list, on the desktop and the phone (`qml/components/SeriesHeader.qml`). Unnumbered volumes now sort after the numbered ones.
 - An audiobook and an ebook of the same series volume (same author, series and number) now show as one title even when their titles differ (`mergeEditions`, third matching pass).
@@ -40,10 +46,6 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 ### Changed
 
 - **Play continues from where you stopped reading.** Pressing Play on a book that is already open (transport bar, mini player, Now Playing, reader controls) now starts from the ebook position when you read more recently than you listened, with an Undo notice. The notification, headset, Bluetooth and Android Auto Play buttons do the same silently when the app can convert the position, and write it to the log.
-
-## [0.2.0] - 2026-12-20
-
-The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows has never been built; the Android app runs on a phone and in Android Auto. Builds are unsigned.
 
 Highlights:
 
