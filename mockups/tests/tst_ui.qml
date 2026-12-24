@@ -268,6 +268,8 @@ TestCase {
         var list = findByPredicate(dv, function (x) { return x.keyNavigationEnabled === true && x.currentIndex !== undefined })
         verify(list)
         list.currentIndex = 0
+        a.requestActivate()
+        tryVerify(function () { return a.active }, 3000, "the app window is the active window")
         list.forceActiveFocus()
         tryVerify(function () { return list.activeFocus }, 2000, "the list has keyboard focus")
         var firstId = d.model.get(0).bookId
