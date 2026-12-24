@@ -91,13 +91,10 @@ void TstUiPage::realViewShowsAndTurnsPages()
     reader.openReader();
     QTRY_VERIFY(reader.isOpen());
     reader.onAudioPosition(map.timeAt(0));
-    QTest::qWait(300);
     QTRY_VERIFY(reader.pageCount() > 1);
-    QTest::qWait(100);
-    QImage shot = view.grabWindow();
-    QVERIFY(!shot.isNull());
-    // text pixels exist on the page area: more than a handful differ from the page colour
-    QVERIFY2(nonBackground(shot, reader.pageColor()) > 400, "the page has visible content");
+    QImage shot;
+    // text pixels exist on the page area: more than a handful differ from the page colour (wait for the scene graph to paint it)
+    QTRY_VERIFY2(!(shot = view.grabWindow()).isNull() && nonBackground(shot, reader.pageColor()) > 400, "the page has visible content");
     QQuickItem *root = view.rootObject();
     QVERIFY(!findByText(root, QStringLiteral("Jump to audio")));
 
@@ -119,22 +116,18 @@ void TstUiPage::realViewShowsAndTurnsPages()
 
     // the highlight shows up in the real window, and the theme changes the pixels
     reader.onAudioPosition(map.timeAt(2));
-    QTest::qWait(50);
-    const QImage withMark = view.grabWindow();
-    int mark = 0;
-    for (int y = 0; y < withMark.height(); y += 2)
-        for (int x = 0; x < withMark.width(); x += 2) mark += QColor(withMark.pixel(x, y)) == QColor("#ffe98a");
-    QVERIFY2(mark > 100, "sentence highlight visible in the window");
+    auto markPixels = [&view] {
+        const QImage img = view.grabWindow();
+        int n = 0;
+        for (int y = 0; y < img.height(); y += 2)
+            for (int x = 0; x < img.width(); x += 2) n += QColor(img.pixel(x, y)) == QColor("#ffe98a");
+        return n;
+    };
+    QTRY_VERIFY2(markPixels() > 100, "sentence highlight visible in the window");
     reader.setHighlight(false);
-    QTest::qWait(50);
-    const QImage noMark = view.grabWindow();
-    int mark2 = 0;
-    for (int y = 0; y < noMark.height(); y += 2)
-        for (int x = 0; x < noMark.width(); x += 2) mark2 += QColor(noMark.pixel(x, y)) == QColor("#ffe98a");
-    QCOMPARE(mark2, 0);
+    QTRY_COMPARE(markPixels(), 0);
     reader.setTheme(QStringLiteral("dark"));
-    QTest::qWait(50);
-    QVERIFY(nonBackground(view.grabWindow(), QColor("#1d1e20")) > 300);
+    QTRY_VERIFY(nonBackground(view.grabWindow(), QColor("#1d1e20")) > 300);
     const QString out = qEnvironmentVariable("ABP_UI_SHOT");
     if (!out.isEmpty()) { reader.setTheme(QStringLiteral("sepia")); reader.setHighlight(true); QTest::qWait(80); view.grabWindow().save(out); }
     reader.closeReader();
@@ -190,8 +183,7 @@ void TstUiPage::realViewScrollsAndAnswersKeys()
     }
     QTRY_VERIFY(reader.scrollPosition() > 0);
     const double afterWheel = reader.scrollPosition();
-    QTest::qWait(60);
-    QVERIFY(view.grabWindow() != top);                                  // the window shows the scrolled text
+    QTRY_VERIFY(view.grabWindow() != top);                              // the window shows the scrolled text
     QCOMPARE(reader.page() >= 0, true);
 
     // a click does nothing in scroll mode (it would turn the page in the others)
