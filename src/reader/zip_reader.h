@@ -18,8 +18,11 @@ public:
     QStringList names() const;
     qint64 uncompressedSize(const QString &name) const { return m_entries.contains(name) ? qint64(m_entries[name].usize) : 0; }
     bool contains(const QString &name) const { return m_entries.contains(name); }
-    // Uncompressed bytes of an entry; empty (and *okOut false) when missing or corrupt.
-    QByteArray read(const QString &name, bool *okOut = nullptr) const;
+    // Largest entry read() hands out by default (images and other binaries); text entries use kMaxTextEntry.
+    static constexpr qint64 kMaxEntry = 32LL * 1024 * 1024;
+    static constexpr qint64 kMaxTextEntry = 16LL * 1024 * 1024;
+    // Uncompressed bytes of an entry; empty (and *okOut false) when missing, corrupt or larger than maxBytes.
+    QByteArray read(const QString &name, bool *okOut = nullptr, qint64 maxBytes = kMaxEntry) const;
 
 private:
     struct Entry {

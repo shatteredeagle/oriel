@@ -431,11 +431,12 @@ Rectangle {
                     id: bbUrl
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
                     text: root.reader ? root.reader.serverUrl : ""
-                    placeholderText: qsTr("http://host:5758/koreader")
+                    placeholderText: qsTr("https://host:5758/koreader")
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     onActiveFocusChanged: if (activeFocus) scroller.ensureVisible(bbUrl)
                     Accessible.name: qsTr("Ebook sync server address")
                 }
+                PlainHttpWarning { address: bbUrl.text; touch: true }
                 TextField {
                     id: bbUser
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin

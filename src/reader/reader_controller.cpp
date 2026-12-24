@@ -191,6 +191,7 @@ void ReaderController::reset()
     m_formatRefused = false;
     m_startCfi.clear();
     m_lastSavedCfi.clear();
+    m_pagedToEnd = m_endReported = m_pagingNow = false;
     m_holdSave = false;
     m_adopted = false;
     m_navCount = 0;
@@ -235,7 +236,7 @@ void ReaderController::probe(const QString &absId)
 {
     if (absId == m_absId && !absId.isEmpty()) return;
     m_playerBook = absId;
-    if (m_ebookOnly && absId.isEmpty()) return;     // the player emptying out must not close the ebook being read
+    if (m_ebookOnly) return;     // a player book change (emptying out, a media button, Android Auto, a continue action) must not close the ebook being read; closeReader() restores Read Along from m_playerBook
     reset();
     m_absId = absId;
     if (absId.isEmpty() || !configured()) return;
@@ -594,10 +595,15 @@ void ReaderController::flushProgress()
     if (m_holdSave) return;           // an adopted place nobody has read from yet is not a reading position
     const QString loc = currentLocation();
     const bool atEnd = adjacentSpine(m_curSpine, 1) < 0 && atChapterEnd();
-    if (loc == m_openedCfi && !atEnd) return;   // still where the book opened, never paged or scrolled: nothing to remember (and never an unread cover position)
-    if (loc == m_lastSavedCfi && !atEnd) return;
+    if (!atEnd) m_pagedToEnd = m_endReported = false;      // moved away from the end: a later arrival counts afresh
+    // "Finished" only when the user paged to the end of the last chapter (never a jump from the contents, notes, search or the End key),
+    // and only once per arrival. An explicit "Mark as not finished" stays the way back.
+    const bool finished = atEnd && m_pagedToEnd && !m_endReported;
+    if (loc == m_openedCfi && !finished) return;   // still where the book opened, never paged or scrolled: nothing to remember (and never an unread cover position)
+    if (loc == m_lastSavedCfi && !finished) return;
     m_lastSavedCfi = loc;
-    emit progressChanged(m_ebookId, loc, atEnd ? 1.0 : readProgress(), atEnd);
+    if (finished) m_endReported = true;
+    emit progressChanged(m_ebookId, loc, finished ? 1.0 : readProgress(), finished);
 }
 
 // ------------------------------------------------------------------ layout and navigation
@@ -643,6 +649,7 @@ const ChapterDocument *ReaderController::docFor(int spine)
 bool ReaderController::showChapter(int spine, int anchor)
 {
     if (!m_book || spine < 0 || spine >= m_book->spine().size()) return false;
+    if (!m_pagingNow) m_pagedToEnd = false;
     const QString key = layoutKey(spine);
     stashCurrent();                                 // the chapter on show keeps its layout for a later return (a rotation back, a chapter back)
     std::shared_ptr<ChapterDocument> doc;
@@ -759,6 +766,7 @@ void ReaderController::setPage(int p, bool byUser)
     if (m_scroll) { setScrollY(m_pager.pageTop(p), byUser); return; }
     p = pairBase(p);
     if (p == m_page) return;
+    if (!m_pagingNow) m_pagedToEnd = false;
     m_page = p;
     if (m_selAnchor >= 0) { m_selAnchor = m_selFocus = -1; emit selectionChanged(); }
     emit pageChanged();
@@ -786,11 +794,22 @@ void ReaderController::userMoved()
 void ReaderController::nextPage()
 {
     if (!m_open) return;
+    struct Paging {
+        ReaderController *r;
+        explicit Paging(ReaderController *c) : r(c) { r->m_pagingNow = true; }
+        ~Paging() { r->m_pagingNow = false; r->notePagedToEnd(); }
+    } paging(this);
     if (m_scroll) {
         if (!atChapterEnd()) { setScrollY(m_scrollY + qMax<qreal>(40, m_viewport.height() - lineStep()), true); return; }
     } else if (m_page + m_slots < m_pager.pageCount()) { setPage(m_page + m_slots, true); return; }
     const int s = adjacentSpine(m_curSpine, 1);
     if (s >= 0) { showChapter(s, 0); userMoved(); }
+}
+
+// After a page turn: arriving at the end of the last chapter this way (not by a jump) is what lets the book count as finished.
+void ReaderController::notePagedToEnd()
+{
+    if (m_cur && adjacentSpine(m_curSpine, 1) < 0 && atChapterEnd()) m_pagedToEnd = true;
 }
 
 void ReaderController::prevPage()
@@ -1258,6 +1277,7 @@ void ReaderController::setScrollY(qreal y, bool byUser)
     if (!m_scroll || !m_cur) return;
     y = qBound<qreal>(0, y, maxScroll());
     if (qAbs(y - m_scrollY) < 0.01) return;
+    if (!m_pagingNow) m_pagedToEnd = false;
     const int oldPage = m_page;
     m_scrollY = y;
     updateScrollView();
@@ -1274,7 +1294,10 @@ bool ReaderController::scrollBy(double px)
 {
     if (!m_scroll || !m_open || !m_cur) return false;
     const qreal before = m_scrollY;
+    m_pagingNow = true;                     // a wheel or touch scroll is reading, not a jump
     setScrollY(m_scrollY + px, true);
+    m_pagingNow = false;
+    notePagedToEnd();
     return qAbs(m_scrollY - before) > 0.01;
 }
 

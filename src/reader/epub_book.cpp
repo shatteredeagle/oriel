@@ -53,17 +53,28 @@ QString EpubBook::resolvePath(const QString &fromPath, const QString &href, QStr
     return out.join(QLatin1Char('/'));
 }
 
+// The text read while opening (container, package, navigation, the first document) shares one budget: a book whose
+// bookkeeping files alone inflate to hundreds of MB is refused, not decoded.
+QByteArray EpubBook::readOpen(const QString &path)
+{
+    const qint64 size = m_zip.uncompressedSize(path);
+    if (size > m_openBudget) return {};
+    const QByteArray d = m_zip.read(path, nullptr, ZipReader::kMaxTextEntry);
+    m_openBudget -= d.size();
+    return d;
+}
+
 std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
 {
     auto fail = [&](const QString &m) { if (error) *error = m; return std::unique_ptr<EpubBook>(); };
     std::unique_ptr<EpubBook> b(new EpubBook(data));
     if (!b->m_zip.ok()) return fail(b->m_zip.error());
 
-    auto container = parseXml(b->m_zip.read(QStringLiteral("META-INF/container.xml")));
+    auto container = parseXml(b->readOpen(QStringLiteral("META-INF/container.xml")));
     const DomNode *rf = container ? firstNamed(container.get(), QStringLiteral("rootfile")) : nullptr;
     if (!rf || rf->attr(QStringLiteral("full-path")).isEmpty()) return fail(QStringLiteral("no rootfile in container.xml"));
     const QString opfPath = QUrl::fromPercentEncoding(rf->attr(QStringLiteral("full-path")).toUtf8());
-    auto opf = parseXml(b->m_zip.read(opfPath));
+    auto opf = parseXml(b->readOpen(opfPath));
     if (!opf) return fail(QStringLiteral("cannot read the package document"));
 
     struct Item { QString href, type, props; };
@@ -110,7 +121,7 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
     }
     b->parseToc(nav, ncx);
     if (startHref.isEmpty() && !nav.isEmpty() && b->m_zip.contains(nav)) {      // EPUB 3 landmarks
-        if (auto d = parseXml(b->m_zip.read(nav))) {
+        if (auto d = parseXml(b->readOpen(nav))) {
             walkAll(d.get(), [&](const DomNode *n) {
                 if (n->name == QLatin1String("a") && startHref.isEmpty() && n->attr(QStringLiteral("type")).toLower().split(QLatin1Char(' ')).contains(QStringLiteral("bodymatter")))
                     startHref = QStringLiteral("\x01") + n->attr(QStringLiteral("href"));   // relative to the nav document
@@ -126,7 +137,7 @@ std::unique_ptr<EpubBook> EpubBook::open(const QByteArray &data, QString *error)
     if (!b->m_rtl && !ppdLtr) {
         for (const SpineItem &it : std::as_const(b->m_spine)) {
             if (!it.linear) continue;
-            if (auto d = parseXml(b->m_zip.read(it.path))) {
+            if (auto d = parseXml(b->readOpen(it.path))) {
                 walkAll(d.get(), [&](const DomNode *n) {
                     if ((n->name == QLatin1String("html") || n->name == QLatin1String("body")) && n->attr(QStringLiteral("dir")).trimmed().toLower() == QLatin1String("rtl"))
                         b->m_rtl = true;
@@ -149,7 +160,7 @@ void EpubBook::parseToc(const QString &navPath, const QString &ncxPath)
         if (!title.isEmpty()) m_toc << e;
     };
     if (!navPath.isEmpty() && m_zip.contains(navPath)) {
-        auto doc = parseXml(m_zip.read(navPath));
+        auto doc = parseXml(readOpen(navPath));
         // <nav epub:type="toc"> ol > li > a (+ nested ol)
         std::function<void(const DomNode *, int)> list = [&](const DomNode *ol, int level) {
             for (const auto &li : ol->children) {
@@ -178,7 +189,7 @@ void EpubBook::parseToc(const QString &navPath, const QString &ncxPath)
         if (!m_toc.isEmpty()) return;
     }
     if (!ncxPath.isEmpty() && m_zip.contains(ncxPath)) {
-        auto doc = parseXml(m_zip.read(ncxPath));
+        auto doc = parseXml(readOpen(ncxPath));
         std::function<void(const DomNode *, int)> points = [&](const DomNode *parent, int level) {
             for (const auto &c : parent->children) {
                 if (c->isText || c->name != QLatin1String("navpoint")) continue;

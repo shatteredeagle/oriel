@@ -89,6 +89,7 @@ std::unique_ptr<DomNode> parseXml(const QByteArray &data)
     while (!xr.atEnd()) {
         switch (xr.readNext()) {
         case QXmlStreamReader::StartElement: {
+            if (stack.size() >= size_t(kMaxXmlDepth)) return root;   // deeper than any real book: keep what was read (the tree stays shallow)
             auto n = std::make_unique<DomNode>();
             n->name = xr.name().toString().toLower();
             const auto attrs = xr.attributes();

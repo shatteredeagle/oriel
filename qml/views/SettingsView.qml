@@ -318,11 +318,12 @@ Rectangle {
                     id: bbUrl
                     Layout.fillWidth: true
                     text: root.reader ? root.reader.serverUrl : ""
-                    placeholderText: qsTr("http://host:5758/koreader")
+                    placeholderText: qsTr("https://host:5758/koreader")
                     selectByMouse: true
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
                     Accessible.name: qsTr("Ebook sync server address")
                 }
+                PlainHttpWarning { address: bbUrl.text }
                 Note { text: qsTr("Leave empty to keep the reader off. When set, Now Playing shows Read Along for books that have an ebook.") }
             }
             FormRow {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Client for BookBridge's KOSync-style "device sync" endpoints (the ebook side of an Audiobookshelf library).
-// Base URL is the user's own server (Settings -> Ebook sync server); authentication is the KOSync scheme:
+// Base URL is the user's (a scheme-less address means https) own server (Settings -> Ebook sync server); authentication is the KOSync scheme:
 // headers x-auth-user and x-auth-key (MD5 hex of the password). The key is never logged.
 //   GET  <base>/device-sync/manifest                       books that have an EPUB: abs_id, title, size, content_hash, download_path
 //   GET  <origin>/<download_path>                          the EPUB bytes
@@ -31,6 +31,14 @@ public:
     void configureLike(const BookBridgeClient &o) { m_base = o.m_base; m_user = o.m_user; m_key = o.m_key; m_books.clear(); }
     bool isConfigured() const { return m_base.isValid() && !m_base.host().isEmpty() && !m_user.isEmpty() && !m_key.isEmpty(); }
     void setCacheDir(const QString &dir) { m_cacheDir = dir; }
+    // Removes every EPUB and word map this client cached. Call it when the user signs out (the cache holds their books).
+    void clearCache();
+    // Limits (tests lower them): downloads above them are aborted; the cache keeps this many books / bytes, newest first.
+    void setMaxEpubBytes(qint64 n) { m_maxEpubBytes = n; }
+    static constexpr qint64 kMaxWordMapBytes = 64LL * 1024 * 1024;
+    static constexpr qint64 kMaxManifestBytes = 16LL * 1024 * 1024;
+    void setCacheLimits(int epubs, qint64 bytes, int wordMaps) { m_maxCachedEpubs = epubs; m_maxCacheBytes = bytes; m_maxCachedWordMaps = wordMaps; }
+    QUrl baseUrl() const { return m_base; }
     QString cacheDir() const { return m_cacheDir; }
     // Retry delays for a 202 word map: first, then doubling up to maxMs. Tests shrink them.
     void setRetry(int firstMs, int maxMs, int attempts) { m_retryFirst = firstMs; m_retryMax = maxMs; m_retryAttempts = attempts; }
@@ -58,6 +66,7 @@ private:
     QNetworkReply *get(const QUrl &url, const QByteArray &etag = {});
     QUrl endpoint(const QString &path) const;
     QString wordMapPath(const QString &absId) const;
+    void evictCache(const QString &keepFile, const QString &absId);
     void fetchWordMapAttempt(const QString &absId, int attempt);
     QString errorText(QNetworkReply *r) const;
 
@@ -65,6 +74,9 @@ private:
     QUrl m_base;
     QString m_user, m_key, m_cacheDir;
     QHash<QString, BookBridgeBook> m_books;
+    qint64 m_maxEpubBytes = 256LL * 1024 * 1024;
+    int m_maxCachedEpubs = 6, m_maxCachedWordMaps = 24;
+    qint64 m_maxCacheBytes = 768LL * 1024 * 1024;
     int m_retryFirst = 3000, m_retryMax = 30000, m_retryAttempts = 8;
 };
 
