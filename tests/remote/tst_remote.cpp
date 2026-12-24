@@ -178,7 +178,11 @@ private slots:
         QSignalSpy readyChanged(ui->session(), &RemoteSession::changed);
         ui->start();
         QTRY_VERIFY(ui->isConnected());
-        QVERIFY(ui->session()->ready());
+        // connected is not enough: ready is the core's own answer (its restore has decided), so a sign-in form does not take
+        // the empty address of a core that is still restoring for the saved one
+        QVERIFY(!ui->session()->ready());
+        host->core->session()->restore();
+        QTRY_VERIFY(ui->session()->ready());
         QVERIFY(readyChanged.count() >= 1);
         QCOMPARE(ui->negotiatedProtocol(), kProtocol);
         QVERIFY(!ui->session()->loggedIn());

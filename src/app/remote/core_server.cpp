@@ -114,7 +114,7 @@ void CoreServer::setupMirrors()
          "renameBookmark", "stop", "loadBookParked", "adoptPosition", "undoAdoption"},
         {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate"}};
     PropMirror session{"session", m_core->session(),
-        {"serverUrl", "username", "loggedIn", "error", "busy", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
+        {"serverUrl", "username", "loggedIn", "error", "busy", "ready", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
          "remoteAccessBlocked", "remoteAccessError", "gatewayJson"}, {},
         {"login", "logout", "restore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess", "gatewayRequestAccess", "gatewayCancel",
          "gatewayClaim", "gatewayForget", "gatewayApprove", "gatewayRefreshDevices", "gatewayDeny", "gatewayRevoke"}, {}};

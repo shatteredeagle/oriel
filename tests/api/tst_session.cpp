@@ -29,6 +29,17 @@ class TstSession : public QObject {
     MemStore store;
     QSettings *settings = nullptr;
     QString token() const { return QString::fromLatin1(MockAbs::kToken); }
+    void enterGatewayMode()
+    {
+        RequestGate::instance().setGatewayHost(srv->url().host());
+        RequestGate::instance().setGatewaySession(QStringLiteral("gw-session-for-tests-0123456789"), QDateTime::currentSecsSinceEpoch() + 3600);
+    }
+    void storeStaleSession()
+    {
+        settings->setValue("server/url", srv->url().toString());
+        settings->setValue("server/username", "alice");
+        store.map.insert("alice@" + srv->url().toString(), "stale-token");
+    }
 private slots:
     void init()
     {
@@ -37,7 +48,7 @@ private slots:
         settings = new QSettings(dir.filePath("s.ini"), QSettings::IniFormat, this);
         settings->clear();
     }
-    void cleanup() { delete settings; delete srv; }
+    void cleanup() { delete settings; delete srv; RequestGate::instance().resetForTest(); }
 
     void loginStoresTokenInStoreNotSettings()
     {
@@ -200,6 +211,108 @@ private slots:
         Session s2(nullptr, nullptr, &store, settings);
         s2.restore();
         QTRY_VERIFY(s2.loggedIn());
+    }
+    // ---- Behind the Oriel gateway (the phone's setup): the Worker drops x-return-tokens / x-refresh-token and strips X-Powered-By ----
+    // The refresh token only comes back as the refresh_token cookie; it is stored, survives a restart, and an expired access
+    // token is renewed on the next start through the cookie (rotated each time) instead of showing the sign-in form.
+    void gatewayRefreshTokenFromCookieSurvivesRestart()
+    {
+        enterGatewayMode();
+        srv->behindWorker = true;
+        srv->absCookieSemantics = true;
+        srv->loginReturnsTokens = true;
+        srv->rotateRefresh = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+        }
+        const QString acct = "alice@" + srv->url().toString();
+        QCOMPARE(store.map.value(acct + "#refresh"), QStringLiteral("REFRESH-1"));
+        srv->validToken = "ACCESS-2";                    // an hour later: the stored access token has expired
+        Session again(nullptr, nullptr, &store, settings);
+        again.restore();
+        QTRY_VERIFY(!again.busy());
+        QVERIFY2(again.loggedIn(), qPrintable(again.error()));
+        QCOMPARE(again.client()->token(), QStringLiteral("ACCESS-2"));
+        QCOMPARE(srv->refreshes, 1);
+        bool cookieSent = false;
+        for (const auto &r : srv->seen) if (r.path == "/auth/refresh") cookieSent = r.headers.value("cookie").contains("refresh_token=REFRESH-1");
+        QVERIFY2(cookieSent, "the refresh token went as the cookie the Worker forwards");
+        QCOMPARE(store.map.value(acct), QStringLiteral("ACCESS-2"));
+        QCOMPARE(store.map.value(acct + "#refresh"), QStringLiteral("REFRESH-2"));   // the rotated one, read from Set-Cookie
+        // and once more: the rotated token works on the following start
+        srv->nextAccess = "ACCESS-3";
+        srv->validToken = "ACCESS-X";
+        Session third(nullptr, nullptr, &store, settings);
+        third.restore();
+        QTRY_VERIFY(!third.busy());
+        QVERIFY(third.loggedIn());
+        QCOMPARE(third.client()->token(), QStringLiteral("ACCESS-3"));
+    }
+    // An expired session with no refresh token (what installs signed in before this fix hold): Audiobookshelf's 401 through the
+    // Worker has no X-Powered-By, but it is still recognised as Audiobookshelf's: "session expired", not "a proxy or sign-in page".
+    void gatewayAbs401WithoutRefreshTokenIsASessionExpiry()
+    {
+        enterGatewayMode();
+        srv->behindWorker = true;
+        storeStaleSession();
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!s.loggedIn());
+        QCOMPARE(s.error(), QStringLiteral("Your session expired. Sign in again."));
+        QVERIFY(store.map.isEmpty());
+        QCOMPARE(s.serverUrl(), srv->url().toString());   // the sign-in form is filled with these
+        QCOMPARE(s.username(), QStringLiteral("alice"));
+    }
+    // The Worker's own refusal (X-Oriel-Gateway-Error) is about the device session, not the Audiobookshelf token: nothing is deleted.
+    void gatewayWorkerRefusalKeepsTheSession()
+    {
+        enterGatewayMode();
+        storeStaleSession();
+        srv->forceStatus = 401;
+        srv->forceBody = "{\"error\":\"no_session\"}";
+        srv->allResponseHeaders = "X-Oriel-Gateway-Error: no_session\r\nCache-Control: no-store\r\n";
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QCOMPARE(store.map.size(), 1);
+        QVERIFY(s.error() != QStringLiteral("Your session expired. Sign in again."));
+    }
+    // Without the gateway and without X-Powered-By (a tunnel or CDN that strips it): passport's bare "Unauthorized" is Audiobookshelf's.
+    void abs401WithoutPoweredByIsRecognisedByItsBody()
+    {
+        srv->expressHeader = false;
+        storeStaleSession();
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!s.loggedIn());
+        QCOMPARE(s.error(), QStringLiteral("Your session expired. Sign in again."));
+        QVERIFY(store.map.isEmpty());
+    }
+    void absAuthFailureClassification()
+    {
+        using H = QList<QPair<QByteArray, QByteArray>>;
+        QVERIFY(AbsClient::isAbsAuthFailure(401, H{{"X-Powered-By", "Express"}}, "<html>x</html>", false));
+        QVERIFY(AbsClient::isAbsAuthFailure(401, {}, "Unauthorized", false));
+        QVERIFY(AbsClient::isAbsAuthFailure(401, {}, "<html>sign in</html>", true));   // through the Worker
+        QVERIFY(!AbsClient::isAbsAuthFailure(401, {}, "<html>sign in</html>", false));
+        QVERIFY(!AbsClient::isAbsAuthFailure(401, H{{"WWW-Authenticate", "Basic realm=x"}}, "Unauthorized", false));   // a Basic-auth proxy
+        QVERIFY(!AbsClient::isAbsAuthFailure(200, H{{"X-Powered-By", "Express"}}, "", true));
+        QCOMPARE(AbsClient::refreshCookieIn(H{{"Set-Cookie", "a=1; Path=/\nrefresh_token=RT-9; Path=/; HttpOnly"}}), QStringLiteral("RT-9"));
+        QCOMPARE(AbsClient::refreshCookieIn(H{{"Content-Type", "x"}}), QString());
+    }
+    // The saved address and user are there from the start, before restore() has answered (the sign-in form may already be up).
+    void savedAddressIsKnownBeforeRestoreAnswers()
+    {
+        storeStaleSession();
+        Session s(nullptr, nullptr, &store, settings);
+        QCOMPARE(s.serverUrl(), srv->url().toString());
+        QCOMPARE(s.username(), QStringLiteral("alice"));
+        QVERIFY(!s.ready());
     }
     // C4: one random id per install, kept with the settings; the real version and a device name go to the server.
     void deviceIdIsRandomPersistedAndSent()
