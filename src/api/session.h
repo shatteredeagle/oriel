@@ -17,6 +17,7 @@ class Session : public QObject {
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)   // restore() has decided signed in or not (false while the keychain/gateway are read)
     // Remote access (Cloudflare Access service token, docs/remote-access.md): a device-wide credential in the secure store.
     Q_PROPERTY(bool remoteAccessConfigured READ remoteAccessConfigured NOTIFY accessChanged)
     Q_PROPERTY(QString remoteAccessHint READ remoteAccessHint NOTIFY accessChanged)       // last 4 of the id, "" when none
@@ -34,6 +35,7 @@ public:
     bool loggedIn() const { return m_loggedIn; }
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
+    bool ready() const { return m_ready; }
     AbsClient *client() const { return m_client; }
     bool remoteAccessConfigured() const { return RequestGate::instance().hasAccess(); }
     QString remoteAccessHint() const { return RequestGate::instance().access().idTail(); }
@@ -76,7 +78,7 @@ private:
     ITokenStore *m_store;
     QSettings *m_settings;
     QString m_serverUrl, m_username, m_error, m_accessError;
-    bool m_loggedIn = false, m_busy = false;
+    bool m_loggedIn = false, m_busy = false, m_ready = false;
     int m_gen = 0;   // invalidates callbacks from an older login/restore
 };
 

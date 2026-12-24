@@ -1325,14 +1325,78 @@ TestCase {
         compare(a.reader.configured, false)
     }
 
+    // ---- onboarding states (docs/review-fable-2026-12-24.md U1-U5)
+    function test_desktop_library_loading_error_and_empty_states() {
+        var a = app()
+        a.navigate("library")
+        a.library.clear()
+        var lv = findByPredicate(a.contentItem, function (x) { return x.loadFailed !== undefined && x.totalCount !== undefined })
+        verify(lv, "library view")
+        var empty = findByPredicate(lv, function (x) { return x.objectName === "libraryEmpty" })
+        verify(empty); compare(empty.visible, true)
+        compare(empty.heading, "No books here", "really empty")
+        compare(empty.actionText, "")
+        a.library.loading = true
+        compare(empty.heading, "Loading your library")
+        compare(empty.actionText, "")
+        a.library.loading = false; a.library.error = "Can\u2019t reach the server."
+        compare(empty.heading, "Can\u2019t load your library")
+        compare(empty.body, "Can\u2019t reach the server.")
+        compare(empty.actionText, "Try again")
+        empty.action()
+        compare(a.library.loading, true, "Try again refreshes the library")
+        a.library.error = ""
+    }
+
+    function test_desktop_restoring_splash_instead_of_sign_in() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        compare(a.loginPage.visible, true)
+        s.ready = false
+        compare(a.restoring, true)
+        compare(a.splash.visible, true)
+        compare(a.loginPage.visible, false, "no sign-in flash for a returning user")
+        s.ready = true
+        compare(a.splash.visible, false)
+        compare(a.loginPage.visible, true, "restore decided: not signed in")
+    }
+
+    function test_login_scheme_http_warning_and_gateway_cue() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        var l = a.loginPage
+        var warn = findByPredicate(l, function (x) { return x.plainHttp !== undefined && x.address !== undefined })
+        verify(warn, "shared plain-http warning")
+        l.serverText = "https://abs.example.com"; compare(warn.visible, false)
+        l.serverText = "http://192.168.1.5:13378"; compare(warn.visible, true)
+        // no scheme: accepted, and the address shown is the one Session kept
+        l.serverText = "abs.example.com"; l.userText = "reader"; l.passText = "x"; l.submit()
+        compare(l.localError, "")
+        verify(s.busy)
+        tryVerify(function () { return !s.busy }, 3000)
+        // the gateway banner is not hidden by the unpaired-gateway error; the cue says what to do after approval
+        var cue = findByPredicate(l, function (x) { return x.message !== undefined && x.message.indexOf("Press Sign In") >= 0 })
+        verify(cue); compare(cue.visible, false)
+        s.loggedIn = false
+        s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
+        compare(cue.visible, true)
+        var banner = findByPredicate(l, function (x) { return x.suppress !== undefined && x.openRequested !== undefined })
+        verify(banner)
+        s.remoteAccessBlocked = true
+        s.gatewayForget()
+        s.error = "This server is behind an Oriel gateway. Request access below, then sign in."
+        compare(banner.suppress, false, "not suppressed by a gateway error")
+        s.error = ""; s.remoteAccessBlocked = false
+    }
+
     function test_login_validation_and_errors() {
         var a = app(), l, s = a.session
         s.loggedIn = false
         l = a.loginPage
         l.serverText = "";                  l.userText = "u"; l.passText = "p"; l.submit()
         verify(l.shownError.indexOf("address") >= 0)
-        l.serverText = "books.local";       l.submit()
-        verify(l.shownError.indexOf("http://") >= 0)
+        l.serverText = "books.local";       l.userText = ""; l.submit()
+        verify(l.shownError.indexOf("username") >= 0, "no scheme is not an error: Session adds https://")
         l.serverText = "http://abs.example.com";    l.userText = "";  l.submit()
         verify(l.shownError.indexOf("username") >= 0)
         l.userText = "reader";              l.passText = ""; l.submit()

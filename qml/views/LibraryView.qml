@@ -19,6 +19,12 @@ Rectangle {
     property string query: ""
     property string kind: "all"         // "all" | "continue" | "author" | "series"
     property string kindValue: ""
+    // The library's own state (the phone's three-way empty state, mobile/LibraryPage.qml): still loading, failed, or really empty
+    readonly property int totalCount: library && library.count !== undefined ? library.count : 0
+    readonly property bool loading: !!library && library.loading === true
+    readonly property string loadError: library && typeof library.error === "string" ? library.error : ""
+    readonly property bool loadFailed: loadError.length > 0 && totalCount === 0
+    readonly property bool loadingFirst: loading && totalCount === 0 && !loadFailed
     readonly property int shownCount: mode === "grid" ? gridModel.shownCount : listModel.shownCount
     signal openBook(string bookId)
     signal readBook(string bookId)      // read the entry's ebook without audio
@@ -580,13 +586,22 @@ Rectangle {
 
     // ---------------------------------------------------------------- empty
     EmptyState {
+        objectName: "libraryEmpty"
         anchors.fill: parent
         visible: (root.mode === "grid" ? gridModel.shownCount : listModel.shownCount) === 0
-        heading: root.query.length ? qsTr("No results for “%1”").arg(root.query)
+        Accessible.role: Accessible.StaticText
+        Accessible.name: heading + ". " + body
+        heading: root.loadFailed ? qsTr("Can\u2019t load your library")
+               : root.loadingFirst ? qsTr("Loading your library")
+               : root.query.length ? qsTr("No results for \u201c%1\u201d").arg(root.query)
                : root.kind === "continue" ? qsTr("Nothing in progress")
                : qsTr("No books here")
-        body: root.query.length ? qsTr("Check the spelling, or search by author, narrator or series.")
+        body: root.loadFailed ? root.loadError
+            : root.loadingFirst ? qsTr("This takes a moment the first time.")
+            : root.query.length ? qsTr("Check the spelling, or search by author, narrator or series.")
             : root.kind === "continue" ? qsTr("Books you start listening to appear here, so you can pick up where you left off.")
             : qsTr("Books added to your server library will show up here.")
+        actionText: root.loadFailed && !!root.library && typeof root.library.refresh === "function" ? qsTr("Try again") : ""
+        onAction: root.library.refresh()
     }
 }

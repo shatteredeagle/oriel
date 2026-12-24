@@ -613,8 +613,8 @@ TestCase {
         compare(lp.plainHttp, true)
         lp.serverText = ""
         lp.submit(); compare(lp.shownError, "Enter the address of your server.")
-        lp.serverText = "books.example.com"
-        lp.submit(); compare(lp.shownError, "The server address should start with http:// or https://")
+        lp.serverText = "books.example.com"; lp.userText = ""
+        lp.submit(); compare(lp.shownError, "Enter your username.", "no scheme is fine: Session adds https://")
         lp.serverText = "https://books.example.com"; lp.userText = ""
         lp.submit(); compare(lp.shownError, "Enter your username.")
         lp.userText = "me"; lp.passText = ""

@@ -87,6 +87,7 @@ void Session::set(bool loggedIn, bool busy, const QString &error)
     m_loggedIn = loggedIn;
     m_busy = busy;
     m_error = error;
+    if (!busy) m_ready = true;
     emit changed();
 }
 
