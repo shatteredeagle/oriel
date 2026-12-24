@@ -2,8 +2,7 @@
 
 A headless Qt service (`org.oriel.a2harness`) that wires `PlayerController` + `Media3AudioOutput` +
 `MediaSessionBridge` + `AndroidMediaSession` against a fake backend, plus `TestReceiver` (audio-focus
-holder and a `MediaController` client). It compiles the real Java from `packaging/android/src` (absolute
-path in `packaging/build.gradle`: edit it for your checkout). Not shipped; delete once the real app target
+holder and a `MediaController` client). It compiles the real Java from `packaging/android/src` (the repository root comes from `ORIEL_SRC_DIR`, default `../../..`; see `packaging/build.gradle`). Not shipped; delete once the real app target
 runs the same checks.
 
 Build: `qt-cmake -S tools/android-harness/a2-harness -B <dir> -G Ninja -DQT_HOST_PATH=... ` then `ninja apk` (env: docs/mobile/a0-setup.md).
