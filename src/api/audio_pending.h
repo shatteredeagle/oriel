@@ -73,6 +73,8 @@ public:
     void flush() { if (m_dirtyFile) save(); }   // after a batch of adopt(..., false)
     void setAlternate(const QString &id, double sec, qint64 atMs, bool isLocal, qint64 nowMs);
     void drop(const QString &id);
+    // Forgets everything in memory and reads the file again (the account owning the file changed; see OrielCore).
+    void reload() { m_all.clear(); m_seen.clear(); m_dirtyFile = false; load(); }
 
     // Pure decision. `serverFound` false: the server has no progress row. skewMs = server clock minus device clock.
     static AudioResolution resolve(const AudioPosition &local, bool serverFound, double serverSec, qint64 serverLastUpdate, qint64 skewMs);

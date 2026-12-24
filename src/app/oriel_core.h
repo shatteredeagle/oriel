@@ -103,6 +103,7 @@ public:
     QString dataDir() const { return m_dataDir; }
     QString catalogPath() const;
     QString snapshotPath() const;
+    QString accountOwner() const { return m_owner; }   // "user@server" the stores belong to, "" when none
 
     // --- single writer (see the top of this file) ---
     bool isWriter() const { return m_writer; }
@@ -145,6 +146,17 @@ signals:
 
 private:
     void onSessionChanged();
+    // --- one account per set of stores (docs/sync.md "Accounts") ---
+    // The queues and caches on disk (audio-positions, ebook-positions, finished-marks, cross-format, catalog, browse) belong to
+    // exactly one account, `m_owner` ("user@server", also in <downloads>/accounts/owner.txt). When another account (or none)
+    // becomes current, the files of the old one are moved to accounts/<tag>/ beside them and held there: they are never
+    // uploaded for anyone else, and the same account signing in again gets them back.
+    void bindAccount(const QString &key);
+    void reconcileOwnerAtStart(const QString &initialKey);
+    bool stashActive(const QString &tag);
+    bool restoreStash(const QString &tag);
+    void reloadStores();
+    QList<QPair<QString, QString>> accountFiles() const;   // (directory, file name) of every per-account file
     void setupMediaSession();
     void wireLibrary();
     void noteListening(bool finished);
@@ -182,6 +194,8 @@ private:
     QTimer m_pendingTimer;
     QTimer m_snapshotTimer;
     QString m_dataDir;
+    QString m_dlRoot;
+    QString m_owner;                          // account key the files in place belong to; empty: none
     QByteArray m_lastSnapshotKey;
     qint64 m_lastSnapshotWrite = 0;
     std::unique_ptr<QLockFile> m_lock;

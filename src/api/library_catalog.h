@@ -63,7 +63,10 @@ public:
     // Only the single writer (OrielCore) may touch the file; a read-only catalog still loads it. Default true.
     void setPersistWritable(bool w) { m_persistWritable = w; }
     bool fromCache() const { return m_fromCache; }   // the books shown came from disk and no refresh has completed yet
-    bool saveNow();                                  // writes the current state; false when disabled, read-only or on failure
+    // The signed-in account changed: forget libraries and books (memory only; the file is the caller's business). A later
+    // setPersistPath() loads whatever file now sits at the path.
+    void resetForAccountChange();
+    bool saveNow();                               // writes the current state; false when disabled, read-only or on failure
 
     // Ranked matches over the whole loaded library (see searchBooks); at most `limit` (<= 0: all). Each map has
     // bookId, title, author, series, narrator, score, field ("title"|"author"|"series"|"narrator"|"mixed").

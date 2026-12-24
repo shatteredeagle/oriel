@@ -15,6 +15,7 @@ add_library(oriel_core STATIC
     reachability.h reachability.cpp
     app_info.h app_info.cpp
     sync_now.h sync_now.cpp
+    single_instance.h single_instance.cpp
 )
 # the version comes from the top-level project() (cmake/OrielVersion.cmake); a source property so a version change rebuilds one file
 set_source_files_properties(app_info.cpp PROPERTIES COMPILE_DEFINITIONS

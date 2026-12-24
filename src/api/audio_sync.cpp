@@ -15,7 +15,7 @@ AudioPositionSync::AudioPositionSync(AbsClient *client, const QString &file, QOb
         settle(id);
     });
     connect(m_client, &AbsClient::audioPositionFailed, this, [this](const QString &id, bool) { settle(id); });
-    connect(m_client, &AbsClient::loginSucceeded, this, [this] { syncAll(); });
+    connect(m_client, &AbsClient::loginSucceeded, this, [this] { syncAll(); });   // the store holds only this account's queue (OrielCore::bindAccount)
     connect(m_client, &AbsClient::progressReady, this, [this] { syncAll(); });   // sign-in restore, library refresh: the server is reachable
     m_timer.setInterval(60000);
     connect(&m_timer, &QTimer::timeout, this, &AudioPositionSync::syncAll);

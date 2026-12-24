@@ -6,6 +6,7 @@
 #include "mock_http.h"
 #include "mock_server.h"
 #include "oriel_core.h"
+#include "single_instance.h"
 #include <QCoreApplication>
 #include <QSettings>
 #include <QSignalSpy>
@@ -142,7 +143,7 @@ private slots:
         }
         abptest::FakeOutput out;
         QSettings *s, *ss;
-        OrielCore cold(options(&out, "b", s, ss));          // new settings: signed out, no server reachable
+        OrielCore cold(options(&out, "a", s, ss));          // same account (its settings), not signed in yet, no server reachable
         QCOMPARE(cold.library()->totalCount(), total);       // served from disk, nothing asked of the network
         QVERIFY(cold.catalog()->fromCache());
         QVERIFY(!cold.session()->loggedIn());
@@ -209,6 +210,42 @@ private slots:
         o3.writerMode = CoreOptions::WriterMode::Enforce;
         OrielCore next(o3);
         QVERIFY(next.isWriter());
+    }
+
+    // C2: the writer lock must not expire while its owner lives (QLockFile's default 30 s stale time would hand it to a second process)
+    void aLongHeldWriterLockIsNotTakenOver()
+    {
+        abptest::FakeOutput out1, out2;
+        QSettings *s1, *ss1, *s2, *ss2;
+        CoreOptions o1 = options(&out1, "w", s1, ss1);
+        o1.writerMode = CoreOptions::WriterMode::Enforce;
+        OrielCore writer(o1);
+        QVERIFY(writer.isWriter());
+        // the lock has been held for a minute (note: Qt consults the owner PID first, so inside one process this does not fail with
+        // the old 30 s setting either; it guards the second-writer outcome, setStaleLockTime(0) itself rests on Qt's documentation)
+        QFile lockFile(QDir(writer.dataDir()).filePath("writer.lock"));
+        QVERIFY(lockFile.exists());
+        QVERIFY(lockFile.open(QIODevice::ReadWrite));
+        QVERIFY(lockFile.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime));
+        lockFile.close();
+        CoreOptions o2 = options(&out2, "r", s2, ss2);
+        o2.writerMode = CoreOptions::WriterMode::Enforce;
+        OrielCore second(o2);
+        QVERIFY2(!second.isWriter(), "a second process took the lock of a live writer");
+        QVERIFY(second.authToken().isEmpty());
+    }
+
+    void aSecondDesktopLaunchRaisesTheFirstAndStops()
+    {
+        const QString d = dir.filePath("inst");
+        SingleInstance first(d, "oriel-test");
+        QVERIFY(first.acquire());
+        QSignalSpy raised(&first, &SingleInstance::raiseRequested);
+        SingleInstance second(d, "oriel-test");
+        QVERIFY(!second.acquire());              // told to exit ...
+        QTRY_VERIFY(raised.count() >= 1);        // ... after asking the first one to come to the front
+        SingleInstance other(dir.filePath("inst2"), "oriel-test");   // another data directory is independent
+        QVERIFY(other.acquire());
     }
 
     void desktopDefaultIsAlwaysTheWriter()
