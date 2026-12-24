@@ -242,7 +242,8 @@ private slots:
         gate().setServerHost(QStringLiteral("abs.example.com"));
         gate().setExtraHost(QStringLiteral("bridge.other.net"));
         QVERIFY(gate().allows(QStringLiteral("abs.example.com")));
-        QVERIFY(gate().allows(QStringLiteral("API.Example.com")));          // same registered domain
+        QVERIFY(!gate().allows(QStringLiteral("API.Example.com")));         // a sibling name never gets the credential
+        QVERIFY(!gate().allows(QStringLiteral("other.example.com")));
         QVERIFY(gate().allows(QStringLiteral("bridge.other.net")));         // the ebook server
         QVERIFY(!gate().allows(QStringLiteral("evil.com")));
         QVERIFY(!gate().allows(QStringLiteral("example.com.evil.com")));
@@ -256,7 +257,69 @@ private slots:
         QVERIFY(!req.hasRawHeader("CF-Access-Client-Secret"));
     }
 
+    void sharedSuffixHostsNeverGetTheToken()
+    {
+        gate().setServerHost(QStringLiteral("books.example.co.uk"));
+        QVERIFY(gate().allows(QStringLiteral("books.example.co.uk")));
+        QVERIFY(!gate().allows(QStringLiteral("evil.co.uk")));
+        QVERIFY(!gate().allows(QStringLiteral("other.example.co.uk")));
+        gate().setServerHost(QStringLiteral("me.duckdns.org"));
+        QVERIFY(!gate().allows(QStringLiteral("you.duckdns.org")));
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("https://you.duckdns.org/x"))).isEmpty());
+        QCOMPARE(gate().headersFor(QUrl(QStringLiteral("https://me.duckdns.org/x"))).size(), 2);
+    }
+    void streamRelayRefusesACrossHostRedirect()
+    {
+        MockAbs other;                           // a second origin: another port is another origin for the same-host guard
+        other.forceStatus = 200;
+        mock->redirectTo = other.url().toString().toUtf8() + "/other";
+        StreamProxy proxy;
+        QVERIFY(proxy.start());
+        const QUrl w = proxy.wrap(QUrl(mock->url().toString() + QStringLiteral("/api/items/x/file/1.mp3")));
+        QTcpSocket s;
+        s.connectToHost(w.host(), quint16(w.port()));
+        QVERIFY(s.waitForConnected(2000));
+        s.write("GET " + w.path().toLatin1() + " HTTP/1.1\r\nHost: x\r\n\r\n");
+        QByteArray got;
+        QTRY_VERIFY_WITH_TIMEOUT((got += s.readAll(), got.startsWith("HTTP/1.1 502")), 5000);
+        QCOMPARE(other.seen.size(), 0);          // the redirect was not followed: no request, so no forwarded headers
+        QVERIFY(mock->seen.size() >= 1);
+    }
+
     // ---------------------------------------------------------------- the gateway says no
+    void accessHeaderOnASuccessIsNotARefusal()
+    {
+        QVERIFY(!RequestGate::isGatewayRefusal(200, {{"CF-Access-Authenticated-User-Email", "a@b.c"}}));
+        QVERIFY(!RequestGate::isGatewayRefusal(404, {{"CF-Access-Domain", "abs.example.com"}}));
+        QVERIFY(RequestGate::isGatewayRefusal(403, {{"CF-Access-Domain", "abs.example.com"}}));
+        QVERIFY(RequestGate::isGatewayRefusal(302, {{"CF-Access-Domain", "abs.example.com"}}));
+    }
+    void blockedMessageFollowsTheGatewayPhase()
+    {
+        QCOMPARE(RequestGate::blockedMessage(), QString::fromLatin1(RequestGate::kBlockedMessage));
+        QVERIFY(!gate().gatewayUnpaired());
+        gate().setGatewayHost(QStringLiteral("gw.example.com"));
+        QVERIFY(gate().gatewayUnpaired());
+        QCOMPARE(RequestGate::blockedMessage(), QString::fromLatin1(RequestGate::kGatewayUnpairedMessage));
+        QCOMPARE(RequestGate::blockedMessage(), QStringLiteral("This server is behind an Oriel gateway. Request access below, then sign in."));
+        gate().setGatewaySession(QStringLiteral("0123456789abcdef0123"), 4102444800LL);
+        QVERIFY(!gate().gatewayUnpaired());
+        QCOMPARE(RequestGate::blockedMessage(), QString::fromLatin1(RequestGate::kBlockedMessage));
+    }
+    void loginAtAnUnpairedGatewayExplainsPairing()
+    {
+        gate().setAccess({});
+        mock->requireCfId.clear();
+        mock->forceStatus = 401;                     // the Worker's own refusal: 401 with its error code header
+        mock->allResponseHeaders = "X-Oriel-Gateway-Error: no_session\r\n";
+        gate().setGatewayHost(mock->url().host());   // the mock's host plays the gateway; no session yet
+        AbsClient c;
+        c.setServerUrl(mock->url());
+        QSignalSpy failed(&c, &AbsClient::loginFailed);
+        c.login(QStringLiteral("alice"), QString::fromLatin1(MockAbs::kPassword));
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), QString::fromLatin1(RequestGate::kGatewayUnpairedMessage));
+    }
     void signatureTable()
     {
         using P = QList<QNetworkReply::RawHeaderPair>;

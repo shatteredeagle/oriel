@@ -4,7 +4,7 @@
 //     CF-Access-Client-Id: <id>.access        CF-Access-Client-Secret: <secret>
 // Every QNetworkAccessManager in the app is a GatedNam (makeNam): it adds those headers in createRequest and watches every
 // reply for the gateway's refusal. The websocket handshake (QWebSocket takes a request, not a manager) calls apply() itself.
-// The headers only go to the server's host (and the BookBridge host, and hosts of the same registered domain), never to an
+// The headers only go to the server's host (and the BookBridge host), never to an
 // unrelated one a redirect might point at. The secret is never logged: scrub() is used by the log handler.
 #pragma once
 #include <QByteArray>
@@ -42,13 +42,17 @@ public:
     using Headers = QList<QPair<QByteArray, QByteArray>>;
     static RequestGate &instance();
 
-    static const char *kBlockedMessage;   // "Remote access token rejected or missing"
+    static const char *kBlockedMessage;   // "Remote access token rejected or missing" (legacy Cloudflare Access wording)
+    static const char *kGatewayUnpairedMessage;   // "This server is behind an Oriel gateway. Request access below, then sign in."
+    // The text to show when the gate refused a request: kGatewayUnpairedMessage while an Oriel gateway address has no session
+    // (device not paired), kBlockedMessage otherwise. Translated.
+    static QString blockedMessage();
+    Q_PROPERTY(bool gatewayUnpaired READ gatewayUnpaired NOTIFY gatewayChanged)
 
     void setAccess(const CfAccess &a);    // also clears the blocked state
     CfAccess access() const;
     bool hasAccess() const;
-    // Hosts that receive the headers: the server's, the ebook sync server's, and anything under the same registered domain
-    // as the server (the last two labels; an IP address or single-label host matches only itself).
+    // Hosts that receive the headers: exactly the server's, the ebook sync server's and the gateway's. Never a sibling subdomain.
     void setServerHost(const QString &host);
     void setExtraHost(const QString &host);
     bool allows(const QString &host) const;
@@ -68,6 +72,7 @@ public:
     QString gatewaySession() const;
     void reportGatewayRevoked() { emit gatewayRevokedHint(); }
     qint64 gatewayExpiresAt() const;
+    bool gatewayUnpaired() const;    // gateway address set, no session: the device is not paired (or not yet fetched) - the sign-in banner/error cue
     bool hasCredential() const;      // a Cloudflare Access token or a gateway session is set
     QUrl withSessionQuery(const QUrl &url) const;   // adds ?oriel_session= for the gateway host; same url otherwise (GET/HEAD media only)
     static const char *kSessionHeader;              // "X-Oriel-Session"
@@ -85,7 +90,7 @@ public:
     // origin clears the state. Safe to call more than once for the same reply.
     bool inspect(QNetworkReply *reply);
     // The pure part: is this response the gateway's refusal rather than Audiobookshelf's own 401?
-    //   - any `cf-access-*` response header, or
+    //   - a `cf-access-*` response header on a 401/403 or a redirect, or
     //   - a 302/303/307 whose Location is on *.cloudflareaccess.com (also when the redirect was refused and the reply aborted), or
     //   - 401/403 from `server: cloudflare` without `x-powered-by` (Audiobookshelf is Express and sets it; the edge's page does not).
     static bool isGatewayRefusal(int status, const QList<QNetworkReply::RawHeaderPair> &headers, const QUrl &target = {});
@@ -103,7 +108,6 @@ signals:
 private:
     RequestGate() = default;
     void setBlocked(bool b);
-    static QString baseDomain(const QString &host);
     mutable QMutex m_mu;
     CfAccess m_access;
     QString m_serverHost, m_extraHost, m_gatewayHost, m_gwSession;

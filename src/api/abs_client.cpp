@@ -130,6 +130,27 @@ void AbsClient::noteServerDate(const QByteArray &date)
     m_haveSkew = true;
 }
 
+// What went wrong before any HTTP answer arrived, one sentence per cause (a wrong spelling, a closed port and no network need different fixes).
+QString AbsClient::connectionProblem(int networkError)
+{
+    switch (networkError) {
+    case QNetworkReply::HostNotFoundError:
+        return tr("The server address could not be found. Check the spelling.");
+    case QNetworkReply::ConnectionRefusedError:
+        return tr("The server refused the connection. Check the port and that Audiobookshelf is running.");
+    case QNetworkReply::OperationCanceledError:
+        return tr("Request timed out");
+    case QNetworkReply::SslHandshakeFailedError:
+        return tr("The server's certificate is not trusted (self-signed or expired?)");
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::UnknownNetworkError:
+        return tr("No network connection.");
+    default:
+        return tr("Cannot reach server");
+    }
+}
+
 void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth, bool json, int timeoutMs,
                      const Headers &hdrs, bool retried)
 {
@@ -138,7 +159,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         QTimer::singleShot(0, this, [cb] {
             Result r;
             r.gateway = true;
-            r.error = QString::fromLatin1(RequestGate::kBlockedMessage);
+            r.error = RequestGate::blockedMessage();
             cb(r);
         });
         return;
@@ -180,12 +201,12 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             r.doc = QJsonDocument::fromJson(data, &pe);
             // ABS answers some POSTs (sync/close) with plain "OK"; only complain if JSON was required
             if (pe.error != QJsonParseError::NoError && !data.isEmpty() && data.trimmed() != "OK")
-                r.error = QStringLiteral("Unexpected response from server");
+                r.error = tr("Unexpected response from server");
         } else if (RequestGate::instance().inspect(reply)) {
             // The gateway in front of the server refused us (docs/remote-access.md): not an Audiobookshelf sign-out, and a token
             // refresh would hit the same wall. Callers treat it like an unreachable server.
             r.gateway = true;
-            r.error = QString::fromLatin1(RequestGate::kBlockedMessage);
+            r.error = RequestGate::blockedMessage();
             m_gwHoldMs = m_gwHoldMs ? std::min(m_gwHoldMs * 2, 300000) : 10000;
             m_gwHold.restart();
         } else {
@@ -195,12 +216,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             if (text.startsWith('<') || text.startsWith('{'))
                 text.clear();   // html error pages / json blobs are not user-facing
             if (text.isEmpty())
-                text = r.status ? QStringLiteral("Server returned HTTP %1").arg(r.status)
-                                : reply->error() == QNetworkReply::OperationCanceledError
-                                      ? QStringLiteral("Request timed out")
-                                : reply->error() == QNetworkReply::SslHandshakeFailedError
-                                      ? QStringLiteral("The server's certificate is not trusted (self-signed or expired?)")
-                                      : QStringLiteral("Cannot reach server");
+                text = r.status ? tr("Server returned HTTP %1").arg(r.status) : connectionProblem(reply->error());
             r.error = scrub(text);
         }
         // An expired access token: refresh once, then repeat this request with the new one.
@@ -261,7 +277,9 @@ void AbsClient::login(const QString &username, const QString &password)
     QJsonObject body{{"username", username}, {"password", password}};
     send("POST", "/login", &body, [this, username](const Result &r) {
         if (!r.error.isEmpty()) {
-            emit loginFailed(r.authFailed ? QStringLiteral("Wrong username or password") : r.error);
+            // A 404, or a 200 that is not Audiobookshelf's JSON, means the address is not an Audiobookshelf server at all.
+            const bool notAbs = r.status == 404 || r.status == 405 || (r.status == 200 && !r.gateway);
+            emit loginFailed(r.authFailed ? tr("Wrong username or password") : notAbs ? tr("No Audiobookshelf server answered at this address.") : r.error);
             return;
         }
         const QJsonObject user = r.doc.object().value("user").toObject();
@@ -271,7 +289,7 @@ void AbsClient::login(const QString &username, const QString &password)
         if (token.isEmpty()) token = user.value("token").toString();
         m_refreshToken = user.value("refreshToken").toString();
         if (token.isEmpty()) {
-            emit loginFailed(QStringLiteral("Server did not return a token"));
+            emit loginFailed(tr("Server did not return a token"));
             return;
         }
         m_token = token;
@@ -285,7 +303,7 @@ void AbsClient::ping()
 {
     send("GET", "/ping", nullptr, [this](const Result &r) {
         const bool ok = r.error.isEmpty() && r.doc.object().value("success").toBool();
-        emit pingFinished(ok, ok ? QString() : (r.error.isEmpty() ? QStringLiteral("Not an Audiobookshelf server") : r.error));
+        emit pingFinished(ok, ok ? QString() : (r.error.isEmpty() ? tr("No Audiobookshelf server answered at this address.") : r.error));
     }, false);
 }
 

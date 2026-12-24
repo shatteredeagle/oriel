@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "request_gate.h"
-#include <QHostAddress>
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutexLocker>
@@ -10,6 +10,7 @@
 namespace abp {
 
 const char *RequestGate::kBlockedMessage = "Remote access token rejected or missing";
+const char *RequestGate::kGatewayUnpairedMessage = "This server is behind an Oriel gateway. Request access below, then sign in.";
 const char *RequestGate::kSessionHeader = "X-Oriel-Session";
 const char *RequestGate::kSessionParam = "oriel_session";
 
@@ -92,15 +93,6 @@ bool RequestGate::hasAccess() const { QMutexLocker l(&m_mu); return m_access.val
 void RequestGate::setServerHost(const QString &host) { QMutexLocker l(&m_mu); m_serverHost = host.toLower(); }
 void RequestGate::setExtraHost(const QString &host) { QMutexLocker l(&m_mu); m_extraHost = host.toLower(); }
 
-QString RequestGate::baseDomain(const QString &host)
-{
-    QHostAddress ip;
-    if (ip.setAddress(host)) return host;
-    const QStringList parts = host.split(QLatin1Char('.'), Qt::SkipEmptyParts);
-    if (parts.size() < 2) return host;
-    return parts.at(parts.size() - 2) + QLatin1Char('.') + parts.last();
-}
-
 void RequestGate::setGatewayHost(const QString &host)
 {
     {
@@ -117,6 +109,16 @@ QString RequestGate::gatewayHost() const { QMutexLocker l(&m_mu); return m_gatew
 bool RequestGate::gatewayMode() const { QMutexLocker l(&m_mu); return !m_gatewayHost.isEmpty(); }
 QString RequestGate::gatewaySession() const { QMutexLocker l(&m_mu); return m_gwSession; }
 qint64 RequestGate::gatewayExpiresAt() const { QMutexLocker l(&m_mu); return m_gwExpires; }
+bool RequestGate::gatewayUnpaired() const { QMutexLocker l(&m_mu); return !m_gatewayHost.isEmpty() && m_gwSession.isEmpty(); }
+
+// The one place that words "the gateway refused us": an Oriel gateway address with no session yet needs the device paired (no token exists to
+// be wrong); anything else is the legacy Cloudflare Access service-token wording.
+QString RequestGate::blockedMessage()
+{
+    return instance().gatewayUnpaired() ? QCoreApplication::translate("abp::RequestGate", kGatewayUnpairedMessage)
+                                        : QCoreApplication::translate("abp::RequestGate", kBlockedMessage);
+}
+
 bool RequestGate::hasCredential() const { QMutexLocker l(&m_mu); return m_access.valid() || !m_gwSession.isEmpty(); }
 
 void RequestGate::setGatewaySession(const QString &token, qint64 expiresAt)
@@ -150,11 +152,9 @@ bool RequestGate::allows(const QString &hostIn) const
     const QString host = hostIn.toLower();
     if (host.isEmpty()) return false;
     QMutexLocker l(&m_mu);
-    if (host == m_serverHost || host == m_extraHost || (!m_gatewayHost.isEmpty() && host == m_gatewayHost)) return true;
-    if (m_serverHost.isEmpty()) return false;
-    QHostAddress ip;
-    if (ip.setAddress(m_serverHost) || !m_serverHost.contains(QLatin1Char('.'))) return false;
-    return baseDomain(host) == baseDomain(m_serverHost);
+    // Exact hosts only. A "same registered domain" rule (last two labels) would also match every *.co.uk host and every other user of a
+    // shared suffix such as duckdns.org, so a sibling name never gets the credential.
+    return host == m_serverHost || host == m_extraHost || (!m_gatewayHost.isEmpty() && host == m_gatewayHost);
 }
 
 RequestGate::Headers RequestGate::headersFor(const QUrl &url) const
@@ -194,11 +194,11 @@ bool RequestGate::isAccessHost(const QString &host)
 bool RequestGate::isGatewayRefusal(int status, const QList<QNetworkReply::RawHeaderPair> &headers, const QUrl &target)
 {
     if (!target.isEmpty() && isAccessHost(target.host())) return true;
-    bool serverCloudflare = false, powered = false, json = false, noStore = false;
+    bool serverCloudflare = false, powered = false, json = false, noStore = false, accessHeader = false;
     QByteArray location, gatewayCode;
     for (const auto &h : headers) {
         const QByteArray n = h.first.toLower();
-        if (n.startsWith("cf-access")) return true;
+        if (n.startsWith("cf-access")) accessHeader = true;
         if (n == "x-oriel-gateway-error") gatewayCode = h.second.trimmed().toLower();
         if (n == "content-type" && h.second.toLower().startsWith("application/json")) json = true;
         if (n == "cache-control" && h.second.toLower().contains("no-store")) noStore = true;
@@ -206,6 +206,8 @@ bool RequestGate::isGatewayRefusal(int status, const QList<QNetworkReply::RawHea
         if (n == "x-powered-by") powered = true;
         if (n == "location") location = h.second;
     }
+    // A cf-access-* header only means "refused" on a refusal: a 401/403 or a redirect (to the login page). A success carrying one is not.
+    if (accessHeader && (status == 401 || status == 403 || (status >= 300 && status < 400))) return true;
     // The Oriel Worker marks every error it makes itself with X-Oriel-Gateway-Error: <code>; Audiobookshelf's never carry it. That header is the
     // authoritative sign. It is a refusal of this app when the Worker said 401/403 (no_session, device_revoked); its other errors
     // (429 device_rate_limited, 502 origin_unreachable, 414, 403 query_token_read_only) say nothing about our credential.
