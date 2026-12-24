@@ -194,6 +194,8 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
             *resume = false;
         });
         connect(&as, &AudioSessionIos::routeLost, m_player, &PlayerController::audioBecomingNoisy);
+        // The audio daemon restarted: every AVPlayer is dead. Rebuild them at the same position (the app keeps the state).
+        if (auto *av = dynamic_cast<AvPlayerAudioOutput *>(out)) connect(&as, &AudioSessionIos::mediaServicesReset, av, &AvPlayerAudioOutput::rebuildPlayers);
         qInfo("audio session: %s", qPrintable(as.describe()));
     }
 #endif

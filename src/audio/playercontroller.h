@@ -51,6 +51,9 @@ class PlayerController : public QObject {
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
     Q_PROPERTY(bool buffering READ buffering NOTIFY bufferingChanged)
+    // True from the moment the book played to its very end until the user loads, seeks or plays something else. QML: with
+    // library.nextInSeries(player.bookId) it can offer the next book in the series.
+    Q_PROPERTY(bool finished READ finished NOTIFY finishedChanged)
     Q_PROPERTY(int sleepRemainingSec READ sleepRemainingSec NOTIFY sleepChanged)
     Q_PROPERTY(QAbstractItemModel *chapters READ chapters CONSTANT)
     // Additions beyond SPEC.md (allowed: lanes may add):
@@ -110,6 +113,7 @@ public:
     bool muted() const { return muted_; }
     bool playing() const { return wantPlay_; }
     bool buffering() const { return buffering_; }
+    bool finished() const { return finished_; }
     int sleepRemainingSec() const { return sleepRemaining_; }
     QAbstractItemModel *chapters() const;
     QString error() const { return error_; }
@@ -207,6 +211,7 @@ signals:
     void defaultRateChanged();
     void seeked(double sec);       // explicit jumps only, for MPRIS Seeked
     void bookFinished();           // played to the very end
+    void finishedChanged();
 
 private:
     enum SleepMode { SleepOff, SleepMinutes, SleepChapter };
@@ -222,6 +227,7 @@ private:
     void sync(bool close);
     void setPlaying(bool on);
     void setError(const QString &e);
+    void setFinished(bool f);
     void jumpTo(double sec, bool emitSeeked);
     void startLoading(const QString &bookId, bool parked);
     int trackIndexFor(double sec) const;
@@ -274,7 +280,9 @@ private:
     double listenedSec_ = 0;
 
     SleepMode sleepMode_ = SleepOff;
-    double sleepLeftSec_ = 0;
+    qint64 sleepDeadlineMs_ = 0;    // opts_.clock() value at which the minutes timer ends
+    double accruePos_ = 0;          // book position at the last accrue(): tells playing from suspended on a long gap
+    bool finished_ = false;
     int sleepChapter_ = 0;
     int sleepRemaining_ = 0;
     double fade_ = 1.0;

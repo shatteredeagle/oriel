@@ -195,7 +195,14 @@ struct AvPlayerAudioOutput::Impl {
 
     void startPlayback(Slot &s)
     {
-        AudioSessionIos::instance().activate();
+        if (!AudioSessionIos::instance().activate()) {
+            // A phone call or another app holds the session: do not pretend to play (the controller shows the error and stops).
+            s.wantPlay = false;
+            [s.player pause];
+            emit q->bufferingChanged(false);
+            emit q->errorOccurred(QStringLiteral("Could not start the audio session (is a call active?)"));
+            return;
+        }
         s.player.rate = float(rate);   // starts playback at the requested speed (defaultRate alone does not)
     }
 
@@ -341,6 +348,27 @@ qint64 AvPlayerAudioOutput::positionMs() const
     if (!s.item) return 0;
     const CMTime t = s.player.currentTime;
     return CMTIME_IS_NUMERIC(t) ? qint64(std::llround(CMTimeGetSeconds(t) * 1000.0)) : 0;
+}
+
+void AvPlayerAudioOutput::rebuildPlayers()
+{
+    Impl::Slot &a = d->act();
+    const QUrl url = a.url;
+    const bool play = a.wantPlay;
+    const qint64 at = (a.item && a.loaded) ? positionMs() : a.pendingStart;
+    d->shutdown();                                  // observers off, old players dropped
+    for (Impl::Slot &s : d->slotArr) { s.player = nil; s.obs = nil; s.url = QUrl(); }
+    d->alive = std::make_shared<bool>(true);        // blocks queued for the old players stay inert
+    d->active = 0;
+    d->init();
+    setRate(d->rate);
+    setVolume(d->volume);
+    setMuted(d->muted);
+    if (url.isEmpty()) return;
+    Impl::Slot &s = d->act();
+    d->load(s, url, at);
+    s.wantPlay = play;
+    emit bufferingChanged(true);
 }
 
 void AvPlayerAudioOutput::refreshHeaders()

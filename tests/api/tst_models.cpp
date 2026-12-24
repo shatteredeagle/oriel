@@ -63,6 +63,18 @@ private slots:
         m.setSortKey(LibraryModel::SortSeries);
         QCOMPARE(titles(), QStringList({"Saga One", "Saga Two", "Saga Ten", "Aardvark Extras"}));
     }
+    void nextInSeriesFollowsTheSequence()
+    {
+        auto audioless = book("5", "Saga Three Ebook", "A", "Saga #3", 0, false, 5);
+        audioless.hasAudio = false;
+        m.setBooks({book("1", "Aardvark Extras", "A", "Saga", 0, false, 1), book("2", "Saga Two", "A", "Saga #2", 0, false, 2),
+                    book("3", "Saga One", "A", "Saga #1", 0, false, 3), book("4", "Saga Ten", "A", "Saga #10", 0, false, 4), audioless});
+        QCOMPARE(m.nextInSeries("3").value("bookId").toString(), QString("2"));
+        QCOMPARE(m.nextInSeries("2").value("bookId").toString(), QString("4"));   // the ebook-only #3 is not playable
+        QVERIFY(m.nextInSeries("4").isEmpty());                                   // the last one
+        QVERIFY(m.nextInSeries("1").isEmpty());                                   // unnumbered
+        QVERIFY(m.nextInSeries("nope").isEmpty());
+    }
     void sortAuthorAndAdded()
     {
         m.setSortKey(LibraryModel::SortAuthor);

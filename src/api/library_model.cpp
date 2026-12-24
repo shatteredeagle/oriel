@@ -265,6 +265,26 @@ bool LibraryModel::isFinishedBook(const QString &itemId) const
     return false;
 }
 
+QVariantMap LibraryModel::nextInSeries(const QString &itemId) const
+{
+    const BookSummary *cur = findBook(entryOf(itemId));
+    if (!cur) return {};
+    for (const QString &name : seriesNames(cur->series)) {
+        const double seq = seriesSequence(cur->series, name);
+        if (seq <= 0) continue;
+        const BookSummary *best = nullptr;
+        double bestSeq = 0;
+        for (const BookSummary &b : m_all) {
+            if (!b.hasAudio || b.bookId == cur->bookId) continue;
+            const double s = seriesSequence(b.series, name);
+            if (s <= seq || !seriesNames(b.series).contains(name)) continue;
+            if (!best || s < bestSeq || (s == bestSeq && b.title < best->title)) { best = &b; bestSeq = s; }
+        }
+        if (best) return {{QStringLiteral("bookId"), best->bookId}, {QStringLiteral("title"), best->title}, {QStringLiteral("series"), name}};
+    }
+    return {};
+}
+
 void LibraryModel::markFinished(const QString &itemId, bool finished)
 {
     const QString bookId = entryOf(itemId);
