@@ -337,7 +337,7 @@ void AbsClient::fetchItems(const QString &libraryId)
         m_progress = parse::mediaProgress(me.doc.object().value("mediaProgress").toArray());
         setBookmarks(parse::bookmarks(me.doc.object().value("bookmarks").toArray()));
         emit progressReady(m_progress);
-        const QString path = QStringLiteral("/api/libraries/%1/items?limit=0&minified=0&sort=media.metadata.title").arg(libraryId);
+        const QString path = QStringLiteral("/api/libraries/%1/items?limit=0&minified=1&sort=media.metadata.title").arg(libraryId);
         send("GET", path, nullptr, [this, libraryId](const Result &r) {
             if (!r.error.isEmpty())
                 return failOp("items", r);

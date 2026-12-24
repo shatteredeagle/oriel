@@ -371,8 +371,7 @@ void OrielCore::noteListening(bool finished)
 void OrielCore::onFinishedRequested(const QString &bookId, bool finished, const QVariantMap &plan)
 {
     if (!m_writer) return;
-    const BookSummary *b = nullptr;
-    for (const BookSummary &x : m_library->allBooks()) if (x.bookId == bookId) { b = &x; break; }
+    const BookSummary *b = m_library->findBook(bookId);
     if (!b) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     FinishedMark m;
@@ -604,11 +603,13 @@ void OrielCore::catchUp(const char *why)
 void OrielCore::onPulled(const QHash<QString, BookProgress> &all, const char *source, bool updateCache)
 {
     if (!m_writer) return;
+    if (m_cross) m_cross->store()->beginBatch();   // one write of the continue-between-formats file for the whole pull
     for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
         if (updateCache && !(m_marks && m_marks->guarding(it.key(), QDateTime::currentMSecsSinceEpoch()).valid()))
             m_client->noteRemoteProgress(it.key(), it.value());
         applyRemoteProgress(it.key(), it.value(), source, {}, true);
     }
+    if (m_cross) m_cross->store()->endBatch();
     if (m_audioSync) m_audioSync->store()->flush();
 }
 
@@ -632,8 +633,7 @@ void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, c
     }
     if (!batch) m_client->noteRemoteProgress(id, bp);   // a pull replaced the cache as a whole already
     if (m_cross) m_cross->observeRow(id, bp);           // which format moved last (continue between listening and reading)
-    const BookSummary *known = nullptr;
-    for (const BookSummary &b : m_library->allBooks()) if (b.bookId == id) { known = &b; break; }
+    const BookSummary *known = m_library->findBook(id);
     const bool ebookOnly = known && !known->hasAudio;
     const bool loaded = m_player->hasBook() && m_player->bookId() == id;
     const bool playing = loaded && m_player->playing();

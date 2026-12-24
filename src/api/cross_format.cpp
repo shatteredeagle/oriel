@@ -129,8 +129,15 @@ void CrossFormatStore::load()
     }
 }
 
+void CrossFormatStore::endBatch()
+{
+    if (m_batch > 0 && --m_batch == 0 && m_dirty) save();
+}
+
 void CrossFormatStore::save() const
 {
+    if (m_batch > 0) { m_dirty = true; return; }
+    m_dirty = false;
     QJsonArray arr;
     for (const CrossEntry &e : m_all)
         arr.append(QJsonObject{{"id", e.id}, {"aSeen", e.audioSeen}, {"aAt", double(e.audioMovedAt)}, {"aFin", e.audioFinished},

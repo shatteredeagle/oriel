@@ -9,6 +9,7 @@
 #include "finished_marks.h"
 #include "oriel_core.h"
 #include "sync_now.h"
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -362,6 +363,44 @@ private slots:
         for (BookSummary &b : fresh) if (b.bookId == kLibBook) { b.isFinished = false; b.progress = 0.25; }
         core->library()->setBooks(fresh);
         QVERIFY(entry(kLibBook)->isFinished);
+    }
+
+    // docs/review P1: a pull used to scan the whole book list once per progress row. A few thousand books must cost about the
+    // same per row as a few hundred: 4x the books may take well under the 16x a quadratic pull would need.
+    void aPullDoesNotScaleQuadraticallyWithTheLibrary()
+    {
+        auto timedPull = [&](int n) {
+            QVector<BookSummary> books;
+            QHash<QString, BookProgress> rows;
+            for (int i = 0; i < n; ++i) {
+                BookSummary b;
+                b.bookId = QStringLiteral("perf-%1").arg(i);
+                b.title = QStringLiteral("Book %1").arg(i);
+                b.hasAudio = true;
+                b.durationSec = 3600;
+                books.push_back(b);
+                BookProgress p;
+                p.currentSec = 100 + i % 1000; p.progress = p.currentSec / 3600; p.lastUpdate = serverNow(); p.id = "mp";
+                rows.insert(b.bookId, p);
+            }
+            core->library()->setBooks(books);
+            QElapsedTimer t;
+            t.start();
+            emit core->client()->progressReady(rows);
+            const qint64 ms = t.elapsed();
+            // behaviour is unchanged: the last book was updated through the index
+            const BookSummary *last = core->library()->findBook(QStringLiteral("perf-%1").arg(n - 1));
+            if (!last || last->progress <= 0) return qint64(-1);
+            return ms;
+        };
+        const qint64 first = timedPull(1500);
+        QVERIFY(first >= 0);
+        const qint64 small = std::max<qint64>(first, 20);   // floor: a few ms of noise must not decide the ratio
+        const qint64 big = timedPull(6000);
+        QVERIFY(big >= 0);
+        qInfo("pull: 1500 books %lld ms, 6000 books %lld ms", small, big);
+        QVERIFY2(big < small * 10, qPrintable(QStringLiteral("small %1 ms, big %2 ms").arg(small).arg(big)));
+        QVERIFY2(big < 30000, "an absolute ceiling for a slow runner");
     }
 
     void theQueueOfPositionsDoesNotPutTheOldPositionBack()

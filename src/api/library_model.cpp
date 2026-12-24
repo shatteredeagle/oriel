@@ -102,16 +102,39 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
 void LibraryModel::setBooks(const QVector<BookSummary> &books)
 {
     m_all = books;
+    m_index.clear();
+    m_index.reserve(m_all.size());
+    for (int i = m_all.size() - 1; i >= 0; --i) m_index[m_all.at(i).bookId] = i;   // walking backwards: the first duplicate wins, as the linear scans did
+    m_ebookIndex.clear();
+    for (int i = m_all.size() - 1; i >= 0; --i)
+        if (!m_all.at(i).ebookItemId.isEmpty()) m_ebookIndex[m_all.at(i).ebookItemId] = i;
     m_series->setBooks(books);
     m_authors->setBooks(books);
     rebuild();
 }
 
+const BookSummary *LibraryModel::findBook(const QString &bookId) const
+{
+    const auto it = m_index.constFind(bookId);
+    return it == m_index.constEnd() ? nullptr : &m_all.at(*it);
+}
+
+const BookSummary *LibraryModel::findByItemId(const QString &itemId) const
+{
+    int best = -1;
+    const auto a = m_index.constFind(itemId);
+    if (a != m_index.constEnd() && m_all.at(*a).hasAudio) best = *a;
+    const auto e = m_ebookIndex.constFind(itemId);
+    if (e != m_ebookIndex.constEnd() && (best < 0 || *e < best)) best = *e;
+    return best < 0 ? nullptr : &m_all.at(best);
+}
+
 void LibraryModel::updateProgress(const QString &bookId, double progress, bool finished, qint64 lastUpdate)
 {
-    for (int i = 0; i < m_all.size(); ++i) {
-        if (m_all[i].bookId != bookId)
-            continue;
+    {
+        const auto found = m_index.constFind(bookId);
+        if (found == m_index.constEnd()) return;
+        const int i = *found;
         m_all[i].progress = std::clamp(progress, 0.0, 1.0);
         m_all[i].isFinished = finished;
         if (lastUpdate > 0) m_all[i].lastUpdate = lastUpdate;
@@ -119,11 +142,10 @@ void LibraryModel::updateProgress(const QString &bookId, double progress, bool f
         if (m_filter != FilterAll || m_sortKey == SortProgress) {
             rebuild();
         } else {
-            const int row = m_view.indexOf(i);
+            const int row = m_viewRow.value(i, -1);
             if (row >= 0)
                 emit dataChanged(index(row), index(row), {ProgressRole, IsFinishedRole, LastUpdateRole});
         }
-        return;
     }
 }
 
@@ -261,8 +283,10 @@ void LibraryModel::markFinished(const QString &itemId, bool finished)
 
 void LibraryModel::setFinishedState(const QString &bookId, bool finished, double progress, double ebookProgress, qint64 lastUpdate)
 {
-    for (int i = 0; i < m_all.size(); ++i) {
-        if (m_all[i].bookId != bookId) continue;
+    {
+        const auto found = m_index.constFind(bookId);
+        if (found == m_index.constEnd()) return;
+        const int i = *found;
         m_all[i].isFinished = finished;
         m_all[i].progress = std::clamp(progress, 0.0, 1.0);
         if (ebookProgress >= 0 && m_all[i].hasAudio) m_all[i].ebookProgress = std::clamp(ebookProgress, 0.0, 1.0);
@@ -270,10 +294,9 @@ void LibraryModel::setFinishedState(const QString &bookId, bool finished, double
         if (m_filter != FilterAll || m_sortKey == SortProgress) {
             rebuild();
         } else {
-            const int row = m_view.indexOf(i);
+            const int row = m_viewRow.value(i, -1);
             if (row >= 0) emit dataChanged(index(row), index(row), {ProgressRole, IsFinishedRole, EbookProgressRole, LastUpdateRole});
         }
-        return;
     }
 }
 
@@ -394,6 +417,8 @@ void LibraryModel::rebuild()
 
     beginResetModel();
     m_view = view;
+    m_viewRow.fill(-1, m_all.size());
+    for (int r = 0; r < m_view.size(); ++r) m_viewRow[m_view.at(r)] = r;
     endResetModel();
     emit countChanged();
 }
