@@ -172,11 +172,13 @@ RemoteSession::RemoteSession(CoreClient *c, QObject *parent) : ProxyBase(c, QStr
 {
     connect(c, &CoreClient::connectedChanged, this, &RemoteSession::changed);
 }
-bool RemoteSession::ready() const { return m_client->isConnected(); }
+// The core's own answer (Session::ready: restore() has decided), once its state is here. A core that does not send it counts as
+// decided as soon as the state arrived.
+bool RemoteSession::ready() const { return m_client->isConnected() && (!m_p.contains(QStringLiteral("ready")) || flag("ready")); }
 QAbstractItemModel *RemoteSession::libraries() const { return m_client->model(QStringLiteral("libraries")); }
 void RemoteSession::propsChanged(const QSet<QString> &s)
 {
-    if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy"})) emit changed();
+    if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy", "ready"})) emit changed();
     if (any(s, {"remoteAccessConfigured", "remoteAccessHint", "remoteAccessBlocked", "remoteAccessError"})) emit accessChanged();
     if (any(s, {"gatewayJson"})) emit gatewayChanged();
     if (any(s, {"currentLibraryId"})) emit currentLibraryChanged();

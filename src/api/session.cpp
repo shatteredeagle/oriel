@@ -41,6 +41,10 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
         m_settings->sync();
     }
     m_client->setDeviceInfo(devId, QSysInfo::machineHostName(), QStringLiteral(ORIEL_APP_VERSION));
+    // The saved address and user name are known at once (not only when restore() reaches them, after the gateway and the store
+    // answered): a sign-in form shown meanwhile, or after a failed restore, is filled in with them.
+    m_serverUrl = m_settings->value(QStringLiteral("server/url")).toString();
+    m_username = m_settings->value(QStringLiteral("server/username")).toString();
     // Short-lived access tokens: when the client refreshes, keep the new pair for the next start.
     connect(m_client, &AbsClient::tokenRefreshed, this, [this](const QString &access, const QString &refresh) {
         if (m_username.isEmpty() || m_serverUrl.isEmpty()) return;
@@ -136,6 +140,7 @@ void Session::login(const QString &url, const QString &user, const QString &pass
         m_settings->setValue("server/url", m_serverUrl);
         m_settings->setValue("server/username", m_username);
         m_settings->sync();
+        qInfo("session: signed in, refresh token %s", m_client->refreshToken().isEmpty() ? "not issued (the session ends when the access token expires)" : "stored");
         if (!m_client->refreshToken().isEmpty())   // the server issued a refresh token (ABS 2.26+)
             m_store->write(account(m_serverUrl, m_username) + QStringLiteral("#refresh"), m_client->refreshToken(), [](const QString &) {});
         m_store->write(account(m_serverUrl, m_username), token, [this, gen](const QString &err) {
@@ -166,6 +171,7 @@ void Session::logout()
 void Session::restore()
 {
     const int gen = ++m_gen;
+    qInfo("session: restore: starting (saved address %s, user %s)", m_serverUrl.isEmpty() ? "none" : "present", m_username.isEmpty() ? "none" : "present");
     // Gateway mode first (its session must exist before the first request), then the Access token, then the stored sign-in.
     m_gateway->restore([this, gen] { loadAccess([this, gen] { if (gen == m_gen) restoreWithAccess(); }); });
 }
@@ -177,6 +183,7 @@ void Session::restoreWithAccess()
     m_serverUrl = url;
     m_username = user;
     if (url.isEmpty() || user.isEmpty()) {
+        qInfo("session: restore: no saved %s, showing the sign-in form", url.isEmpty() ? "server address" : "user name");
         set(false, false, {});
         return;
     }
@@ -187,6 +194,8 @@ void Session::restoreWithAccess()
         if (gen != m_gen)
             return;
         if (token.isEmpty()) {
+            qInfo("session: restore: no stored access token%s, showing the sign-in form with the saved address and user",
+                  err.isEmpty() ? "" : " (the secure store reported an error)");
             set(false, false, err);   // nothing stored: show the login form, with the URL/username prefilled
             return;
         }
@@ -196,8 +205,9 @@ void Session::restoreWithAccess()
         auto *ctx = new QObject(this);
         connect(m_client, &AbsClient::progressReady, ctx, [this, ctx, gen]() {
             ctx->deleteLater();
-            if (gen == m_gen)
-                set(true, false, {});
+            if (gen != m_gen) return;
+            qInfo("session: restore: the stored session is valid, signed in");
+            set(true, false, {});
         });
         connect(m_client, &AbsClient::requestFailed, ctx, [this, ctx, gen, url, user](const QString &op, const QString &e, bool authFailed) {
             if (op != QLatin1String("me"))
@@ -206,18 +216,21 @@ void Session::restoreWithAccess()
             if (gen != m_gen)
                 return;
             if (authFailed && !m_client->lastAuthFailureFromAbs()) {
+                qInfo("session: restore: refused, but not by Audiobookshelf: signed out for this run, the stored token is kept");
                 // A 401/403 that does not come from Audiobookshelf (reverse proxy, WAF, captive portal): sign out for this run only.
                 // The stored token stays so the next start can try again once the network path works.
                 m_client->setToken({});
                 m_client->setRefreshToken({});
                 set(false, false, tr("The server address answered 'not authorised', but not Audiobookshelf itself (a proxy or sign-in page?). Check the connection and try again."));
             } else if (authFailed) {
+                qInfo("session: restore: Audiobookshelf refused the stored session (no refresh token, or it was refused): signed out");
                 m_client->setToken({});
                 m_client->setRefreshToken({});
                 m_store->remove(account(url, user), [](const QString &) {});
                 m_store->remove(account(url, user) + QStringLiteral("#refresh"), [](const QString &) {});
                 set(false, false, tr("Your session expired. Sign in again."));
             } else {
+                qInfo("session: restore: server unreachable or busy, keeping the session offline");
                 set(true, false, e);
             }
         });
@@ -225,6 +238,7 @@ void Session::restoreWithAccess()
         m_store->read(account(url, user) + QStringLiteral("#refresh"), [this, gen](const QString &rt, const QString &) {
             if (gen != m_gen) return;
             if (!rt.isEmpty()) m_client->setRefreshToken(rt);
+            qInfo("session: restore: access token found, refresh token %s; validating", rt.isEmpty() ? "missing" : "found");
             m_client->fetchMe();
         });
     });

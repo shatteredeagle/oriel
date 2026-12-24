@@ -643,6 +643,23 @@ TestCase {
     }
 
     // ------------------------------------------------------------------ Login
+    // The saved address and user name reach the page after it is up (the core still restoring, or a failed restore): empty fields
+    // are filled then; what the user typed stays.
+    function test_login_fills_late_saved_address_and_user() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        verify(lp); compare(lp.visible, true)
+        lp.serverText = ""; lp.userText = ""
+        a.session.serverUrl = "https://late.example.com"
+        a.session.username = "late-user"
+        compare(lp.serverText, "https://late.example.com")
+        compare(lp.userText, "late-user")
+        lp.userText = "typed"
+        a.session.username = "someone-else"
+        compare(lp.userText, "typed", "typing is never replaced")
+    }
+
     function test_login_page_shown_when_signed_out() {
         var a = app()
         a.session.loggedIn = false

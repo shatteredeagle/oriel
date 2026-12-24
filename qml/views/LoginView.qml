@@ -35,6 +35,14 @@ Rectangle {
     }
     Component.onCompleted: fill()
     onVisibleChanged: if (visible) fill()
+    // The saved address and user name may arrive after the form is up: fill a field that is still empty, never replace typing.
+    Connections {
+        target: root.session
+        ignoreUnknownSignals: true
+        function onServerUrlChanged() { if (root.visible && !urlField.text.length && root.session.serverUrl) urlField.text = root.session.serverUrl }
+        function onUsernameChanged() { if (root.visible && !userField.text.length && root.session.username) userField.text = root.session.username }
+        function onChanged() { onServerUrlChanged(); onUsernameChanged() }   // C++ Session and RemoteSession notify with changed()
+    }
 
     ColumnLayout {
         anchors.centerIn: parent

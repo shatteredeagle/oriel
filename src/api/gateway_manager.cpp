@@ -57,6 +57,7 @@ void GatewayManager::restore(std::function<void()> then)
     auto done = std::make_shared<std::function<void()>>(std::move(then));
     auto once = [done] { if (*done) { auto f = std::move(*done); *done = nullptr; f(); } };
     m_identity->keys()->load([this, once](bool exists) {
+        qInfo("gateway: restore: %s, device key %s", paired() ? "paired" : "not paired", exists ? "present" : "missing");
         if (!paired()) { resumePending(exists); once(); return; }
         if (!exists) {   // paired, but the key is gone (restore on another device, keystore reset): the old approval is useless
             m_keyError = tr("This device's key is gone. Request access again.");
@@ -69,8 +70,13 @@ void GatewayManager::restore(std::function<void()> then)
         const QUrl u(m_url);
         RequestGate::instance().setGatewayHost(u.host());
         // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
-        auto conns = std::make_shared<std::pair<QMetaObject::Connection, QMetaObject::Connection>>();
-        auto finish = [conns, once] { QObject::disconnect(conns->first); QObject::disconnect(conns->second); once(); };
+        struct Conns { QMetaObject::Connection first, second; bool logged = false; };
+        auto conns = std::make_shared<Conns>();
+        auto finish = [this, conns, once] {
+            QObject::disconnect(conns->first); QObject::disconnect(conns->second);
+            if (!conns->logged) { conns->logged = true; qInfo("gateway: restore: session %s, continuing", qPrintable(GatewaySession::stateName(m_session->state()))); }
+            once();
+        };
         conns->first = connect(m_session, &GatewaySession::sessionRefreshed, this, finish, Qt::SingleShotConnection);
         conns->second = connect(m_session, &GatewaySession::changed, this, [this, finish] {
             if (m_session->state() != GatewaySession::State::Fetching) finish();   // answered, or failed: do not hold the app back

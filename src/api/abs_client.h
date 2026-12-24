@@ -47,6 +47,16 @@ public:
     // True when the last failure signalled by requestFailed(authFailed = true) came from Audiobookshelf itself (Express server),
     // not from a proxy, WAF or captive portal in front of it. Session uses it to decide whether a stored token may be deleted.
     bool lastAuthFailureFromAbs() const { return m_lastAuthFromAbs; }
+    // Whether a 401/403 that RequestGate did not take for a gateway refusal was written by Audiobookshelf. Any of:
+    //  - X-Powered-By: Express (ABS's own server, when nothing in between removed it);
+    //  - the request went through the Oriel gateway Worker (`throughGateway`): the Worker strips X-Powered-By, and every error it
+    //    makes itself carries X-Oriel-Gateway-Error (RequestGate catches those first), so a 401 it passes on came from the origin;
+    //  - the body is passport's bare "Unauthorized" with no WWW-Authenticate challenge (what ABS's JWT check answers; a Basic-auth
+    //    proxy sends a challenge, an HTML sign-in page is not that text).
+    static bool isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool throughGateway);
+    // The value of a `refresh_token` cookie in these Set-Cookie headers ("" if none). Behind the gateway the Worker drops the
+    // x-return-tokens / x-refresh-token request headers, so Audiobookshelf hands the refresh token out only as this cookie.
+    static QString refreshCookieIn(const QList<QPair<QByteArray, QByteArray>> &headers);
     bool hasToken() const { return !m_token.isEmpty(); }
     QString token() const { return m_token; }   // for the download source; never log it
     // Short-lived access tokens (Audiobookshelf 2.26+): with a refresh token a 401 is answered by POST /auth/refresh and
@@ -171,7 +181,8 @@ private:
         QJsonDocument doc;
         QString error;      // empty on success
         bool authFailed = false;
-        bool fromAbs = false;   // the answer carried Express's X-Powered-By (Audiobookshelf's own server)
+        bool fromAbs = false;   // an auth failure written by Audiobookshelf itself (isAbsAuthFailure)
+        QString refreshCookie;  // a refresh_token cookie the reply set (never log it)
         bool gateway = false;   // Cloudflare Access refused the request (authFailed is false then)
         QByteArray raw;     // body bytes (covers); doc is empty for non-JSON
         QString mime;

@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QNetworkCookie>
 #include <QNetworkReply>
 #include "request_gate.h"
 #include <QNetworkRequest>
@@ -172,8 +173,11 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
     if (auth && !m_token.isEmpty())
         req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
     applyExtraHeaders(req);
-    for (const auto &h : hdrs)
+    for (const auto &h : hdrs) {
         req.setRawHeader(h.first, h.second);
+        // An explicit Cookie (the refresh call) must not be replaced by whatever the in-memory cookie jar holds for this host.
+        if (h.first.compare("Cookie", Qt::CaseInsensitive) == 0) req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    }
     QByteArray payload;
     if (body) {
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
@@ -193,6 +197,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         Result r;
         r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();
+        r.refreshCookie = refreshCookieIn(reply->rawHeaderPairs());
         if (reply->error() == QNetworkReply::NoError && !json) {
             r.raw = data;
             r.mime = reply->header(QNetworkRequest::ContentTypeHeader).toString().section(';', 0, 0);
@@ -212,7 +217,13 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         } else {
             if (m_gwHoldMs) { m_gwHoldMs = 0; m_gwHold.invalidate(); }
             r.authFailed = r.status == 401 || r.status == 403;
-            r.fromAbs = reply->rawHeader("X-Powered-By").contains("Express");
+            if (r.authFailed) {
+                const RequestGate &g = RequestGate::instance();
+                const bool viaGateway = g.gatewayMode() && reply->url().host().toLower() == g.gatewayHost();
+                r.fromAbs = isAbsAuthFailure(r.status, reply->rawHeaderPairs(), data, viaGateway);
+                qInfo("auth: %s %s answered %d (%s%s)", verb.constData(), qPrintable(path.section(QLatin1Char('?'), 0, 0)), r.status,
+                      r.fromAbs ? "Audiobookshelf" : "not recognisably Audiobookshelf", viaGateway ? ", through the gateway" : "");
+            }
             QString text = QString::fromUtf8(data.left(200)).trimmed();
             if (text.startsWith('<') || text.startsWith('{'))
                 text.clear();   // html error pages / json blobs are not user-facing
@@ -221,6 +232,8 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             r.error = scrub(text);
         }
         // An expired access token: refresh once, then repeat this request with the new one.
+        if (r.status == 401 && !r.gateway && auth && !retried && m_refreshToken.isEmpty())
+            qInfo("auth: the access token was refused and no refresh token is held, so it cannot be renewed");
         if (r.status == 401 && !r.gateway && auth && !retried && !m_refreshToken.isEmpty()) {
             refreshAccess([=](bool ok) {
                 if (ok) {
@@ -248,6 +261,10 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
     if (m_refreshing) return;
     m_refreshing = true;
     const QString used = m_refreshToken;
+    qInfo("auth: refreshing the access token");
+    // The token goes both ways Audiobookshelf reads it: the x-refresh-token header (direct connections) and the refresh_token cookie
+    // (the Oriel gateway forwards Cookie but drops unknown headers such as x-refresh-token).
+    const Headers hdrs{{"x-refresh-token", used.toUtf8()}, {"Cookie", "refresh_token=" + used.toUtf8()}};
     send("POST", "/auth/refresh", nullptr, [this, used](const Result &r) {
         m_refreshing = false;
         m_refreshRefused = r.authFailed;
@@ -257,16 +274,24 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
         const bool ok = r.error.isEmpty() && !access.isEmpty();
         if (ok) {
             m_token = access;
-            const QString rt = user.value("refreshToken").toString();
+            // A rotated refresh token: in the body when the header reached the server, else only in the Set-Cookie.
+            QString rt = user.value("refreshToken").toString();
+            const char *src = "body";
+            if (rt.isEmpty()) { rt = r.refreshCookie; src = "cookie"; }
+            if (rt.isEmpty()) src = "none, the old one stays";
             if (!rt.isEmpty()) m_refreshToken = rt;
+            qInfo("auth: refresh ok (new refresh token: %s)", src);
             emit tokenRefreshed(m_token, m_refreshToken);
         } else if (r.authFailed && m_refreshToken == used) {
+            qInfo("auth: refresh refused (HTTP %d): the refresh token is no longer valid", r.status);
             m_refreshToken.clear();   // revoked or expired for good: do not keep retrying
+        } else {
+            qInfo("auth: refresh could not complete (HTTP %d%s), keeping the refresh token", r.status, r.gateway ? ", gateway refused" : "");
         }
         const auto waiters = m_refreshWaiters;
         m_refreshWaiters.clear();
         for (const auto &w : waiters) w(ok);
-    }, false, true, 0, {{"x-refresh-token", used.toUtf8()}}, true);
+    }, false, true, 0, hdrs, true);
 }
 
 void AbsClient::flushPending(int timeoutMs)
@@ -276,6 +301,29 @@ void AbsClient::flushPending(int timeoutMs)
     QEventLoop loop;
     while (m_inflight > 0 && t.elapsed() < timeoutMs)
         loop.processEvents(QEventLoop::AllEvents, 50);
+}
+
+bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool throughGateway)
+{
+    if (status != 401 && status != 403) return false;
+    bool challenge = false;
+    for (const auto &h : headers) {
+        const QByteArray n = h.first.toLower();
+        if (n == "x-powered-by" && h.second.contains("Express")) return true;
+        if (n == "www-authenticate") challenge = true;
+    }
+    if (throughGateway) return true;
+    return status == 401 && !challenge && body.trimmed() == "Unauthorized";
+}
+
+QString AbsClient::refreshCookieIn(const QList<QPair<QByteArray, QByteArray>> &headers)
+{
+    for (const auto &h : headers) {
+        if (h.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) continue;
+        for (const QNetworkCookie &c : QNetworkCookie::parseCookies(h.second))   // Qt joins repeated Set-Cookie headers with '\n'
+            if (c.name() == "refresh_token" && !c.value().isEmpty()) return QString::fromUtf8(c.value());
+    }
+    return {};
 }
 
 void AbsClient::failOp(const QString &op, const Result &r)
@@ -300,6 +348,11 @@ void AbsClient::login(const QString &username, const QString &password)
         QString token = user.value("accessToken").toString();
         if (token.isEmpty()) token = user.value("token").toString();
         m_refreshToken = user.value("refreshToken").toString();
+        // Behind the Oriel gateway x-return-tokens does not reach the server, which then sets the refresh token as a cookie only.
+        const bool fromCookie = m_refreshToken.isEmpty() && !r.refreshCookie.isEmpty();
+        if (fromCookie) m_refreshToken = r.refreshCookie;
+        qInfo("auth: signed in (access token: %s, refresh token: %s)", user.contains("accessToken") ? "short-lived" : "legacy",
+              m_refreshToken.isEmpty() ? "none" : fromCookie ? "from the cookie" : "from the body");
         if (token.isEmpty()) {
             emit loginFailed(tr("Server did not return a token"));
             return;

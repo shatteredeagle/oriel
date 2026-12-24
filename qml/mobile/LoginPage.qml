@@ -82,6 +82,15 @@ Rectangle {
         }
     }
     onVisibleChanged: if (visible) fill(); else { focusLater.stop(); passField.text = ""; releaseInput() }
+    // The saved address and user name can arrive after the page is up (the core is still restoring, or its state reaches this UI
+    // process late). Fill a field that is still empty whenever they do; what the user typed is never replaced.
+    Connections {
+        target: root.session
+        ignoreUnknownSignals: true
+        function onServerUrlChanged() { if (root.visible && !urlField.text.length && root.session.serverUrl) urlField.text = root.session.serverUrl }
+        function onUsernameChanged() { if (root.visible && !userField.text.length && root.session.username) userField.text = root.session.username }
+        function onChanged() { onServerUrlChanged(); onUsernameChanged() }   // C++ Session and RemoteSession notify with changed()
+    }
 
     Flickable {
         id: flick
