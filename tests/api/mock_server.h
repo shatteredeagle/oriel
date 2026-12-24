@@ -46,6 +46,8 @@ public:
     QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
     QJsonObject ebookProgress;                  // GET /api/me/progress/<id> (empty: 404); PATCH merges into it
     bool htmlOnError = false;
+    bool expressHeader = true;     // answers carry X-Powered-By: Express like the real server; off = what a proxy / WAF / captive portal sends
+    int refreshStatus = 0;         // when set, POST /auth/refresh answers this status (503, 429, ...) instead of working
     // --- A1a sync tests ---
     qint64 clockSkewMs = 0;                     // the server's clock minus the test machine's, shown in the Date header
     QByteArray validToken = kToken;             // the access token the server accepts right now
@@ -115,7 +117,7 @@ private:
     }
     void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json", const QByteArray &extra = {})
     {
-        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + extra + "Content-Type: " + type
+        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + (expressHeader ? "X-Powered-By: Express\r\n" : "") + extra + "Content-Type: " + type
                  + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
         if (replyDelayMs > 0) {
             QPointer<QTcpSocket> p(s);
@@ -129,6 +131,9 @@ private:
     {
         if (!requireCfId.isEmpty() && (r.headers.value("cf-access-client-id") != requireCfId || r.headers.value("cf-access-client-secret") != requireCfSecret)) {
             ++gatewayHits;
+            const bool keep = expressHeader;
+            expressHeader = false;          // the edge answers, not the origin: no Express header
+            struct Restore { bool &r; bool v; ~Restore() { r = v; } } restore{expressHeader, keep};
             if (gatewayRedirect)
                 return send(s, 302, "", "text/html", "Server: cloudflare\r\nLocation: https://team.cloudflareaccess.com/cdn-cgi/access/login/abs?kid=1\r\n");
             return send(s, 401, "<html>Unauthorized</html>", "text/html", gatewayHeaders ? "Server: cloudflare\r\nCF-Access-Domain: abs.example.com\r\n" : "Server: cloudflare\r\n");
@@ -156,6 +161,7 @@ private:
             return send(s, 401, "Invalid username or password", "text/plain");
         }
         if (path == "/auth/refresh") {
+            if (refreshStatus) return send(s, refreshStatus, "Try later", "text/plain");
             if (r.method == "POST" && !refreshTokenValue.isEmpty() && r.headers.value("x-refresh-token") == refreshTokenValue) {
                 validToken = nextAccess;
                 return send(s, 200, QJsonDocument(QJsonObject{{"user", QJsonObject{{"accessToken", QString::fromLatin1(nextAccess)}}}}).toJson());

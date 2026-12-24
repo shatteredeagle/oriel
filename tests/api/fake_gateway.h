@@ -52,6 +52,7 @@ public:
     int pollsBeforeApproval = -1;          // >=0: approve automatically after this many polls
     QString approveAs = QStringLiteral("approved");   // what the automatic decision becomes (approved|denied|revoked)
     bool lieAboutFingerprint = false;
+    QStringList replayPurposes;            // purposes ('poll', 'session') whose signed requests always answer 409 replayed_nonce
     bool sendErrorHeader = true;           // X-Oriel-Gateway-Error on every error this fake makes (older gateways did not)
     bool approveWithCanApprove = false;    // the automatic approval grants canApprove (the owner ticked it on the admin page)
     bool reportCanApprove = true;          // /pair/poll approved and /session carry canApprove
@@ -94,6 +95,7 @@ private:
         if (qAbs(now() - ts) > 120) { err(s, 400, QStringLiteral("bad_timestamp"), {{"serverTime", double(now())}}); return false; }
         const QString nonce = b.value("nonce").toString();
         if (nonce.size() < 16 || nonce.size() > 64) { err(s, 400, QStringLiteral("bad_nonce")); return false; }
+        if (replayPurposes.contains(purpose)) { err(s, 409, QStringLiteral("replayed_nonce")); return false; }
         const QString msg = purpose + "|" + id + "|" + (extraMid.isEmpty() ? QString() : extraMid + "|") + nonce + "|" + QString::number(ts);
         if (!verify(d, msg, b.value("sig").toString())) { err(s, 401, QStringLiteral("bad_signature")); return false; }
         if (d.nonces.contains(nonce)) { err(s, 409, QStringLiteral("replayed_nonce")); return false; }

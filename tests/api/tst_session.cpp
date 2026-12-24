@@ -133,6 +133,101 @@ private slots:
         QVERIFY(!s.error().isEmpty());
         QVERIFY(store.map.isEmpty());
     }
+    // C1: a refresh that fails for network / 5xx / 429 reasons is not a sign-out; the stored credentials stay.
+    void restoreWithFailingRefreshKeepsCredentials_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::newRow("503") << 503;
+        QTest::newRow("429") << 429;
+        QTest::newRow("500") << 500;
+    }
+    void restoreWithFailingRefreshKeepsCredentials()
+    {
+        QFETCH(int, status);
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+        }
+        QCOMPARE(store.map.size(), 2);
+        srv->validToken = "ACCESS-2";        // the stored access token expired
+        srv->refreshStatus = status;         // and the refresh endpoint is down / throttled
+        Session again(nullptr, nullptr, &store, settings);
+        again.restore();
+        QTRY_VERIFY(!again.busy());
+        QVERIFY(again.loggedIn());           // kept: the server is merely unreachable for now
+        QCOMPARE(store.map.size(), 2);       // both tokens still stored
+        QVERIFY(store.map.values().contains("REFRESH-1"));
+    }
+    // ... while a refresh the server refuses (401) is a real sign-out that deletes the stored credentials.
+    void restoreWithRefusedRefreshSignsOut()
+    {
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+        }
+        srv->validToken = "ACCESS-2";
+        srv->refreshTokenValue = "REFRESH-OTHER";   // the stored refresh token is no longer valid
+        Session again(nullptr, nullptr, &store, settings);
+        again.restore();
+        QTRY_VERIFY(!again.busy());
+        QVERIFY(!again.loggedIn());
+        QVERIFY(store.map.isEmpty());
+    }
+    // C3: a 401 that is not recognisably Audiobookshelf's (proxy, WAF, captive portal) signs out in memory only.
+    void restoreWithProxy401KeepsStoredToken()
+    {
+        settings->setValue("server/url", srv->url().toString());
+        settings->setValue("server/username", "alice");
+        store.map.insert("alice@" + srv->url().toString(), token());
+        srv->expressHeader = false;
+        srv->forceStatus = 401;
+        srv->htmlOnError = true;
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!s.loggedIn());
+        QVERIFY(!s.error().isEmpty());
+        QCOMPARE(store.map.size(), 1);       // the token is still in the keychain
+        // the next start, with the proxy fixed, signs in again
+        srv->forceStatus = 0;
+        srv->expressHeader = true;
+        Session s2(nullptr, nullptr, &store, settings);
+        s2.restore();
+        QTRY_VERIFY(s2.loggedIn());
+    }
+    // C4: one random id per install, kept with the settings; the real version and a device name go to the server.
+    void deviceIdIsRandomPersistedAndSent()
+    {
+        QString first;
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            first = settings->value("device/id").toString();
+            QVERIFY(first.size() >= 16);
+            QVERIFY(first != "oriel");
+            QCOMPARE(s.client()->deviceId(), first);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+            s.client()->startSession("li_fixture_threefile");
+            QTRY_VERIFY(srv->count("POST", "/api/items/li_fixture_threefile/play") >= 1);
+            const QJsonObject dev = QJsonDocument::fromJson(srv->last().body).object().value("deviceInfo").toObject();
+            QCOMPARE(dev.value("deviceId").toString(), first);
+            QVERIFY(dev.value("clientVersion").toString() != "0.1");
+            QVERIFY(!dev.value("clientVersion").toString().isEmpty());
+            QVERIFY(!dev.value("deviceName").toString().isEmpty());
+        }
+        Session again(nullptr, nullptr, &store, settings);                  // a restart keeps it
+        QCOMPARE(again.client()->deviceId(), first);
+        QTemporaryDir other;
+        QSettings s2(other.filePath("o.ini"), QSettings::IniFormat);        // another install gets another
+        Session second(nullptr, nullptr, &store, &s2);
+        QVERIFY(second.client()->deviceId() != first);
+    }
     void restoreWithServerDownKeepsSession()
     {
         settings->setValue("server/url", "http://127.0.0.1:1");

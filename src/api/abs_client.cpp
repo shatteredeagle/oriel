@@ -191,6 +191,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         } else {
             if (m_gwHoldMs) { m_gwHoldMs = 0; m_gwHold.invalidate(); }
             r.authFailed = r.status == 401 || r.status == 403;
+            r.fromAbs = reply->rawHeader("X-Powered-By").contains("Express");
             QString text = QString::fromUtf8(data.left(200)).trimmed();
             if (text.startsWith('<') || text.startsWith('{'))
                 text.clear();   // html error pages / json blobs are not user-facing
@@ -206,8 +207,17 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         // An expired access token: refresh once, then repeat this request with the new one.
         if (r.status == 401 && !r.gateway && auth && !retried && !m_refreshToken.isEmpty()) {
             refreshAccess([=](bool ok) {
-                if (ok) send(verb, path, hasBody ? &bodyCopy : nullptr, cb, auth, json, timeoutMs, hdrs, true);
-                else cb(r);
+                if (ok) {
+                    send(verb, path, hasBody ? &bodyCopy : nullptr, cb, auth, json, timeoutMs, hdrs, true);
+                } else if (m_refreshRefused) {
+                    cb(r);   // the refresh token itself was refused: the sign-out is real
+                } else {
+                    // The refresh could not be completed (timeout, 5xx, 429, network drop): that says nothing about the credentials.
+                    Result f = r;
+                    f.authFailed = false;
+                    f.error = QStringLiteral("Could not refresh the session (server unreachable or busy)");
+                    cb(f);
+                }
             });
             return;
         }
@@ -224,6 +234,7 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
     const QString used = m_refreshToken;
     send("POST", "/auth/refresh", nullptr, [this, used](const Result &r) {
         m_refreshing = false;
+        m_refreshRefused = r.authFailed;
         const QJsonObject user = r.doc.object().value("user").toObject();
         QString access = user.value("accessToken").toString();
         if (access.isEmpty()) access = user.value("token").toString();
@@ -253,6 +264,7 @@ void AbsClient::flushPending(int timeoutMs)
 
 void AbsClient::failOp(const QString &op, const Result &r)
 {
+    m_lastAuthFromAbs = r.authFailed && r.fromAbs;
     emit requestFailed(op, r.error, r.authFailed);
 }
 
@@ -595,7 +607,7 @@ void AbsClient::uploadAudioPosition(const AudioUpload &u)
     // timeListening per id, so a retry never counts twice. It also moves the progress row (lastUpdate comes out
     // hours off on this server: verified live), hence the PATCH after it.
     const qint64 now = QDateTime::currentMSecsSinceEpoch() + m_skewMs;
-    QJsonObject device{{"deviceId", QStringLiteral("oriel")}, {"clientName", QStringLiteral("oriel")}, {"clientVersion", QStringLiteral("0.1")}};
+    const QJsonObject device = deviceInfo();
     QJsonObject body{{"id", u.sessionId}, {"libraryItemId", u.bookId}, {"mediaType", QStringLiteral("book")},
                      {"duration", dur}, {"currentTime", pos}, {"timeListening", u.listenedSec},
                      {"startedAt", double(u.startedAtMs ? u.startedAtMs + m_skewMs : now)}, {"updatedAt", double(now)},
@@ -639,10 +651,15 @@ void AbsClient::fetchItemDetail(const QString &bookId)
     });
 }
 
-static QJsonObject playBody()
+QJsonObject AbsClient::deviceInfo() const
 {
-    QJsonObject device{{"deviceId", QStringLiteral("oriel")}, {"clientName", QStringLiteral("oriel")},
-                       {"clientVersion", QStringLiteral("0.1")}};
+    return QJsonObject{{"deviceId", m_deviceId}, {"clientName", QStringLiteral("oriel")}, {"deviceName", m_deviceName},
+                       {"clientVersion", m_clientVersion}};
+}
+
+QJsonObject AbsClient::playBody() const
+{
+    const QJsonObject device = deviceInfo();
     return QJsonObject{{"deviceInfo", device},
                        {"forceDirectPlay", true},
                        {"forceTranscode", false},

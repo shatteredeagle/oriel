@@ -441,6 +441,26 @@ private slots:
         QVERIFY(!RequestGate::instance().gatewaySession().isEmpty());
         QVERIFY(RequestGate::instance().gatewaySession().contains(QString("tok%1.mac").arg(gw->sessionCount)) || RequestGate::instance().gatewaySession().contains("tok"));
     }
+    // C5: a gateway that keeps answering replayed_nonce gets two immediate retries, then the normal backoff (no tight loop).
+    void session_nonce_retries_are_limited_to_two()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->replayPurposes = {QStringLiteral("session")};
+        mgr->session()->setRetryIntervals(4000, 60000);   // slow backoff: the window below only sees the immediate retries
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return gw->count("/session") >= 3; }, 15000));
+        QTest::qWait(1200);   // the backoff starts at 2 s: a loop without the limit would have made dozens of requests by now
+        QCOMPARE(gw->count("/session"), 3);
+    }
+    void pairing_nonce_retries_are_limited_to_two()
+    {
+        gw->replayPurposes = {QStringLiteral("poll")};
+        mgr->pairing()->setIntervals(1500, 30000);
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return gw->count("/pair/poll") >= 3; }, 15000));
+        QTest::qWait(1200);
+        QCOMPARE(gw->count("/pair/poll"), 3);
+    }
     void session_revoked_state_clears_the_session()
     {
         gw->pollsBeforeApproval = 0;
