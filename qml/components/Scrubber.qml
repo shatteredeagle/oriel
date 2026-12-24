@@ -38,6 +38,7 @@ RowLayout {
     function accessibleDecrease() { player.skip(-skipBack) }
 
     Label {
+        textFormat: Text.PlainText
         visible: !root.touch
         text: Fmt.clock(root.shown)
         color: Theme.secondaryText
@@ -73,6 +74,7 @@ RowLayout {
         Keys.onRightPressed: root.player.skip(root.skipForward)
     }
     Label {
+        textFormat: Text.PlainText
         visible: !root.touch
         text: "-" + Fmt.clock(Math.max(0, (root.player ? root.player.durationSec : 0) - root.shown))
         color: Theme.secondaryText
@@ -141,6 +143,7 @@ RowLayout {
             y: -height - 4
             x: Math.max(0, Math.min(tbox.width - width, tslider.handle.x + tslider.handle.width / 2 - width / 2))
             Label {
+                textFormat: Text.PlainText
                 id: bubbleLabel
                 anchors.centerIn: parent
                 text: Fmt.clock(root.elapsed)
@@ -150,6 +153,7 @@ RowLayout {
             }
         }
         Label {
+            textFormat: Text.PlainText
             id: elapsedLabel
             x: 12; y: 48 - 10
             text: Fmt.clock(root.elapsed)
@@ -159,6 +163,7 @@ RowLayout {
             Accessible.ignored: true
         }
         Label {
+            textFormat: Text.PlainText
             id: remainingLabel
             x: parent.width - width - 12; y: 48 - 10
             text: "-" + Fmt.clock(root.remaining)
@@ -168,6 +173,7 @@ RowLayout {
             Accessible.ignored: true
         }
         Label {
+            textFormat: Text.PlainText
             x: elapsedLabel.x + elapsedLabel.width + 8; y: elapsedLabel.y
             width: remainingLabel.x - 8 - x
             visible: root.caption.length > 0 && width >= implicitWidth

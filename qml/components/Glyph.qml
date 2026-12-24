@@ -76,6 +76,7 @@ Item {
     }
     // "30" inside the skip arrows
     Text {
+        textFormat: Text.PlainText
         visible: root.skip
         anchors.centerIn: parent
         anchors.verticalCenterOffset: root.height * 0.07

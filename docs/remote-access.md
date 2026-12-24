@@ -6,13 +6,13 @@ Oriel can reach a server that sits behind Cloudflare in two ways. The first is t
 
 The gateway is a Cloudflare Worker you run (repository `oriel-gateway`, see its `docs/API.md`). It is the only holder of the Access token; devices hold a key and a 30 minute session.
 
-**On the device** (sign-in screen, or Settings > Remote access): enter the gateway address (the same address as your server, if the gateway serves it) and tap **Request access**. The screen shows a **code** (for example `ABCD-2F7K`), the device's **key fingerprint**, a countdown (the code lives 10 minutes) and a QR code. The QR code and the pairing link hold only the gateway address and the device id (`oriel-gateway://pair?u=...&d=dev_...`), never the code or any secret.
+**On the device** (sign-in screen, or Settings > Remote access): enter the gateway address (the same address as your server, if the gateway serves it) and tap **Request access**. The screen shows a **code** (for example `ABCD-2F7K`), the device's **key fingerprint**, and a countdown (the code lives 10 minutes). There is no QR code or pairing link to share: the request shows up in an approver's Devices list.
 
 **The owner** compares the fingerprint with the one on the admin page, then types the code there (or on an already approved device that may approve, below). When approved, the device connects and signs in as usual. States shown: waiting, connected, denied, expired, revoked (each with a sentence and a way to ask again).
 
 **First device:** the owner runs `npm run claim` on the gateway and gets a one-time code (15 minutes). On the waiting screen, enter it under **Claim with code**: the device is approved at once and may approve later devices.
 
-**Devices** (Settings, shown only on a device that may approve): paste the new device's pairing link (or its `dev_` id) and type the code on its screen, then **Approve**. The approval is signed by this device's key. A device approved this way cannot approve others. The list of devices, Deny and Revoke are owner actions on the gateway's admin page (the gateway has no device-signed list or revoke).
+**Devices** (Settings, shown only on a device that may approve): tap Approve on the request under Waiting for approval (or paste the new device's `dev_` id) and type the code on its screen, then **Approve**. The approval is signed by this device's key. A device approved this way cannot approve others. The list of devices, Deny and Revoke are owner actions on the gateway's admin page (the gateway has no device-signed list or revoke).
 
 Revoking a device: its next session fetch answers "revoked", Oriel clears the session and shows "This device's access to the gateway was revoked"; an open websocket closed by the gateway with code 4401 does the same and is not retried.
 

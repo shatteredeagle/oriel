@@ -104,6 +104,7 @@ Rectangle {
                 columnSpacing: 16
                 rowSpacing: 4
                 Label {
+                    textFormat: Text.PlainText
                     Layout.preferredWidth: root.narrow ? -1 : 150
                     Layout.alignment: Qt.AlignTop | (root.narrow ? Qt.AlignLeft : Qt.AlignRight)
                     Layout.topMargin: 6
@@ -127,11 +128,11 @@ Rectangle {
             Section { title: qsTr("Account") }
             FormRow {
                 label: qsTr("Server")
-                Label { Layout.fillWidth: true; Layout.topMargin: 6; text: root.session.serverUrl; elide: Text.ElideMiddle }
+                Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.topMargin: 6; text: root.session.serverUrl; elide: Text.ElideMiddle }
             }
             FormRow {
                 label: qsTr("Signed in as")
-                Label { Layout.topMargin: 6; text: root.session.username }
+                Label { textFormat: Text.PlainText; Layout.topMargin: 6; text: root.session.username }
             }
             FormRow {
                 label: ""
@@ -174,8 +175,8 @@ Rectangle {
                 ColumnLayout {
                     width: 320
                     spacing: 8
-                    Label { objectName: "signOutBody"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: SignOutText.body(signOut.pending) }
-                    Label { objectName: "signOutStatus"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText
+                    Label { textFormat: Text.PlainText; objectName: "signOutBody"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: SignOutText.body(signOut.pending) }
+                    Label { textFormat: Text.PlainText; objectName: "signOutStatus"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText
                             visible: root.signOutAfterSync || root.signOutFailed
                             text: root.signOutAfterSync ? qsTr("Syncing…") : SignOutText.failedText() }
                 }
@@ -217,6 +218,7 @@ Rectangle {
                 }
                 // always one line tall (a reserved row), so the text changing never moves what is below
                 Label {
+                    textFormat: Text.PlainText
                     id: syncLabel
                     objectName: "syncStatus"
                     Layout.fillWidth: true
@@ -373,6 +375,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: text.length > 0
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
@@ -397,6 +400,7 @@ Rectangle {
             FormRow {
                 label: qsTr("Downloads")
                 Label {
+                    textFormat: Text.PlainText
                     Layout.topMargin: 6
                     text: root.downloads
                           ? qsTr("%1, %2").arg(Fmt.plural(root.downloads.count, qsTr("book"), qsTr("books"))).arg(root.sizeText(root.downloads.totalBytes))
@@ -416,6 +420,7 @@ Rectangle {
                         Accessible.name: qsTr("Cache size limit")
                     }
                     Label {
+                        textFormat: Text.PlainText
                         visible: root.downloads !== null
                         text: qsTr("%1 used").arg(root.downloads ? root.sizeText(root.downloads.cacheBytes) : "")
                         color: Theme.secondaryText
@@ -487,6 +492,7 @@ Rectangle {
                         Accessible.role: Accessible.Row
                         Accessible.name: qsTr("%1: %2").arg(modelData.what).arg(modelData.keys)
                         Label {
+                            textFormat: Text.PlainText
                             Layout.preferredWidth: root.narrow ? 120 : 170
                             Layout.alignment: Qt.AlignTop
                             horizontalAlignment: Text.AlignRight
@@ -495,6 +501,7 @@ Rectangle {
                             Accessible.ignored: true
                         }
                         Label {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignTop
                             text: sc.modelData.what
@@ -513,8 +520,9 @@ Rectangle {
                 label: qsTr("Version")
                 ColumnLayout {
                     spacing: 2
-                    Label { Layout.topMargin: 6; text: root.info ? root.info.displayName : qsTr("Oriel (development build)") }
+                    Label { textFormat: Text.PlainText; Layout.topMargin: 6; text: root.info ? root.info.displayName : qsTr("Oriel (development build)") }
                     Label {
+                        textFormat: Text.PlainText
                         id: buildLine
                         visible: root.info !== null
                         text: root.info ? (root.info.buildId.length ? qsTr("Build %1 (click to copy)").arg(root.info.buildId) : qsTr("Release build (click to copy)")) : ""
@@ -529,7 +537,7 @@ Rectangle {
             }
             FormRow {
                 label: qsTr("Licence")
-                Label { Layout.fillWidth: true; Layout.topMargin: 6; wrapMode: Text.Wrap; text: qsTr("Free software under the MIT License. No telemetry; the only network traffic goes to your own server.") }
+                Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.topMargin: 6; wrapMode: Text.Wrap; text: qsTr("Free software under the MIT License. No telemetry; the only network traffic goes to your own server.") }
                 Button {
                     text: qsTr("Show Licence…")
                     onClicked: licence.open()
@@ -575,7 +583,7 @@ Rectangle {
                 ScrollView {
                     anchors.fill: parent
                     contentWidth: availableWidth
-                    Label { width: parent.width; wrapMode: Text.Wrap; text: root.mitText; font.pointSize: Theme.smallPt }
+                    Label { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap; text: root.mitText; font.pointSize: Theme.smallPt }
                 }
             }
         }

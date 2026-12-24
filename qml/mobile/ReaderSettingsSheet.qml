@@ -33,6 +33,7 @@ BottomSheet {
             spacing: 12
             NpChip { objectName: "smaller"; text: "A−"; implicitWidth: 64; enabled: root.reader && root.reader.fontSize > 8; onClicked: root.reader.stepFont(-1); Accessible.name: qsTr("Smaller text") }
             Label {
+                textFormat: Text.PlainText
                 objectName: "sizeLabel"
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
@@ -145,8 +146,8 @@ BottomSheet {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                Label { Layout.fillWidth: true; text: sw.text; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
-                Label { visible: sw.note.length > 0; Layout.fillWidth: true; text: sw.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: sw.text; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                Label { textFormat: Text.PlainText; visible: sw.note.length > 0; Layout.fillWidth: true; text: sw.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
             }
             Rectangle {
                 Layout.preferredWidth: 52; Layout.preferredHeight: 32; radius: 16

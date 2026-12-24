@@ -405,9 +405,7 @@ QString GatewayManager::json() const
     if (paired() && !m_session->error().isEmpty()) message = m_session->error();
     o["message"] = message;
     if (pairingOpen) {
-        const QStringList rows = qrRows(pairingLink(m_pendingUrl, m_pairing->deviceId()));
-        o["qrText"] = pairingLink(m_pendingUrl, m_pairing->deviceId());
-        o["qr"] = QJsonArray::fromStringList(rows);
+        o["qrText"] = pairingLink(m_pendingUrl, m_pairing->deviceId());   // not shown; kept for tests and approveDevice()
     }
     if (paired()) o["link"] = pairingLink(m_url, m_deviceId);
     o["resumed"] = pairingOpen && m_pairing->resumed();

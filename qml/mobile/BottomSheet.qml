@@ -93,6 +93,7 @@ Item {
                 color: Theme.separator
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.title.length > 0
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: Theme.gutter; anchors.rightMargin: Theme.gutter

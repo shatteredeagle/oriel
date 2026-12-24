@@ -47,10 +47,11 @@ AbstractButton {
                 x: parent.width / 2 + 6; y: 0
                 width: Math.max(16, badgeLabel.implicitWidth + 8); height: 16; radius: 8
                 color: Theme.highlight
-                Label { id: badgeLabel; anchors.centerIn: parent; text: root.badge; font.pointSize: Theme.smallPt * 0.85; color: Theme.highlightedText; Accessible.ignored: true }
+                Label { textFormat: Text.PlainText; id: badgeLabel; anchors.centerIn: parent; text: root.badge; font.pointSize: Theme.smallPt * 0.85; color: Theme.highlightedText; Accessible.ignored: true }
             }
         }
         Label {
+            textFormat: Text.PlainText
             width: parent.width
             text: root.text
             horizontalAlignment: Text.AlignHCenter

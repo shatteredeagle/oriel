@@ -23,6 +23,7 @@ BottomSheet {
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Search results")
         Label {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             visible: list.count === 0 && root.reader && !root.reader.searchRunning
             text: qsTr("No matches"); color: Theme.secondaryText
@@ -38,7 +39,7 @@ BottomSheet {
             onClicked: { root.reader.goToMatch(modelData.index); root.close() }
             contentItem: Column {
                 spacing: 2
-                Label { width: parent.width; text: row.modelData.chapter; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
+                Label { textFormat: Text.PlainText; width: parent.width; text: row.modelData.chapter; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
                 Label { width: parent.width; text: row.modelData.html; textFormat: Text.StyledText; elide: Text.ElideRight; maximumLineCount: 1; Accessible.ignored: true }
             }
         }

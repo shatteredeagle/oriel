@@ -196,8 +196,12 @@ private:
             deletedProgress = QString::fromLatin1(path.mid(17));
             return send(s, 200, "OK", "text/plain");
         }
-        if (path.startsWith("/api/items/") && path.endsWith("/cover"))
+        if (path.startsWith("/api/items/") && path.endsWith("/cover")) {
+            const QString id = QString::fromLatin1(path.mid(11, path.size() - 11 - 6));
+            if (missingCovers.contains(id))
+                return send(s, 404, "not found", "text/plain");
             return send(s, 200, coverBytes, "image/webp");
+        }
         if (path == "/api/libraries")
             return send(s, 200, fixture(multiLib ? "libraries-multi.json" : "libraries.json"));
         if (path == "/api/libraries/lib2/items")
@@ -269,6 +273,7 @@ public:
     bool multiLib = false;
     QJsonArray bookmarks;
     QString deletedProgress;
+    QSet<QString> missingCovers;                 // item ids whose cover answers 404
     QByteArray coverBytes = "RIFF....WEBPfake-cover-bytes";
 private:
     QTcpServer m_srv;

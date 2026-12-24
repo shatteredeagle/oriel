@@ -243,6 +243,46 @@ TestCase {
         d.remove(id)
         compare(d.count, 0); compare(d.stateOf(id), "")
     }
+    // R2-19: removing a finished download asks first (trash button and the Delete key); cancelling a transfer does not
+    function test_downloads_remove_asks_first() {
+        var a = app(), d = a.downloads
+        a.navigate("downloads")
+        var dv = findByPredicate(a.contentItem, function (x) { return x.askRemove !== undefined })
+        verify(dv, "downloads view")
+        var n = d.count
+        verify(n >= 2)
+        var first = d.model.get(0), second = d.model.get(1)
+        compare(first.status, "done")
+        var confirm = dv.removeDialog
+        verify(confirm)
+        dv.askRemove(first.bookId, first.title, first.status)
+        tryCompare(confirm, "visible", true)
+        compare(d.count, n, "nothing is removed before the answer")
+        confirm.reject()
+        compare(d.count, n)
+        dv.askRemove(first.bookId, first.title, first.status)
+        tryCompare(confirm, "visible", true)
+        confirm.accept()
+        compare(d.count, n - 1)
+        // the Delete key asks too
+        var list = findByPredicate(dv, function (x) { return x.keyNavigationEnabled === true && x.currentIndex !== undefined })
+        verify(list)
+        list.currentIndex = 0
+        list.forceActiveFocus()
+        tryVerify(function () { return list.activeFocus }, 2000, "the list has keyboard focus")
+        var firstId = d.model.get(0).bookId
+        keyClick(Qt.Key_Delete)
+        tryCompare(confirm, "visible", true)
+        compare(d.count, n - 1, "Delete only opens the question")
+        confirm.reject()
+        compare(d.model.get(0).bookId, firstId)
+        // an unfinished transfer is cancelled at once
+        d.download(a.library.get(4).bookId)
+        var qid = a.library.get(4).bookId
+        compare(d.stateOf(qid), "queued")
+        dv.askRemove(qid, "x", "queued")
+        compare(d.stateOf(qid), "")
+    }
     function test_downloads_cancel() {
         var a = app(), d = a.downloads
         d.removeAll()
@@ -1492,14 +1532,10 @@ TestCase {
         var code = findByPredicate(panel, function (x) { return x.text === "ABCD-2F7K" })
         verify(code && code.visible, "user code shown")
         verify(findByPredicate(panel, function (x) { return typeof x.text === "string" && x.text.indexOf("E94A-16C0") === 0 && x.visible }), "fingerprint shown")
-        // U7: no QR (nothing can scan it); the pairing link is shown with a Copy button
+        // U7/R2-27: no QR and no pairing link on the requesting device; the approver's pending list is the way
         compare(findByName(panel, "QR code with the gateway address and this device's id, no secret", false), null)
-        var link = findByName(panel, "Pairing link for another approved device", true)
-        verify(link, "pairing link shown"); verify(link.text.indexOf("oriel-gateway://pair") === 0)
-        var copy = findByName(panel, "Copy the pairing link", true)
-        verify(copy, "Copy button shown")
-        copy.clicked()
-        compare(copy.text, "Copied")
+        compare(findByName(panel, "Pairing link for another approved device", false), null)
+        compare(findByName(panel, "Copy the pairing link", false), null)
         verify(s.gw.qrText.indexOf("ABCD") < 0, "the code is not in the link")
         verify(findByName(panel, "Pairing code: A B C D   dash   2 F 7 K", false) !== null || findByPredicate(panel, function (x) { return x.Accessible && x.Accessible.name.indexOf("Pairing code") === 0 }) !== null, "code has a spoken form")
         // wrong claim code, then the right one
@@ -1524,7 +1560,7 @@ TestCase {
         findByName(panel, "One-time claim code", true).text = "abcde-fghjk"
         findByName(panel, "Claim this device with the one-time code", true).clicked()
         compare(panel.phase, "approved"); compare(devices.visible, true, "claimed device sees Devices")
-        findByName(devices, "Pairing link or device id of the new device", true).text = "dev_mock2"
+        findByName(devices, "Device id of the new device", true).text = "dev_mock2"
         findByName(devices, "Code shown on the new device", true).text = "WRNG-0000"
         findByName(devices, "Approve the new device", true).clicked()
         compare(s.gw.approveOk, false); verify(s.gw.approveMessage.indexOf("does not match") >= 0)
@@ -1535,7 +1571,7 @@ TestCase {
         s.gatewayRefreshDevices()
         verify(findByPredicate(devices, function (x) { return typeof x.text === "string" && x.text.indexOf("kitchen-pc") >= 0 && x.visible }), "pending request listed")
         findByName(devices, "Approve Oriel on kitchen-pc: enter the code it shows", true).clicked()
-        compare(findByName(devices, "Pairing link or device id of the new device", true).text, "dev_req1")
+        compare(findByName(devices, "Device id of the new device", true).text, "dev_req1")
         findByName(devices, "Deny Oriel on kitchen-pc", true).clicked()
         compare(s.gw.pending.length, 0)
         var selfRevoke = findByName(devices, "Revoke is not available for this device", true)
@@ -1547,6 +1583,16 @@ TestCase {
         verify(findByName(devices, "Keep Oriel on old-laptop", true))
         rv.clicked()
         compare(s.gw.devices[1].status, "revoked")
+        // R2-8: a device name is whatever the requester sent. Markup in it must show as text, never render (no styled text,
+        // no <img> fetch on the approver's screen), in the pending rows and in the device rows.
+        var evil = "<b>OK</b><img src='http://x.invalid/a.png'>"
+        s.gwSet({ pending: [{ deviceId: "dev_evil1", name: evil, platform: "<i>p</i>", fingerprint: "AAAA-BBBB", status: "pending" }],
+                  devices: [{ deviceId: "dev_evil2", name: evil, platform: "<u>q</u>", status: "approved", canApprove: false, lastSeen: 0 }] })
+        var shown = []
+        walkAll(devices, function (it) { if (typeof it.text === "string" && it.text.indexOf("<") >= 0 && it.textFormat !== undefined) shown.push(it) })
+        verify(shown.length >= 3, "markup names are on screen: " + shown.length)
+        for (var q = 0; q < shown.length; ++q)
+            compare(shown[q].textFormat, Text.PlainText, "plain text: " + shown[q].text)
         // revoked while connected: the banner says so
         s.gwSet({ phase: "revoked" })
         var banner = findByPredicate(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })

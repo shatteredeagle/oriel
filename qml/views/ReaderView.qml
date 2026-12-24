@@ -119,6 +119,7 @@ Rectangle {
                 Accessible.name: root.ebookOnly ? qsTr("Back to the library") : qsTr("Back to Now Playing")
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: root.reader ? root.reader.chapterTitle : ""
@@ -227,6 +228,7 @@ Rectangle {
                 Accessible.name: qsTr("Search text")
             }
             Label {
+                textFormat: Text.PlainText
                 text: !root.reader ? "" : root.reader.searchRunning ? qsTr("Searching…")
                     : root.reader.searchQuery.length < 2 ? ""
                     : root.reader.searchCount === 0 ? qsTr("No matches")
@@ -341,6 +343,7 @@ Rectangle {
                 visible: !root.ready
                 BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: root.reader !== null && root.reader.busy; visible: running }
                 Label {
+                    textFormat: Text.PlainText
                     width: Math.min(360, pageBg.width - 40)
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -366,12 +369,14 @@ Rectangle {
             Layout.leftMargin: 12; Layout.rightMargin: 12
             spacing: 8
             Label {
+                textFormat: Text.PlainText
                 text: !root.ready ? "" : root.reader.frontMatter === true ? qsTr("Front matter · Page %1 of %2").arg(root.reader.page + 1).arg(root.reader.pageCount) : qsTr("Page %1 of %2").arg(root.reader.page + 1).arg(root.reader.pageCount)
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
                 font.features: { "tnum": 1 }
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.ready && root.reader.warning !== undefined && root.reader.warning.length > 0
                 text: root.reader && root.reader.warning ? root.reader.warning : ""
                 color: Theme.error
@@ -380,6 +385,7 @@ Rectangle {
                 Layout.maximumWidth: 360
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.ready && root.ebookOnly
                 text: qsTr("%1% read").arg(Math.round(root.reader.readProgress * 100))
                 color: Theme.secondaryText
@@ -387,12 +393,14 @@ Rectangle {
                 font.features: { "tnum": 1 }
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.ready && root.reader.following
                 text: qsTr("Following the audio")
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
             }
             Label {
+                textFormat: Text.PlainText
                 id: gapNote
                 readonly property bool shown: root.ready && !root.ebookOnly && root.reader.following && root.reader.audioInGap === true
                 opacity: shown ? 1 : 0
@@ -539,6 +547,7 @@ Rectangle {
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("Bookmarks")
                     Label {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 32
                         horizontalAlignment: Text.AlignHCenter
@@ -556,8 +565,8 @@ Rectangle {
                         onClicked: { root.reader.goToBookmark(modelData.id); tocPopup.close() }
                         contentItem: Column {
                             spacing: 2
-                            Label { width: bmRow.width - 90; text: bmRow.modelData.chapter; font.bold: true; elide: Text.ElideRight }
-                            Label { width: bmRow.width - 90; text: bmRow.modelData.snippet; color: Theme.secondaryText; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
+                            Label { textFormat: Text.PlainText; width: bmRow.width - 90; text: bmRow.modelData.chapter; font.bold: true; elide: Text.ElideRight }
+                            Label { textFormat: Text.PlainText; width: bmRow.width - 90; text: bmRow.modelData.snippet; color: Theme.secondaryText; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
                         }
                         Button {
                             anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
@@ -575,6 +584,7 @@ Rectangle {
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("Highlights")
                     Label {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 32
                         horizontalAlignment: Text.AlignHCenter
@@ -592,9 +602,9 @@ Rectangle {
                         onClicked: { root.reader.goToHighlight(modelData.id); tocPopup.close() }
                         contentItem: Column {
                             spacing: 2
-                            Label { width: hlRow.width - 90; text: hlRow.modelData.chapter; font.bold: true; elide: Text.ElideRight }
-                            Label { width: hlRow.width - 90; text: hlRow.modelData.text; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; font.pointSize: Theme.smallPt }
-                            Label { width: hlRow.width - 90; visible: hlRow.modelData.note.length > 0; text: hlRow.modelData.note; color: Theme.secondaryText; font.italic: true; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
+                            Label { textFormat: Text.PlainText; width: hlRow.width - 90; text: hlRow.modelData.chapter; font.bold: true; elide: Text.ElideRight }
+                            Label { textFormat: Text.PlainText; width: hlRow.width - 90; text: hlRow.modelData.text; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; font.pointSize: Theme.smallPt }
+                            Label { textFormat: Text.PlainText; width: hlRow.width - 90; visible: hlRow.modelData.note.length > 0; text: hlRow.modelData.note; color: Theme.secondaryText; font.italic: true; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
                         }
                         Button {
                             anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
@@ -638,7 +648,7 @@ Rectangle {
                 onClicked: { root.reader.goToMatch(modelData.index); resultsPopup.close() }
                 contentItem: Column {
                     spacing: 2
-                    Label { width: resRow.width - 24; text: resRow.modelData.chapter; font.bold: true; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
+                    Label { textFormat: Text.PlainText; width: resRow.width - 24; text: resRow.modelData.chapter; font.bold: true; font.pointSize: Theme.smallPt; elide: Text.ElideRight }
                     Label { width: resRow.width - 24; text: resRow.modelData.html; textFormat: Text.StyledText; elide: Text.ElideRight; maximumLineCount: 1 }
                 }
             }
@@ -658,6 +668,7 @@ Rectangle {
             anchors.fill: parent
             spacing: 10
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.footnoteText
                 wrapMode: Text.Wrap
@@ -694,8 +705,9 @@ Rectangle {
         ColumnLayout {
             anchors.fill: parent
             spacing: 10
-            Label { Layout.fillWidth: true; text: qsTr("Open this link in your web browser?"); font.bold: true; wrapMode: Text.Wrap }
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("Open this link in your web browser?"); font.bold: true; wrapMode: Text.Wrap }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.externalUrl
                 wrapMode: Text.WrapAnywhere
@@ -734,7 +746,7 @@ Rectangle {
         ColumnLayout {
             anchors.fill: parent
             spacing: 10
-            Label { Layout.fillWidth: true; text: qsTr("Note for this highlight"); font.bold: true }
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("Note for this highlight"); font.bold: true }
             TextField {
                 id: noteField
                 Layout.fillWidth: true
@@ -780,6 +792,7 @@ Rectangle {
             anchors.fill: parent
             spacing: 10
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: hlPopup.entry ? hlPopup.entry.text : ""
                 wrapMode: Text.Wrap
@@ -840,6 +853,7 @@ Rectangle {
                     Accessible.name: qsTr("Smaller text")
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("%1 pt").arg(root.reader ? Math.round(root.reader.fontSize) : 0)
@@ -887,7 +901,7 @@ Rectangle {
                 onToggled: root.reader.highlight = checked
                 Accessible.name: qsTr("Highlight the sentence being read")
             }
-            Label { text: qsTr("Layout"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
+            Label { textFormat: Text.PlainText; text: qsTr("Layout"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
             RowLayout {
                 spacing: 0
                 ButtonGroup { id: modeGroup }
@@ -917,6 +931,7 @@ Rectangle {
                 Accessible.name: qsTr("Start chapters on a right page")
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.reader !== null && root.reader.layoutMode === "spread" && root.mode !== "spread"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -924,8 +939,9 @@ Rectangle {
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
             }
-            Label { text: qsTr("Page turn"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; visible: root.mode !== "scroll" }
+            Label { textFormat: Text.PlainText; text: qsTr("Page turn"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; visible: root.mode !== "scroll" }
             Label {
+                textFormat: Text.PlainText
                 visible: root.mode !== "scroll" && Theme.reduceMotion
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -981,7 +997,7 @@ Rectangle {
             spacing: 8
             Accessible.role: Accessible.Pane
             Accessible.name: qsTr("Keyboard shortcuts")
-            Label { text: qsTr("Keyboard shortcuts"); font.bold: true; Accessible.role: Accessible.Heading }
+            Label { textFormat: Text.PlainText; text: qsTr("Keyboard shortcuts"); font.bold: true; Accessible.role: Accessible.Heading }
             ListView {
                 id: helpList
                 Layout.fillWidth: true
@@ -1000,8 +1016,8 @@ Rectangle {
                     spacing: 12
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("%1: %2").arg(modelData.keys).arg(modelData.what)
-                    Label { Layout.preferredWidth: 200; text: hrow.modelData.keys; font.bold: true; wrapMode: Text.Wrap; Accessible.ignored: true }
-                    Label { Layout.fillWidth: true; text: hrow.modelData.what; wrapMode: Text.Wrap; color: Theme.secondaryText; Accessible.ignored: true }
+                    Label { textFormat: Text.PlainText; Layout.preferredWidth: 200; text: hrow.modelData.keys; font.bold: true; wrapMode: Text.Wrap; Accessible.ignored: true }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: hrow.modelData.what; wrapMode: Text.Wrap; color: Theme.secondaryText; Accessible.ignored: true }
                 }
             }
             RowLayout {

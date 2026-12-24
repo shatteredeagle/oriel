@@ -435,6 +435,53 @@ private slots:
         cache.clear();
         QCOMPARE(cache.totalBytes(), 0);
     }
+    void coverCacheRemembersMissingCoversPerId()
+    {
+        // R2-13: an item without a cover (404) is asked for once per run; its failure must not release other pending requests
+        QTemporaryDir dir;
+        srv->missingCovers = {QStringLiteral("nocover")};
+        CoverCache cache(c, dir.path());
+        QSignalSpy ready(&cache, &CoverCache::coverReady);
+        cache.request("nocover", 0);
+        cache.request("hascover", 0);
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(ready.first().at(0).toString(), QString("hascover"));
+        QTRY_COMPARE(srv->count("GET", "/api/items/nocover/cover"), 1);
+        QCOMPARE(srv->count("GET", "/api/items/hascover/cover"), 1);   // not requested twice
+        cache.request("nocover", 0);
+        QVERIFY(cache.url("nocover", 0).isEmpty());                    // placeholder; the view does not fetch it either
+        QTest::qWait(100);
+        QCOMPARE(srv->count("GET", "/api/items/nocover/cover"), 1);
+        cache.clear();                                                 // a new run (or a cleared cache) asks again
+        cache.request("nocover", 0);
+        QTRY_COMPARE(srv->count("GET", "/api/items/nocover/cover"), 2);
+        srv->missingCovers.clear();
+    }
+    void coverCacheKeepsItsSizeInMemory()
+    {
+        QTemporaryDir dir;
+        srv->coverBytes = QByteArray(1000, 'y');
+        CoverCache cache(c, dir.path());
+        cache.setMaxBytes(1500);
+        QSignalSpy ready(&cache, &CoverCache::coverReady);
+        cache.request("p", 0);
+        QTRY_COMPARE(ready.count(), 1);
+        QVERIFY(cache.cachedUrl("p", 0).isValid());
+        const QString path = cache.cachedUrl("p", 0).toLocalFile();
+        // touched once per run: a later mtime change is not overwritten by another cachedUrl()
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        const QDateTime old = QDateTime::currentDateTime().addDays(-3);
+        f.setFileTime(old, QFileDevice::FileModificationTime);
+        f.close();
+        QVERIFY(cache.cachedUrl("p", 0).isValid());
+        QVERIFY(QFileInfo(path).lastModified() < QDateTime::currentDateTime().addDays(-2));
+        cache.request("q", 0);
+        QTRY_COMPARE(ready.count(), 2);
+        QVERIFY(cache.totalBytes() <= 1500);                           // 2000 written: the oldest (p) went
+        QVERIFY(!cache.cachedUrl("p", 0).isValid());
+        QVERIFY(cache.cachedUrl("q", 0).isValid());
+    }
     void coverCacheAdoptsALocalCover()
     {
         // A downloaded book's own cover is copied into the cache slot so file readers (Android's CoverProvider) find it offline.

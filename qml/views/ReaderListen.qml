@@ -60,7 +60,7 @@ Button {
                     Accessible.name: qsTr("Stop reading aloud")
                 }
             }
-            Label { text: qsTr("Speed"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
+            Label { textFormat: Text.PlainText; text: qsTr("Speed"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
             Slider {
                 id: rateSlider
                 Layout.fillWidth: true
@@ -69,7 +69,7 @@ Button {
                 onMoved: btn.tts.rate = value
                 Accessible.name: qsTr("Speaking speed")
             }
-            Label { text: qsTr("Voice"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; visible: voiceBox.count > 0 }
+            Label { textFormat: Text.PlainText; text: qsTr("Voice"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; visible: voiceBox.count > 0 }
             ComboBox {
                 id: voiceBox
                 Layout.fillWidth: true
@@ -87,6 +87,7 @@ Button {
                 Accessible.name: qsTr("Stop at the end of the chapter")
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: btn.tts !== null && btn.tts.error.length > 0
                 wrapMode: Text.Wrap

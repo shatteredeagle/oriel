@@ -153,6 +153,7 @@ Rectangle {
                     color: tile.lit ? Theme.highlight : Theme.text
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: tile.valueText.length > 0
                     anchors.centerIn: parent
                     text: tile.valueText
@@ -162,6 +163,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
@@ -240,6 +242,7 @@ Rectangle {
     component TitleBlock: ColumnLayout {
         spacing: 2
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: Fmt.cleanTitle(root.player.title)
             font.pointSize: Theme.basePt * 1.45
@@ -248,6 +251,7 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.player.chapterTitle
             color: Theme.secondaryText
@@ -267,6 +271,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
             Label {
+                textFormat: Text.PlainText
                 objectName: "bookElapsed"
                 text: Fmt.clock(root.player.positionSec)
                 color: Theme.secondaryText; opacity: 0.8
@@ -275,6 +280,7 @@ Rectangle {
                 Accessible.ignored: true
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 horizontalAlignment: Text.AlignHCenter
@@ -287,6 +293,7 @@ Rectangle {
                 Accessible.ignored: true
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "bookRemaining"
                 text: "-" + Fmt.clock(Math.max(0, root.player.durationSec - root.player.positionSec))
                 color: Theme.secondaryText; opacity: 0.8
@@ -579,7 +586,7 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 }
         height: 48; radius: 8
         color: Theme.text
-        Label { anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } text: localSnack.text; color: Theme.base }
+        Label { textFormat: Text.PlainText; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } text: localSnack.text; color: Theme.base }
         Button {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             flat: true; text: localSnack.action; hoverEnabled: false

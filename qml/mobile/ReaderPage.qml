@@ -188,6 +188,7 @@ Item {
 
         // the line that stays when the chrome is gone: the gap note while the audio is where the text has no words, else place
         Label {
+            textFormat: Text.PlainText
             id: footer
             objectName: "footerLine"
             anchors.left: stage.left; anchors.right: stage.right
@@ -214,6 +215,7 @@ Item {
             visible: !root.ready
             BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: root.reader !== null && root.reader.busy; visible: running }
             Label {
+                textFormat: Text.PlainText
                 width: Math.min(360, area.width - 40)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -282,8 +284,8 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    Label { Layout.fillWidth: true; text: root.reader ? root.reader.bookTitle : ""; color: root.chromeFg; font.weight: Font.DemiBold; elide: Text.ElideRight; Accessible.ignored: true }
-                    Label { Layout.fillWidth: true; text: root.reader ? root.reader.chapterTitle : ""; color: Qt.alpha(root.chromeFg, 0.7); font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: root.reader ? root.reader.bookTitle : ""; color: root.chromeFg; font.weight: Font.DemiBold; elide: Text.ElideRight; Accessible.ignored: true }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: root.reader ? root.reader.chapterTitle : ""; color: Qt.alpha(root.chromeFg, 0.7); font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
                 }
                 IconButton { objectName: "searchBtn"; glyph: "search"; tip: qsTr("Search in the book"); color: root.chromeFg; enabled: root.ready; onClicked: root.openSearch() }
                 IconButton {
@@ -300,7 +302,7 @@ Item {
                     Accessible.name: qsTr("Reading settings")
                     Accessible.role: Accessible.Button
                     onClicked: root.openSettings()
-                    contentItem: Label { text: "Aa"; color: root.chromeFg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
+                    contentItem: Label { textFormat: Text.PlainText; text: "Aa"; color: root.chromeFg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
                     background: Rectangle { radius: width / 2; color: parent.down ? Qt.alpha(root.fg, 0.14) : "transparent" }
                 }
                 IconButton { objectName: "moreBtn"; glyph: "more"; tip: qsTr("More actions for this book"); color: root.chromeFg; visible: root.canMark; onClicked: root.openMore() }
@@ -328,6 +330,7 @@ Item {
                     Accessible.role: Accessible.EditableText
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: root.reader !== null && root.reader.searchCount > 0
                     text: root.reader && root.reader.searchCurrent >= 0 ? qsTr("%1 of %2").arg(root.reader.searchCurrent + 1).arg(root.reader.searchCount) : String(root.reader ? root.reader.searchCount : 0)
                     color: Qt.alpha(root.chromeFg, 0.7); font.pointSize: Theme.smallPt
@@ -372,7 +375,7 @@ Item {
                         text: qsTr("Jump to audio")
                         Accessible.name: qsTr("Jump to the page the audiobook is on")
                         onClicked: { root.reader.jumpToAudio(); root.showChrome() }
-                        contentItem: Label { text: parent.text; color: Theme.highlightedText; font.pointSize: Theme.smallPt; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
+                        contentItem: Label { textFormat: Text.PlainText; text: parent.text; color: Theme.highlightedText; font.pointSize: Theme.smallPt; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
                         background: Rectangle { radius: height / 2; color: Theme.highlight }
                     }
                     Item { Layout.fillWidth: true }
@@ -396,7 +399,7 @@ Item {
                         text: qsTr("Play from here")
                         Accessible.name: qsTr("Play the audiobook from the top of this page")
                         onClicked: { root.reader.playFromHere(); if (root.player && !root.player.playing) root.player.play(); root.showChrome() }
-                        contentItem: Label { text: parent.text; color: root.chromeFg; font.pointSize: Theme.smallPt; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
+                        contentItem: Label { textFormat: Text.PlainText; text: parent.text; color: root.chromeFg; font.pointSize: Theme.smallPt; verticalAlignment: Text.AlignVCenter; Accessible.ignored: true }
                         background: Rectangle { radius: height / 2; color: "transparent"; border.width: 1; border.color: Qt.alpha(root.fg, 0.3) }
                     }
                 }
@@ -415,6 +418,7 @@ Item {
                     spacing: 0
                     IconButton { objectName: "contentsBtn"; glyph: "list"; tip: qsTr("Contents, bookmarks and highlights"); color: root.chromeFg; enabled: root.ready; onClicked: root.openContents(0) }
                     Label {
+                        textFormat: Text.PlainText
                         objectName: "placeText"
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter

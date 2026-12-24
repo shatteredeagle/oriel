@@ -39,6 +39,7 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
         spacing: 12
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Playback speed")
             font.weight: Font.DemiBold
@@ -46,6 +47,7 @@ Item {
             Accessible.role: Accessible.Heading
         }
         Label {
+            textFormat: Text.PlainText
             Layout.alignment: Qt.AlignHCenter
             text: root.rateText(root.current)
             font.pointSize: Theme.largePt
@@ -85,6 +87,7 @@ Item {
             Layout.fillWidth: true
             spacing: 8
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("Remembered for this book")
                 color: Theme.secondaryText

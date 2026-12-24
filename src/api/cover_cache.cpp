@@ -46,13 +46,21 @@ CoverCache::CoverCache(AbsClient *client, const QString &dir, QObject *parent)
         f.close();
         QFile::remove(path);
         f.rename(path);
-        trim();
+        noteAdded(path, data.size());
         emit coverReady(id, width, QUrl::fromLocalFile(path));
     });
-    connect(client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &, bool) {
-        if (op == QLatin1String("cover"))
-            m_pending.clear();         // failures carry no id; let later requests retry
+    // A failure releases only its own request. A 404 is remembered for the run (an item without a cover is not asked for again
+    // every time a delegate is built); any other failure (offline, timeout) is retried by the next request.
+    connect(client, &AbsClient::coverFailed, this, [this](const QString &id, int width, bool notFound) {
+        m_pending.remove(id + QLatin1Char(':') + QString::number(width));
+        if (notFound)
+            m_missing.insert(missingKey(id));
     });
+}
+
+QString CoverCache::missingKey(const QString &bookId) const
+{
+    return (m_client ? m_client->serverUrl().toString() : QString()) + QLatin1Char('|') + bookId;
 }
 
 QString CoverCache::pathFor(const QString &bookId, int width) const
@@ -69,9 +77,12 @@ QUrl CoverCache::cachedUrl(const QString &bookId, int width)
     const QString p = pathFor(bookId, width);
     if (p.isEmpty() || !QFileInfo::exists(p))
         return {};
-    QFile f(p);
-    if (f.open(QIODevice::ReadWrite))      // bump mtime: the LRU clock
-        f.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    if (!m_touched.contains(p)) {          // bump mtime (the LRU clock) once per file per run, not on every delegate
+        m_touched.insert(p);
+        QFile f(p);
+        if (f.open(QIODevice::ReadWrite))
+            f.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    }
     return QUrl::fromLocalFile(p);
 }
 
@@ -88,13 +99,13 @@ bool CoverCache::adopt(const QString &bookId, int width, const QString &localFil
     QFile::remove(p);
     if (!QFile::rename(p + QStringLiteral(".part"), p))
         return false;
-    trim();
+    noteAdded(p, QFileInfo(p).size());
     return true;
 }
 
 void CoverCache::request(const QString &bookId, int width)
 {
-    if (!m_client || pathFor(bookId, width).isEmpty())
+    if (!m_client || pathFor(bookId, width).isEmpty() || m_missing.contains(missingKey(bookId)))
         return;
     if (const QUrl u = cachedUrl(bookId, width); u.isValid()) {
         emit coverReady(bookId, width, u);
@@ -111,6 +122,8 @@ QUrl CoverCache::url(const QString &bookId, int width)
 {
     if (const QUrl u = cachedUrl(bookId, width); u.isValid())
         return u;
+    if (m_missing.contains(missingKey(bookId)))
+        return {};                         // the server has no cover: the placeholder, and no further request from the view either
     request(bookId, width);
     return m_client ? m_client->coverUrl(bookId, width) : QUrl();
 }
@@ -133,6 +146,20 @@ void CoverCache::setMaxBytes(qint64 b)
     trim();
 }
 
+void CoverCache::noteAdded(const QString &path, qint64 bytes)
+{
+    m_touched.insert(path);                // freshly written: its mtime is current already
+    if (!m_totalKnown) {                   // first write of the run: one scan (it includes this file)
+        trim();
+        return;
+    }
+    m_total += bytes;
+    if (m_total > m_max)
+        trim();
+}
+
+// Walks the directory (the only walk: it runs at the first write and again only when the in-memory size passes the limit),
+// removes the least recently used files down to 90% of the limit so the next few covers do not trigger another walk.
 void CoverCache::trim()
 {
     QList<QFileInfo> files;
@@ -142,12 +169,19 @@ void CoverCache::trim()
         files << QFileInfo(it.next());
         total += files.last().size();
     }
+    m_total = total;
+    m_totalKnown = true;
+    if (total <= m_max)
+        return;
+    const qint64 target = m_max - m_max / 10;
     std::sort(files.begin(), files.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() < b.lastModified(); });
     for (const QFileInfo &f : files) {
-        if (total <= m_max)
+        if (m_total <= target)
             break;
-        if (QFile::remove(f.absoluteFilePath()))
-            total -= f.size();
+        if (QFile::remove(f.absoluteFilePath())) {
+            m_total -= f.size();
+            m_touched.remove(f.absoluteFilePath());
+        }
     }
 }
 
@@ -155,6 +189,10 @@ void CoverCache::clear()
 {
     QDir(m_dir).removeRecursively();
     m_pending.clear();
+    m_touched.clear();
+    m_missing.clear();
+    m_total = 0;
+    m_totalKnown = true;
 }
 
 } // namespace abp

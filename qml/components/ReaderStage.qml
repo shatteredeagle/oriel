@@ -121,7 +121,7 @@ Item {
         verticalAlignment: Image.AlignTop
         Accessible.ignored: true
     }
-    Text {   // stand-in page for the mock reader
+    Text { textFormat: Text.PlainText;   // stand-in page for the mock reader
         visible: root.ready && !root.reader.nativePage
         anchors.fill: parent
         text: visible ? root.reader.pageText : ""

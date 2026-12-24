@@ -23,6 +23,7 @@ Item {
         width: parent.width
         spacing: 0
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.leftMargin: 16; Layout.topMargin: 8; Layout.bottomMargin: 4
             text: qsTr("Library")

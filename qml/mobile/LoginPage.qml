@@ -110,6 +110,7 @@ Rectangle {
             spacing: 12
 
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("Connect to your server")
                 font.pointSize: Theme.titlePt
@@ -119,6 +120,7 @@ Rectangle {
                 Accessible.role: Accessible.Heading
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("Sign in to the server that holds your audiobooks. Your password is only sent to that address.")
                 color: Theme.secondaryText
@@ -181,6 +183,7 @@ Rectangle {
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: root.shownError
                 Label {
+                    textFormat: Text.PlainText
                     id: errText
                     anchors.fill: parent; anchors.margins: 8
                     text: root.shownError

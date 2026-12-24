@@ -26,6 +26,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 12; Layout.rightMargin: 4
         Label {
+            textFormat: Text.PlainText
             text: qsTr("Bookmarks")
             font.bold: true
             font.pointSize: Theme.smallPt
@@ -96,6 +97,7 @@ ColumnLayout {
                 spacing: 10
                 Glyph { name: "bookmark"; Layout.preferredWidth: 15; Layout.preferredHeight: 15; color: bm.sel ? Theme.highlightedText : Theme.secondaryText }
                 Label {
+                    textFormat: Text.PlainText
                     visible: !bm.editing
                     Layout.fillWidth: true
                     text: bm.title; elide: Text.ElideRight
@@ -114,6 +116,7 @@ ColumnLayout {
                     onActiveFocusChanged: if (!activeFocus && bm.editing) bm.editing = false
                 }
                 Label {
+                    textFormat: Text.PlainText
                     text: Fmt.clock(bm.timeSec)
                     color: bm.sel ? Qt.alpha(Theme.highlightedText, 0.85) : Theme.secondaryText
                     font.pointSize: Theme.smallPt; font.features: { "tnum": 1 }
@@ -135,6 +138,7 @@ ColumnLayout {
             }
         }
         Label {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             visible: bl.count === 0
             width: parent.width - 32

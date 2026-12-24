@@ -32,12 +32,14 @@ Item {
             Layout.fillWidth: true
             spacing: 1
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: Fmt.cleanTitle(root.player.title)
                 font.bold: true
                 elide: Text.ElideRight
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.player.chapterTitle
                 color: Theme.text
@@ -45,6 +47,7 @@ Item {
                 font.pointSize: Theme.smallPt
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: Fmt.authors(root.player.author).join(", ")
                 color: Theme.secondaryText
