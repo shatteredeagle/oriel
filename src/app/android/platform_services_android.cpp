@@ -49,6 +49,22 @@ bool openAppInfo()
     return !clearException();
 }
 
+bool needsNotificationPermission()
+{
+    const QJniObject ctx = appContext();
+    if (!ctx.isValid()) return false;
+    const jboolean r = QJniObject::callStaticMethod<jboolean>("org/oriel/UiLauncher", "needsNotificationPermission", "(Landroid/content/Context;)Z", ctx.object());
+    return !clearException() && r;
+}
+
+void answerNotificationPrompt(bool allow)
+{
+    const QJniObject ctx = appContext();
+    if (!ctx.isValid()) return;
+    QJniObject::callStaticMethod<void>("org/oriel/UiLauncher", "answerNotificationPrompt", "(Landroid/content/Context;Z)V", ctx.object(), jboolean(allow));
+    clearException();
+}
+
 bool shareLog()
 {
     const QJniObject ctx = appContext();

@@ -16,7 +16,7 @@ import org.oriel.core.CoreService;
 
 /**
  * Called by the Qt UI process (main process, Activity) at start-up, through JNI from main.cpp. It does the two Java things the
- * UI needs and Qt cannot do alone: make sure the core service exists, and ask for the notification permission once.
+ * UI needs and Qt cannot do alone: make sure the core service exists, and (when the UI asks) request the notification permission.
  *
  * Core service: the UI starts it (startService, allowed because the Activity is in the foreground) and also binds to it. The bind
  * is the reason the core is never frozen while a UI is on screen: a process bound by a visible app inherits its priority. When
@@ -44,17 +44,30 @@ public final class UiLauncher {
                 if (app.bindService(i, c, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT)) binding = c;
             } catch (RuntimeException e) { Log.w(TAG, "bindService(core) failed: " + e); }
         }
-        if (ctx instanceof Activity) {
-            final Activity a = (Activity) ctx;
-            a.runOnUiThread(() -> requestNotifications(a));
-        }
     }
 
-    /** Android 13+: ask once. The system dialog does not reappear after "Don't allow" twice; full UX is milestone A4. */
-    private static void requestNotifications(Activity a) {
-        if (Build.VERSION.SDK_INT < 33) return;
-        if (a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
-        Log.i(TAG, "requesting POST_NOTIFICATIONS");
-        a.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4711);
+    private static final String PREFS = "oriel_ui";
+    private static final String KEY_NOTIF_ANSWERED = "notifPromptAnswered";
+
+    /**
+     * Android 13+: true when the UI should explain and then ask for POST_NOTIFICATIONS (not granted, and the user has not
+     * answered our explanation yet). Nothing asks at launch: the UI calls this at the first Play or download (review U6).
+     */
+    public static boolean needsNotificationPermission(Context ctx) {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false;
+        return !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NOTIF_ANSWERED, false);
+    }
+
+    /** The user answered the explanation: remember it (asked once per install); on allow, show the system dialog. */
+    public static void answerNotificationPrompt(final Context ctx, final boolean allow) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NOTIF_ANSWERED, true).apply();
+        if (!allow || !(ctx instanceof Activity)) return;
+        final Activity a = (Activity) ctx;
+        a.runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT < 33) return;
+            Log.i(TAG, "requesting POST_NOTIFICATIONS");
+            a.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4711);
+        });
     }
 }

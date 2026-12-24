@@ -25,3 +25,5 @@ else
 fi
 javac -d "$out" "$src/UnplugSetting.java" "$here"/UnplugSettingTest.java
 java -cp "$out" org.oriel.UnplugSettingTest
+javac -d "$out" "$src/core/VaultErrors.java" "$here"/VaultErrorsTest.java
+java -cp "$out" org.oriel.core.VaultErrorsTest

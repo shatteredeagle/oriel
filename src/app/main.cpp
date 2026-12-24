@@ -140,7 +140,7 @@ void devAutoplay(abp::AppContext &ctx, QGuiApplication &app)
 #endif
 
 #ifdef Q_OS_ANDROID
-// UI process only: start (and bind) org.oriel.core.CoreService through Java, and request POST_NOTIFICATIONS on first run.
+// UI process only: start (and bind) org.oriel.core.CoreService through Java. The notification permission is asked later (NotificationAsk.qml).
 void startCoreServiceAndAskPermissions()
 {
     QJniObject ctx(QNativeInterface::QAndroidApplication::context());
@@ -156,8 +156,8 @@ int runRemoteUi(QGuiApplication &app)
 {
 #ifdef Q_OS_ANDROID
     // Android: the core lives in the playback service's process (":core"), never here. The UI process starts and binds
-    // that service (it keeps the core's process priority up while the UI is alive), asks for the notification
-    // permission once, and connects to the core's socket in the app-private files dir.
+    // that service (it keeps the core's process priority up while the UI is alive), and
+    // connects to the core's socket in the app-private files dir.
     const QString sock = abp::android::coreSocketPath();
     abp::android::installPersistentLog();
     startCoreServiceAndAskPermissions();

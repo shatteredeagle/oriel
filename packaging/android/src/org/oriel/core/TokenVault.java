@@ -29,13 +29,13 @@ import javax.crypto.spec.GCMParameterSpec;
  * user name and server URL, which should not sit in a directory listing). No plaintext is ever written; nothing here
  * logs a token or an account.
  *
- * All public methods are static, never throw, and are safe to call from any thread and any process of the app (each
+ * All public methods are static, never throw (except {@link #read} on a transient failure), and are safe to call from any thread and any process of the app (each
  * entry is replaced atomically; the Keystore key is shared by the app uid). They return the strings the C++ side
  * expects: see token_store_android.cpp.
  *
- * Survives an app update (keys and files are kept). An entry that cannot be decrypted (key lost after a restore to
- * another device, a key invalidated by a lock-screen change, a corrupt file) is deleted and reads as "missing":
- * the user is signed out, not stuck in an error loop.
+ * Survives an app update (keys and files are kept). An entry that can never be decrypted (failed GCM tag, key lost
+ * or permanently invalidated, bad format) is deleted and reads as "missing": the user is signed out, not stuck in an
+ * error loop. Any other failure is transient and leaves the file alone ({@link #read} then throws).
  */
 public final class TokenVault {
     static final String TAG = "OrielTokenVault";
@@ -50,7 +50,10 @@ public final class TokenVault {
 
     private TokenVault() {}
 
-    /** The stored token, or null when there is none or it cannot be decrypted. */
+    /**
+     * The stored token, or null when there is none or it can never be decrypted (that entry is deleted). A transient
+     * failure keeps the entry and throws, so native code reports an error instead of signing the user out.
+     */
     public static String read(Context ctx, String account) {
         synchronized (LOCK) {
             File f = null;
@@ -61,10 +64,16 @@ public final class TokenVault {
                 byte[] plain = decrypt(blob, account);
                 return new String(plain, StandardCharsets.UTF_8);
             } catch (Exception e) {
-                // Not an error for the caller: the entry is unusable, so it is gone.
-                Log.w(TAG, "entry unreadable, removing it (" + e.getClass().getSimpleName() + ")");
-                if (f != null) f.delete();
-                return null;
+                if (VaultErrors.isPermanent(e)) {
+                    // No retry can decrypt it: the entry is gone, the user signs in again.
+                    Log.w(TAG, "entry unreadable, removing it (" + e.getClass().getSimpleName() + ")");
+                    if (f != null) f.delete();
+                    return null;
+                }
+                // Transient (Keystore busy or locked, I/O error): keep the file and report an error. The JNI caller sees
+                // the exception and the C++ vault turns it into a store error, not into "missing".
+                Log.w(TAG, "entry read failed, keeping it (" + e.getClass().getSimpleName() + ")");
+                throw new IllegalStateException("token vault temporarily unavailable (" + e.getClass().getSimpleName() + ")");
             }
         }
     }
@@ -116,9 +125,9 @@ public final class TokenVault {
     }
 
     static byte[] decrypt(byte[] blob, String account) throws Exception {
-        if (blob.length < 2 + IV_LEN + GCM_TAG_BITS / 8 || blob[0] != FORMAT) throw new IllegalStateException("bad format");
+        if (blob.length < 2 + IV_LEN + GCM_TAG_BITS / 8 || blob[0] != FORMAT) throw new VaultErrors.Permanent("bad format");
         int ivLen = blob[1] & 0xff;
-        if (ivLen != IV_LEN || blob.length < 2 + ivLen) throw new IllegalStateException("bad iv");
+        if (ivLen != IV_LEN || blob.length < 2 + ivLen) throw new VaultErrors.Permanent("bad iv");
         byte[] iv = Arrays.copyOfRange(blob, 2, 2 + ivLen);
         byte[] ct = Arrays.copyOfRange(blob, 2 + ivLen, blob.length);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
@@ -141,7 +150,7 @@ public final class TokenVault {
         ks.load(null);
         SecretKey k = (SecretKey) ks.getKey(alias, null);
         if (k != null) return k;
-        if (!create) throw new IllegalStateException("key missing");
+        if (!create) throw new VaultErrors.Permanent("key missing");
         KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         g.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
