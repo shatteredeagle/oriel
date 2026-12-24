@@ -28,16 +28,15 @@ QString CrossFormatService::entryFor(const QString &itemId, bool *isAudioItem, b
     if (isAudioItem) *isAudioItem = false;
     if (isEbookItem) *isEbookItem = false;
     if (itemId.isEmpty() || !m_library) return {};
-    for (const BookSummary &b : m_library->allBooks()) {
-        const bool a = b.hasAudio && b.bookId == itemId;
-        const bool e = !b.ebookItemId.isEmpty() && b.ebookItemId == itemId;
-        if (!a && !e) continue;
-        if (!b.hasAudio) return {};                       // ebook only: nothing to continue between
-        if (isAudioItem) *isAudioItem = a;
-        if (isEbookItem) *isEbookItem = e;
-        return b.bookId;
-    }
-    return {};
+    const BookSummary *bp = m_library->findByItemId(itemId);
+    if (!bp) return {};
+    const BookSummary &b = *bp;
+    const bool a = b.hasAudio && b.bookId == itemId;
+    const bool e = !b.ebookItemId.isEmpty() && b.ebookItemId == itemId;
+    if (!b.hasAudio) return {};                       // ebook only: nothing to continue between
+    if (isAudioItem) *isAudioItem = a;
+    if (isEbookItem) *isEbookItem = e;
+    return b.bookId;
 }
 
 void CrossFormatService::observeRow(const QString &itemId, const BookProgress &bp)

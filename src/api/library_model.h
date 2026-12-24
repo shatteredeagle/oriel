@@ -91,6 +91,10 @@ public:
     void clearItemDetails() { m_detail.clear(); }
     int totalCount() const { return m_all.size(); }
     const QVector<BookSummary> &allBooks() const { return m_all; }   // every entry, unfiltered, in load order
+    // The entry with this id (the first one when an id repeats), or nullptr. O(1): a hash built when the books are set.
+    const BookSummary *findBook(const QString &bookId) const;
+    // The first entry (in load order) that is this audio item (bookId, with audio) or whose ebook item it is. O(1).
+    const BookSummary *findByItemId(const QString &itemId) const;
 
     QString searchText() const { return m_search; }
     void setSearchText(const QString &s);
@@ -134,6 +138,9 @@ private:
 
     QVector<BookSummary> m_all;
     QVector<int> m_view;    // indices into m_all
+    QHash<QString, int> m_index;   // bookId -> first index in m_all
+    QHash<QString, int> m_ebookIndex;   // ebookItemId -> first index in m_all
+    QVector<int> m_viewRow;        // index in m_all -> row in m_view, -1 when filtered out
     QString m_search;
     SortKey m_sortKey = SortTitle;
     bool m_desc = false;

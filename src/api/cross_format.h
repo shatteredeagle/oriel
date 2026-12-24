@@ -72,12 +72,17 @@ public:
     void decline(const QString &id, Format winner);
     void drop(const QString &id);
     void reload() { m_all.clear(); load(); }   // the file now belongs to another account (see OrielCore)
+    // A pull observes one row per book: inside a batch the file is written once, at the matching endBatch(), not once per row.
+    void beginBatch() { ++m_batch; }
+    void endBatch();
 
 private:
     void load();
     void save() const;
     QString m_file;
     QHash<QString, CrossEntry> m_all;
+    int m_batch = 0;
+    mutable bool m_dirty = false;   // a save was asked for inside a batch
 };
 
 } // namespace abp

@@ -158,6 +158,8 @@ private slots:
         QCOMPARE(srv->count("GET", "/api/me"), 1);
         QCOMPARE(srv->count("GET", "/api/libraries/lib/items"), 1);
         QVERIFY(srv->last().path.contains("limit=0"));
+        // the minified listing carries everything BookSummary reads (id, addedAt, duration, metadata names, numAudioFiles, ebookFormat)
+        QVERIFY(srv->last().path.contains("minified=1"));
     }
     void itemsAuthFailure()
     {
