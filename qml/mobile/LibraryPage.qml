@@ -567,6 +567,14 @@ Item {
                         onTapped: root.win.openBook(cell.bookId)
                         onLongPressed: root.openBookSheet(cell.bookId)
                     }
+                    // Screen readers have no long press: this element opens the same sheet (no touch handling of its own)
+                    Item {
+                        objectName: "tileMore"
+                        x: 0; y: 0; width: 48; height: 48
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("More actions for %1").arg(Fmt.cleanTitle(cell.title))
+                        Accessible.onPressAction: root.openBookSheet(cell.bookId)
+                    }
                 }
             }
 

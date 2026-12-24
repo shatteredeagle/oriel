@@ -322,6 +322,12 @@ Rectangle {
                 acceptedButtons: Qt.RightButton
                 onTapped: { grid.currentIndex = cell.index; grid.forceActiveFocus(); root.popupFor(cell, cell) }
             }
+            // touch screens have no right click: a long press opens the same menu
+            TapHandler {
+                objectName: "tileLongPress"
+                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+                onLongPressed: { grid.currentIndex = cell.index; grid.forceActiveFocus(); root.popupFor(cell, cell) }
+            }
         }
     }
 
@@ -452,6 +458,11 @@ Rectangle {
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: { table.currentIndex = row.index; table.forceActiveFocus(); root.popupFor(row, row) }
+            }
+            TapHandler {
+                objectName: "rowLongPress"
+                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+                onLongPressed: { table.currentIndex = row.index; table.forceActiveFocus(); root.popupFor(row, row) }
             }
 
             background: Rectangle {

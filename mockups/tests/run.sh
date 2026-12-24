@@ -7,6 +7,6 @@ export XDG_CONFIG_HOME="$scratch" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=sof
 LOWPRIO="nice -n 19"; command -v ionice >/dev/null && LOWPRIO="nice -n 19 ionice -c3"
 python3 "$here/a11y_lint.py"
 # one qmltestrunner run per file (it only takes the last -input)
-for t in tst_ui tst_mobile_m1 tst_mobile_nowplaying tst_mobile_finished tst_mobile_library tst_mobile_reader tst_continue tst_filtered_model tst_seek_guard tst_reader_keys tst_sync; do
+for t in tst_ui tst_mobile_m1 tst_mobile_nowplaying tst_mobile_finished tst_mobile_library tst_book_menu tst_mobile_reader tst_continue tst_filtered_model tst_seek_guard tst_reader_keys tst_sync; do
   $LOWPRIO "${QMLTESTRUNNER:-/usr/lib/qt6/bin/qmltestrunner}" -input "$here/$t.qml" -import "$here/../../qml" "$@"
 done
