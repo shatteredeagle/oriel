@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "session.h"
+#include <QSysInfo>
+#include <QUuid>
+
+#ifndef ORIEL_APP_VERSION
+#define ORIEL_APP_VERSION "0.0.0"
+#endif
 
 namespace abp {
 
@@ -26,6 +32,15 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
       m_store(store ? store : new KeychainTokenStore(this)),
       m_settings(settings ? settings : new QSettings(QStringLiteral("oriel"), QStringLiteral("oriel"), this))
 {
+    // A random id per install (made once, kept with the settings), the real version and this machine's name: Audiobookshelf
+    // tells devices apart by it, so two Oriel installs must not look like one.
+    QString devId = m_settings->value(QStringLiteral("device/id")).toString();
+    if (devId.size() < 16) {
+        devId = QStringLiteral("oriel-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        m_settings->setValue(QStringLiteral("device/id"), devId);
+        m_settings->sync();
+    }
+    m_client->setDeviceInfo(devId, QSysInfo::machineHostName(), QStringLiteral(ORIEL_APP_VERSION));
     // Short-lived access tokens: when the client refreshes, keep the new pair for the next start.
     connect(m_client, &AbsClient::tokenRefreshed, this, [this](const QString &access, const QString &refresh) {
         if (m_username.isEmpty() || m_serverUrl.isEmpty()) return;
@@ -189,7 +204,13 @@ void Session::restoreWithAccess()
             ctx->deleteLater();
             if (gen != m_gen)
                 return;
-            if (authFailed) {
+            if (authFailed && !m_client->lastAuthFailureFromAbs()) {
+                // A 401/403 that does not come from Audiobookshelf (reverse proxy, WAF, captive portal): sign out for this run only.
+                // The stored token stays so the next start can try again once the network path works.
+                m_client->setToken({});
+                m_client->setRefreshToken({});
+                set(false, false, tr("The server address answered 'not authorised', but not Audiobookshelf itself (a proxy or sign-in page?). Check the connection and try again."));
+            } else if (authFailed) {
                 m_client->setToken({});
                 m_client->setRefreshToken({});
                 m_store->remove(account(url, user), [](const QString &) {});

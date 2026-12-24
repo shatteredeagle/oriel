@@ -60,6 +60,7 @@ private:
     QString m_userCode, m_fingerprint, m_deviceId, m_error;
     qint64 m_expiresAt = 0;       // local epoch seconds
     bool m_resumed = false, m_canApprove = false, m_claiming = false, m_polling = false, m_clockRetried = false;
+    int m_nonceRetries = 0;   // replayed_nonce / bad_nonce answers retried at once (at most two in a row)
     int m_pollMs = 3000, m_maxBackoffMs = 30000, m_failures = 0, m_gen = 0;
 };
 

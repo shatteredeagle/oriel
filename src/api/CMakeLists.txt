@@ -46,6 +46,7 @@ target_compile_definitions(abp_api PRIVATE uECC_SUPPORTS_secp160r1=0 uECC_SUPPOR
     uECC_SUPPORTS_secp256k1=0 uECC_ASM=0 uECC_SUPPORT_COMPRESSED_POINT=0)
 target_include_directories(abp_api PRIVATE ${CMAKE_SOURCE_DIR}/third_party/micro-ecc ${CMAKE_SOURCE_DIR}/third_party/qrcodegen)
 set_target_properties(abp_api PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(abp_api PRIVATE ORIEL_APP_VERSION="${ORIEL_VERSION}")   # sent as clientVersion in deviceInfo
 target_compile_features(abp_api PUBLIC cxx_std_17)
 target_include_directories(abp_api PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(abp_api PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets)

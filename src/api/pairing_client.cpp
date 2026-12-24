@@ -79,6 +79,7 @@ void PairingClient::start(const QUrl &gateway, const QString &name, const QStrin
         m_expiresAt = QDateTime::currentSecsSinceEpoch() + p.expiresIn;
         m_failures = 0;
         m_clockRetried = false;
+        m_nonceRetries = 0;
         m_expiryTimer.start(p.expiresIn * 1000);
         setState(State::Waiting);
         schedulePoll(m_pollMs);
@@ -132,7 +133,10 @@ void PairingClient::onPoll(const GwReply &r)
             schedulePoll(0);
             return;
         }
-        if (r.error == QLatin1String("replayed_nonce") || r.error == QLatin1String("bad_nonce")) { schedulePoll(0); return; }
+        // A fresh nonce fixes a one-off collision; a gateway that keeps answering this way gets the normal backoff after two tries.
+        if (r.error == QLatin1String("replayed_nonce") || r.error == QLatin1String("bad_nonce")) {
+            if (m_nonceRetries < 2) { ++m_nonceRetries; schedulePoll(0); return; }
+        }
         if (r.http == 404 || r.error == QLatin1String("unknown_device")) { setState(State::Expired); return; }
         if (r.http == 401) { setState(State::Failed, tr("The gateway did not accept this device's signature.")); return; }
         backoff(r.retryAfterSec);   // network, 429, 5xx: keep waiting, slower
@@ -140,6 +144,7 @@ void PairingClient::onPoll(const GwReply &r)
     }
     m_failures = 0;
     m_clockRetried = false;
+    m_nonceRetries = 0;
     const QString st = r.str("status");
     if (st == QLatin1String("approved")) {
         m_canApprove = r.body.value(QStringLiteral("canApprove")).toBool();

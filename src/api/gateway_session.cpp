@@ -104,6 +104,7 @@ void GatewaySession::onReply(const GwReply &r, int)
     if (GatewayApi::parseSession(r, &g)) {
         m_failures = 0;
         m_clockRetried = false;
+        m_nonceRetries = 0;
         m_expiresAt = g.expiresAt ? g.expiresAt : QDateTime::currentSecsSinceEpoch() + g.expiresIn;
         if (r.body.contains(QStringLiteral("canApprove"))) { m_canApprove = r.body.value(QStringLiteral("canApprove")).toBool(); m_canApproveKnown = true; }
         RequestGate::instance().setGatewaySession(g.token, m_expiresAt);
@@ -132,7 +133,10 @@ void GatewaySession::onReply(const GwReply &r, int)
         return;
     }
     if (e == QLatin1String("bad_timestamp") && !m_clockRetried) { m_clockRetried = true; m_timer.start(0); return; }   // serverTime was learned
-    if (e == QLatin1String("replayed_nonce") || e == QLatin1String("bad_nonce")) { m_timer.start(0); return; }
+    // A fresh nonce fixes a one-off collision; a gateway that keeps answering this way gets the normal backoff after two tries.
+    if (e == QLatin1String("replayed_nonce") || e == QLatin1String("bad_nonce")) {
+        if (m_nonceRetries < 2) { ++m_nonceRetries; m_timer.start(0); return; }
+    }
     if (e == QLatin1String("bad_signature")) {   // our key is not the one the gateway has: only a new request fixes it
         RequestGate::instance().clearGatewaySession();
         setState(State::Error, tr("The gateway does not accept this device's key. Request access again."));
