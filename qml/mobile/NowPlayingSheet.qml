@@ -296,8 +296,22 @@ Rectangle {
             }
         }
     }
+    // The shell's snackbar rests at the bottom edge over Now Playing, which is exactly where the last action tile (Finished) sits:
+    // a second tap on the tile would land on the notice's Undo button and silently revert the mark. The shell asks where the
+    // actions start (in the coordinates of `item`) and keeps the notice above them.
+    property var _actionRows: []
+    function actionsTopIn(item) {
+        for (var i = 0; i < _actionRows.length; ++i) {
+            var r = _actionRows[i]
+            if (r && r.visible && r.height > 0) return r.mapToItem(item, 0, 0).y
+        }
+        return -1
+    }
     component ActionRow: ColumnLayout {
+        id: actionRow
         spacing: 4
+        Component.onCompleted: root._actionRows = root._actionRows.concat([actionRow])
+        Component.onDestruction: root._actionRows = root._actionRows.filter(function (r) { return r !== actionRow })
         Button {
             visible: root.readAlong
             Layout.fillWidth: true

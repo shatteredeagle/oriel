@@ -246,7 +246,17 @@ ApplicationWindow {
     readonly property Item readerPage: readerHost.item     // the open ReaderPage, or null (tests, renders)
     function openReader(followAudio) { if (!reader) return; readerFollow = followAudio === true; readerOpen = true }
     function closeReader() { if (readerHost.item) readerHost.item.dropSheets(); readerOpen = false }
-    function showSnackbar(text, actionText, actionCallback) { snack.show(text, actionText, actionCallback) }
+    function showSnackbar(text, actionText, actionCallback) {
+        snack.liftTop = nowPlayingActionsTop()
+        snack.show(text, actionText, actionCallback)
+    }
+    // Over Now Playing the notice must not cover its action tiles (Finished is the last one, right where Undo sits): the y the
+    // tiles start at in the snackbar's parent, or -1 (no Now Playing, or no tiles on screen).
+    function nowPlayingActionsTop() {
+        var np = nowPlayingSheet
+        if (!nowPlayingOpen || !np || typeof np.actionsTopIn !== "function" || !snack.parent) return -1
+        return np.actionsTopIn(snack.parent)
+    }
     // Starts or resumes a book at once, like the desktop openBook(); nothing is opened.
     function playBook(bookId) {
         if (!player) return
@@ -421,10 +431,12 @@ ApplicationWindow {
             id: snack
             z: 150
             readonly property bool overlaid: win.readerOpen || win.nowPlayingOpen
+            property real liftTop: -1       // set per notice: stay above this y (the Now Playing tiles); -1 = rest at the bottom
             width: Math.min(parent.width - 2 * Theme.gutter, 560)
             x: (parent.width - width) / 2
-            y: parent.height - height - 8 - (overlaid ? Theme.safeBottom + 8
+            readonly property real restY: parent.height - height - 8 - (overlaid ? Theme.safeBottom + 8
                                                       : (win.railMode ? Theme.safeBottom : bottomTabs.height) + (mini.visible ? mini.height : 0))
+            y: liftTop >= 0 && win.nowPlayingOpen ? Math.min(restY, liftTop - height - 8) : restY
         }
     }
 
