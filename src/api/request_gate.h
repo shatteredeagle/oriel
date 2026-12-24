@@ -58,8 +58,8 @@ public:
     Headers headersFor(const QUrl &url) const;
 
     // ---- Oriel gateway mode (docs/remote-access.md, src/api/gateway_*.h) ----
-    // The Worker gateway needs no Cloudflare secret on the device: only a short-lived session, sent as `X-Oriel-Session` (headers) or,
-    // for GET/HEAD urls that cannot carry a header, as `?oriel_session=`. It goes to the gateway's host only, never to another host.
+    // The Worker gateway needs no Cloudflare secret on the device: only a short-lived session, sent as `X-Oriel-Session` (headers). The gateway also accepts
+    // `?oriel_session=` on GET/HEAD urls, but the app never builds such a url. The session goes to the gateway's host only, never to another host.
     void setGatewayHost(const QString &host);                       // "" leaves gateway mode
     QString gatewayHost() const;
     bool gatewayMode() const;
@@ -69,7 +69,6 @@ public:
     void reportGatewayRevoked() { emit gatewayRevokedHint(); }
     qint64 gatewayExpiresAt() const;
     bool hasCredential() const;      // a Cloudflare Access token or a gateway session is set
-    QUrl withSessionQuery(const QUrl &url) const;   // adds ?oriel_session= for the gateway host; same url otherwise (GET/HEAD media only)
     static const char *kSessionHeader;              // "X-Oriel-Session"
     static const char *kSessionParam;               // "oriel_session"
     // Requests that talk to the gateway itself (pairing, session fetch) carry this attribute: the gate neither adds credentials nor

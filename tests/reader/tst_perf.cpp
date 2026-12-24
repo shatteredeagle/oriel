@@ -55,6 +55,15 @@ class TstPerf : public QObject {
         m_r->openReader();
         QVERIFY(m_r->isOpen());
     }
+    // Wall-clock budgets are generous on a developer machine and 5x wider on shared CI runners (CI is set by GitHub Actions);
+    // ABP_PERF_SCALE overrides the factor.
+    static int budgetScale()
+    {
+        bool ok = false;
+        const int v = qEnvironmentVariableIntValue("ABP_PERF_SCALE", &ok);
+        if (ok && v > 0) return v;
+        return qEnvironmentVariableIsSet("CI") ? 5 : 1;
+    }
     // resize and wait until the new layout is on show; returns milliseconds from the call
     qint64 resizeAndWait(double w, double h)
     {
@@ -75,7 +84,7 @@ void TstPerf::rotateBackAndForth()
 {
     open(QStringLiteral("paged"), 390, 800);
     m_r->nextChapter();
-    QTest::qWait(200);
+    QTRY_VERIFY(m_r->pageCount() > 100);
     const int pages = m_r->pageCount();
     qInfo() << "pages portrait" << pages;
     QVERIFY(pages > 100);
@@ -87,21 +96,21 @@ void TstPerf::rotateBackAndForth()
     qInfo() << "rotate back ms" << back;
     QCOMPARE(m_r->pageCount(), pages);
     QVERIFY(qAbs(m_r->viewStart() - keep) < 400);        // the place is kept (within a page)
-    QVERIFY2(first < 6000, qPrintable(QString::number(first)));
-    QVERIFY2(back < 1500, qPrintable(QString::number(back)));
+    QVERIFY2(first < 6000 * budgetScale(), qPrintable(QString::number(first)));
+    QVERIFY2(back < 1500 * budgetScale(), qPrintable(QString::number(back)));
 }
 
 void TstPerf::dragResizeDebounces()
 {
     open(QStringLiteral("paged"), 390, 800);
     m_r->nextChapter();
-    QTest::qWait(200);
+    QTRY_VERIFY(m_r->pageCount() > 100);
     QElapsedTimer t;
     t.start();
     for (int i = 0; i < 40; ++i) { m_r->setViewport(390 + i * 3, 800, 1); QTest::qWait(8); }   // a drag: many sizes, 8 ms apart
     QTest::qWait(600);
     qInfo() << "drag resize total ms" << t.elapsed();
-    QVERIFY2(t.elapsed() < 6000, qPrintable(QString::number(t.elapsed())));
+    QVERIFY2(t.elapsed() < 6000 * budgetScale(), qPrintable(QString::number(t.elapsed())));
     QVERIFY(m_r->pageCount() > 0);
 }
 

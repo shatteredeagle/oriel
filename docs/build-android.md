@@ -74,4 +74,4 @@ Unchanged: `cmake -S . -B build -G Ninja && ninja -C build && QT_QPA_PLATFORM=of
 
 ## On-device checks without the app
 
-`android/a2-harness/` (media side) and `android/a2-harness/core/run-tests.sh` (core host, Keystore, the `QtService` workaround regression) are separate throwaway apps; they still work and are kept as regression tests for Qt upgrades.
+`tools/android-harness/a2-harness/` (media side) and `tools/android-harness/a2-harness/core/run-tests.sh` (core host, Keystore, the `QtService` workaround regression) are separate throwaway apps; they still work and are kept as regression tests for Qt upgrades.

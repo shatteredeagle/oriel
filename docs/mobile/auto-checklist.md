@@ -9,7 +9,7 @@ Legend for every row: **DONE-HEADLESS** the agent checked it on the Samsung phon
 | What | State | How |
 |---|---|---|
 | Manifest has the Auto meta-data, `automotive_app_desc.xml` (`<uses name="media"/>`), both service intent filters, `exported`, foreground type `mediaPlayback` | DONE-HEADLESS | `aapt2 dump xmltree` of the debug APK, plus the service binding from a second app |
-| A `MediaBrowser` client connects, gets the root, the playback state, the queue (one item per chapter, 39 for the test book) and the metadata (chapter title, author, book title as album, `ART_URI`, media id `book:<id>`) | DONE-HEADLESS | `android/a3-harness/session` (see section 5) |
+| A `MediaBrowser` client connects, gets the root, the playback state, the queue (one item per chapter, 39 for the test book) and the metadata (chapter title, author, book title as album, `ART_URI`, media id `book:<id>`) | DONE-HEADLESS | `tools/android-harness/a3-harness/session` (see section 5) |
 | Five custom actions arrive in order: Back 30 s, Forward 30 s, Speed, Sleep timer, Bookmark | DONE-HEADLESS | `dumpsys media_session` and the probe |
 | Pressing them reaches the core and the labels follow: speed 1x to 1.25x to 1.5x, sleep timer "Sleep in 15 min" then 30 min, forward 30 s moved the position by 30 s, bookmark label "Bookmarked" for about 3 s | DONE-HEADLESS | probe `custom:<action>`; the test bookmark and progress were removed from the server |
 | `content://org.oriel.client.covers/<bookId>` returns the cover (512x512 JPEG, 25 KB) to the shell, is a 404 for an unknown or malformed id, and a normal app (the probe) is refused with a `SecurityException` | DONE-HEADLESS | `adb shell content read --uri ...`, probe `art` |
@@ -116,7 +116,7 @@ Use an internal-track or sideloaded build; read section 6 first. Phone connected
 
 ## 5. Headless tools used (for repeating the A3b checks)
 
-- Probe app `android/a3-harness/session`: `./build.sh` makes `/tmp/a3probe/probe.apk`; install it and drive it with `adb shell am start-foreground-service -n org.oriel.a3probe/.Probe --es cmd <dump|play|pause|next|prev|custom:org.oriel.action.SPEED|children:<id>|art|skipq:<n>>`; read `adb logcat -s A3PROBE`. Force-stop the probe between runs after the app was reinstalled.
+- Probe app `tools/android-harness/a3-harness/session`: `./build.sh` makes `/tmp/a3probe/probe.apk`; install it and drive it with `adb shell am start-foreground-service -n org.oriel.a3probe/.Probe --es cmd <dump|play|pause|next|prev|custom:org.oriel.action.SPEED|children:<id>|art|skipq:<n>>`; read `adb logcat -s A3PROBE`. Force-stop the probe between runs after the app was reinstalled.
 - `adb shell dumpsys media_session`, `adb shell dumpsys notification --noredact`, `adb shell cmd media_session dispatch <key>`.
 - `adb shell content read --uri content://org.oriel.client.covers/<bookId> > cover.jpg`.
 - Debug build (`-DABP_DEV_TOKEN=ON`) dev commands: `docs/build-android.md`. Uninstall or replace that build before giving the phone back: `adb uninstall org.oriel.client`.

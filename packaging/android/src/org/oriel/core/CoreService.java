@@ -16,7 +16,7 @@ import org.qtproject.qt.android.QtServiceBase;
  * returns, i.e. never for a service that runs an event loop. Called on the Java main thread that freezes every other
  * component in the process (the Media3 service, binders, broadcasts) and ends in an ANR after 20 s. The workaround:
  * run super.onCreate() on its own thread. It is proven on a real device (A0) and covered by the regression test
- * android/a2-harness/service-ready-test.sh, which fails if the core is not ready within a deadline or the main thread
+ * tools/android-harness/a2-harness/service-ready-test.sh, which fails if the core is not ready within a deadline or the main thread
  * stops answering.
  *
  * This service does not call startForeground(): the playback service (Media3) owns the foreground notification while

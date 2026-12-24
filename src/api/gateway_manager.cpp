@@ -68,11 +68,14 @@ void GatewayManager::restore(std::function<void()> then)
         }
         const QUrl u(m_url);
         RequestGate::instance().setGatewayHost(u.host());
-        connect(m_session, &GatewaySession::sessionRefreshed, this, [once] { once(); }, Qt::SingleShotConnection);
-        connect(m_session, &GatewaySession::changed, this, [this, once] {
-            if (m_session->state() != GatewaySession::State::Fetching) once();   // answered, or failed: do not hold the app back
+        // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
+        auto conns = std::make_shared<std::pair<QMetaObject::Connection, QMetaObject::Connection>>();
+        auto finish = [conns, once] { QObject::disconnect(conns->first); QObject::disconnect(conns->second); once(); };
+        conns->first = connect(m_session, &GatewaySession::sessionRefreshed, this, finish, Qt::SingleShotConnection);
+        conns->second = connect(m_session, &GatewaySession::changed, this, [this, finish] {
+            if (m_session->state() != GatewaySession::State::Fetching) finish();   // answered, or failed: do not hold the app back
         });
-        QTimer::singleShot(4000, this, once);
+        QTimer::singleShot(4000, this, finish);
         m_session->start(u, m_deviceId);
     });
 }

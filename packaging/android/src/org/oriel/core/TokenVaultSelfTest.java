@@ -8,7 +8,7 @@ import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * On-device test of {@link TokenVault}: run from the A2 harness (android/a2-harness) with
+ * On-device test of {@link TokenVault}: run from the A2 harness (tools/android-harness/a2-harness) with
  * {@code adb shell am broadcast -a org.oriel.a2harness.CMD --es cmd vaulttest}. Returns a report; the last line is
  * PASS or FAIL. Uses accounts under "selftest:" and removes them again; touches no real entry.
  */

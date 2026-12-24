@@ -28,24 +28,26 @@ jobs:
   build:
     name: windows-x64
     runs-on: windows-latest
+    # Non-blocking on purpose: four Windows tests still fail (docs/build-windows.md). The ctest step below records its
+    # outcome and a summary step turns a failure into a visible warning annotation instead of a silent green.
     continue-on-error: true
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4.3.0
+        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           modules: qtmultimedia qtwebsockets qtimageformats qtspeech
           cache: true
 
-      - uses: ilammy/msvc-dev-cmd@v1.13.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       - name: Cache QtKeychain
         id: qk
-        uses: actions/cache@v4.2.0
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: C:\qtkeychain
           key: qtkeychain-0.15.0-win-qt${{ env.QT_VERSION }}-${{ hashFiles('scripts/ci/build-qtkeychain.sh') }}
@@ -63,6 +65,7 @@ jobs:
         shell: bash
         run: cmake --build build/ci
       - name: ctest
+        id: ctest
         continue-on-error: true
         shell: bash
         env:
@@ -76,9 +79,16 @@ jobs:
           # and the step may fail without stopping the packaging. tst_android_java_logic needs sh.
           ctest --test-dir build/ci --output-on-failure --timeout 60 -j 4 -E tst_android_java_logic --output-log ctest-windows.log
 
+      - name: Annotate Windows test failures
+        if: steps.ctest.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning title=Windows tests failed::ctest failed on Windows (known, non-blocking). See the windows-ctest-log artifact."
+          echo "### Windows ctest FAILED (non-blocking, see windows-ctest-log artifact)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload test log
         if: always()
-        uses: actions/upload-artifact@v4.6.0
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: windows-ctest-log
           path: |
@@ -97,7 +107,7 @@ jobs:
           $env:CMAKE_PREFIX_PATH = "$env:QT_ROOT_DIR;C:\qtkeychain"
           pwsh packaging/windows/build-windows.ps1
       - name: Upload packages
-        uses: actions/upload-artifact@v4.6.0
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: oriel-windows-x64
           path: dist/*
