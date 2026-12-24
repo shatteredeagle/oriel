@@ -68,16 +68,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&status=success" --jq '.total_count')"
-          if [ "$n" -lt 1 ]; then
-            echo "::error::No successful ci run for ${{ github.sha }}. Wait for ci to pass on the tagged commit (or re-run it), then re-run this workflow."
-            exit 1
-          fi
-          echo "ci passed for ${{ github.sha }}"
+          # Every required workflow must have a successful run for the tagged commit (ci.yml and android.yml).
+          missing=0
+          for wf in ci.yml android.yml; do
+            n="$(gh api "repos/${{ github.repository }}/actions/workflows/$wf/runs?head_sha=${{ github.sha }}&status=success" --jq '.total_count')"
+            if [ "$n" -lt 1 ]; then
+              echo "::error::No successful $wf run for ${{ github.sha }}. Wait for it to pass on the tagged commit (or re-run it), then re-run this workflow."
+              missing=1
+            else
+              echo "$wf passed for ${{ github.sha }}"
+            fi
+          done
+          exit "$missing"
 
   linux:
     name: linux appimage
-    needs: verify
+    needs: [verify, ci-gate]
+    # ci-gate is skipped on dry runs and PRs (skipped counts as pass); a failed gate stops the build jobs, so the signing key is never decoded.
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs['ci-gate'].result == 'success' || needs['ci-gate'].result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -111,7 +119,9 @@ jobs:
 
   macos:
     name: macos dmg (unsigned)
-    needs: verify
+    needs: [verify, ci-gate]
+    # ci-gate is skipped on dry runs and PRs (skipped counts as pass); a failed gate stops the build jobs, so the signing key is never decoded.
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs['ci-gate'].result == 'success' || needs['ci-gate'].result == 'skipped') }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -135,7 +145,9 @@ jobs:
 
   android:
     name: android apk and aab
-    needs: verify
+    needs: [verify, ci-gate]
+    # ci-gate is skipped on dry runs and PRs (skipped counts as pass); a failed gate stops the build jobs, so the signing key is never decoded.
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs['ci-gate'].result == 'success' || needs['ci-gate'].result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

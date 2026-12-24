@@ -16,13 +16,13 @@ Honest list as of the first integration. Verified items are in the README.
 - Failed downloads never retry automatically.
 - Library, Authors and Series covers load straight from the server URL (token in the URL); only MPRIS and Now Playing use the on-disk cover cache.
 - Stream URLs carry `?token=`. libav logging is lowered on Unix to keep it out of stderr; not done on Windows.
-- No opt-in for self-signed certificates; the phone warns when signing in over plain http, the desktop does not yet (planned).
+- No opt-in for self-signed certificates. Both sign-in forms warn when the address is plain http.
 - `AppWindow.openBook()` applies the default speed after every load, overriding the remembered last speed.
 - Sidebar highlights Library while Now Playing is open.
 - SortSeries ignores the series filter when ordering inside a filtered multi-series book.
 - A stale position event after a track switch may briefly map to the new track (not reproduced).
 - The server session stays open after a book finishes until quit.
-- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, but the user is not told yet.
+- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, but the user is not told yet (sign-in expiry while running is not surfaced). A refresh that fails for network, 5xx or 429 reasons no longer signs you out.
 
 ## Release blockers
 - The Android icon is now an adaptive icon with a themed (monochrome) layer drawn from the logo, but the logo itself is still the placeholder headphones. Bundle id `org.oriel.client` is the chosen id.
