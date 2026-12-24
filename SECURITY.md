@@ -10,7 +10,7 @@ This is a volunteer project. Expect an acknowledgement within about a week, but 
 
 ## Supported versions
 
-Oriel is alpha and has no releases yet. Only the current `main` branch is supported; fixes go there.
+Oriel is alpha and has no releases yet. Only the current `master` branch is supported; fixes go there.
 
 ## In scope
 
@@ -31,7 +31,7 @@ Oriel is alpha and has no releases yet. Only the current `main` branch is suppor
 
 ## Known issues
 
-Listed in [docs/known-gaps.md](docs/known-gaps.md): stream and cover URLs carry `?token=` (as Audiobookshelf clients do), libav logging is not silenced on Windows, there is no opt-in for self-signed certificates and no warning when signing in over plain http. You do not need to report these again.
+Listed in [docs/known-gaps.md](docs/known-gaps.md): stream and cover URLs carry `?token=` (as Audiobookshelf clients do), libav logging is not silenced on Windows, there is no opt-in for self-signed certificates and the desktop sign-in form does not warn about plain http yet (the phone does). You do not need to report these again.
 
 ## Maintainer TODO (not part of the policy)
 

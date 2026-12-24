@@ -170,8 +170,10 @@ endif()
 
 qt_add_resources(oriel abp_icons PREFIX /icons BASE packaging/icons FILES packaging/icons/oriel.svg)
 # Settings -> About -> Licences shows this file (qrc:/legal/THIRD-PARTY-NOTICES.md).
+# The licence texts ride along too, so the APK (which has no doc folder) carries the Apache-2.0 and BSD texts.
+file(GLOB _abp_legal_texts RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/*.txt")
 qt_add_resources(oriel abp_legal PREFIX /legal BASE "${CMAKE_CURRENT_SOURCE_DIR}"
-    FILES THIRD-PARTY-NOTICES.md)
+    FILES THIRD-PARTY-NOTICES.md ${_abp_legal_texts})
 
 set_target_properties(oriel PROPERTIES
     WIN32_EXECUTABLE ON

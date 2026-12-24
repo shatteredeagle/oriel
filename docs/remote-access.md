@@ -128,7 +128,7 @@ Settings already has **Ebook sync server (BookBridge)** with an address field (s
 - The Client ID and Secret are stored only in the secure store the app already uses for the sign-in token: macOS Keychain, Windows Credential Manager, libsecret, Android Keystore (`oriel:cf-access`). They are never written to settings files, never logged: every log line passes a redaction handler that removes the secret and the id and any `CF-Access-Client-*` header value, and the persistent Android log redacts the same.
 - A service token is a bearer credential for the whole application: anyone holding it passes the gateway. Use a token per device if you can, give it a duration, and revoke it in Cloudflare if a device is lost. The Audiobookshelf password is still required to sign in.
 - On the phone the credential is held by the core process and shared with the UI process over the app's private local socket (the UI process loads cover images itself). It lives in memory only there.
-- The token is only sent over the connection the address says: use `https://` away from home; the app warns about plain `http://` at sign-in.
+- The token is only sent over the connection the address says: use `https://` away from home; the phone warns about plain `http://` at sign-in; the desktop will too once the planned fix lands.
 - Do not paste a share string into chats or tickets: it contains the secret.
 
 ## 7. Tests

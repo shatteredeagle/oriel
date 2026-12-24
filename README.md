@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/shatteredeagle/oriel/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/shatteredeagle/oriel/actions/workflows/ci.yml) [![android](https://github.com/shatteredeagle/oriel/actions/workflows/android.yml/badge.svg?branch=master)](https://github.com/shatteredeagle/oriel/actions/workflows/android.yml)
 
-Oriel is a free, MIT-licensed desktop client for [Audiobookshelf](https://www.audiobookshelf.org) servers. It is written in C++ with Qt 6 and QML, uses the system style, follows the system light and dark setting, and has no web view and no Electron.
+Oriel is a free, MIT-licensed native client for [Audiobookshelf](https://www.audiobookshelf.org) servers, for the desktop (Linux, macOS, Windows) and Android phones. It is written in C++ with Qt 6 and QML, uses the system style, follows the system light and dark setting, and has no web view and no Electron.
 
 Oriel is an unofficial community project. It is not affiliated with, endorsed by or sponsored by the Audiobookshelf project or its authors. "Audiobookshelf" is used only to say which server Oriel talks to (see [docs/brand.md](docs/brand.md)).
 
@@ -14,10 +14,11 @@ Alpha. Nothing has been released yet; the version in the tree is 0.2.0 (not yet 
 |---|---|
 | Linux | Builds, passes its test suite, and has been run against a real server (API-key sign-in). |
 | macOS (Apple Silicon) | Builds and passes its test suite; a dmg can be produced and starts. Media keys and Control Center have not been tried by hand. |
-| Windows | Never built or run. The code (SMTC media controls, NSIS installer, PowerShell build script) was written without a Windows machine. |
-| Mobile | Not available. There is a plan in [docs/mobile-plan.md](docs/mobile-plan.md), nothing more. |
+| Windows | Builds in CI (a build that is reported but not blocking) and a zip and installer are produced; two or more tests still fail there and nobody has run the app on a Windows machine by hand. Treat it as experimental. |
+| Android | Phone and tablet app with a headless Media3 playback service, offline downloads and Android Auto; runs on the maintainer's phone and in an emulator. Not on Google Play yet (see [docs/play/](docs/play/)). |
+| iOS | Builds for the simulator only; not usable yet. The licensing question for the App Store is open ([docs/licensing.md](docs/licensing.md)). |
 
-There are no signed or notarized builds on any platform. macOS and Windows will warn on first launch.
+Signing: the CI release workflow produces an unsigned macOS dmg and an unsigned Windows build, and signs the Android APK with the project's upload key when that secret is configured, otherwise with a throw-away key. The maintainer builds the Developer ID signed macOS app by hand ([docs/releasing.md](docs/releasing.md)); whether it is notarized has not been verified here. Treat any build you did not make yourself as unsigned: macOS and Windows will warn on first launch.
 
 The full list of unverified behaviour and known limits is in [docs/known-gaps.md](docs/known-gaps.md). Read it before relying on Oriel for something you care about.
 
@@ -51,7 +52,7 @@ TODO: add screenshots here once the re-rendered images in `mockups/` are final. 
 
 ## Install
 
-There are no releases yet. When there are, they will be on the GitHub releases page: an AppImage for Linux, a dmg for macOS (Apple Silicon only), and an installer plus a portable zip for Windows. All will be unsigned at first. macOS: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine oriel.app`. Windows: SmartScreen, More info, Run anyway.
+There are no releases yet. When there are, they will be on the GitHub releases page: an AppImage for Linux, a dmg for macOS (Apple Silicon only), an installer plus a portable zip for Windows, and an APK for Android. The CI builds are unsigned or test-signed (see Status). macOS: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine oriel.app`. Windows: SmartScreen, More info, Run anyway.
 
 Until then, build from source.
 
@@ -82,16 +83,16 @@ Packaging and release details: [docs/build.md](docs/build.md).
 ## Quick start
 
 1. Start Oriel. On the sign-in screen enter your server address, username and password.
-2. The address is the one you open in a browser, for example `https://books.example.com`. If you leave out the scheme, Oriel assumes `https://`.
+2. The address is the one you open in a browser, for example `https://books.example.com`. Type it with its scheme, `https://` or `http://`; the sign-in forms ask for one.
 3. If the server sits behind a reverse proxy under a subpath (for example `https://example.com/audiobookshelf`), enter the full address including the subpath. Subpath handling is covered by tests against a mock server but has not been tried against a real proxied server.
-4. Plain `http://` works, for example for a server on your home network. Oriel does not warn you when you sign in over plain http, so your password and your token travel unencrypted. Use it only on a network you trust.
+4. Plain `http://` works, for example for a server on your home network. Your password and your token then travel unencrypted, so use it only on a network you trust. The phone app shows a warning under the address when it starts with `http://`; the desktop app does not yet, and is planned to.
 5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.
 
 ## Privacy
 
-Oriel talks only to the server address you enter. There is no telemetry, no analytics, no crash reporting, no update check and no other network endpoint in the code. This was checked by searching `src/` and `qml/` for URLs and for every network class in use (`QNetworkAccessManager` in the API client, the download manager and the macOS now-playing artwork loader, all pointed at your server; the only URL literal in the UI is the placeholder text `https://books.example.com`). Your server may of course contact other services on its own; that is outside Oriel.
+Oriel talks only to addresses you enter: your Audiobookshelf server, and, if you set them up, an Oriel gateway ([docs/remote-access.md](docs/remote-access.md): pairing and session requests, and then your server traffic goes through it) and a [BookBridge](docs/ebook-reader.md) ebook sync server (Settings). With the older Cloudflare Access option the Access headers go to those same hosts. There is no telemetry, no analytics, no crash reporting, no update check and no built-in endpoint in the code. This was checked by searching `src/` and `qml/` for URLs and for every network class in use (all pointed at one of the addresses above; the URL literals in the UI are placeholder texts such as `https://books.example.com`). Your server, gateway or BookBridge may of course contact other services on its own; that is outside Oriel.
 
-The access token is stored in the OS keychain (Secret Service or KWallet on Linux, Keychain on macOS, Credential Manager on Windows via QtKeychain). The password is sent to your server to sign in and is not stored. Known limit: stream and cover URLs carry the token as a `?token=` query parameter, as Audiobookshelf's own clients do, so a server or proxy that logs full URLs will log it. See [SECURITY.md](SECURITY.md).
+The access token is stored in the OS keychain (Secret Service or KWallet on Linux, Keychain on macOS, Credential Manager on Windows via QtKeychain; the Android Keystore-backed store on the phone). The password is sent to your server to sign in and is not stored. Known limit: stream and cover URLs carry the token as a `?token=` query parameter, as Audiobookshelf's own clients do, so a server or proxy that logs full URLs will log it. See [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
@@ -104,4 +105,4 @@ The access token is stored in the OS keychain (Secret Service or KWallet on Linu
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Third-party licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Qt is used under the LGPL.
+MIT, see [LICENSE](LICENSE). Third-party licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and `LICENSES/` (installed with the Linux, macOS and Windows packages and compiled into the Android app). Qt is used under the LGPL.

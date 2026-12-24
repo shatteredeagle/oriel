@@ -12,6 +12,7 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | Linux AppImage / install | `usr/share/doc/oriel/` (`LICENSE`, `THIRD-PARTY-NOTICES.md`, `LICENSES/`) |
 | macOS | `Oriel.app/Contents/Resources/licenses/`, and `LICENSE` + this file at the top of the dmg |
 | Windows installer and portable zip | `licenses\` next to `oriel.exe` |
+| Android APK / AAB | the notices are compiled into the app (Settings > About > Licences) together with every text in `LICENSES/` (`qrc:/legal/`); the repository and the release page have the same files |
 | Source repository | the repository root |
 
 ## Components
@@ -27,6 +28,11 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | QtKeychain | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
 | micro-ecc (vendored, `third_party/micro-ecc`, v1.1 commit 24c60e2) | BSD-2-Clause, Copyright (c) 2014 Kenneth MacKay | Static, compiled in; ECDSA P-256 for the pairing gateway device key | https://github.com/kmackay/micro-ecc |
 | QR Code generator library by Project Nayuki (vendored, `third_party/qrcodegen`) | MIT | Static, compiled in; draws the pairing QR code | https://www.nayuki.io/page/qr-code-generator-library |
+| Android only: AndroidX libraries (Core 1.17.0 and what it pulls in: Annotation, Collection, Concurrent Futures, Core ViewTree, Interpolator, Lifecycle Common/Runtime/Service, Arch Core, Profile Installer, Startup, Tracing, VersionedParcelable, Media 1.7.0, ExifInterface) | Apache-2.0 | Java/Kotlin libraries packed into the APK (not modified) | https://developer.android.com/jetpack/androidx |
+| Android only: AndroidX Media3 1.11.1 (ExoPlayer, Session, Common, Container, Database, DataSource, Decoder, Extractor) | Apache-2.0 | Playback service, media session and notification on the phone and in Android Auto (not modified) | https://github.com/androidx/media |
+| Android only: Guava 33.3.1-android, Guava failureaccess 1.0.2 (Media3 depends on them; `listenablefuture` resolves to an empty stub) | Apache-2.0 | Packed into the APK | https://github.com/google/guava |
+| Android only: Kotlin standard library 2.2.10, kotlinx.coroutines 1.8.1 (core, android), JetBrains annotations 23.0.0, JSpecify 1.0.0 | Apache-2.0 | Packed into the APK | https://kotlinlang.org/ , https://github.com/Kotlin/kotlinx.coroutines , https://github.com/JetBrains/java-annotations , https://github.com/jspecify/jspecify |
+| Android only: OpenSSL 3.1.8 (`libssl_3.so`, `libcrypto_3.so`, prebuilt arm64-v8a binaries from KDAB's `android_openssl` repository, commit b71f147) | Apache-2.0 (OpenSSL 3.x) | Shared libraries, unmodified; Qt Network's TLS on Android | https://github.com/KDAB/android_openssl and https://www.openssl.org/ |
 | Libraries that Qt itself bundles or depends on (ICU, HarfBuzz, FreeType, libpng, PCRE2, zlib, double-conversion, md4c and others) | mixed permissive and LGPL; see Qt's list | Shipped with the Qt libraries | https://doc.qt.io/qt-6/licenses-used-in-qt.html |
 
 The EPUB reader (`src/reader`) adds **no third-party code or library**. EPUBs are zip files and Qt only offers
@@ -34,6 +40,12 @@ its zip reader as private API, so `src/reader/inflate.cpp` is a small DEFLATE de
 (the canonical-Huffman decoding idea is the one described in zlib's `contrib/puff`, no code was copied) and
 `src/reader/zip_reader.cpp` reads the zip directory. Both are MIT like the rest of Oriel. Book text is laid out with
 Qt's own rich text (`QTextDocument`); there is no web engine.
+
+The Android versions above come from the real Gradle dependency report (`./gradlew dependencies
+--configuration releaseRuntimeClasspath`, run offline in the arm64 Android build directory on 2026-12-24) for
+`packaging/android/build.gradle`, which asks for AndroidX Core 1.17.0 and Media3 (ExoPlayer, Session, DataSource)
+1.11.1; the other entries are transitive and resolved by Gradle. The OpenSSL version is the string inside the
+`libcrypto_3.so` of that build (`OpenSSL 3.1.8 11 Feb 2025`). Qt's own Android Java classes are part of Qt (LGPL).
 
 Qt version these notes were checked against: **Qt 6.12.1** (the version the development builds use).
 Release builds state their exact Qt version in the release notes.
@@ -69,6 +81,15 @@ on) would make the combined package GPL; the packaging scripts refuse to build o
 **QtKeychain (BSD-3-Clause).** Keep the copyright notice, the conditions and the disclaimer
 (`LICENSES/BSD-3-Clause-QtKeychain.txt`) with binary redistributions. The author's name may not be
 used to endorse derived products.
+
+**Apache-2.0 components (Android: AndroidX, Media3, Guava, Kotlin, coroutines, JetBrains annotations,
+JSpecify, OpenSSL 3).** Keep the licence text (`LICENSES/Apache-2.0.txt`) with every copy, and keep any
+NOTICE file the component carries. They are used unmodified, so Oriel adds no change notices. The copyright
+holders are the respective projects named above (for example Google, JetBrains, the OpenSSL Project Authors).
+
+**micro-ecc (BSD-2-Clause).** Keep the copyright notice, the conditions and the disclaimer
+(`LICENSES/BSD-2-Clause-micro-ecc.txt`, the same text as `third_party/micro-ecc/LICENSE.txt`) with binary
+redistributions. It is compiled into every build that has the pairing gateway code.
 
 ## Written offer and source for Qt and FFmpeg
 
@@ -115,6 +136,8 @@ affiliated with or endorsed by the Audiobookshelf project. "Qt" is a trademark o
 
 ## Not verified
 
-The Windows and macOS dependency lists, and the exact contents of Qt's official binaries (which
+Whether any Android dependency carries a separate NOTICE file that must be reproduced (the jars and AARs were
+not opened), whether KDAB's prebuilt OpenSSL archive adds its own terms beyond OpenSSL's Apache-2.0 (only the
+version string inside the binary was checked), and the iOS dependency list. The Windows and macOS dependency lists, and the exact contents of Qt's official binaries (which
 third-party libraries they bundle and their versions), were not inspected when this file was written;
 the Qt link above is the authoritative list. See `docs/licensing.md`, section "Unverified".
