@@ -826,4 +826,39 @@ TestCase {
         compare(Theme.useTokens, Qt.platform.os === "android" || Qt.platform.os === "ios")
         compare(Theme.fontScale, 1.0)
     }
+
+    function test_phone_restore_splash_no_sign_in_flash() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        s.ready = false
+        a.splash.escapeDelay = 50
+        compare(a.restoring, true)
+        compare(a.splash.visible, true)
+        var lp = find(a.contentItem, function (x) { return x.submit !== undefined && x.serverText !== undefined })
+        verify(lp, "login page found")
+        compare(lp.visible, false, "no sign-in flash while the session is restored")
+        compare(a.splash.escapeShown, false)
+        tryCompare(a.splash, "escapeShown", true)
+        var off = find(a.splash, function (x) { return x.objectName === "splashContinueOffline" })
+        compare(off.visible, true)
+        off.clicked()
+        compare(a.loggedIn, true, "cached library without a session")
+        compare(a.splash.visible, false)
+        s.ready = true
+        compare(a.offlineMode, false)
+        compare(lp.visible, true, "restore decided: not signed in")
+    }
+
+    function test_phone_restore_ceiling_shows_sign_in_with_message() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        a.restoreCeilingMs = 60
+        s.ready = false
+        compare(a.splash.visible, true)
+        tryCompare(a.splash, "visible", false)
+        var note = find(a.contentItem, function (x) { return x.objectName === "restoreGaveUpNote" })
+        verify(note); compare(note.visible, true)
+        s.ready = true
+        compare(note.visible, false)
+    }
 }

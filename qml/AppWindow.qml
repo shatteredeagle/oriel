@@ -40,10 +40,23 @@ ApplicationWindow {
     property var savedSort: null          // sort to restore after a series was opened in series order
 
     readonly property bool compact: width < 760
-    readonly property bool loggedIn: session ? session.loggedIn : false
+    // "Continue offline" from the splash: the cached library without a session, until the restore decides
+    property bool offlineMode: false
+    readonly property bool loggedIn: (session ? session.loggedIn : false) || offlineMode
     // The saved sign-in is still being read (keychain, gateway, first /api/me): neither the sign-in form nor the library yet.
-    // Sessions without a `ready` property (mocks) are always ready.
-    readonly property bool restoring: session ? session.ready === false : false
+    // Sessions without a `ready` property (mocks) are always ready. A read that does not return within restoreCeilingMs
+    // (a stuck keychain or wallet prompt) gives up: restoreGaveUp shows the sign-in form with a message.
+    readonly property bool sessionReady: session ? session.ready !== false : true
+    property bool restoreGaveUp: false
+    property int restoreCeilingMs: 10000
+    readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
+    readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
+    onSessionReadyChanged: if (sessionReady) { offlineMode = false; restoreGaveUp = false }
+    Timer {
+        interval: win.restoreCeilingMs
+        running: !win.sessionReady && !win.restoreGaveUp
+        onTriggered: win.restoreGaveUp = true
+    }
     readonly property alias splash: splashItem          // test hook
     readonly property bool browsing: page === "library" || page === "continue" || page === "authors" || page === "series"
     readonly property bool sortable: page === "library" || page === "continue"
@@ -461,19 +474,23 @@ ApplicationWindow {
     }
 
     // Neutral page while the saved sign-in is restored, so a returning user never sees the sign-in form flash up.
-    Rectangle {
+    RestoreSplash {
         id: splashItem
         anchors.fill: parent
         visible: win.restoring
-        color: Theme.window
-        Accessible.role: Accessible.Pane
-        Accessible.name: qsTr("Opening Oriel")
-        ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 12
-            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: splashItem.visible; implicitWidth: 28; implicitHeight: 28 }
-            Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Opening Oriel\u2026"); color: Theme.secondaryText }
-        }
+        canContinueOffline: win.hasCachedCatalog
+        onContinueOffline: win.offlineMode = true
+        onSignIn: win.restoreGaveUp = true
+    }
+    // The restore gave up (stuck keychain or very slow server): say why the sign-in form is showing
+    Label {
+        objectName: "restoreGaveUpNote"
+        visible: win.restoreGaveUp && !win.loggedIn
+        anchors { top: parent.top; left: parent.left; right: parent.right; margins: 12 }
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        color: Theme.secondaryText
+        text: qsTr("Couldn\u2019t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
     }
 
     component AppSidebar: Sidebar {

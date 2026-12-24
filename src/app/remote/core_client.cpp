@@ -172,11 +172,12 @@ RemoteSession::RemoteSession(CoreClient *c, QObject *parent) : ProxyBase(c, QStr
 {
     connect(c, &CoreClient::connectedChanged, this, &RemoteSession::changed);
 }
-bool RemoteSession::ready() const { return m_client->isConnected(); }
+// Connected AND the core has finished restoring the session (its Session::ready), so loggedIn is the core's real answer.
+bool RemoteSession::ready() const { return m_client->isConnected() && flag("ready"); }
 QAbstractItemModel *RemoteSession::libraries() const { return m_client->model(QStringLiteral("libraries")); }
 void RemoteSession::propsChanged(const QSet<QString> &s)
 {
-    if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy"})) emit changed();
+    if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy", "ready"})) emit changed();
     if (any(s, {"remoteAccessConfigured", "remoteAccessHint", "remoteAccessBlocked", "remoteAccessError"})) emit accessChanged();
     if (any(s, {"gatewayJson"})) emit gatewayChanged();
     if (any(s, {"currentLibraryId"})) emit currentLibraryChanged();

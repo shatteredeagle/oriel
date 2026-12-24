@@ -1361,6 +1361,55 @@ TestCase {
         compare(a.loginPage.visible, true, "restore decided: not signed in")
     }
 
+    function test_desktop_splash_escape_continue_offline() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        s.ready = false
+        a.splash.escapeDelay = 50
+        compare(a.splash.visible, true)
+        compare(a.splash.escapeShown, false, "no escape at first")
+        verify(a.hasCachedCatalog, "the mock library holds books")
+        tryCompare(a.splash, "escapeShown", true)
+        var off = findByPredicate(a.splash, function (x) { return x.objectName === "splashContinueOffline" })
+        verify(off); compare(off.visible, true)
+        off.clicked()
+        compare(a.offlineMode, true)
+        compare(a.splash.visible, false)
+        compare(a.loggedIn, true, "cached library opens without a session")
+        compare(a.loginPage.visible, false)
+        s.ready = true                         // the restore decided: back to what the session says
+        compare(a.offlineMode, false)
+        compare(a.loginPage.visible, true)
+    }
+
+    function test_desktop_splash_no_offline_without_cache() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        s.ready = false
+        a.splash.escapeDelay = 50
+        a.splash.canContinueOffline = false
+        tryCompare(a.splash, "escapeShown", true)
+        var off = findByPredicate(a.splash, function (x) { return x.objectName === "splashContinueOffline" })
+        compare(off.visible, false)
+        var si = findByPredicate(a.splash, function (x) { return x.objectName === "splashSignIn" })
+        compare(si.visible, true)
+    }
+
+    function test_desktop_restore_ceiling_falls_through_to_sign_in() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        a.restoreCeilingMs = 60
+        s.ready = false
+        compare(a.restoring, true)
+        tryCompare(a, "restoring", false)
+        compare(a.loginPage.visible, true, "sign-in form after the ceiling")
+        var note = findByPredicate(a.contentItem, function (x) { return x.objectName === "restoreGaveUpNote" })
+        verify(note); compare(note.visible, true)
+        s.ready = true
+        compare(a.restoreGaveUp, false)
+        compare(note.visible, false)
+    }
+
     function test_login_scheme_http_warning_and_gateway_cue() {
         var a = app(), s = a.session
         s.loggedIn = false

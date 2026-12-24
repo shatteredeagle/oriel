@@ -46,7 +46,23 @@ ApplicationWindow {
     // Android's font scale (Qt.application.font ignores it, A0): follows platform.fontScale; renders and tests may set it
     property real fontScale: platform && platform.fontScale > 0 ? platform.fontScale : 1.0
 
-    readonly property bool loggedIn: session ? session.loggedIn : false
+    // "Continue offline" from the splash: the cached library without a session, until the restore decides
+    property bool offlineMode: false
+    readonly property bool loggedIn: (session ? session.loggedIn : false) || offlineMode
+    // The saved session is still being restored (core start, keychain, first /api/me): neither the sign-in page nor the
+    // library yet. Sessions without a `ready` property (mocks) are always ready.
+    readonly property bool sessionReady: session ? session.ready !== false : true
+    property bool restoreGaveUp: false
+    property int restoreCeilingMs: 10000
+    readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
+    readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
+    readonly property alias splash: splashItem          // test hook
+    onSessionReadyChanged: if (sessionReady) { offlineMode = false; restoreGaveUp = false }
+    Timer {
+        interval: win.restoreCeilingMs
+        running: !win.sessionReady && !win.restoreGaveUp
+        onTriggered: win.restoreGaveUp = true
+    }
     readonly property string sizeClass: Theme.sizeClass
     readonly property bool railMode: Theme.sizeClass !== "compact"
 
@@ -344,8 +360,28 @@ ApplicationWindow {
 
         LoginPage {
             anchors.fill: parent
-            visible: !win.loggedIn
+            visible: !win.loggedIn && !win.restoring
             session: win.session
+        }
+
+        RestoreSplash {
+            id: splashItem
+            anchors.fill: parent
+            touch: true
+            visible: win.restoring
+            canContinueOffline: win.hasCachedCatalog
+            onContinueOffline: win.offlineMode = true
+            onSignIn: win.restoreGaveUp = true
+        }
+        // The restore gave up: say why the sign-in page is showing
+        Label {
+            objectName: "restoreGaveUpNote"
+            visible: win.restoreGaveUp && !win.loggedIn
+            anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: Theme.safeTop + 8; leftMargin: Theme.gutter; rightMargin: Theme.gutter }
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: Theme.secondaryText
+            text: qsTr("Couldn’t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
         }
 
         Item {
