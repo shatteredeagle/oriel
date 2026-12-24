@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "stream_proxy.h"
 #include "request_gate.h"
+#include "safe_redirect.h"
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -49,9 +50,10 @@ private:
         QNetworkRequest req(real);
         req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("oriel"));
         if (!range.isEmpty()) req.setRawHeader("Range", range);
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+        prepareRedirects(req);   // same-host guard (safe_redirect.h): a redirect elsewhere would carry the gateway headers along
         m_head = first[0] == "HEAD";
         m_up = m_head ? m_owner->m_nam->head(req) : m_owner->m_nam->get(req);
+        guardRedirects(m_up);
         ++m_owner->m_connections;
         m_up->setReadBufferSize(1 << 20);
         connect(m_up, &QNetworkReply::metaDataChanged, this, [this] { sendHead(); });
@@ -71,9 +73,10 @@ private:
         if (m_headSent || !m_up) return;
         int status = m_up->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (!status && !m_up->isFinished()) return;     // no head yet
-        if (!status) status = 502;                       // unreachable, or the gateway refused (redirect to a login page)
+        bool bad = !status || (status >= 300 && status < 400);   // unreachable, or a redirect that was refused (off-host, or the gateway's login page)
+        if (bad) status = 502;
         m_headSent = true;
-        QByteArray h = "HTTP/1.1 " + QByteArray::number(status) + " " + m_up->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toByteArray() + "\r\n";
+        QByteArray h = "HTTP/1.1 " + QByteArray::number(status) + " " + (bad ? QByteArray("Bad Gateway") : m_up->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toByteArray()) + "\r\n";
         for (const char *name : {"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"})
             if (m_up->hasRawHeader(name)) h += QByteArray(name) + ": " + m_up->rawHeader(name) + "\r\n";
         if (status >= 400 || status == 502) h += "Content-Length: 0\r\n";

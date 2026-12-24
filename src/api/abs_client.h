@@ -164,6 +164,7 @@ public:
     void flushPending(int timeoutMs = 2000);
 
 private:
+    static QString connectionProblem(int networkError);   // QNetworkReply::NetworkError -> one user-facing sentence
     int m_inflight = 0;
     struct Result {
         int status = 0;

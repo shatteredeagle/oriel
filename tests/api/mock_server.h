@@ -65,6 +65,7 @@ public:
     bool gatewayRedirect = false;               // refuse with 302 to <team>.cloudflareaccess.com instead of 401
     bool gatewayHeaders = false;                // refuse with a cf-access-* header instead of the bare Server: cloudflare 401
     QByteArray allResponseHeaders;              // appended to every reply, e.g. "Server: cloudflare\r\nX-Powered-By: Express\r\n" (origin behind the edge)
+    QByteArray redirectTo;                      // non-empty: every request is answered 302 to this absolute URL (cross-host redirect tests)
     int gatewayHits = 0;                        // requests the gateway refused
 
     SeenRequest last() const { return seen.last(); }
@@ -117,7 +118,7 @@ private:
     }
     void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json", const QByteArray &extra = {})
     {
-        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + (expressHeader ? "X-Powered-By: Express\r\n" : "") + extra + "Content-Type: " + type
+        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + (expressHeader ? "X-Powered-By: Express\r\n" : "") + extra + allResponseHeaders + "Content-Type: " + type
                  + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
         if (replyDelayMs > 0) {
             QPointer<QTcpSocket> p(s);
@@ -138,6 +139,7 @@ private:
                 return send(s, 302, "", "text/html", "Server: cloudflare\r\nLocation: https://team.cloudflareaccess.com/cdn-cgi/access/login/abs?kid=1\r\n");
             return send(s, 401, "<html>Unauthorized</html>", "text/html", gatewayHeaders ? "Server: cloudflare\r\nCF-Access-Domain: abs.example.com\r\n" : "Server: cloudflare\r\n");
         }
+        if (!redirectTo.isEmpty()) return send(s, 302, "", "text/html", "Location: " + redirectTo + "\r\n");
         if (forceStatus) {
             send(s, forceStatus, htmlOnError ? QByteArray("<html>nginx</html>") : forceBody, htmlOnError ? "text/html" : "text/plain");
             return;

@@ -102,13 +102,13 @@ Covered, all through one choke point (`src/api/request_gate.*`):
 - desktop audio streaming: Qt Multimedia cannot send headers, so with a token set the player reads from a loopback relay (`127.0.0.1`, random port, `src/api/stream_proxy.*`) that adds them. Without a token the relay is not used;
 - Android audio streaming: ExoPlayer's HTTP data source gets the same two request properties (`UrlAuth.requestProperties`, `PlayerBridge`). Android Auto covers are read from disk, no network.
 
-The headers go only to the server's host, the BookBridge host, and hosts under the same registered domain as the server (`books.example.com` and `bridge.example.com`, not `evil.com`). An address that is an IP only matches itself. Redirects are only followed within the same host (existing rule), and never to `*.cloudflareaccess.com`.
+The headers go only to the server's own host, the BookBridge host and the gateway host, each matched exactly (`books.example.com`, not `bridge.example.com` or `evil.com`). There is no "same domain" rule: it cannot tell `example.com` from `co.uk` or `duckdns.org`, which belong to many people. Redirects are only followed within the same host, on every request path including the loopback audio relay, and never to `*.cloudflareaccess.com`.
 
 At home your split DNS sends the name to the LAN, where the headers are ignored.
 
 ## 4. When the token is missing, wrong or revoked
 
-Cloudflare answers with a `401` or `403` (or a `302` to `<team>.cloudflareaccess.com`). Oriel recognises the edge's refusal by any of: a `cf-access-*` response header; a redirect to `cloudflareaccess.com`; or a `401`/`403` from `Server: cloudflare` with no `X-Powered-By` header (Audiobookshelf is Express and sets it, so its own 401 is not mistaken for the gateway's).
+Cloudflare answers with a `401` or `403` (or a `302` to `<team>.cloudflareaccess.com`). Oriel recognises the edge's refusal by any of: a `cf-access-*` response header on a `401`/`403` or a redirect; a redirect to `cloudflareaccess.com`; or a `401`/`403` from `Server: cloudflare` with no `X-Powered-By` header (Audiobookshelf is Express and sets it, so its own 401 is not mistaken for the gateway's).
 
 Then:
 

@@ -58,6 +58,23 @@ private slots:
         QCOMPARE(sp.first().at(0).toBool(), false);
         QVERIFY(!sp.first().at(1).toString().isEmpty());
     }
+    void loginToANonAudiobookshelfAddressSaysSo()
+    {
+        srv->forceStatus = 404;
+        QSignalSpy bad(c, &AbsClient::loginFailed);
+        c->login("alice", "x");
+        QTRY_COMPARE(bad.count(), 1);
+        QCOMPARE(bad.first().at(0).toString(), QString("No Audiobookshelf server answered at this address."));
+    }
+    void connectionFailuresHaveTheirOwnSentences()
+    {
+        AbsClient dead;
+        dead.setServerUrl(QUrl("http://127.0.0.1:1"));
+        QSignalSpy refused(&dead, &AbsClient::loginFailed);
+        dead.login("a", "b");
+        QTRY_COMPARE(refused.count(), 1);
+        QVERIFY2(refused.first().at(0).toString().contains("refused the connection"), qPrintable(refused.first().at(0).toString()));
+    }
     void schemeDefaultsToHttps()
     {
         AbsClient x;
