@@ -20,11 +20,12 @@ Rectangle {
         var url = urlField.text.trim()
         localError = ""
         if (!url.length) { localError = qsTr("Enter the address of your server."); urlField.forceActiveFocus(); return }
-        if (!/^https?:\/\//i.test(url)) { localError = qsTr("The server address should start with http:// or https://"); urlField.forceActiveFocus(); return }
         if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
         if (!access.commitIfFilled()) { access.open(); return }   // a token typed in the Remote access section is saved first
         session.login(url, userField.text.trim(), passField.text)
+        // Session normalises the address (adds https://, drops a trailing slash); show what it kept
+        if (session.serverUrl.length) urlField.text = session.serverUrl
     }
     function fill() {
         passField.text = ""; localError = ""
@@ -96,8 +97,11 @@ Rectangle {
             }
         }
 
+        PlainHttpWarning { address: urlField.text }
         RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; serverText: root.serverText }
-        RemoteAccessBanner { session: root.session; suppress: root.shownError === qsTr("Remote access token rejected or missing"); actionText: qsTr("Show"); onOpenRequested: access.open() }
+        GatewayApprovedCue { session: root.session }
+        // not suppressed when a gateway error shows: only when the error is word for word the banner's sentence
+        RemoteAccessBanner { id: gwBanner; session: root.session; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
 
         // Inline error: text plus a bordered box, never colour alone.
         Rectangle {

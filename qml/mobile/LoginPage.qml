@@ -17,7 +17,7 @@ Rectangle {
     property alias passText: passField.text
     property string localError: ""
     readonly property string shownError: localError.length ? localError : (session ? session.error : "")
-    readonly property bool plainHttp: /^http:\/\//i.test(urlField.text.trim())
+    readonly property bool plainHttp: httpWarn.plainHttp
     readonly property bool busy: session ? session.busy : false
 
     // How much of this page the on-screen keyboard covers (screen coordinates on both sides, so it is also right when
@@ -41,12 +41,13 @@ Rectangle {
         var url = urlField.text.trim()
         localError = ""
         if (!url.length) { localError = qsTr("Enter the address of your server."); urlField.forceActiveFocus(); return }
-        if (!/^https?:\/\//i.test(url)) { localError = qsTr("The server address should start with http:// or https://"); urlField.forceActiveFocus(); return }
         if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
         if (!access.commitIfFilled()) { access.open(); return }   // a token typed in the Remote access section is saved first
         releaseInput()
         session.login(url, userField.text.trim(), passField.text)
+        // Session normalises the address (adds https://, drops a trailing slash); show what it kept
+        if (session.serverUrl.length) urlField.text = session.serverUrl
     }
     // Drops the focus from the text fields and hides the keyboard. A field that keeps (or is given) the focus while the page
     // is not on screen made Android show the keyboard over Home right after signing in.
@@ -138,26 +139,7 @@ Rectangle {
                 onAccepted: userField.forceActiveFocus()
                 onActiveFocusChanged: if (activeFocus) flick.reveal(urlField)
             }
-            // plain http: allowed (many servers are LAN-only), but say what it means. Text and a box, not colour alone.
-            Rectangle {
-                Layout.fillWidth: true
-                visible: root.plainHttp
-                implicitHeight: httpText.implicitHeight + 16
-                radius: 8
-                color: Qt.alpha(Theme.error, 0.10)
-                border.width: 1
-                border.color: Qt.alpha(Theme.error, 0.55)
-                Accessible.role: Accessible.AlertMessage
-                Accessible.name: httpText.text
-                Label {
-                    id: httpText
-                    anchors.fill: parent; anchors.margins: 8
-                    text: qsTr("This address is not encrypted (http://). Anyone on the network can read your password. That is usually fine for a server that is only reachable at home.")
-                    wrapMode: Text.Wrap
-                    color: Theme.text
-                    font.pointSize: Theme.smallPt
-                }
-            }
+            PlainHttpWarning { id: httpWarn; address: urlField.text; touch: true }
 
             FieldLabel { text: qsTr("Username") }
             TextField {
@@ -184,7 +166,8 @@ Rectangle {
             }
 
             RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; touch: true; serverText: root.serverText }
-            RemoteAccessBanner { session: root.session; touch: true; suppress: root.shownError === qsTr("Remote access token rejected or missing"); actionText: qsTr("Show"); onOpenRequested: access.open() }
+            GatewayApprovedCue { session: root.session; touch: true }
+            RemoteAccessBanner { id: gwBanner; session: root.session; touch: true; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
 
             // Inline error: text plus a bordered box, never colour alone.
             Rectangle {

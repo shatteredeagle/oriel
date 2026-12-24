@@ -17,6 +17,7 @@ QtObject {
     property string remoteAccessHint: ""
     property bool remoteAccessBlocked: false
     property string remoteAccessError: ""
+    property bool ready: true             // false while the saved session is being restored (tests)
     signal accessChanged()
     function setRemoteAccess(idOrToken, secret) {
         var id = idOrToken, sec = secret

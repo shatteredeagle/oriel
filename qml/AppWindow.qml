@@ -41,6 +41,10 @@ ApplicationWindow {
 
     readonly property bool compact: width < 760
     readonly property bool loggedIn: session ? session.loggedIn : false
+    // The saved sign-in is still being read (keychain, gateway, first /api/me): neither the sign-in form nor the library yet.
+    // Sessions without a `ready` property (mocks) are always ready.
+    readonly property bool restoring: session ? session.ready === false : false
+    readonly property alias splash: splashItem          // test hook
     readonly property bool browsing: page === "library" || page === "continue" || page === "authors" || page === "series"
     readonly property bool sortable: page === "library" || page === "continue"
     readonly property alias loginPage: loginView
@@ -58,7 +62,7 @@ ApplicationWindow {
     minimumWidth: 480
     minimumHeight: 420
     visible: true
-    title: !loggedIn ? qsTr("Sign In")
+    title: restoring ? qsTr("Oriel") : !loggedIn ? qsTr("Sign In")
          : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Library")
 
     Prefs { id: prefsObj }
@@ -452,8 +456,24 @@ ApplicationWindow {
     LoginView {
         id: loginView
         anchors.fill: parent
-        visible: !win.loggedIn
+        visible: !win.loggedIn && !win.restoring
         session: win.session
+    }
+
+    // Neutral page while the saved sign-in is restored, so a returning user never sees the sign-in form flash up.
+    Rectangle {
+        id: splashItem
+        anchors.fill: parent
+        visible: win.restoring
+        color: Theme.window
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("Opening Oriel")
+        ColumnLayout {
+            anchors.centerIn: parent
+            spacing: 12
+            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: splashItem.visible; implicitWidth: 28; implicitHeight: 28 }
+            Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Opening Oriel\u2026"); color: Theme.secondaryText }
+        }
     }
 
     component AppSidebar: Sidebar {
