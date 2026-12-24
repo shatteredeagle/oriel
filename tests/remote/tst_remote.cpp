@@ -178,7 +178,10 @@ private slots:
         QSignalSpy readyChanged(ui->session(), &RemoteSession::changed);
         ui->start();
         QTRY_VERIFY(ui->isConnected());
-        QVERIFY(ui->session()->ready());
+        // connected is not enough: ready means the core finished restoring the session (main.cpp calls restore() at start)
+        QVERIFY(!ui->session()->ready());
+        host->core->session()->restore();
+        QTRY_VERIFY(ui->session()->ready());
         QVERIFY(readyChanged.count() >= 1);
         QCOMPARE(ui->negotiatedProtocol(), kProtocol);
         QVERIFY(!ui->session()->loggedIn());
