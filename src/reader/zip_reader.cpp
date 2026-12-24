@@ -23,7 +23,6 @@ quint32 crc32(const QByteArray &d)
     for (char ch : d) c = table[(c ^ uchar(ch)) & 0xff] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
-constexpr quint32 kMaxEntry = 128u * 1024 * 1024;   // refuse bomb-sized members
 }
 
 ZipReader::ZipReader(QByteArray data) : m_data(std::move(data))
@@ -58,7 +57,7 @@ ZipReader::ZipReader(QByteArray data) : m_data(std::move(data))
 
 QStringList ZipReader::names() const { return m_order; }
 
-QByteArray ZipReader::read(const QString &name, bool *okOut) const
+QByteArray ZipReader::read(const QString &name, bool *okOut, qint64 maxBytes) const
 {
     if (okOut) *okOut = false;
     auto it = m_entries.constFind(name);
@@ -67,13 +66,15 @@ QByteArray ZipReader::read(const QString &name, bool *okOut) const
     const qint64 lp = e.localOffset, n = m_data.size();
     if (lp + 30 > n || u32(m_data, lp) != 0x04034b50) return {};
     const qint64 start = lp + 30 + u16(m_data, lp + 26) + u16(m_data, lp + 28);
-    if (start + qint64(e.csize) > n || e.usize > kMaxEntry) return {};
-    const QByteArray raw = QByteArray::fromRawData(m_data.constData() + start, int(e.csize));
+    if (start + qint64(e.csize) > n || qint64(e.usize) > maxBytes) return {};
     QByteArray out;
     if (e.method == 0) {
-        out = QByteArray(raw.constData(), raw.size());
+        if (e.csize != e.usize) return {};
+        out = QByteArray(m_data.constData() + start, int(e.csize));      // the one copy
     } else if (e.method == 8) {
-        if (!inflateRaw(raw, &out, kMaxEntry)) return {};
+        const QByteArray raw = QByteArray::fromRawData(m_data.constData() + start, int(e.csize));
+        // The header's size is the limit: a stream that inflates past it is a bomb (or corrupt), stop there, not at the global cap.
+        if (!inflateRaw(raw, &out, qMin<qint64>(maxBytes, e.usize), e.usize)) return {};
     } else {
         return {};
     }

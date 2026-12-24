@@ -28,7 +28,7 @@ public:
     void run()
     {
         const QString path = m_book.spine()[m_spine].path;
-        auto dom = parseXml(m_book.read(path));
+        auto dom = parseXml(m_book.readText(path));
         if (!dom) return;
         // Style sheets: <link rel=stylesheet> and <style>, in document order.
         collectCss(dom.get(), path);
@@ -51,7 +51,7 @@ private:
             if (c->isText) continue;
             if (c->name == QLatin1String("link") && c->attr(QStringLiteral("rel")).toLower().contains(QLatin1String("stylesheet"))) {
                 const QString p = EpubBook::resolvePath(docPath, c->attr(QStringLiteral("href")));
-                m_sheet.add(QString::fromUtf8(m_book.read(p)));
+                m_sheet.add(QString::fromUtf8(m_book.readText(p)));
             } else if (c->name == QLatin1String("style")) {
                 QString s;
                 for (const auto &t : c->children) if (t->isText) s += t->text;
