@@ -24,6 +24,7 @@ TestCase {
     function home() {
         var a = createTemporaryObject(hostC, null)
         verify(a)
+        hostRef = a
         a.width = 360; a.height = 800
         waitForRendering(a.contentItem)
         var h = homeC.createObject(a.contentItem, { library: a.library, player: a.player, session: a.session, downloads: a.downloads,
@@ -40,9 +41,13 @@ TestCase {
     }
     function longPress(item, x, y) {
         mousePress(item, x, y)
-        wait(900)
+        // hold past the platform's press-and-hold interval, then keep holding until the handler has really fired
+        // (a loaded CI runner can fire the timer late), instead of trusting one fixed wait
+        wait(Qt.styleHints.mousePressAndHoldInterval + 200)
+        tryVerify(function () { return !!tc.hostRef.sheet }, 5000, "the press-and-hold fired")
         mouseRelease(item, x, y)
     }
+    property var hostRef: null
 
     function test_home_long_press_opens_the_sheet_and_tap_still_opens() {
         var t = home(), a = t.host
@@ -94,6 +99,7 @@ TestCase {
 
     function test_library_grid_long_press_opens_the_sheet() {
         var a = createTemporaryObject(hostC, null)
+        hostRef = a
         a.width = 360; a.height = 800
         waitForRendering(a.contentItem)
         var more = find(a.activePage, "tileMore")
