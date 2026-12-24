@@ -86,6 +86,24 @@ jobs:
           echo "::warning title=Windows tests failed::ctest failed on Windows (known, non-blocking). See the windows-ctest-log artifact."
           echo "### Windows ctest FAILED (non-blocking, see windows-ctest-log artifact)" >> "$GITHUB_STEP_SUMMARY"
 
+      # The ctest log has no Qt Test output on Windows (every test shows an empty "Output:", passing ones too), so the failing
+      # assertions never reach the log. Run each failed test once more by hand with Qt Test's own file logger (-o file,txt).
+      - name: Capture output of failed tests
+        if: steps.ctest.outcome == 'failure'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p windows-test-output
+          failed=build/ci/Testing/Temporary/LastTestsFailed.log
+          [ -f "$failed" ] || exit 0
+          for name in $(sed -n 's/^[0-9]*://p' "$failed" | tr -d '\r'); do
+            info=$(ctest --test-dir build/ci -N -V -R "^${name}\$")
+            cmd=$(printf '%s\n' "$info" | sed -n 's/.*Test command: //p' | head -1 | tr -d '\r')
+            wd=$(printf '%s\n' "$info" | sed -n 's/.*Working Directory: //p' | head -1 | tr -d '\r')
+            echo "rerun $name: $cmd (in $wd)"
+            (cd "$wd" && QT_QPA_PLATFORM=minimal QT_QUICK_BACKEND=software timeout 120 bash -c "$cmd -o \"$GITHUB_WORKSPACE/windows-test-output/$name.txt,txt\"") || echo "$name exited $?" >> windows-test-output/exit-codes.txt
+          done
+
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
@@ -94,6 +112,7 @@ jobs:
           path: |
             ctest-windows.log
             build/ci/Testing/Temporary/LastTest.log
+            windows-test-output/
           if-no-files-found: ignore
 
       - name: Package (portable zip and installer)
