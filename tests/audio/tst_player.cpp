@@ -37,7 +37,8 @@ struct FakeSession : IPlatformMediaSession {
     bool canNext = false, canPrev = false;
     bool start() override { return true; }
     void updateMetadata(const MediaMetadata &) override {}
-    void updatePlayback(PlaybackStatus, double) override {}
+    PlaybackStatus status = PlaybackStatus::Stopped;
+    void updatePlayback(PlaybackStatus st, double) override { status = st; }
     void updatePosition(double) override {}
     void notifySeeked(double) override {}
     void setCapabilities(bool n, bool p) override { canNext = n; canPrev = p; }
@@ -67,6 +68,12 @@ class TstPlayer : public QObject {
     {
         pc->loadBook(QStringLiteral("book1"));
         emit be->sessionStarted(makeSession(start));
+    }
+    double totalListened() const
+    {
+        double t = 0;
+        for (const auto &c : be->of(BackendCall::Sync)) t += c.listened;
+        return t;
     }
     // Real-time simulation: one wall-clock second per step.
     void run(int seconds)
@@ -657,6 +664,81 @@ private slots:
         run(21);
         QVERIFY(!pc->playing());
         QCOMPARE(pc->positionSec(), 500.0);
+    }
+
+    // A stalled tick loop must not stretch the minutes timer: it is a deadline on the monotonic clock.
+    void sleepMinutesIsAMonotonicDeadline()
+    {
+        load(0);
+        pc->startSleep(1);
+        now += 45000;                              // one 45 s stall, no ticks in between
+        out->advance(45000);
+        pc->tick();
+        QCOMPARE(pc->sleepRemainingSec(), 15);
+        now += 15000;
+        out->advance(15000);
+        pc->tick();
+        QVERIFY(!pc->playing());
+        QCOMPARE(pc->sleepRemainingSec(), 0);
+    }
+
+    // Audio that kept playing through a long stall is credited; a gap in which the position did not move (suspend) is not.
+    void listeningAfterAStallFollowsThePlayedAudio()
+    {
+        load(0);
+        run(2);
+        now += 40000;
+        out->advance(40000);                       // audio played 40 s while the loop stalled
+        pc->tick();
+        pc->pause();
+        QCOMPARE(totalListened(), 42.0);
+    }
+
+    void suspendedGapIsNotListening()
+    {
+        load(0);
+        run(2);
+        now += 3600000;                            // the app was suspended for an hour: no audio moved
+        pc->tick();
+        pc->pause();
+        QCOMPARE(totalListened(), 7.0);   // 2 s + the 5 s cap
+    }
+
+    void sleepEndOfChapterReanchorsOnSeekPast()
+    {
+        load(100);
+        pc->startSleepEndOfChapter();
+        pc->seek(700);                             // the user jumps into chapter two: that chapter is now the target
+        QVERIFY(pc->playing());
+        QVERIFY(pc->sleepRemainingSec() >= 399);
+        pc->skip(-300);                            // and back into chapter one (400)
+        QVERIFY(pc->playing());
+        QVERIFY(pc->sleepRemainingSec() >= 99 && pc->sleepRemainingSec() <= 100);
+        run(101);
+        QVERIFY(!pc->playing());
+        QCOMPARE(pc->positionSec(), 500.0);
+    }
+
+    void bookFinishedSetsFinishedUntilTheNextAction()
+    {
+        load(1495);
+        QSignalSpy fin(pc, &PlayerController::finishedChanged);
+        QVERIFY(!pc->finished());
+        run(6);
+        QVERIFY(pc->finished());
+        QCOMPARE(fin.size(), 1);
+        pc->play();                                // restarts from the top
+        QVERIFY(!pc->finished());
+    }
+
+    void desktopSessionSeesTheEnd()
+    {
+        FakeSession session;
+        MediaSessionBridge bridge(pc, &session);
+        load(1495);
+        QCOMPARE(session.status, PlaybackStatus::Playing);
+        run(6);
+        QCOMPARE(session.status, PlaybackStatus::Stopped);
     }
 
     // ---- errors and loading ----------------------------------------------

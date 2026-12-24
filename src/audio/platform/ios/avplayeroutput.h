@@ -43,6 +43,9 @@ public:
     void setUrlRewriter(std::function<QUrl(const QUrl &)> f) { rewrite_ = std::move(f); }
     // The gateway session rolled (about every 30 minutes): rebuild the active item with the new headers at the same position.
     void refreshHeaders();
+    // AVAudioSessionMediaServicesWereReset: the audio daemon restarted and every AVPlayer is dead. Creates new players and reloads
+    // the active file at the same position (playing again when it was).
+    void rebuildPlayers();
 
 private:
     std::function<QUrl(const QUrl &)> rewrite_;

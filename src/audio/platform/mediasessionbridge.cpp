@@ -29,6 +29,11 @@ MediaSessionBridge::MediaSessionBridge(PlayerController *p, IPlatformMediaSessio
     connect(p_, &PlayerController::hasBookChanged, this, &MediaSessionBridge::pushPlayback);
     connect(p_, &PlayerController::playingChanged, this, &MediaSessionBridge::pushPlayback);
     connect(p_, &PlayerController::rateChanged, this, &MediaSessionBridge::pushPlayback);
+    // Played to the very end: like the phone's session (setEnded), tell the OS the media is over, not merely paused.
+    connect(p_, &PlayerController::bookFinished, this, [this] {
+        s_->updatePlayback(PlaybackStatus::Stopped, p_->rate());
+        s_->updatePosition(p_->positionSec());
+    });
     connect(p_, &PlayerController::volumeChanged, this, &MediaSessionBridge::pushVolume);
     connect(p_, &PlayerController::mutedChanged, this, &MediaSessionBridge::pushVolume);
     connect(p_, &PlayerController::positionChanged, this, [this] { s_->updatePosition(p_->positionSec()); });
