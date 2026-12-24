@@ -189,9 +189,9 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { Layout.fillWidth: true; text: r.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
-                        Label { visible: r.value.length > 0; Layout.fillWidth: true; text: r.value; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
-                        Label { visible: r.note.length > 0; Layout.fillWidth: true; text: r.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: r.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; visible: r.value.length > 0; Layout.fillWidth: true; text: r.value; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; visible: r.note.length > 0; Layout.fillWidth: true; text: r.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                     }
                     Glyph { visible: r.chevron; Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "chevron-right"; color: Theme.secondaryText }
                 }
@@ -219,8 +219,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { Layout.fillWidth: true; text: sr.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
-                        Label { visible: sr.note.length > 0; Layout.fillWidth: true; text: sr.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: sr.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; visible: sr.note.length > 0; Layout.fillWidth: true; text: sr.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                     }
                     // drawn switch: track plus knob, and the position is also the knob side (not colour alone)
                     Rectangle {
@@ -455,6 +455,7 @@ Rectangle {
                     Accessible.name: qsTr("Ebook sync password")
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.secondaryText
@@ -483,6 +484,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: text.length > 0
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap

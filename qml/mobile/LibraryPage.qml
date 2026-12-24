@@ -210,6 +210,7 @@ Item {
             border.width: chip.checked ? 0 : 1
             border.color: Theme.separator
             Label {
+                textFormat: Text.PlainText
                 id: chipLabel
                 anchors.centerIn: parent
                 text: chip.label
@@ -266,6 +267,7 @@ Item {
                         width: parent.width
                         spacing: 6
                         Label {
+                            textFormat: Text.PlainText
                             id: titleLabel
                             text: root.title
                             font.pointSize: Theme.basePt * 1.3
@@ -354,6 +356,7 @@ Item {
                                 anchors.fill: parent; radius: height / 2
                                 color: seg.on ? Theme.highlight : "transparent"
                                 Label {
+                                    textFormat: Text.PlainText
                                     anchors.centerIn: parent
                                     text: seg.modelData.label
                                     color: seg.on ? Theme.highlightedText : Theme.text
@@ -546,6 +549,7 @@ Item {
                             }
                         }
                         Label {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: Fmt.cleanTitle(cell.title)
                             wrapMode: Text.Wrap
@@ -555,6 +559,7 @@ Item {
                             font.weight: Font.DemiBold
                         }
                         Label {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: Fmt.authors(cell.author).join(", ")
                             elide: Text.ElideRight
@@ -640,8 +645,9 @@ Item {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 1
-                            Label { Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; font.weight: Font.DemiBold }
+                            Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; font.weight: Font.DemiBold }
                             Label {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 text: Fmt.authors(row.author).join(", ")
                                 elide: Text.ElideRight; color: Theme.secondaryText; font.pointSize: Theme.smallPt
@@ -660,6 +666,7 @@ Item {
                                     Accessible.name: qsTr("Downloaded")
                                 }
                                 Label {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     text: row.playing ? qsTr("Now playing") : kit.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook)
                                     elide: Text.ElideRight

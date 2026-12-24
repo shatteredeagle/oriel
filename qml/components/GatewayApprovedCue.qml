@@ -23,6 +23,7 @@ Rectangle {
     Accessible.role: Accessible.AlertMessage
     Accessible.name: message
     Label {
+        textFormat: Text.PlainText
         id: cueText
         anchors.fill: parent; anchors.margins: 8
         text: root.message

@@ -18,6 +18,7 @@ AbstractButton {
     Accessible.checkable: checkable
     Accessible.checked: checked
     contentItem: Label {
+        textFormat: Text.PlainText
         text: chip.text
         font: chip.font
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter

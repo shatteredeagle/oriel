@@ -25,6 +25,16 @@ Rectangle {
         if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + " GB"
         return Math.max(1, Math.round(bytes / 1048576)) + " MB"
     }
+    // R2-19: removing a finished download deletes files and cannot be undone here, so it asks first (the phone has an Undo
+    // snackbar instead). Cancelling a transfer that is still running changes nothing on disk worth keeping: no question.
+    readonly property alias removeDialog: removeConfirm
+    property string removeId: ""
+    property string removeTitle: ""
+    function askRemove(bookId, title, st) {
+        if (st === "downloading" || st === "queued") { if (downloads) downloads.remove(bookId); return }
+        removeId = bookId; removeTitle = Fmt.cleanTitle(title)
+        removeConfirm.open()
+    }
     function detail(st, progress, size) {
         switch (st) {
         case "done": return qsTr("Downloaded · %1").arg(sizeText(size))
@@ -45,6 +55,7 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: 16; anchors.rightMargin: 16
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("%1 · %2 on this device").arg(Fmt.plural(root.count, qsTr("book"), qsTr("books"))).arg(root.downloads ? root.sizeText(root.downloads.totalBytes) : "")
                 color: Theme.secondaryText
@@ -65,9 +76,26 @@ Rectangle {
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAccepted: root.downloads.removeAll()
         Label {
+            textFormat: Text.PlainText
             width: 320
             wrapMode: Text.Wrap
             text: qsTr("The books stay in your library and on the server. You can download them again later.")
+        }
+    }
+
+    Dialog {
+        id: removeConfirm
+        objectName: "removeOneConfirm"
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Remove this download?")
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onAccepted: if (root.downloads) root.downloads.remove(root.removeId)
+        Label {
+            width: 320
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: qsTr("%1 will be deleted from this device. It stays in your library and on the server; you can download it again later.").arg(root.removeTitle)
         }
     }
 
@@ -82,7 +110,7 @@ Rectangle {
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
         Keys.onReturnPressed: if (currentItem) root.open(currentItem)
-        Keys.onDeletePressed: if (currentItem) root.downloads.remove(currentItem.bookId)
+        Keys.onDeletePressed: if (currentItem) root.askRemove(currentItem.bookId, currentItem.title, currentItem.status)
         ScrollBar.vertical: ScrollBar {}
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Downloaded books")
@@ -126,7 +154,7 @@ Rectangle {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
-                        Label { Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; color: parent.parent.parent.fg }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; color: parent.parent.parent.fg }
                         Glyph {
                             visible: row.isEbook
                             Layout.preferredWidth: 14; Layout.preferredHeight: 14
@@ -135,6 +163,7 @@ Rectangle {
                         }
                     }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: Fmt.authors(row.author).join(", ")
                         elide: Text.ElideRight; color: parent.parent.fg2; font.pointSize: Theme.smallPt
@@ -149,6 +178,7 @@ Rectangle {
                             Accessible.name: qsTr("%1 percent downloaded").arg(Math.round(row.progress * 100))
                         }
                         Label {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: root.detail(row.status, row.progress, row.sizeBytes)
                             elide: Text.ElideRight
@@ -168,7 +198,7 @@ Rectangle {
                     glyph: row.busy ? "close" : "trash"; glyphSize: 18
                     tip: row.busy ? qsTr("Cancel download of %1").arg(Fmt.cleanTitle(row.title))
                                   : qsTr("Remove download of %1").arg(Fmt.cleanTitle(row.title))
-                    onClicked: root.downloads.remove(row.bookId)
+                    onClicked: root.askRemove(row.bookId, row.title, row.status)
                 }
             }
         }

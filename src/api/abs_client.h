@@ -155,6 +155,7 @@ signals:
     void ebookPositionFetched(const QString &bookId, bool ok);                      // ok false: server unreachable or auth failed
     void ebookPositionSuperseded(const QString &bookId);                           // the server holds a newer position
     void coverFetched(const QString &bookId, int width, const QByteArray &data, const QString &mime);
+    void coverFailed(const QString &bookId, int width, bool notFound);   // with requestFailed("cover"); notFound: the server has no cover (HTTP 404)
     void sessionSynced(const QString &sessionId);
     void sessionClosed(const QString &sessionId);
     void sessionSyncFailed(const QString &sessionId, bool authFailed);     // a sync could not be delivered (after any reopen attempt)

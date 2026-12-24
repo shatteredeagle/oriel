@@ -104,6 +104,7 @@ Rectangle {
                 spacing: 12
                 Glyph { Layout.preferredWidth: 24; Layout.preferredHeight: 24; name: "wifi"; color: Theme.text }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: qsTr("Waiting for Wi-Fi. Downloads continue when you connect. You can change this in Settings.")
@@ -128,6 +129,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 Label {
+                    textFormat: Text.PlainText
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: qsTr("%1 · %2 on this device").arg(Fmt.plural(root.count, qsTr("book"), qsTr("books")))
@@ -154,6 +156,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: root.hasDevice
                     width: parent.width
                     wrapMode: Text.Wrap
@@ -205,7 +208,7 @@ Rectangle {
                 width: row.width; height: row.height
                 color: Theme.error
                 anchors.right: parent.right
-                Label { anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Remove"); color: "white"; font.weight: Font.DemiBold }
+                Label { textFormat: Text.PlainText; anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Remove"); color: "white"; font.weight: Font.DemiBold }
             }
             background: Rectangle { color: row.down ? Theme.hover : Theme.window; Rectangle { anchors.bottom: parent.bottom; x: Theme.gutter; width: parent.width - x; height: 1; color: Theme.separator } }
             contentItem: RowLayout {
@@ -219,13 +222,14 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
-                    Label { Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; color: Theme.text; font.weight: Font.DemiBold; Accessible.ignored: true }
-                    Label { Layout.fillWidth: true; text: Fmt.authors(row.author).join(", "); elide: Text.ElideRight; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: Fmt.cleanTitle(row.title); elide: Text.ElideRight; color: Theme.text; font.weight: Font.DemiBold; Accessible.ignored: true }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: Fmt.authors(row.author).join(", "); elide: Text.ElideRight; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                     ThinProgress { visible: row.status === "downloading"; Layout.fillWidth: true; value: row.progress; thickness: 4; Accessible.name: qsTr("%1 percent downloaded").arg(Math.round(row.progress * 100)) }
                     RowLayout {
                         spacing: 6
                         Glyph { visible: row.isEbook; Layout.preferredWidth: 14; Layout.preferredHeight: 14; name: "ebook"; stroke: 2; color: Theme.secondaryText; Accessible.name: qsTr("Ebook") }
                         Label {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: root.detail(row.status, row.progress, row.sizeBytes, row.err)
                             wrapMode: row.status === "failed" ? Text.Wrap : Text.NoWrap

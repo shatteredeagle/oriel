@@ -59,6 +59,7 @@ RowLayout {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.player.sleepRemainingSec > 0
                 text: Fmt.clock(root.player.sleepRemainingSec)
                 color: sleep.palette.highlight

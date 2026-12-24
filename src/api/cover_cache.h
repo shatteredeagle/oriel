@@ -38,10 +38,17 @@ private:
     QString pathFor(const QString &bookId, int width) const;
     void trim();
 
+    QString missingKey(const QString &bookId) const;
+    void noteAdded(const QString &path, qint64 bytes);
+
     QPointer<AbsClient> m_client;
     QString m_dir, m_serverDir;
     qint64 m_max = 200LL * 1024 * 1024;
     QSet<QString> m_pending;
+    QSet<QString> m_touched;     // files whose mtime was bumped (or written) in this run: touched at most once
+    QSet<QString> m_missing;     // server + item id the server answered 404 for, in this run: not asked again
+    qint64 m_total = 0;          // bytes on disk, kept in memory; valid once m_totalKnown (first scan)
+    bool m_totalKnown = false;
 };
 
 } // namespace abp

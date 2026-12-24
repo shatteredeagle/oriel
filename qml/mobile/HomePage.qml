@@ -258,6 +258,7 @@ Rectangle {
                         id: textCol
                         spacing: 2
                         Label {
+                            textFormat: Text.PlainText
                             width: parent.width
                             text: Fmt.cleanTitle(card.title)
                             font.weight: Font.DemiBold
@@ -266,6 +267,7 @@ Rectangle {
                             Accessible.ignored: true
                         }
                         Label {
+                            textFormat: Text.PlainText
                             width: parent.width
                             text: card.status
                             font.pointSize: Theme.smallPt
@@ -301,8 +303,9 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.margins: Theme.gutter
                 spacing: 8
-                Label { text: qsTr("Continue"); font.pointSize: Theme.basePt * 1.2; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                Label { textFormat: Text.PlainText; text: qsTr("Continue"); font.pointSize: Theme.basePt * 1.2; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText
                     text: qsTr("Nothing in progress. Books you start appear here, so you can pick up where you left off.")
                 }

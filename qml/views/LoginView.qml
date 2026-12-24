@@ -50,6 +50,7 @@ Rectangle {
         spacing: 16
 
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Connect to your server")
             font.pointSize: Theme.titlePt
@@ -57,6 +58,7 @@ Rectangle {
             wrapMode: Text.Wrap
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Sign in to the server that holds your audiobooks. Your password is only sent to that address.")
             color: Theme.secondaryText
@@ -71,7 +73,7 @@ Rectangle {
             columnSpacing: 12
             rowSpacing: 10
 
-            Label { text: qsTr("Server"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            Label { textFormat: Text.PlainText; text: qsTr("Server"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
             TextField {
                 id: urlField
                 Layout.fillWidth: true
@@ -82,7 +84,7 @@ Rectangle {
                 Accessible.name: qsTr("Server address")
                 onAccepted: userField.forceActiveFocus()
             }
-            Label { text: qsTr("Username"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            Label { textFormat: Text.PlainText; text: qsTr("Username"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
             TextField {
                 id: userField
                 Layout.fillWidth: true
@@ -93,7 +95,7 @@ Rectangle {
                 Accessible.name: qsTr("Username")
                 onAccepted: passField.forceActiveFocus()
             }
-            Label { text: qsTr("Password"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            Label { textFormat: Text.PlainText; text: qsTr("Password"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
             TextField {
                 id: passField
                 Layout.fillWidth: true
@@ -123,6 +125,7 @@ Rectangle {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: root.shownError
             Label {
+                textFormat: Text.PlainText
                 id: errText
                 anchors.fill: parent
                 anchors.margins: 8
@@ -135,7 +138,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             BusyIndicator { running: root.session.busy; visible: running; implicitWidth: 22; implicitHeight: 22 }
-            Label { visible: root.session.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
+            Label { textFormat: Text.PlainText; visible: root.session.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
             Item { Layout.fillWidth: true }
             Button {
                 text: qsTr("Sign In")

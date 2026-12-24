@@ -21,6 +21,7 @@ BottomSheet {
         width: parent.width
         spacing: 10
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             visible: root.quote.length > 0

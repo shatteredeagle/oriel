@@ -780,9 +780,7 @@ TestCase {
         req.clicked()
         compare(a.session.gw.phase, "waiting")
         compare(named(form, "QR code with the gateway address and this device's id, no secret"), null, "no QR: nothing can scan it")
-        var copyBtn = named(form, "Copy the pairing link")
-        verify(copyBtn, "Copy button shown")
-        tryVerify(function () { return copyBtn.height >= 48 && copyBtn.width <= 360 }, 3000, "touch size, fits the phone: " + copyBtn.width + "x" + copyBtn.height)
+        compare(named(form, "Copy the pairing link"), null, "no pairing link (R2-27): the approver's list shows the request")
         a.session.gatewayCancel()
         form.advanced = true
         var id = named(form, "Cloudflare Access Client ID"), secret = named(form, "Cloudflare Access Client Secret")

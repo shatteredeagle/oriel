@@ -37,6 +37,7 @@ Rectangle {
         anchors.leftMargin: 10; anchors.rightMargin: 6; anchors.topMargin: 4; anchors.bottomMargin: 4
         spacing: 8
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.message
             color: Theme.error

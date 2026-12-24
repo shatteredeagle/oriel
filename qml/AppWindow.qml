@@ -107,6 +107,7 @@ ApplicationWindow {
             implicitWidth: 340
             implicitHeight: confirmText.implicitHeight
             Label {
+                textFormat: Text.PlainText
                 id: confirmText
                 objectName: "seriesConfirmText"
                 width: parent.width; wrapMode: Text.Wrap
@@ -133,7 +134,7 @@ ApplicationWindow {
         Timer { id: hideTimer; interval: 9000; onTriggered: undoBar.visible = false }
         RowLayout {
             spacing: 12
-            Label { text: undoBar.text; wrapMode: Text.Wrap; Layout.maximumWidth: win.width - 160 }
+            Label { textFormat: Text.PlainText; text: undoBar.text; wrapMode: Text.Wrap; Layout.maximumWidth: win.width - 160 }
             Button {
                 objectName: "undoButton"
                 visible: undoBar.action.length > 0
@@ -340,6 +341,7 @@ ApplicationWindow {
                 onClicked: win.drawerOpen = true
             }
             Label {
+                textFormat: Text.PlainText
                 text: win.pageTitle()
                 font.pointSize: Theme.basePt * 1.2
                 font.weight: Font.DemiBold
@@ -347,6 +349,7 @@ ApplicationWindow {
                 Layout.maximumWidth: win.width * (win.compact ? 0.34 : 0.4)
             }
             Label {
+                textFormat: Text.PlainText
                 visible: !win.compact && win.browsing && shown >= 0
                 readonly property int shown: view.shownCount
                 text: Fmt.plural(shown, win.page === "authors" ? qsTr("author") : win.page === "series" ? qsTr("series") : qsTr("book"),
@@ -378,6 +381,7 @@ ApplicationWindow {
                     spacing: 6
                     Glyph { name: "sort"; width: 18; height: 18; color: sortBtn.palette.buttonText; anchors.verticalCenter: parent.verticalCenter }
                     Label {
+                        textFormat: Text.PlainText
                         visible: !win.compact
                         text: win.sortNames[win.sortKey]
                         anchors.verticalCenter: parent.verticalCenter
@@ -472,7 +476,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: 12
             BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: splashItem.visible; implicitWidth: 28; implicitHeight: 28 }
-            Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Opening Oriel\u2026"); color: Theme.secondaryText }
+            Label { textFormat: Text.PlainText; Layout.alignment: Qt.AlignHCenter; text: qsTr("Opening Oriel\u2026"); color: Theme.secondaryText }
         }
     }
 
@@ -610,7 +614,7 @@ ApplicationWindow {
         y: parent ? parent.height - height - 72 : 0
         padding: 10
         z: 100
-        Label { text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }
+        Label { textFormat: Text.PlainText; text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }
     }
 
     Drawer {

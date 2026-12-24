@@ -8,6 +8,8 @@
 #include "oriel_core.h"
 #include "single_instance.h"
 #include <QCoreApplication>
+#include <QLocalServer>
+#include <thread>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -251,6 +253,44 @@ private slots:
         QTRY_VERIFY(raised.count() >= 1);        // ... after asking the first one to come to the front
         SingleInstance other(dir.filePath("inst2"), "oriel-test");   // another data directory is independent
         QVERIFY(other.acquire());
+    }
+
+    void aSecondLaunchPassesItsActivationTokenAndHearsTheAnswer()
+    {
+        // R2-26: the launcher's XDG activation token reaches the first instance, which answers so the second can tell
+        const QString d = dir.filePath("inst-token");
+        qputenv("XDG_ACTIVATION_TOKEN", "tok-123_abc");
+        SingleInstance first(d, "oriel-test-tok");
+        QVERIFY(first.acquire());
+        QSignalSpy raised(&first, &SingleInstance::raiseRequested);
+        SingleInstance::Outcome out = SingleInstance::Outcome::NoAnswer;
+        std::thread t([&] {                       // the second process; this thread keeps the first one's event loop running
+            SingleInstance second(d, "oriel-test-tok");
+            out = second.tryAcquire(true, 3000);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(raised.count() >= 1, 5000);
+        t.join();
+        qunsetenv("XDG_ACTIVATION_TOKEN");
+        QCOMPARE(raised.first().at(0).toString(), QString("tok-123_abc"));
+        QVERIFY(out == SingleInstance::Outcome::Raised);
+    }
+
+    void aHolderThatNeverAnswersIsReportedNotSilentlyIgnored()
+    {
+        const QString d = dir.filePath("inst-silent");
+        SingleInstance first(d, "oriel-test-silent");
+        QVERIFY(first.acquire());
+        QLocalServer::removeServer(first.serverName());         // swap the real listener for one that never answers
+        QLocalServer mute;
+        QVERIFY(mute.listen(first.serverName()));
+        SingleInstance::Outcome out = SingleInstance::Outcome::Raised;
+        std::thread t([&] {
+            SingleInstance second(d, "oriel-test-silent");
+            out = second.tryAcquire(true, 300);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(mute.hasPendingConnections(), 3000);
+        t.join();
+        QVERIFY(out == SingleInstance::Outcome::NoAnswer);
     }
 
     void desktopDefaultIsAlwaysTheWriter()

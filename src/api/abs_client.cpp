@@ -699,8 +699,10 @@ void AbsClient::fetchCover(const QString &bookId, int width)
     if (width > 0)
         path += QStringLiteral("?width=%1").arg(width);
     send("GET", path, nullptr, [this, bookId, width](const Result &r) {
-        if (!r.error.isEmpty())
+        if (!r.error.isEmpty()) {
+            emit coverFailed(bookId, width, r.status == 404);
             return failOp("cover", r);
+        }
         emit coverFetched(bookId, width, r.raw, r.mime);
     }, true, false);
 }

@@ -20,6 +20,7 @@ Rectangle {
     Accessible.role: Accessible.AlertMessage
     Accessible.name: httpText.text
     Label {
+        textFormat: Text.PlainText
         id: httpText
         anchors.fill: parent; anchors.margins: 8
         text: qsTr("This address is not encrypted (http://). Anyone on the network can read your password. That is usually fine for a server that is only reachable at home.")

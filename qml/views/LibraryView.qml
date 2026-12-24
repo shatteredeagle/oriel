@@ -278,6 +278,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.topMargin: 2
                     text: Fmt.cleanTitle(cell.title)
@@ -288,6 +289,7 @@ Rectangle {
                     font.weight: Font.DemiBold
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: Fmt.authors(cell.author).join(", ")
                     elide: Text.ElideRight
@@ -298,6 +300,7 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 4
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: cell.playing ? qsTr("Now playing") : root.status(cell.progress, cell.isFinished, cell.durationSec, cell.ebookProgress, cell.hasEbook)
                         elide: Text.ElideRight
@@ -350,6 +353,7 @@ Rectangle {
             spacing: 4
             layoutDirection: hc.rightAlign ? Qt.RightToLeft : Qt.LeftToRight
             Label {
+                textFormat: Text.PlainText
                 text: hc.text
                 color: hc.active ? Theme.text : Theme.secondaryText
                 font.pointSize: Theme.smallPt
@@ -486,12 +490,14 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 0
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: Fmt.cleanTitle(row.title)
                         elide: Text.ElideRight
                         color: parent.parent.fg
                     }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         visible: text.length > 0
                         text: row.playing ? qsTr("Now playing")
@@ -504,12 +510,14 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.preferredWidth: table.wAuthor
                     text: Fmt.authors(row.author).join(", ")
                     elide: Text.ElideRight
                     color: parent.fg2
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: table.showNarrator
                     Layout.preferredWidth: table.wNarr
                     text: row.narrator
@@ -534,6 +542,7 @@ Rectangle {
                         Accessible.name: qsTr("Downloaded")
                     }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: row.durationSec > 0 ? Fmt.duration(row.durationSec) : qsTr("Ebook")
                         horizontalAlignment: Text.AlignRight
@@ -546,7 +555,7 @@ Rectangle {
                     Layout.preferredWidth: table.wProg
                     Layout.preferredHeight: 20
                     readonly property bool dual: row.hasAudio && row.hasEbook && !row.isFinished && (row.progress > 0 || row.ebookProgress > 0)
-                    Label {      // both formats: "Listened 40% · Read 12%"
+                    Label { textFormat: Text.PlainText;      // both formats: "Listened 40% · Read 12%"
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width
                         visible: parent.dual
@@ -556,6 +565,7 @@ Rectangle {
                         font.pointSize: Theme.smallPt
                     }
                     Label {
+                        textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !parent.dual && (row.isFinished || row.progress <= 0)
                         text: row.isFinished ? qsTr("Finished") : qsTr("Not started")
@@ -572,6 +582,7 @@ Rectangle {
                             value: row.progress
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: Math.round(row.progress * 100) + "%"
                             color: parent.parent.parent.fg2
                             font.pointSize: Theme.smallPt

@@ -30,7 +30,7 @@ BottomSheet {
             Accessible.name: chosen ? qsTr("%1, selected").arg(modelData.text) : modelData.text
             onClicked: { root.picked(modelData.value); root.close() }
             contentItem: RowLayout {
-                Label { Layout.fillWidth: true; text: modelData.text; elide: Text.ElideRight; color: Theme.text; font.weight: chosen ? Font.DemiBold : Font.Normal; Accessible.ignored: true }
+                Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.text; elide: Text.ElideRight; color: Theme.text; font.weight: chosen ? Font.DemiBold : Font.Normal; Accessible.ignored: true }
                 Glyph { visible: chosen; Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "check"; color: Theme.highlight }
             }
             background: Rectangle { color: down ? Theme.hover : "transparent" }

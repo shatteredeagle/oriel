@@ -24,19 +24,22 @@ ColumnLayout {
         onTriggered: root.session.gatewayRefreshDevices()
     }
 
-    Label { text: qsTr("This device"); font.weight: Font.DemiBold; color: Theme.text }
+    Label { textFormat: Text.PlainText; text: qsTr("This device"); font.weight: Font.DemiBold; color: Theme.text }
     Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"
         text: qsTr("Key %1, allowed to approve other devices").arg(root.st.fingerprint || "")
     }
     Label {
+        textFormat: Text.PlainText
         visible: (root.st.devicesMessage || "").length > 0
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
         text: root.st.devicesMessage || ""
         Accessible.role: Accessible.StaticText
     }
-    Label { text: qsTr("Waiting for approval"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
+    Label { textFormat: Text.PlainText; text: qsTr("Waiting for approval"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
     Label {
+        textFormat: Text.PlainText
         visible: root.pendingRows.length === 0
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
         text: root.st.devicesLoaded ? qsTr("No device is asking for access right now.") : qsTr("Loading...")
@@ -48,10 +51,12 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text
                 text: modelData.name + " (" + modelData.platform + ")"
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"; font.pointSize: Theme.smallPt
                 text: qsTr("Key %1, id %2").arg(modelData.fingerprint).arg(modelData.deviceId)
             }
@@ -71,17 +76,18 @@ ColumnLayout {
             }
         }
     }
-    Label { text: qsTr("Approve a new device"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
+    Label { textFormat: Text.PlainText; text: qsTr("Approve a new device"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
     Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
-        text: qsTr("On the new device, open Remote access and Request access. Paste its pairing link here, then type the code it shows.")
+        text: qsTr("On the new device, open Remote access and Request access. It appears under Waiting for approval above within a few seconds: tap Approve there, then type the code it shows.")
     }
     TextField {
         id: linkField
         Layout.fillWidth: true; Layout.minimumHeight: root.touch ? 56 : 34
-        placeholderText: qsTr("Pairing link or device id")
+        placeholderText: qsTr("Device id")
         inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-        Accessible.name: qsTr("Pairing link or device id of the new device")
+        Accessible.name: qsTr("Device id of the new device")
     }
     TextField {
         id: codeField
@@ -101,7 +107,7 @@ ColumnLayout {
         border.color: Qt.alpha(root.st.approveOk ? Theme.highlight : Theme.error, 0.55)
         Accessible.role: Accessible.AlertMessage
         Accessible.name: root.st.approveMessage || ""
-        Label { id: msg; anchors.fill: parent; anchors.margins: 8; wrapMode: Text.Wrap; text: root.st.approveMessage || ""; color: Theme.text; Accessible.ignored: true }
+        Label { textFormat: Text.PlainText; id: msg; anchors.fill: parent; anchors.margins: 8; wrapMode: Text.Wrap; text: root.st.approveMessage || ""; color: Theme.text; Accessible.ignored: true }
     }
     RowLayout {
         Layout.fillWidth: true
@@ -122,8 +128,9 @@ ColumnLayout {
             onClicked: { linkField.text = ""; codeField.text = "" }
         }
     }
-    Label { text: qsTr("Devices"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
+    Label { textFormat: Text.PlainText; text: qsTr("Devices"); font.weight: Font.DemiBold; color: Theme.text; Layout.topMargin: 6 }
     Label {
+        textFormat: Text.PlainText
         visible: root.deviceRows.length === 0
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
         text: root.st.devicesLoaded ? qsTr("No devices yet.") : qsTr("Loading...")
@@ -138,10 +145,12 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text
                 text: modelData.name + (modelData.self ? qsTr(" (this device)") : "") + (row.revoked ? qsTr(" - revoked") : "")
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.pointSize: Theme.smallPt
                 text: modelData.platform + (modelData.canApprove ? qsTr(", may approve others") : "") +
                       (modelData.lastSeen ? qsTr(", last seen %1").arg(root.when(modelData.lastSeen)) : "")
@@ -164,6 +173,7 @@ ColumnLayout {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 visible: !!modelData.self
                 Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
                 text: qsTr("A device cannot revoke itself. Use Forget on this device, or ask the owner.")

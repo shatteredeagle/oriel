@@ -62,14 +62,16 @@ ListView {
             readonly property color fg: ch.isCurrent ? Theme.highlightedText : (ch.played ? Theme.secondaryText : Theme.text)
             readonly property color fg2: ch.isCurrent ? Qt.alpha(Theme.highlightedText, 0.85) : Theme.secondaryText
             Label {
+                textFormat: Text.PlainText
                 Layout.preferredWidth: 28
                 text: ch.index + 1
                 horizontalAlignment: Text.AlignRight
                 color: parent.fg2
                 font.features: { "tnum": 1 }
             }
-            Label { Layout.fillWidth: true; text: ch.title; elide: Text.ElideRight; color: parent.fg; font.bold: ch.isCurrent }
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: ch.title; elide: Text.ElideRight; color: parent.fg; font.bold: ch.isCurrent }
             Label {
+                textFormat: Text.PlainText
                 text: Fmt.duration(ch.endSec - ch.startSec)
                 color: parent.fg2
                 font.pointSize: Theme.smallPt

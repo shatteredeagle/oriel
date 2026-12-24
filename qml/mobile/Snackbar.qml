@@ -46,6 +46,7 @@ Rectangle {
         anchors.rightMargin: 4
         spacing: 8
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.text
             color: Theme.schemeDark ? "#1b1c1f" : "#f4f4f6"
@@ -62,6 +63,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             onClicked: { var cb = root.callback; root.dismiss(); if (cb) cb() }
             contentItem: Label {
+                textFormat: Text.PlainText
                 id: actionLabel
                 text: root.actionText
                 color: Theme.schemeDark ? "#1c4f86" : "#8ec1f5"

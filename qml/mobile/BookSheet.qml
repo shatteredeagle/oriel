@@ -94,6 +94,7 @@ Item {
         width: parent.width
         spacing: 0
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.topMargin: 8; Layout.bottomMargin: 4
             text: Fmt.cleanTitle(root.title)
@@ -101,6 +102,7 @@ Item {
             elide: Text.ElideRight
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 6
             visible: text.length > 0

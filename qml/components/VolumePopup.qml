@@ -24,6 +24,7 @@ Popup {
         Accessible.name: qsTr("Volume")
 
         Label {
+            textFormat: Text.PlainText
             id: pct
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: pctWidth.width
