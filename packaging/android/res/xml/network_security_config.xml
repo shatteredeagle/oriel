@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Audiobookshelf servers are very often plain http on a LAN, and ExoPlayer's HTTP stack enforces this policy
-     (Qt's own sockets do not). Revisit with the sign-in work (design section 7): user-chosen cleartext hosts. -->
+<!-- Decision (review A3, docs/play/release-readiness.md "Data safety facts"): clear text stays permitted for all hosts.
+     Audiobookshelf servers are very often plain http on a LAN, and the user types the server address, which can be
+     any name or IP. Android's static config cannot express "the host the user entered": a domain-config matches
+     literal domain names only (no CIDR ranges, no wildcard for IP addresses, no ".local" suffix match for mDNS
+     names), and it cannot change at run time. A config limited to a fixed list would break most home setups, and
+     the policy is enforced by ExoPlayer's HTTP stack (Qt's own sockets ignore it), so the app cannot work around it.
+     Mitigations: the sign-in screen warns for http (not https) servers, tokens never leave the server the user
+     typed, and the Play data-safety answer says "not encrypted in transit: plain http is allowed for a server the
+     user chooses". Revisit if a run-time policy becomes possible (own DataSource that checks the user's host). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

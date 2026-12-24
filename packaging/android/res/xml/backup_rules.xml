@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT
+     Android 11 and older (android:fullBackupContent). Oriel keeps nothing in backups: the token vault is bound to a
+     Keystore key that does not move to another device, and the catalog, queues, settings and downloads are rebuilt from
+     the user's server. allowBackup is false as well; these rules are the second lock (review A2). -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

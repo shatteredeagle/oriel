@@ -47,6 +47,24 @@ void PlatformServices::openAppInfo()
 #endif
 }
 
+bool PlatformServices::needsNotificationPermission() const
+{
+#ifdef Q_OS_ANDROID
+    return android::needsNotificationPermission();
+#else
+    return false;
+#endif
+}
+
+void PlatformServices::answerNotificationPrompt(bool allow)
+{
+#ifdef Q_OS_ANDROID
+    android::answerNotificationPrompt(allow);
+#else
+    Q_UNUSED(allow);
+#endif
+}
+
 void PlatformServices::shareLog()
 {
 #ifdef Q_OS_ANDROID

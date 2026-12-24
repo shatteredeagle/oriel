@@ -101,6 +101,7 @@ ApplicationWindow {
         return s
     }
     Component { id: confirmSheetC; ConfirmSheet {} }
+    NotificationAsk { host: win; platform: win.platform; player: win.player; downloads: win.downloads }   // Android 13+: asks at the first Play or download (U6)
 
     // Settings the backend applies itself (the playback service must honour them with no UI on screen): pushed on start and on
     // every change. Objects that lack a property (the mocks) are skipped; a remote proxy keeps a value written before the core
