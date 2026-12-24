@@ -33,7 +33,13 @@ import java.util.List;
 public final class PlayerBridge {
     private static final String TAG = "OrielPlayer";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final List<Cmd> pending = new ArrayList<>();   // main thread only
+    private static final List<Queued> pending = new ArrayList<>();   // main thread only
+    /** A queued command older than this is dropped on replay: the user is not waiting for it any more (R2-17a). */
+    static final long PENDING_TTL_MS = 20_000;
+    // Settings the core pushes at every start (volume, mute, rate): kept here and applied when the service exists, never
+    // the reason to start it (a foreground service with a placeholder notification for nothing). Main thread only.
+    private static Float pendingVolume, pendingRate;
+    private static Boolean pendingMuted;
     private static PlayerBridge instance;                        // main thread only
     private static Context appContext;
     private static boolean startRequested;
@@ -48,6 +54,10 @@ public final class PlayerBridge {
     private static final int STALL_BEATS = 3;
 
     private interface Cmd { void run(PlayerBridge b); }
+    private static final class Queued {
+        final Cmd cmd; final boolean play; final long at = android.os.SystemClock.elapsedRealtime();
+        Queued(Cmd c, boolean play) { cmd = c; this.play = play; }
+    }
 
     private final ExoPlayer player;
     private final DefaultHttpDataSource.Factory http;
@@ -85,10 +95,10 @@ public final class PlayerBridge {
 
     public static void setSource(final String url, final long startMs) { post(new Cmd() { public void run(PlayerBridge b) { b.doSetSource(url, startMs); } }); }
     public static void preload(final String url) { post(new Cmd() { public void run(PlayerBridge b) { b.doPreload(url); } }); }
-    public static void play() { post(new Cmd() { public void run(PlayerBridge b) { b.doPlay(); } }); }
-    public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { OrielLog.i(TAG, "pause requested by the core"); b.player.setPlayWhenReady(false); } }); }
+    public static void play() { post(new Cmd() { public void run(PlayerBridge b) { b.doPlay(); } }, true, false); }
+    public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { OrielLog.i(TAG, "pause requested by the core"); b.player.setPlayWhenReady(false); } }, false, true); }
     public static void seek(final long ms) { post(new Cmd() { public void run(PlayerBridge b) { b.player.seekTo(Math.max(0, ms)); b.reportPosition(); } }); }
-    public static void setRate(final float rate) { post(new Cmd() { public void run(PlayerBridge b) { b.player.setPlaybackParameters(new PlaybackParameters(rate, 1f)); } }); }
+    public static void setRate(final float rate) { postSetting(new Runnable() { public void run() { pendingRate = rate; } }, new Cmd() { public void run(PlayerBridge b) { b.player.setPlaybackParameters(new PlaybackParameters(rate, 1f)); } }); }
     /** The "pause when headphones are unplugged" setting (ACTION_AUDIO_BECOMING_NOISY: wired, Bluetooth, USB audio). Media3
      *  registers the receiver while the player plays; the flag is applied now, or when the player is created. */
     public static void setPauseOnUnplug(final boolean on) {
@@ -96,9 +106,9 @@ public final class PlayerBridge {
         OrielLog.i(TAG, "pause on unplug " + on);
         post(new Cmd() { public void run(PlayerBridge b) { b.player.setHandleAudioBecomingNoisy(on); } });
     }
-    public static void setVolume(final float v) { post(new Cmd() { public void run(PlayerBridge b) { b.applyUserVolume(v); } }); }
-    public static void setMuted(final boolean m) { post(new Cmd() { public void run(PlayerBridge b) { b.applyMuted(m); } }); }
-    public static void stop() { post(new Cmd() { public void run(PlayerBridge b) { lastSourceUrl = null; OrielLog.i(TAG, "stop requested by the core"); b.player.stop(); b.player.clearMediaItems(); } }); }
+    public static void setVolume(final float v) { postSetting(new Runnable() { public void run() { pendingVolume = v; } }, new Cmd() { public void run(PlayerBridge b) { b.applyUserVolume(v); } }); }
+    public static void setMuted(final boolean m) { postSetting(new Runnable() { public void run() { pendingMuted = m; } }, new Cmd() { public void run(PlayerBridge b) { b.applyMuted(m); } }); }
+    public static void stop() { post(new Cmd() { public void run(PlayerBridge b) { lastSourceUrl = null; OrielLog.i(TAG, "stop requested by the core"); b.player.stop(); b.player.clearMediaItems(); } }, false, true); }
 
     /** 250 ms position reports while a UI client is visible, 1 s otherwise. */
     public static void setUiVisible(final boolean visible) { MAIN.post(new Runnable() { public void run() { uiVisible = visible; } }); }
@@ -110,9 +120,16 @@ public final class PlayerBridge {
         if (instance != null) return instance;
         instance = new PlayerBridge(ctx);
         instance.restoreSource("service created");
-        List<Cmd> todo = new ArrayList<>(pending);
+        if (pendingVolume != null) instance.applyUserVolume(pendingVolume);
+        if (pendingMuted != null) instance.applyMuted(pendingMuted);
+        if (pendingRate != null) instance.player.setPlaybackParameters(new PlaybackParameters(pendingRate, 1f));
+        List<Queued> todo = new ArrayList<>(pending);
         pending.clear();
-        for (Cmd c : todo) c.run(instance);
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (Queued q : todo) {
+            if (now - q.at > PENDING_TTL_MS) { OrielLog.w(TAG, "dropping a stale queued command (" + (now - q.at) + " ms old)"); continue; }
+            q.cmd.run(instance);
+        }
         return instance;
     }
 
@@ -126,12 +143,33 @@ public final class PlayerBridge {
 
     ExoPlayer exo() { return player; }
 
-    private static void post(final Cmd c) {
+    private static void post(final Cmd c) { post(c, false, false); }
+
+    /**
+     * @param play  a Play: it is queued, and cancelled by a later halt
+     * @param halt  Pause or Stop: with no service there is nothing to halt, so it starts nothing and cancels every queued Play
+     */
+    private static void post(final Cmd c, final boolean play, final boolean halt) {
         MAIN.post(new Runnable() {
             @Override public void run() {
                 if (instance != null) { c.run(instance); return; }
-                pending.add(c);
+                if (halt) {
+                    for (java.util.Iterator<Queued> it = pending.iterator(); it.hasNext();) if (it.next().play) it.remove();
+                    OrielLog.i(TAG, "halt with no service: queued plays cancelled, nothing started");
+                    return;
+                }
+                pending.add(new Queued(c, play));
                 ensureService();
+            }
+        });
+    }
+
+    /** A setting the core applies at every start: applied now when the service runs, else remembered for create(); starts nothing. */
+    private static void postSetting(final Runnable remember, final Cmd c) {
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                remember.run();   // always: a service created later must not start from an older value
+                if (instance != null) c.run(instance);
             }
         });
     }

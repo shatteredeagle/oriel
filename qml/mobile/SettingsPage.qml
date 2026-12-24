@@ -492,6 +492,28 @@ Rectangle {
             }
 
             // -------------------------------------------------------------- battery
+            Section { text: qsTr("Notifications"); visible: Qt.platform.os === "android" }
+            Row56 {
+                id: notifRow
+                visible: Qt.platform.os === "android"
+                readonly property bool available: root.win.platform !== null && typeof root.win.platform.openNotificationSettings === "function"
+                property bool enabledNow: false
+                function reread() { enabledNow = available && root.win.platform.notificationsEnabled() }
+                Component.onCompleted: reread()
+                Connections {
+                    target: Qt.application
+                    function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) notifRow.reread() }
+                }
+                label: qsTr("Playback and download notifications")
+                value: !available ? "" : (enabledNow ? qsTr("On") : qsTr("Off"))
+                note: !available ? qsTr("Only available on Android.")
+                    : (enabledNow ? qsTr("Tap to open the system notification settings for Oriel.")
+                                  : qsTr("Without them you cannot pause from the lock screen or see download progress. Tap to turn them on in the system settings."))
+                tappable: available
+                chevron: available
+                onClicked: root.win.platform.openNotificationSettings()
+            }
+
             Section { text: qsTr("Battery"); visible: Qt.platform.os !== "ios" }   // Android wording; iOS has no per-app battery switch
             Note {
                 visible: Qt.platform.os !== "ios"

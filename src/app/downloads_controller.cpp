@@ -130,9 +130,11 @@ void DownloadsController::applyPolicy()
     const bool hold = m_wifiOnly && m_net && m_net->metered();
     m_mgr->setHold(hold);
     const bool waiting = hold && activeCount() > 0;
-    // While something waits, look at the network now and then (the monitor never polls by itself).
-    if (waiting && !m_netPoll.isActive()) m_netPoll.start();
-    else if (!waiting && m_netPoll.isActive()) m_netPoll.stop();
+    // Under Wi-Fi only, look at the network now and then while anything is queued or running, not just while held: leaving
+    // Wi-Fi mid-download must pause it too (the monitor never polls by itself).
+    const bool watch = m_wifiOnly && m_net && activeCount() > 0;
+    if (watch && !m_netPoll.isActive()) m_netPoll.start();
+    else if (!watch && m_netPoll.isActive()) m_netPoll.stop();
     if (waiting == m_waiting) return;
     m_waiting = waiting;
     emit waitingForWifiChanged();

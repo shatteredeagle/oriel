@@ -13,7 +13,9 @@ namespace {
 class AndroidNetworkMonitor : public INetworkMonitor {
 public:
     explicit AndroidNetworkMonitor(QObject *parent) : INetworkMonitor(parent) { m_metered = read(); }
-    bool metered() const override { return m_metered; }
+    // Live read (R2-15): the downloads controller asks right before it starts or resumes work, so a cached flag from the last
+    // recheck cannot let a "Wi-Fi only" download run on mobile data. The cache only serves recheck()'s change signal.
+    bool metered() const override { return read(); }
     void recheck() override
     {
         const bool m = read();

@@ -142,7 +142,14 @@ public final class OrielLog {
     // ---- redaction ----------------------------------------------------------------------------------------
 
     private static final Pattern BEARER = Pattern.compile("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+");
-    private static final Pattern PARAM = Pattern.compile("(?i)((?:^|[?&;\\s\"'])(?:token|api_?key|apikey|access_token|password|passwd|pwd|secret|authorization)[=:]\\s*)[^&\\s\"']+");
+    /**
+     * Any key that names a credential, in query, header, key=value or JSON form: token, accessToken, refresh_token, id-token,
+     * api_key, password, secret, authorization, cookie, credential (also inside a longer key), then = or :, then a quoted or
+     * bare value. The quotes around the key and the value are optional.
+     */
+    private static final Pattern PARAM = Pattern.compile(
+        "(?i)((?:token|secret|passw(?:or)?d|pwd|api[_-]?key|authorization|cookie|credential)[\\w.-]*[\"']?\\s*[:=]\\s*)(\"[^\"]*\"|'[^']*'|[^&\\s\"',;}\\]]+)");
+    private static final Pattern BASIC = Pattern.compile("(?i)\\b((?:basic|digest)\\s+)[A-Za-z0-9._~+/=-]+");
     private static final Pattern CF_ACCESS = Pattern.compile("(?i)(cf-access-client-(?:id|secret)\\s*[:=]\\s*)[^\\s,;&\"']+");
     private static final Pattern USERINFO = Pattern.compile("(?i)(https?://)[^/\\s:@]+(?::[^/\\s@]*)?@");
     private static final Pattern URL_PATH_TOKEN = Pattern.compile("(?i)(https?://[^/\\s]+)/[^\\s]*");
@@ -153,6 +160,7 @@ public final class OrielLog {
         s = BEARER.matcher(s).replaceAll("$1<redacted>");
         s = CF_ACCESS.matcher(s).replaceAll("$1<redacted>");
         s = USERINFO.matcher(s).replaceAll("$1<cred>@");
+        s = BASIC.matcher(s).replaceAll("$1<redacted>");
         s = PARAM.matcher(s).replaceAll("$1<redacted>");
         s = URL_PATH_TOKEN.matcher(s).replaceAll("$1/<path>");
         return s;
