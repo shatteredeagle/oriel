@@ -225,9 +225,14 @@ private slots:
         // the old 30 s setting either; it guards the second-writer outcome, setStaleLockTime(0) itself rests on Qt's documentation)
         QFile lockFile(QDir(writer.dataDir()).filePath("writer.lock"));
         QVERIFY(lockFile.exists());
+#ifndef Q_OS_WIN
+        // Windows: QLockFile keeps the file open with FILE_SHARE_READ only, so a second handle with write access (needed to
+        // open ReadWrite and to set the file time) is refused with a sharing violation. The age cannot be faked there; the
+        // second core below must still not take the lock of a live writer.
         QVERIFY(lockFile.open(QIODevice::ReadWrite));
         QVERIFY(lockFile.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime));
         lockFile.close();
+#endif
         CoreOptions o2 = options(&out2, "r", s2, ss2);
         o2.writerMode = CoreOptions::WriterMode::Enforce;
         OrielCore second(o2);
