@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // "Connect through the Oriel gateway" (docs/remote-access.md): ask the owner's gateway for access, show the code, the key
-// fingerprint and a QR (gateway address and device id only, never a secret), and report waiting / approved / denied /
+// fingerprint and a pairing link with Copy (gateway address and device id only, never a secret), and report waiting / approved / denied /
 // expired / revoked. Talks only to `session`: gatewayJson (see GatewayManager::json), gatewayRequestAccess(url),
 // gatewayCancel(), gatewayClaim(code), gatewayForget().
 ColumnLayout {
@@ -21,6 +21,15 @@ ColumnLayout {
     spacing: 8
 
     function mmss(s) { var m = Math.floor(s / 60), r = s % 60; return m + ":" + (r < 10 ? "0" : "") + r }
+    property bool linkCopied: false
+    Timer { id: copiedTimer; interval: 2500; onTriggered: root.linkCopied = false }
+    function copyLink() {
+        linkClip.text = st.qrText || ""
+        linkClip.selectAll()
+        linkClip.copy()
+        linkCopied = true
+        copiedTimer.restart()
+    }
     function spaced(code) { return (code || "").split("").join(" ") }
     readonly property string statusText: {
         switch (phase) {
@@ -89,7 +98,7 @@ ColumnLayout {
         text: root.st.message || ""
     }
 
-    // ------------------------------------------------------------ waiting: code, fingerprint, QR
+    // ------------------------------------------------------------ waiting: code, fingerprint, pairing link
     ColumnLayout {
         visible: root.phase === "waiting" && !!root.st.userCode
         Layout.fillWidth: true
@@ -124,49 +133,35 @@ ColumnLayout {
             color: Theme.secondaryText
             Accessible.name: qsTr("Code expires in %1 minutes and seconds").arg(root.mmss(root.st.secondsLeft || 0))
         }
-        // QR: the gateway address and this device's id. Always black on white, with a quiet zone, so any scanner reads it.
-        Rectangle {
-            id: qrBox
-            readonly property var rows: root.st.qr || []
-            visible: rows.length > 0
-            Layout.preferredWidth: root.touch ? 220 : 180
-            Layout.preferredHeight: Layout.preferredWidth
-            color: "white"
-            border.width: 1; border.color: Theme.separator
-            Accessible.role: Accessible.Graphic
-            Accessible.name: qsTr("QR code with the gateway address and this device's id, no secret")
-            Canvas {
-                anchors.fill: parent
-                anchors.margins: 8
-                property var rows: qrBox.rows
-                onRowsChanged: requestPaint()
-                onPaint: {
-                    var c = getContext("2d")
-                    c.reset()
-                    c.fillStyle = "white"; c.fillRect(0, 0, width, height)
-                    var n = rows.length
-                    if (n === 0) return
-                    var m = Math.floor(Math.min(width, height) / n)
-                    var off = Math.floor((Math.min(width, height) - m * n) / 2)
-                    c.fillStyle = "black"
-                    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++)
-                        if (rows[y].charAt(x) === "1") c.fillRect(off + x * m, off + y * m, m, m)
-                }
-            }
-        }
+        // The pairing link (gateway address and this device's id, never a secret). It used to come with a QR code, but nothing in
+        // the app or the admin page can scan one, so the link is offered as text with Copy instead. A system share sheet exists
+        // only for the log (platform.shareLog), so there is no Share button: Copy, then paste into any app.
         Label {
+            visible: linkField.text.length > 0
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.secondaryText
             font.pointSize: Theme.smallPt
-            text: qsTr("The QR code and the link hold only the gateway address and this device's id. The code above is never inside them.")
+            text: qsTr("The pairing link holds only the gateway address and this device's id. The code above is never inside it.")
         }
         TextField {
+            id: linkField
+            objectName: "pairingLink"
             Layout.fillWidth: true; Layout.minimumHeight: root.fieldHeight
             readOnly: true
             selectByMouse: true
             text: root.st.qrText || ""
             Accessible.name: qsTr("Pairing link for another approved device")
+        }
+        TextEdit { id: linkClip; visible: false }
+        Button {
+            objectName: "copyPairingLink"
+            visible: linkField.text.length > 0
+            Layout.fillWidth: root.touch
+            Layout.preferredHeight: root.touch ? 48 : -1
+            text: root.linkCopied ? qsTr("Copied") : qsTr("Copy link")
+            Accessible.name: qsTr("Copy the pairing link")
+            onClicked: root.copyLink()
         }
         Button {
             Layout.fillWidth: root.touch

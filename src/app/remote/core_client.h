@@ -329,12 +329,15 @@ class RemoteSync : public ProxyBase {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(qint64 lastSyncedMs READ lastSyncedMs NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY changed)
 public:
     RemoteSync(CoreClient *c, QObject *parent = nullptr);
     QString state() const { return m_p.contains("state") ? str("state") : QStringLiteral("idle"); }
     bool busy() const { return state() == QLatin1String("syncing"); }
     qint64 lastSyncedMs() const { return qint64(m_p.value("lastSyncedMs").toDouble()); }
     QString error() const { return str("error"); }
+    int pendingCount() const { return m_p.value("pendingCount").toInt(); }
+    Q_INVOKABLE void refreshPending() {}   // the core re-counts by itself and replicates the number
     Q_INVOKABLE void syncNow();
 signals:
     void changed();

@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
 import "../components/Fmt.js" as Fmt
+import "../components/SignOutText.js" as SignOutText
 
 // Settings page. Preferences live in `prefs` (components/Prefs.qml); the
 // account comes from `session`; storage numbers from the optional `downloads`.
@@ -20,6 +21,18 @@ Rectangle {
     color: Theme.base
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Settings")
+
+    // Sign out with changes waiting: sync first, then sign out once the pass is done and nothing is left.
+    property bool signOutAfterSync: false
+    property bool signOutSawBusy: false
+    property bool signOutFailed: false
+    function signOutWhenSynced() {
+        signOutFailed = false
+        signOutAfterSync = true
+        signOutSawBusy = sync.state === "syncing"
+        sync.syncNow()
+        signOutSawBusy = signOutSawBusy || sync.state === "syncing"
+    }
 
     readonly property bool narrow: width < 560
     // THIRD-PARTY-NOTICES.md is compiled in as qrc:/legal/THIRD-PARTY-NOTICES.md (top-level CMakeLists.txt).
@@ -124,19 +137,59 @@ Rectangle {
                 label: ""
                 Button {
                     text: qsTr("Sign Out…")
-                    onClicked: signOut.open()
+                    objectName: "signOutButton"
+                    onClicked: { if (root.sync && root.sync.refreshPending) root.sync.refreshPending(); root.signOutFailed = false; signOut.open() }
                     Accessible.name: qsTr("Sign out")
                 }
             }
             Dialog {
                 id: signOut
+                objectName: "signOutDialog"
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 modal: true
+                readonly property int pending: root.sync ? root.sync.pendingCount : 0
                 title: qsTr("Sign out of %1?").arg(root.session.serverUrl.replace(/^https?:\/\//, ""))
-                standardButtons: Dialog.Cancel | Dialog.Ok
+                // Same words as the phone sheet. With changes still waiting, the default action syncs first.
+                footer: DialogButtonBox {
+                    Button {
+                        objectName: "signOutSyncFirst"
+                        visible: signOut.pending > 0
+                        enabled: !root.signOutAfterSync
+                        text: SignOutText.syncAndSignOutText()
+                        highlighted: true
+                        DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                        onClicked: root.signOutWhenSynced()
+                    }
+                    Button {
+                        objectName: "signOutNow"
+                        enabled: !root.signOutAfterSync
+                        text: signOut.pending > 0 ? SignOutText.signOutAnywayText() : qsTr("Sign Out")
+                        highlighted: signOut.pending === 0
+                        DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                    }
+                    Button { text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+                }
                 onAccepted: root.session.logout()
-                Label { width: 320; wrapMode: Text.Wrap; text: qsTr("Your listening progress is already on the server. Downloaded books stay on this device.") }
+                ColumnLayout {
+                    width: 320
+                    spacing: 8
+                    Label { objectName: "signOutBody"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: SignOutText.body(signOut.pending) }
+                    Label { objectName: "signOutStatus"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText
+                            visible: root.signOutAfterSync || root.signOutFailed
+                            text: root.signOutAfterSync ? qsTr("Syncing…") : SignOutText.failedText() }
+                }
+            }
+            Connections {
+                target: root.sync
+                enabled: root.signOutAfterSync
+                function onChanged() {
+                    if (root.sync.state === "syncing") { root.signOutSawBusy = true; return }
+                    if (!root.signOutSawBusy) return
+                    root.signOutAfterSync = false
+                    if (root.sync.state === "synced" && root.sync.pendingCount === 0) { signOut.close(); root.session.logout() }
+                    else root.signOutFailed = true
+                }
             }
 
             // ----------------------------------------------------- sync

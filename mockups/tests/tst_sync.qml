@@ -108,6 +108,46 @@ TestCase {
         compare(a.undoNotice.visible, false)
     }
 
+    // U9: the desktop sign-out dialog has the same body as the phone and offers "Sync now, then sign out" when changes wait
+    function openSignOut(a, pending) {
+        a.sync.pendingCount = pending
+        settings(a)
+        var b = byName(a.contentItem, "signOutButton")
+        verify(b)
+        b.clicked()
+        tryVerify(function () { var x = byName(a.Overlay.overlay, "signOutBody"); return x && x.visible })
+        return a
+    }
+    function dlgFind(a, name) { return byName(a.Overlay.overlay, name) }
+    function test_signout_dialog_clean() {
+        var a = openSignOut(desk(), 0)
+        verify(dlgFind(a, "signOutBody").text.indexOf("already on the server") >= 0)
+        compare(dlgFind(a, "signOutSyncFirst").visible, false)
+        dlgFind(a, "signOutNow").clicked()
+        compare(a.session.loggedIn, false)
+    }
+    function test_signout_dialog_pending_syncs_then_signs_out() {
+        var a = openSignOut(desk(), 4)
+        verify(dlgFind(a, "signOutBody").text.indexOf("4 change") >= 0)
+        var first = dlgFind(a, "signOutSyncFirst")
+        compare(first.visible, true)
+        compare(first.text, "Sync now, then sign out")
+        compare(dlgFind(a, "signOutNow").text, "Sign out without syncing")
+        first.clicked()
+        compare(a.sync.calls, 1)
+        compare(a.session.loggedIn, true)
+        a.sync.finish(true)
+        compare(a.session.loggedIn, false)
+    }
+    function test_signout_dialog_pending_failure_keeps_session() {
+        var a = openSignOut(desk(), 2)
+        dlgFind(a, "signOutSyncFirst").clicked()
+        a.sync.finish(false, "Server unreachable")
+        compare(a.session.loggedIn, true)
+        compare(dlgFind(a, "signOutStatus").visible, true)
+        verify(dlgFind(a, "signOutStatus").text.indexOf("Could not sync everything") >= 0)
+    }
+
     function test_shortcut_is_listed() {
         var a = desk(); settings(a)
         verify(walk(a.contentItem, function (it) { return it.Accessible && it.Accessible.name && it.Accessible.name.indexOf("Sync now") === 0 && it.Accessible.name.indexOf("Ctrl+R") > 0 }) !== null)

@@ -130,7 +130,7 @@ void CoreServer::setupMirrors()
     // Continue between listening and reading: the setting, the "which format moved last" question, and the Undo bookkeeping.
     PropMirror cross{"cross", m_core->cross(), {"enabled"}, {}, {"resolve", "decline", "convertAnswer"}, {"enabled"}};
     // Sync now (docs/sync.md): one user-triggered pass in the core; the phone UI shows its state and starts it.
-    PropMirror syncNow{"sync", m_core->syncNow(), {"state", "busy", "lastSyncedMs", "error"}, {}, {"syncNow"}, {}};
+    PropMirror syncNow{"sync", m_core->syncNow(), {"state", "busy", "lastSyncedMs", "error", "pendingCount"}, {}, {"syncNow"}, {}};
     m_objs = {player, session, downloads, catalog, library, cross, syncNow};
     for (const PropMirror &o : std::as_const(m_objs)) watch(o.obj, o.props);
 
@@ -337,7 +337,7 @@ void CoreServer::onCall(Peer *p, const QJsonObject &m)
     if (isSet && mir && mir->writable.contains(name)) { p->props.remove(on + QLatin1Char('.') + name); scheduleFlush(); }
     // The UI showed "syncing" at once (optimistic); a pass that ends before the next flush (signed out) must still answer it.
     if (ok && !isSet && on == QLatin1String("sync")) {
-        for (const char *k : {"state", "busy", "lastSyncedMs", "error"}) p->props.remove(QLatin1String("sync.") + QLatin1String(k));
+        for (const char *k : {"state", "busy", "lastSyncedMs", "error", "pendingCount"}) p->props.remove(QLatin1String("sync.") + QLatin1String(k));
         scheduleFlush();
     }
     if (ok && !isSet && on == QLatin1String("library") && name == QLatin1String("itemDetail")) {
