@@ -49,6 +49,9 @@ ApplicationWindow {
     // "Continue offline" from the splash: the cached library without a session, until the restore decides
     property bool offlineMode: false
     readonly property bool loggedIn: (session ? session.loggedIn : false) || offlineMode
+    // Signed out (expired session, Sign Out): no sheet may stay over the sign-in page, and after the next sign-in no page of the
+    // previous account is left (R3U-10)
+    onLoggedInChanged: if (!loggedIn) resetNavigation()
     // The saved session is still being restored (core start, keychain, first /api/me): neither the sign-in page nor the
     // library yet. Sessions without a `ready` property (mocks) are always ready.
     readonly property bool sessionReady: session ? session.ready !== false : true
@@ -212,6 +215,23 @@ ApplicationWindow {
     function openBook(bookId) {
         currentStack.push(bookPageC, Object.assign({ bookId: bookId }, pageProps))
     }
+    // A row of the downloads model. Its bookId is the download key: for an ebook "ebook:<item id>", which the library does not know,
+    // so an ebook opens in the reader and its sheets belong to the library entry that owns the item (R3U-4).
+    function downloadEntryId(row) {
+        if (!row || row.isEbook !== true) return row ? row.bookId : ""
+        var item = row.itemId || String(row.bookId).replace(/^ebook:/, "")
+        return library && typeof library.entryOf === "function" ? (library.entryOf(item) || item) : item
+    }
+    function openDownload(row) {
+        if (!row) return
+        if (row.isEbook !== true) { openBook(row.bookId); return }
+        if (!reader) return
+        var item = row.itemId || String(row.bookId).replace(/^ebook:/, "")
+        var entry = downloadEntryId(row)
+        var fmt = (library && typeof library.ebookFormat === "function" && (library.ebookFormat(entry) || library.ebookFormat(item))) || "epub"
+        continuity.read(entry, item, fmt)
+        openReader(false)
+    }
     function openGroup(kind, name) {
         currentStack.push(libraryPageC, Object.assign({ filterKind: kind, filterValue: name }, pageProps))
     }
@@ -228,8 +248,29 @@ ApplicationWindow {
         else if (key.indexOf("book:") === 0) openBook(key.substring(5))
         else if (key.indexOf("series:") === 0) { tabIndex = 1; openGroup("series", key.substring(7)) }
     }
+    // Nothing loaded yet (a first book: the core answers a moment after the tap): remember that the player should open, and open it
+    // as soon as the book is there; an error or 15 s drop the wish (R3U-8).
+    property bool openPlayerWhenReady: false
+    Timer { id: openPlayerTimer; interval: 15000; onTriggered: win.openPlayerWhenReady = false }
+    Connections {
+        target: win.player
+        ignoreUnknownSignals: true
+        function onHasBookChanged() { if (win.openPlayerWhenReady && win.player.hasBook) win.openNowPlaying() }
+        function onErrorChanged() { if (win.player.error) win.openPlayerWhenReady = false }
+        // the remembered speed of a book applies whenever it is loaded, whoever started it (tile, headset, car, restart), not only
+        // while Now Playing is open (R3U-30)
+        function onBookIdChanged() {
+            var id = win.player.bookId
+            if (id && win.prefs.rateFor(id) !== win.player.rate) win.player.setRate(win.prefs.rateFor(id))
+        }
+    }
     function openNowPlaying() {
-        if (!player || !player.hasBook) return
+        if (!player) return
+        if (!player.hasBook) {
+            if (!player.error) { openPlayerWhenReady = true; openPlayerTimer.restart() }     // a load that already failed shows its error instead
+            return
+        }
+        openPlayerWhenReady = false
         if (nowPlayingSheet) { if (!nowPlayingSheet.shown) nowPlayingSheet.open(); return }   // one at a time; reopen if it is closing
         nowPlayingSheet = openSheet(nowPlayingC, pageProps)
     }
@@ -248,6 +289,7 @@ ApplicationWindow {
             var i = sheets.entries.indexOf(s)
             if (i >= 0) sheets.entries.splice(i, 1)
             if (s === win.nowPlayingSheet) win.nowPlayingSheet = null
+            shell.forceActiveFocus()      // the sheet held the focus; without it the Back key never reaches handleBack (R3U-2)
             s.destroy()
         })
         s.open()
@@ -259,6 +301,7 @@ ApplicationWindow {
     }
     // A6: the full-screen reader above the tabs and the MiniPlayer (mobile/ReaderPage). followAudio: opened by Read Along.
     property bool readerOpen: false
+    onReaderOpenChanged: if (!readerOpen) shell.forceActiveFocus()
     property bool readerFollow: false
     readonly property Item readerPage: readerHost.item     // the open ReaderPage, or null (tests, renders)
     function openReader(followAudio) { if (!reader) return; readerFollow = followAudio === true; readerOpen = true }
@@ -277,10 +320,11 @@ ApplicationWindow {
     // Starts or resumes a book at once, like the desktop openBook(); nothing is opened.
     function playBook(bookId) {
         if (!player) return
-        if (continuity.active) { continuity.listen(bookId, true, prefs.defaultRate, true); return }   // from where you stopped reading, when newer
+        if (continuity.active) { continuity.listen(bookId, true, prefs.rateFor(bookId), true); return }   // from where you stopped reading, when newer
         if (player.hasBook && player.bookId === bookId) { player.play(); return }
+        continuity.lastLoadId = bookId
         player.loadBook(bookId)
-        player.setRate(prefs.defaultRate)
+        player.setRate(prefs.rateFor(bookId))
         player.play()
     }
 
@@ -288,13 +332,14 @@ ApplicationWindow {
     // Already loaded: state untouched. Ebook-only titles have no player, so they open their page.
     function openBookPlayer(bookId) {
         if (!player || (library && typeof library.isEbookOnly === "function" && library.isEbookOnly(bookId))) { openBook(bookId); return }
-        if (continuity.active) continuity.listen(bookId, false, prefs.defaultRate)   // paused: where you stopped reading, when that is newer
+        if (continuity.active) continuity.listen(bookId, false, prefs.rateFor(bookId))   // paused: where you stopped reading, when that is newer
         else if (!(player.hasBook && player.bookId === bookId)) {
             // loadBook from a UI means "listen": the core plays the title as soon as it has loaded (CoreServer::playWhenLoaded).
             // A tile must only load it, paused.
+            continuity.lastLoadId = bookId
             if (typeof player.loadBookParked === "function") player.loadBookParked(bookId)
             else player.loadBook(bookId)
-            player.setRate(prefs.defaultRate)
+            player.setRate(prefs.rateFor(bookId))
         }
         openNowPlaying()
     }
@@ -362,6 +407,7 @@ ApplicationWindow {
             anchors.fill: parent
             visible: !win.loggedIn && !win.restoring
             session: win.session
+            restoreGaveUp: win.restoreGaveUp
         }
 
         RestoreSplash {
@@ -383,6 +429,16 @@ ApplicationWindow {
             color: Theme.secondaryText
             text: qsTr("Couldn’t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
         }
+        // the splash is gone for good once it gave up: the cached library stays one tap away
+        Button {
+            objectName: "gaveUpContinueOffline"
+            visible: win.restoreGaveUp && !win.loggedIn && win.hasCachedCatalog
+            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.safeBottom + 12 }
+            height: Theme.touchMin
+            flat: true
+            text: qsTr("Continue offline")
+            onClicked: win.offlineMode = true
+        }
 
         Item {
             id: app
@@ -397,6 +453,12 @@ ApplicationWindow {
                     session: win.session
                     touch: true
                     onOpenRequested: win.selectTab(3)
+                }
+                OfflineNotice {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter; Layout.bottomMargin: 4
+                    session: win.session; library: win.library
+                    touch: true
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -460,6 +522,19 @@ ApplicationWindow {
             anchors.fill: parent
             z: 100
             property var entries: []
+        }
+
+        // Loading, buffering and a failed load, above every sheet (Now Playing included), below the snackbar (R3U-1)
+        PlaybackStatus {
+            id: playStatus
+            z: 140
+            visible: win.loggedIn && (failed || loading || buffering)
+            anchors { top: parent.top; left: parent.left; right: parent.right
+                      topMargin: Theme.safeTop + 8; leftMargin: Theme.gutter + Theme.safeLeft; rightMargin: Theme.gutter + Theme.safeRight }
+            player: win.player
+            touch: true
+            canRetry: continuityObj.lastLoadId.length > 0
+            onRetryRequested: { dismissed = true; continuityObj.listen(continuityObj.lastLoadId, true, win.prefs.rateFor(continuityObj.lastLoadId)) }
         }
 
         // The snackbar sits above the reader and the sheets (Now Playing included): "Resumed from where you stopped reading" appears

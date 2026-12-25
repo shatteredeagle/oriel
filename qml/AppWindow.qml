@@ -52,6 +52,8 @@ ApplicationWindow {
     readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
     readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
     onSessionReadyChanged: if (sessionReady) { offlineMode = false; restoreGaveUp = false }
+    // Signed out (expired session, Sign Out): the page and filters of the previous account are not there after the next sign-in (R3U-10)
+    onLoggedInChanged: if (!loggedIn) { page = "library"; searchText = ""; filterKind = ""; filterValue = ""; drawerOpen = false }
     Timer {
         interval: win.restoreCeilingMs
         running: !win.sessionReady && !win.restoreGaveUp
@@ -475,6 +477,7 @@ ApplicationWindow {
         anchors.fill: parent
         visible: !win.loggedIn && !win.restoring
         session: win.session
+        restoreGaveUp: win.restoreGaveUp
     }
 
     // Neutral page while the saved sign-in is restored, so a returning user never sees the sign-in form flash up.
@@ -495,6 +498,15 @@ ApplicationWindow {
         wrapMode: Text.Wrap
         color: Theme.secondaryText
         text: qsTr("Couldn\u2019t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
+    }
+    // the splash is gone for good once it gave up: the cached library stays one click away
+    Button {
+        objectName: "gaveUpContinueOffline"
+        visible: win.restoreGaveUp && !win.loggedIn && win.hasCachedCatalog
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 16 }
+        flat: true
+        text: qsTr("Continue offline")
+        onClicked: win.offlineMode = true
     }
 
     component AppSidebar: Sidebar {
@@ -519,6 +531,11 @@ ApplicationWindow {
             Layout.margins: 8
             session: win.session
             onOpenRequested: win.navigate("settings")
+        }
+        OfflineNotice {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 8
+            session: win.session; library: win.library
         }
 
         RowLayout {
@@ -590,6 +607,16 @@ ApplicationWindow {
                     onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
                     onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
             }
+        }
+
+        // loading, buffering and a failed load (R3U-1)
+        PlaybackStatus {
+            id: playStatus
+            Layout.fillWidth: true
+            Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 8
+            player: win.player
+            canRetry: continuityObj.lastLoadId.length > 0
+            onRetryRequested: { dismissed = true; continuityObj.listen(continuityObj.lastLoadId, true, win.prefs.defaultRate) }
         }
 
         TransportBar {

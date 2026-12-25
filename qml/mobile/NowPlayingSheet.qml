@@ -109,11 +109,11 @@ Rectangle {
         if (dragY > dragThreshold) closeRequested()
         dragY = 0
     }
-    // the speed remembered for a book applies when it is loaded
+    // the speed remembered for a book applies when it is loaded (inside the shell the window does it, whatever is open: R3U-30)
     Connections {
         target: root.player
         function onBookIdChanged() {
-            if (root.player.bookId && root.p.rateFor(root.player.bookId) !== root.player.rate)
+            if (!root.hasWin && root.player.bookId && root.p.rateFor(root.player.bookId) !== root.player.rate)
                 root.player.setRate(root.p.rateFor(root.player.bookId))
         }
     }

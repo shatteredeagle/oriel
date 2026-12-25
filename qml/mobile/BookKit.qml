@@ -13,8 +13,9 @@ QtObject {
     property QtObject downloads
     property QtObject reader
     property var win
-    // Preferences are read for the default speed only; they live in the same settings group as the desktop.
-    property QtObject prefs: Prefs {}
+    // The window's one Prefs (a second object over the same store would hold stale values); a stand-alone kit (tests) has its own.
+    property QtObject ownPrefs: Prefs {}
+    property QtObject prefs: win && win.prefs ? win.prefs : ownPrefs
 
     function ebookOnlyBook(id) { return !!library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id) }
     function hasEbookBook(id) { return !!library && typeof library.hasEbook === "function" && library.hasEbook(id) }
@@ -60,11 +61,12 @@ QtObject {
         if (!player) return
         if (ebookOnlyBook(id)) { read(id); return }
         if (startSec === undefined || startSec < 0) {          // no explicit place: continue from the format used last (docs/sync.md)
-            if (win && win.continuity && win.continuity.active) { win.continuity.listen(id, true, prefs ? prefs.defaultRate : 0); return }
+            if (win && win.continuity && win.continuity.active) { win.continuity.listen(id, true, prefs ? prefs.rateFor(id) : 0); return }
         }
         if (!isLoaded(id)) {
+            if (win && win.continuity) win.continuity.lastLoadId = id
             player.loadBook(id)
-            if (prefs) player.setRate(prefs.defaultRate)
+            if (prefs) player.setRate(prefs.rateFor(id))
         }
         if (startSec !== undefined && startSec >= 0) player.seek(startSec)
         player.play()
