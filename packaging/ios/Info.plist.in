@@ -41,7 +41,7 @@
     <!-- App Transport Security. Qt's own networking (login, library, covers, downloads) is not subject to ATS, but the
          audio stream is played by AVPlayer, which is. Audiobookshelf servers are very often plain http on a LAN, addressed by a
          dotted DNS name. Measured on the iOS 27 simulator: NSAllowsArbitraryLoadsForMedia (and even NSAllowsArbitraryLoads)
-         do NOT let AVPlayer load http://tower.lan... (error -1022), so neither is set (a broad exception would only draw App
+         do NOT let AVPlayer load http://nas.lan... (error -1022), so neither is set (a broad exception would only draw App
          Review questions for no gain). So cleartext streams are relayed through the app's own
          loopback proxy (src/api/stream_proxy.*), and NSAllowsLocalNetworking allows exactly that 127.0.0.1 hop. The app makes no
          cleartext request to a remote host from AVFoundation; https servers are played directly.

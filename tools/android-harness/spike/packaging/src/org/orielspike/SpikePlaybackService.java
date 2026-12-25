@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // THROWAWAY A0 spike: minimal Media3 MediaLibraryService that streams one URL (intent extra "url").
 package org.orielspike;
 

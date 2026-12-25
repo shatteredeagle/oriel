@@ -10,7 +10,7 @@
 # Environment as in docs/build-android.md; defaults below match the dev machine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-build=${1:-/tmp/oriel-android-release}
+build=${1:-$(mktemp -d "${TMPDIR:-/tmp}/oriel-android-release.XXXXXX")}
 Q=${QT_ROOT:-$HOME/Qt/6.12.1}
 export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$HOME/Android/Sdk} ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-$ANDROID_SDK_ROOT/ndk/30.0.16248370}

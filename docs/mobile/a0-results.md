@@ -1,6 +1,6 @@
 # A0 results: toolchain and spike
 
-Run 2026-12-18 on Orion (x86_64, 16 cores, heavily loaded by another job; everything heavy ran under `nice -n 19`, one job at a time). Devices: an x86_64 emulator (Android 14, API 34, AVD `oriel_a0`, software GPU) and, after the coordinator attached it mid-run, one Samsung SM-S948U1 phone (Android 17, API 37, arm64-v8a, locked, on battery, not in the battery-optimisation allow list, standby bucket 50, Light doze reported `IDLE`). Setup commands: [a0-setup.md](a0-setup.md). Spike code: `tools/android-harness/spike/` (throwaway). Key log lines: `docs/mobile/a0-logs/`.
+Run 2026-12-18 on a Linux desktop (x86_64, 16 cores, heavily loaded by another job; everything heavy ran under `nice -n 19`, one job at a time). Devices: an x86_64 emulator (Android 14, API 34, AVD `oriel_a0`, software GPU) and, after the coordinator attached it mid-run, one Samsung SM-S948U1 phone (Android 17, API 37, arm64-v8a, locked, on battery, not in the battery-optimisation allow list, standby bucket 50, Light doze reported `IDLE`). Setup commands: [a0-setup.md](a0-setup.md). Spike code: `tools/android-harness/spike/` (throwaway). Key log lines: `docs/mobile/a0-logs/`.
 
 "Observed" below means seen in a log or a command output in this session. Everything else is marked as inference.
 

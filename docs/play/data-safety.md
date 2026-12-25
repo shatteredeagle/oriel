@@ -7,7 +7,7 @@ Answers for 0.2.0, written against Google's definitions ("App content", "Data sa
 Google defines **collection** as transmitting user data off the device **to the developer or a third party** (including through an SDK). Oriel:
 
 - has no developer server and no third-party SDK that sends data;
-- sends account and listening data only to the server address the user types in, which the user (or their administrator) controls. That is the user's own backend, not the developer's, and Google's guidance treats data a user sends to their own service or between their own devices at their direction as outside "collection by the app developer" when the developer cannot access it.
+- sends account and listening data only to the addresses the user types in (the server and, when set up, an Oriel gateway that fronts it and a BookBridge ebook sync server; pairing sends the gateway a device name, platform, app version and public key), which the user (or their administrator) controls. That is the user's own backend, not the developer's, and Google's guidance treats data a user sends to their own service or between their own devices at their direction as outside "collection by the app developer" when the developer cannot access it.
 
 So the honest answer is that **no data is collected or shared** by the developer. If Google's reviewer disagrees, the fallback answers are in the last section.
 
@@ -34,7 +34,7 @@ Required even with "no data collected". Use `privacy-policy.md` as hosted.
 | Media3 / ExoPlayer talk only to the media URL given to them (the user's server); no Google Play Services needed | the same, plus no `play-services` dependency |
 | Credentials in the Android Keystore; password not stored | `docs/mobile/android-design.md` section 7, `src/api/session.cpp` |
 | Diagnostic log local, redacted, shared only by the user's action (`Share log`) | `docs/build-android.md` "Persistent log", `OrielLog.redact` and `LogTest` |
-| Cloudflare Access headers only to the server's host | `docs/remote-access.md`, `RequestGate` |
+| Cloudflare Access headers only to the hosts the user entered (server, gateway, BookBridge), matched exactly | `docs/remote-access.md`, `RequestGate` |
 | No location, contact, camera, microphone, storage-wide permissions | `AndroidManifest.xml` permission list in `release-readiness.md` |
 
 ## Fallback answers if the reviewer says user-directed sync counts

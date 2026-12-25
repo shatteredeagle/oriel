@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Compile and run the pure-Java logic tests with a plain JDK (no Android SDK needed).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

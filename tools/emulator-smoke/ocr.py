@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """OCR helper for the smoke test (needs the `tesseract` binary).
 
   ocr.py text  shot.png                 print the recognised text (lower-cased words, one per line group)

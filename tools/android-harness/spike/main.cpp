@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // THROWAWAY A0 spike. One binary, two modes: UI (QGuiApplication) and headless core (-service, QCoreApplication).
 // Log tag ORIELSPIKE. No secrets are logged: only HTTP status codes and sizes.
 #include <QCoreApplication>

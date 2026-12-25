@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 IDI_ICON1 ICON "../icons/oriel.ico"
 
 // Version resource: the numbers come from project(oriel VERSION ...) through CMake (cmake/OrielVersion.cmake).

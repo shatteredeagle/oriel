@@ -2,7 +2,7 @@
 
 Written 2026-12-20, updated as the build taught us things (section 13 is the running log). This supersedes the
 "recommendation" parts of `docs/mobile/ios-design.md` where they differ; that document stays as background. Everything
-below was decided for the Qt 6.12.1 / Xcode 27.1 / iOS 27 simulator toolchain on the Mac mini.
+below was decided for the Qt 6.12.1 / Xcode 27.1 / iOS 27 simulator toolchain on the build Mac.
 
 ## 0. Summary of decisions
 
@@ -22,7 +22,7 @@ below was decided for the Qt 6.12.1 / Xcode 27.1 / iOS 27 simulator toolchain on
 | Licensing | Qt is LGPL-3.0 and static on iOS: obligations and App Store position in section 10. Repo is public and MIT, relink material is published in-tree |
 | Reader / TTS | EPUB reader is Qt Quick, works unchanged. TTS through Qt TextToSpeech's iOS plugin (AVSpeechSynthesizer) |
 | Signing | Simulator needs none. Device/TestFlight: automatic signing with the team; owner checklist in section 11 |
-| Tests | ctest on the Mac mini covers the core and the new Objective-C++ units; QML tests offscreen; simulator smoke through `xcrun simctl` (section 12) |
+| Tests | ctest on the build Mac covers the core and the new Objective-C++ units; QML tests offscreen; simulator smoke through `xcrun simctl` (section 12) |
 
 ## 1. Source map (what exists, what iOS needs)
 
@@ -126,7 +126,7 @@ working, `ABP_IOS_STREAM_PROXY=1` routes through the existing loopback `StreamPr
   transport change while online also emits `regained`, as on other platforms).
 - `NSLocalNetworkUsageDescription` set. No `NSBonjourServices` (no Bonjour discovery).
 - ATS (measured on the iOS 27 simulator, 2026-12-20): Qt networking (`QNetworkAccessManager`) is not subject to ATS, but AVPlayer is.
-  Audiobookshelf servers are very often plain `http://` on a LAN. `http://tower.lan.example.com:13378` failed with
+  Audiobookshelf servers are very often plain `http://` on a LAN. `http://nas.lan.example.com:13378` failed with
   `NSURLErrorAppTransportSecurityRequiresSecureConnection` (-1022) with `NSAllowsArbitraryLoadsForMedia` set, and still with
   `NSAllowsArbitraryLoads` set. Decision: cleartext streams never reach AVFoundation. `AvPlayerAudioOutput::setUrlRewriter` sends
   every http URL (and any URL needing the Cloudflare token) through `StreamProxy` on 127.0.0.1, and `Info.plist` carries
@@ -214,7 +214,7 @@ privacy "nutrition label" (no data collected by the developer). External testers
 ## 10. Signing and provisioning (i)
 
 Simulator builds are unsigned (ad hoc `-`). For a device: `CMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=<team>` with
-`CODE_SIGN_STYLE=Automatic`, `PRODUCT_BUNDLE_IDENTIFIER=org.oriel.client`. The team that exists on the Mac mini is a
+`CODE_SIGN_STYLE=Automatic`, `PRODUCT_BUNDLE_IDENTIFIER=org.oriel.client`. The team that exists on the build Mac is a
 Developer ID team (macOS distribution outside the Mac App Store); that identity does not sign iOS apps. What iOS needs:
 
 - A free Apple ID in Xcode (Settings > Accounts) is enough to run on the owner's own iPhone (7-day certificates, no
@@ -243,7 +243,7 @@ Developer ID team (macOS distribution outside the Mac App Store); that identity 
 
 ## 12. Test strategy (j)
 
-- Core logic: ctest on the Mac mini (macOS build, existing suites). New pure-C++ units (`SigFormat` DER conversion, header
+- Core logic: ctest on the build Mac (macOS build, existing suites). New pure-C++ units (`SigFormat` DER conversion, header
   provider) run in the same ctest.
 - New Objective-C++ units compile for macOS too where AVFoundation/Security are the same (token store, key store software
   fallback): `tests/audio/tst_avplayer_output.mm` is a macOS-hosted test of `AvPlayerAudioOutput` against a generated
@@ -260,7 +260,7 @@ Developer ID team (macOS distribution outside the Mac App Store); that identity 
 
 - Qt 6.12.1 for iOS is split into `simulator_arm64`, `simulator_x86_64` and `device` repositories; aqtinstall 3.3 cannot install them.
   `scripts/ios/fetch-qt-ios.py` does (see `docs/ios/build-ios.md`). Installed under `~/Qt/6.12.1-ios-sim` and `~/Qt/6.12.1/macos`
-  on the Mac mini (Homebrew's Qt is macOS only).
+  on the build Mac (Homebrew's Qt is macOS only).
 - The iOS kit has no AVFoundation ("darwin") media plugin, only FFmpeg: confirmed, drives decision 3.2.
 - Qt TextToSpeech links Qt Multimedia as a library; excluded its FFmpeg plugin instead of dropping TTS.
 - `QProcess` does not exist on iOS: `--remote`/`--core` code is `#ifndef Q_OS_IOS` in `main.cpp`.
@@ -275,5 +275,5 @@ Developer ID team (macOS distribution outside the Mac App Store); that identity 
 - **Not verified (needs a device or a person):** lock-screen/Control Center buttons, 15/30 s skip buttons on the lock screen,
   call/Siri interruption, headphone unplug, background suspension and resume, Secure Enclave key, CarPlay (scene compiles only),
   speed command, TTS audio, downloads in the background, VoiceOver, iPad layouts, Dynamic Type.
-- `downloads_manager` (`TstManager::cancelDeletesEverything`) segfaults in the macOS ctest run on the Mac mini; `src/downloads` and
+- `downloads_manager` (`TstManager::cancelDeletesEverything`) segfaults in the macOS ctest run on the build Mac; `src/downloads` and
   `tests/downloads` are untouched by this branch (not investigated).

@@ -13,7 +13,7 @@ Settings, "Ebook sync server (BookBridge)":
 
 | Field | Example |
 |---|---|
-| Server address | `http://tower.lan.example.com:5758/koreader` |
+| Server address | `http://nas.lan.example.com:5758/koreader` |
 | User name | the KOSync user |
 | Password | stored in the OS keychain (QtKeychain, service `oriel`, account `bookbridge:<user>`), never in a settings file |
 

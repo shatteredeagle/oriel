@@ -1,6 +1,6 @@
 # Android release readiness (A7): what was verified, what is left
 
-Checked 2026-12-20 on Orion with `scripts/build-android-release.sh` (Qt 6.12.1, NDK r30, Gradle 9.5.1, AGP 9.2.1, bundletool 1.18.1) on `master` plus the A7 changes. The artifacts were signed with a throw-away key, not an upload key.
+Checked 2026-12-20 on a Linux desktop with `scripts/build-android-release.sh` (Qt 6.12.1, NDK r30, Gradle 9.5.1, AGP 9.2.1, bundletool 1.18.1) on `master` plus the A7 changes. The artifacts were signed with a throw-away key, not an upload key.
 
 ## Verified
 
