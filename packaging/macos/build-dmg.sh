@@ -22,7 +22,12 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$root/packaging/macos/oriel.icns"
 
-cmake --preset macos-release -DABP_VERSION="$version"
+# Same deployment target for everything this script compiles as the macos-release preset and Info.plist.in declare.
+export MACOSX_DEPLOYMENT_TARGET="13.0"
+# A version argument means a release build: -DORIEL_RELEASE=ON keeps the "+<hash>" dev build id out of the version
+# (a shallow checkout by SHA has no tag, so the tag lookup in cmake/OrielVersion.cmake cannot tell).
+rel=(); [[ -n "${1:-}" ]] && rel=(-DORIEL_RELEASE=ON)
+cmake --preset macos-release -DABP_VERSION="$version" "${rel[@]}"
 cmake --build build/macos-release -j"$jobs"
 app="$root/build/macos-release/oriel.app"
 
@@ -67,6 +72,26 @@ find "$app" -type l | while read -r l; do
   [[ -e "$l" ]] || { echo "removing dangling symlink $l"; rm -f "$l"; }
 done
 if otool -L "$contents/MacOS/oriel" | grep -q /opt/homebrew; then echo "ERROR: executable links Homebrew" >&2; exit 1; fi
+
+# The declared minimum macOS must be what the bundle can run on. Homebrew bottles are built for the macOS they were poured on
+# (Qt, ICU, OpenSSL carry minos 26/27), so a Homebrew bundle needs that macOS however low the preset's deployment target is.
+# vtool reports each Mach-O file's minos; the highest one is the real minimum. STRICT_MINOS=1 (use it with official Qt
+# binaries, QT_ROOT=...) fails the build instead of raising LSMinimumSystemVersion.
+plist="$contents/Info.plist"
+declared="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")"
+max_minos="0"; max_file=""
+while IFS= read -r -d '' f; do
+  file -b "$f" | grep -q 'Mach-O' || continue
+  m="$(vtool -show-build "$f" 2>/dev/null | awk '$1=="minos"{print $2; exit}')"
+  [[ -n "$m" ]] || continue
+  if [[ "$(printf '%s\n%s\n' "$max_minos" "$m" | sort -V | tail -1)" != "$max_minos" ]]; then max_minos="$m"; max_file="${f#"$app"/}"; fi
+done < <(find "$app" -type f -print0)
+echo "minos: highest bundled minimum macOS is $max_minos ($max_file); Info.plist declares $declared"
+if [[ "$(printf '%s\n%s\n' "$declared" "$max_minos" | sort -V | tail -1)" != "$declared" ]]; then
+  if [[ "${STRICT_MINOS:-0}" == 1 ]]; then echo "ERROR: a bundled file needs macOS $max_minos but LSMinimumSystemVersion is $declared" >&2; exit 1; fi
+  echo "WARNING: raising LSMinimumSystemVersion $declared -> $max_minos (the bundled libraries need it); build against official Qt to lower it" >&2
+  /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $max_minos" "$plist"
+fi
 
 # Signing is the LAST thing that touches the bundle: any file removed or edited afterwards breaks the seal.
 if [[ -z "${MACOS_SIGN_IDENTITY:-}" ]]; then

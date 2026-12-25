@@ -32,7 +32,7 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | Android only: AndroidX Media3 1.11.1 (ExoPlayer, Session, Common, Container, Database, DataSource, Decoder, Extractor) | Apache-2.0 | Playback service, media session and notification on the phone and in Android Auto (not modified) | https://github.com/androidx/media |
 | Android only: Guava 33.3.1-android, Guava failureaccess 1.0.2 (Media3 depends on them; `listenablefuture` resolves to an empty stub) | Apache-2.0 | Packed into the APK | https://github.com/google/guava |
 | Android only: Kotlin standard library 2.2.10, kotlinx.coroutines 1.8.1 (core, android), JetBrains annotations 23.0.0, JSpecify 1.0.0 | Apache-2.0 | Packed into the APK | https://kotlinlang.org/ , https://github.com/Kotlin/kotlinx.coroutines , https://github.com/JetBrains/java-annotations , https://github.com/jspecify/jspecify |
-| Android only: OpenSSL 3.1.8 (`libssl_3.so`, `libcrypto_3.so`, prebuilt arm64-v8a binaries from KDAB's `android_openssl` repository, commit b71f147) | Apache-2.0 (OpenSSL 3.x) | Shared libraries, unmodified; Qt Network's TLS on Android | https://github.com/KDAB/android_openssl and https://www.openssl.org/ |
+| Android only: OpenSSL 3.5.10 (`libssl_3.so`, `libcrypto_3.so`, arm64-v8a, built by `scripts/ci/build-android-openssl.sh` from the official source tarball, SHA-256 pinned) | Apache-2.0 (OpenSSL 3.x) | Shared libraries, unmodified; Qt Network's TLS on Android | https://www.openssl.org/ |
 | Libraries that Qt itself bundles or depends on (ICU, HarfBuzz, FreeType, libpng, PCRE2, zlib, double-conversion, md4c and others) | mixed permissive and LGPL; see Qt's list | Shipped with the Qt libraries | https://doc.qt.io/qt-6/licenses-used-in-qt.html |
 
 The EPUB reader (`src/reader`) adds **no third-party code or library**. EPUBs are zip files and Qt only offers
@@ -45,7 +45,7 @@ The Android versions above come from the real Gradle dependency report (`./gradl
 --configuration releaseRuntimeClasspath`, run offline in the arm64 Android build directory on 2026-12-24) for
 `packaging/android/build.gradle`, which asks for AndroidX Core 1.17.0 and Media3 (ExoPlayer, Session, DataSource)
 1.11.1; the other entries are transitive and resolved by Gradle. The OpenSSL version is the string inside the
-`libcrypto_3.so` of that build (`OpenSSL 3.1.8 11 Feb 2025`). Qt's own Android Java classes are part of Qt (LGPL).
+`libcrypto_3.so` of that build (`OpenSSL 3.5.10`). Qt's own Android Java classes are part of Qt (LGPL).
 
 Qt version these notes were checked against: **Qt 6.12.1** (the version the development builds use).
 Release builds state their exact Qt version in the release notes.

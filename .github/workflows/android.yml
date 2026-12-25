@@ -27,7 +27,6 @@ env:
   QT_VERSION: 6.12.1
   NDK_VERSION: 30.0.16248370
   ANDROID_PLATFORM: android-37.0
-  OPENSSL_COMMIT: b71f147
 
 jobs:
   java-tests:
@@ -88,12 +87,10 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" "platforms;${ANDROID_PLATFORM}"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
-      - name: OpenSSL 3 for Android
+      - name: OpenSSL 3.5 for Android (built from the pinned official tarball)
         run: |
-          git clone --filter=blob:none --no-checkout https://github.com/KDAB/android_openssl.git "$RUNNER_TEMP/ossl"
-          git -C "$RUNNER_TEMP/ossl" checkout "$OPENSSL_COMMIT" -- ssl_3/arm64-v8a
-          mkdir -p "$HOME/openssl3/arm64-v8a"
-          cp "$RUNNER_TEMP"/ossl/ssl_3/arm64-v8a/lib{ssl,crypto}_3.so "$HOME/openssl3/arm64-v8a/"
+          sudo apt-get install -y patchelf
+          scripts/ci/build-android-openssl.sh "$HOME/openssl3"
 
       - name: ccache
         uses: hendrikmuhs/ccache-action@a1209f81afb8c005c13b4296c32e363431bffea5 # v1.2.17

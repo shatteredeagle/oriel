@@ -23,6 +23,12 @@ else
   echo "NOTICE: no upload keystore on this host: APK and AAB are signed with a throw-away key (not for Play)."
 fi
 echo "signing mode: $mode"
+# TLS library: OpenSSL 3.5 built from the pinned official tarball (the KDAB prebuilts in ~/Android/openssl3 are 3.1.8, out of support).
+if [ -z "${ABP_ANDROID_OPENSSL_DIR:-}" ]; then
+  ABP_ANDROID_OPENSSL_DIR="$HOME/Android/openssl-3.5"
+  ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$HOME/Android/Sdk/ndk/30.0.16248370}" scripts/ci/build-android-openssl.sh "$ABP_ANDROID_OPENSSL_DIR"
+fi
+export ABP_ANDROID_OPENSSL_DIR
 JOBS="${JOBS:-4}" scripts/build-android-release.sh "$build"
 out="$build/android-build/build/outputs"
 mkdir -p dist

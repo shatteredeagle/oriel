@@ -16,6 +16,12 @@ release_json() { curl -fsS "${auth[@]}" "$api/releases?limit=50" | jq -c --arg t
 case "$cmd" in
   create)
     tag="$1"; title="$2"; notes="$3"; pre="${4:-false}"; draft="${5:-false}"
+    # a re-run must not add a second release for the tag: reuse a draft that is already there, refuse a published one
+    existing="$(release_json "$tag")"
+    if [ -n "$existing" ] && [ "$existing" != null ]; then
+      if [ "$(echo "$existing" | jq -r .draft)" = true ]; then echo "reusing the existing draft release $(echo "$existing" | jq -r .id) for $tag"; exit 0; fi
+      echo "a published release for $tag already exists" >&2; exit 1
+    fi
     body="$(jq -n --arg tag "$tag" --arg name "$title" --rawfile notes "$notes" --argjson pre "$pre" --argjson draft "$draft" \
       '{tag_name:$tag, name:$name, body:$notes, draft:$draft, prerelease:$pre}')"
     id="$(curl -fsS -X POST "$api/releases" "${auth[@]}" -H 'Content-Type: application/json' -d "$body" | jq -r .id)"

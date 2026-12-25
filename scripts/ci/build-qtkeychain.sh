@@ -2,11 +2,16 @@
 # SPDX-License-Identifier: MIT
 # Builds QtKeychain (Qt6 flavour) against the Qt in CMAKE_PREFIX_PATH and installs it to $1.
 # Used by CI on Linux and Windows (git bash), where no package matches the Qt version from install-qt-action.
-# Usage: scripts/ci/build-qtkeychain.sh <install-prefix> [tag]
+# Pinned by commit (the tag 0.15.0 points at it): the library stores the sign-in token, so a moved tag must not change it.
+# Usage: scripts/ci/build-qtkeychain.sh <install-prefix>
 set -euo pipefail
-prefix="${1:?install prefix}"; tag="${2:-0.15.0}"
+prefix="${1:?install prefix}"
+QTKEYCHAIN_COMMIT="ad7344c45a86a4f66cbafc4b081b5f7b876cb0b7"   # 0.15.0
 src="$(mktemp -d)"
-git clone --depth 1 --branch "$tag" https://github.com/frankosterfeld/qtkeychain.git "$src/qtkeychain"
+git init -q "$src/qtkeychain"
+git -C "$src/qtkeychain" fetch -q --depth 1 https://github.com/frankosterfeld/qtkeychain.git "$QTKEYCHAIN_COMMIT"
+git -C "$src/qtkeychain" checkout -q FETCH_HEAD
+[[ "$(git -C "$src/qtkeychain" rev-parse HEAD)" == "$QTKEYCHAIN_COMMIT" ]] || { echo "ERROR: qtkeychain checkout is not the pinned commit" >&2; exit 1; }
 extra=()
 [[ "$(uname -s)" == Linux ]] && extra+=(-DLIBSECRET_SUPPORT=ON)
 cmake -S "$src/qtkeychain" -B "$src/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_QT6=ON \
