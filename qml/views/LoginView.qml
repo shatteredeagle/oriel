@@ -99,7 +99,11 @@ Rectangle {
 
         PlainHttpWarning { address: urlField.text }
         RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; serverText: root.serverText }
-        GatewayApprovedCue { session: root.session }
+        GatewayApprovedCue {
+            session: root.session
+            fieldsFilled: urlField.text.trim().length > 0 && userField.text.trim().length > 0 && passField.text.length > 0
+            onAutoSignIn: root.submit()
+        }
         // not suppressed when a gateway error shows: only when the error is word for word the banner's sentence
         RemoteAccessBanner { id: gwBanner; session: root.session; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
 

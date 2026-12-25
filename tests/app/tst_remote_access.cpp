@@ -301,7 +301,7 @@ private slots:
         gate().setGatewayHost(QStringLiteral("gw.example.com"));
         QVERIFY(gate().gatewayUnpaired());
         QCOMPARE(RequestGate::blockedMessage(), QString::fromLatin1(RequestGate::kGatewayUnpairedMessage));
-        QCOMPARE(RequestGate::blockedMessage(), QStringLiteral("This server is behind an Oriel gateway. Request access below, then sign in."));
+        QCOMPARE(RequestGate::blockedMessage(), QStringLiteral("This server needs the owner's approval before you can sign in."));
         gate().setGatewaySession(QStringLiteral("0123456789abcdef0123"), 4102444800LL);
         QVERIFY(!gate().gatewayUnpaired());
         QCOMPARE(RequestGate::blockedMessage(), QString::fromLatin1(RequestGate::kBlockedMessage));
@@ -319,6 +319,57 @@ private slots:
         c.login(QStringLiteral("alice"), QString::fromLatin1(MockAbs::kPassword));
         QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(failed.at(0).at(0).toString(), QString::fromLatin1(RequestGate::kGatewayUnpairedMessage));
+    }
+    // R2-5 / U2: a never-paired user types an address and presses Sign In. Nothing sets the gateway host by hand: the refusal's own
+    // X-Oriel-Gateway-Error header makes the gate treat the address as a gateway, the error is the gateway sentence, and the pairing
+    // request starts by itself (the user already pressed Sign In).
+    void firstSignInAtAnUnpairedGatewayStartsThePairing()
+    {
+        gate().setAccess({});
+        mock->requireCfId.clear();
+        mock->forceStatus = 401;
+        mock->allResponseHeaders = "X-Oriel-Gateway-Error: no_session\r\n";
+        MemoryStore store;
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+        Session s(nullptr, nullptr, &store, &settings);
+        QVERIFY(!gate().gatewayMode());
+        QVERIFY(!s.gateway()->paired());
+        QSignalSpy detected(&gate(), &RequestGate::gatewayDetected);
+        s.login(mock->url().toString(), QStringLiteral("alice"), QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(!s.busy());
+        QCOMPARE(s.error(), QString::fromLatin1(RequestGate::kGatewayUnpairedMessage));
+        QVERIFY(!s.loggedIn());
+        QCOMPARE(detected.count(), 1);
+        QCOMPARE(detected.at(0).at(0).toString(), mock->url().toString());
+        QCOMPARE(gate().gatewayHost(), mock->url().host());
+        QVERIFY(gate().gatewayUnpaired());
+        // the pairing request went out to the same address without a second tap
+        QTRY_VERIFY(mock->count("POST", "/pair/start") >= 1);
+        const QJsonObject st = QJsonDocument::fromJson(s.gatewayJson().toUtf8()).object();
+        QCOMPARE(st.value("url").toString(), mock->url().toString());
+        QVERIFY(st.value("phase").toString() != QLatin1String("none"));
+        // a second Sign In neither re-detects nor restarts the request
+        const int starts = mock->count("POST", "/pair/start");
+        s.login(mock->url().toString(), QStringLiteral("alice"), QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(!s.busy());
+        QCOMPARE(detected.count(), 1);
+        QCOMPARE(mock->count("POST", "/pair/start"), starts);
+    }
+    void otherRefusalsDoNotStartAPairing()
+    {
+        gate().setAccess({});
+        mock->requireCfId.clear();
+        mock->forceStatus = 401;
+        mock->allResponseHeaders = "X-Oriel-Gateway-Error: device_revoked\r\n";   // not the never-paired marker
+        MemoryStore store;
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+        Session s(nullptr, nullptr, &store, &settings);
+        s.login(mock->url().toString(), QStringLiteral("alice"), QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!gate().gatewayMode());
+        QCOMPARE(mock->count("POST", "/pair/start"), 0);
     }
     void signatureTable()
     {

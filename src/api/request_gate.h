@@ -43,7 +43,7 @@ public:
     static RequestGate &instance();
 
     static const char *kBlockedMessage;   // "Remote access token rejected or missing" (legacy Cloudflare Access wording)
-    static const char *kGatewayUnpairedMessage;   // "This server is behind an Oriel gateway. Request access below, then sign in."
+    static const char *kGatewayUnpairedMessage;   // "This server needs the owner's approval before you can sign in."
     // The text to show when the gate refused a request: kGatewayUnpairedMessage while an Oriel gateway address has no session
     // (device not paired), kBlockedMessage otherwise. Translated.
     static QString blockedMessage();
@@ -101,12 +101,14 @@ public:
 signals:
     void accessChanged();
     void gatewayRevokedHint();   // something saw "device revoked" (a websocket closed with 4401): the session fetch will confirm
+    void gatewayDetected(const QString &origin);   // a refusal marked no_session came from an address not known as a gateway: pair there ("https://host[:port]")
     void gatewayChanged();    // gateway host or session changed (accessChanged is emitted too)
     void blockedChanged(bool blocked);
 
 private:
     RequestGate() = default;
     void setBlocked(bool b);
+    void noteGatewayFromRefusal(int status, const QByteArray &code, const QUrl &url);
     mutable QMutex m_mu;
     CfAccess m_access;
     QString m_serverHost, m_extraHost, m_gatewayHost, m_gwSession;
