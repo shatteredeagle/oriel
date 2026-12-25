@@ -60,6 +60,7 @@ Rectangle {
             objectName: "upNextText"
             Layout.fillWidth: true
             text: root.text
+            textFormat: Text.PlainText   // a series and a title from the server
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight

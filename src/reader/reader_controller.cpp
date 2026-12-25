@@ -60,7 +60,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     connect(m_client, &BookBridgeClient::manifestReady, this, [this] {
         m_manifestAt = QDateTime::currentMSecsSinceEpoch();
         if (!m_testing.isEmpty()) {
-            m_connection = tr("Connected. %n book(s) have an ebook.", nullptr, m_client->bookCount());
+            { const int n = m_client->bookCount(); m_connection = n == 1 ? tr("Connected. 1 book has an ebook.") : tr("Connected. %1 books have an ebook.").arg(n); }
             m_testing.clear();
             emit connectionStatusChanged();
         }

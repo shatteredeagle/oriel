@@ -35,6 +35,17 @@ QtObject {
     function markLabel(finished) { return finished ? qsTr("Mark as not finished") : qsTr("Mark as finished") }
     // flips the state of one title and shows the snackbar with Undo (MobileWindow owns the notice)
     function toggleFinished(id, title) { if (win && win.finishedActions) win.finishedActions.toggle(id, title) }
+    // Remove Download deletes files: ask first, in a sheet (the Downloads page offers Undo instead). `dls` and `key` are captured by the caller.
+    property Component _confirmC: ConfirmSheet {}
+    function confirmRemoveDownload(dls, key, title) {
+        if (!dls) return
+        if (!win || typeof win.openSheet !== "function") { dls.remove(key); return }
+        var s = win.openSheet(_confirmC, {
+            title: qsTr("Remove this download?"),
+            message: qsTr("%1 will be deleted from this device. It stays in your library and on the server; you can download it again later.").arg(Fmt.cleanTitle(title || "")),
+            confirmText: qsTr("Remove") })
+        if (s) s.confirmed.connect(function () { dls.remove(key) })
+    }
     function isLoaded(id) { return !!player && player.hasBook && player.bookId === id }
 
     // "Listened 40% · Read 12%", "Finished", "5 h 3 m", "Ebook · 12% read" ... (the desktop wording)

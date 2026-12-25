@@ -55,6 +55,8 @@ Rectangle {
         delegate: Item {}
         items.onChanged: root.rebuild()
     }
+    // A pause, a finished mark or a pulled position changes roles without a reset: keep the banner (count, bar, Continue target) current
+    Connections { target: root.library; ignoreUnknownSignals: true; function onDataChanged() { Qt.callLater(root.rebuild) } }
 
     RowLayout {
         id: body

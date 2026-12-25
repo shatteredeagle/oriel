@@ -11,6 +11,15 @@ ColumnLayout {
     id: root
     property QtObject player
     property bool touch: Theme.isMobile === true
+    // notify(text, actionText, callback): the host's Undo notice (desktop undo bar, phone snackbar); null = delete without one
+    property var notify: null
+    function removeAt(row) {
+        var b = player.bookmarks.get(row)
+        var title = b ? String(b.title) : "", sec = b ? b.timeSec : 0
+        player.removeBookmark(row)
+        if (b && notify && typeof player.addBookmarkAt === "function")
+            notify(qsTr("Bookmark deleted"), qsTr("Undo"), function () { player.addBookmarkAt(sec, title) })
+    }
     readonly property bool hasBookmarks: player.bookmarks !== undefined && player.addBookmark !== undefined
                                          && player.removeBookmark !== undefined
     readonly property alias list: bl
@@ -58,7 +67,7 @@ ColumnLayout {
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Bookmarks")
         Keys.onReturnPressed: if (currentItem && !currentItem.editing) root.player.seek(currentItem.timeSec)
-        Keys.onDeletePressed: if (currentItem) root.player.removeBookmark(currentIndex)
+        Keys.onDeletePressed: if (currentItem) root.removeAt(currentIndex)
         Keys.onPressed: event => { if (event.key === Qt.Key_F2 && currentItem) { currentItem.startEdit(); event.accepted = true } }
         Menu {
             id: bmMenu
@@ -66,7 +75,7 @@ ColumnLayout {
             MenuItem { text: qsTr("Go to Bookmark"); onTriggered: root.player.seek(root.player.bookmarks.get(bmMenu.row).timeSec) }
             MenuItem { text: qsTr("Rename…"); onTriggered: { bl.currentIndex = bmMenu.row; bl.currentItem.startEdit() } }
             MenuSeparator {}
-            MenuItem { text: qsTr("Delete"); onTriggered: root.player.removeBookmark(bmMenu.row) }
+            MenuItem { text: qsTr("Delete"); onTriggered: root.removeAt(bmMenu.row) }
         }
         delegate: ItemDelegate {
             id: bm
@@ -126,7 +135,7 @@ ColumnLayout {
                     glyph: "close"; glyphSize: 12
                     implicitWidth: 26; implicitHeight: 26
                     tip: qsTr("Delete bookmark %1").arg(bm.title)
-                    onClicked: root.player.removeBookmark(bm.index)
+                    onClicked: root.removeAt(bm.index)
                 }
                 GlyphButton {
                     visible: root.touch && !bm.editing

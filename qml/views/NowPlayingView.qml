@@ -13,6 +13,7 @@ Rectangle {
     property QtObject downloads            // may be null
     property QtObject reader               // may be null; the Read button needs reader.available
     property QtObject library              // may be null; says whether the loaded book also has an ebook
+    property var notify: null              // (text, actionText, callback) -> the window's Undo notice
     signal readRequested()
     signal markFinishedRequested(string bookId, bool finished, string title)   // "Mark as finished / not finished" for the loaded book
     property int _rev: 0
@@ -176,11 +177,13 @@ Rectangle {
                 visible: root.dlState !== "downloading" && root.dlState !== "queued"
                 text: root.dlState === "done" ? qsTr("Remove Download") : root.dlState === "failed" ? qsTr("Retry") : qsTr("Download")
                 flat: root.dlState === "done"
-                onClicked: root.dlState === "done" ? root.downloads.remove(root.player.bookId) : root.downloads.download(root.player.bookId)
+                onClicked: root.dlState === "done" ? removeDl.ask(root.player.bookId, root.player.title) : root.downloads.download(root.player.bookId)
                 Accessible.name: root.dlState === "done" ? qsTr("Remove downloaded copy of this book") : qsTr("Download this book to this device")
             }
         }
     }
+
+    RemoveDownloadDialog { id: removeDl; downloads: root.downloads }
 
     Component {
         id: chapterList
@@ -189,7 +192,7 @@ Rectangle {
 
     Component {
         id: bookmarkList
-        BookmarkList { player: root.player }
+        BookmarkList { player: root.player; notify: root.notify }
     }
 
     // ---- wide ---------------------------------------------------------

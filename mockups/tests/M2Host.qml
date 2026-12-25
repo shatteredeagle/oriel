@@ -85,6 +85,7 @@ ApplicationWindow {
         s.width = Qt.binding(function () { return sheetBody.width })
         s.height = Qt.binding(function () { return s.implicitHeight })
         sheetHost.visible = true
+        return s
     }
     function closeSheet() {
         if (sheet) { sheet.destroy(); sheet = null }
@@ -102,6 +103,7 @@ ApplicationWindow {
     Component {
         id: libraryC
         LibraryPage {
+            queryDelay: 0
             library: lib; player: pl; session: sess; downloads: dl; reader: rd; win: host
             filterKind: host.filterKind; filterValue: host.filterValue
             section: host.section; viewMode: host.viewMode; statusFilter: host.statusFilter

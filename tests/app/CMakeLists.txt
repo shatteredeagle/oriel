@@ -79,7 +79,7 @@ set_tests_properties(core_continue_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=
 # Version: valid semver, equal to project(oriel VERSION ...), build id format; and the CMake-side rules (Android versionCode).
 add_executable(tst_version tst_version.cpp)
 target_link_libraries(tst_version PRIVATE oriel_core Qt6::Test)
-target_compile_definitions(tst_version PRIVATE ORIEL_EXPECTED_VERSION_CORE="${PROJECT_VERSION}")
+target_compile_definitions(tst_version PRIVATE ORIEL_EXPECTED_VERSION_CORE="${PROJECT_VERSION}" ORIEL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME core_version COMMAND tst_version)
 set_tests_properties(core_version PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 60)
 add_test(NAME core_version_rules COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/version_rules.cmake")

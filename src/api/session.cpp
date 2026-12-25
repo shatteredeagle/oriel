@@ -228,7 +228,7 @@ void Session::restoreWithAccess()
                 return;   // stays busy
             }
             m_storeRetries = 0;
-            set(false, false, tr("The password store is not available right now. Your sign-in is kept. Try again."));
+            set(false, false, tr("The password store is not available right now. Your sign-in is kept. Oriel tries again when you open the app."));
             return;
         }
         m_storeRetries = 0;

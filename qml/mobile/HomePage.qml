@@ -91,6 +91,8 @@ Rectangle {
         function onModelReset() { root.recomputeDownloads() }
         function onDataChanged() { root.recomputeDownloads() } }
     Connections { target: root.player; ignoreUnknownSignals: true; function onBookIdChanged() { root.recompute() } }
+    // progress, finished and lastUpdate change in place (dataChanged, no reset): the Continue shelf must follow
+    Connections { target: root.library; ignoreUnknownSignals: true; function onDataChanged() { Qt.callLater(root.recompute) } }
 
     function cardStatus(r) { return St.status(r.progress, r.isFinished, r.durationSec, r.ebookProgress, r.hasEbook) }
     // Long press on a tile (and the accessible "more actions" element): the same sheet the library tiles open.

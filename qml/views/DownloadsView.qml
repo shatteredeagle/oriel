@@ -88,6 +88,7 @@ Rectangle {
         objectName: "removeOneConfirm"
         anchors.centerIn: parent
         modal: true
+        width: 400
         title: qsTr("Remove this download?")
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAccepted: if (root.downloads) root.downloads.remove(root.removeId)

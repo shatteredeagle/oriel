@@ -9,6 +9,12 @@ import "../components"
 BottomSheet {
     id: root
     property QtObject reader
+    property var notify: null                // (text, actionText, callback): the snackbar with Undo
+    function removeAnnotation(id, isHighlight) {
+        if (isHighlight) reader.removeHighlight(id); else reader.removeBookmark(id)
+        if (notify && typeof reader.restoreRemoved === "function")
+            notify(isHighlight ? qsTr("Highlight removed") : qsTr("Bookmark removed"), qsTr("Undo"), function () { reader.restoreRemoved(id) })
+    }
     property int tab: 0                      // 0 Chapters, 1 Bookmarks, 2 Highlights
     title: qsTr("Contents")
     contentHeight: 4000
@@ -97,7 +103,7 @@ BottomSheet {
                             Label { textFormat: Text.PlainText; width: parent.width; text: modelData.snippet; elide: Text.ElideRight; color: Theme.secondaryText; Accessible.ignored: true }
                         }
                     }
-                    IconButton { glyph: "trash"; tip: qsTr("Remove bookmark"); onClicked: root.reader.removeBookmark(modelData.id) }
+                    IconButton { glyph: "trash"; tip: qsTr("Remove bookmark"); onClicked: root.removeAnnotation(modelData.id, false) }
                 }
             }
             ListView {
@@ -131,7 +137,7 @@ BottomSheet {
                             Label { textFormat: Text.PlainText; visible: modelData.note.length > 0; width: parent.width; text: modelData.note; elide: Text.ElideRight; color: Theme.secondaryText; font.italic: true; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                         }
                     }
-                    IconButton { glyph: "trash"; tip: qsTr("Remove highlight"); onClicked: root.reader.removeHighlight(modelData.id) }
+                    IconButton { glyph: "trash"; tip: qsTr("Remove highlight"); onClicked: root.removeAnnotation(modelData.id, true) }
                 }
             }
         }

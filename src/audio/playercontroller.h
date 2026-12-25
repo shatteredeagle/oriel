@@ -181,6 +181,7 @@ public slots:
     Q_INVOKABLE void startSleepEndOfChapter();
     Q_INVOKABLE void cancelSleep();
     Q_INVOKABLE void addBookmark();                       // "<chapter>, m:ss" at the current position
+    Q_INVOKABLE void addBookmarkAt(double sec, const QString &title);   // Undo of a delete: the same time and title
     Q_INVOKABLE void removeBookmark(int row);
     Q_INVOKABLE void renameBookmark(int row, const QString &title);
     Q_INVOKABLE void stop();       // pause, final sync, close the session, unload

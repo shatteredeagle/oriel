@@ -9,4 +9,5 @@ QtObject {
     readonly property string displayName: "Oriel " + version
     readonly property string copyText: "Oriel " + fullVersion
     readonly property string logHeader: "Oriel " + fullVersion
+    function thirdPartyNotices() { return "# Third-party notices\n\nQt (LGPL-3.0)" }
 }

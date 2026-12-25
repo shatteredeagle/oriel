@@ -112,7 +112,7 @@ private slots:
         QSignalSpy bad(c, &AbsClient::loginFailed);
         c->login("alice", "x");
         QVERIFY(bad.wait());
-        QCOMPARE(bad.first().at(0).toString(), QString("Server returned HTTP 500"));   // html is not shown to users
+        QCOMPARE(bad.first().at(0).toString(), QString("The server answered with an error (HTTP 500). Try again in a moment."));   // html is not shown to users
     }
 
     void bearerHeaderSentAndUnauthorizedReported()
@@ -186,6 +186,12 @@ private slots:
         QCOMPARE(d.tracks[1].url.path(), QString("/api/items/li_fixture_threefile/file/ino2"));
         QCOMPARE(QUrlQuery(d.tracks[1].url).queryItemValue("token"), token());
         QVERIFY(srv->last().path.contains("expanded=1"));
+    }
+    void descriptionHtmlBecomesText()
+    {
+        QCOMPARE(abp::parse::plainDescription(QStringLiteral("<p>One &amp; two</p><p>Second<br>line</p>")), QStringLiteral("One & two\nSecond\nline"));
+        QCOMPARE(abp::parse::plainDescription(QStringLiteral("<ul><li>a</li><li>b</li></ul>")), QStringLiteral("\u2022 a\n\u2022 b"));
+        QCOMPARE(abp::parse::plainDescription(QStringLiteral("  plain 2 < 3 text ")), QStringLiteral("plain 2 < 3 text"));
     }
     void itemDetailLegacyAudioFiles()
     {

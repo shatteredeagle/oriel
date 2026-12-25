@@ -226,7 +226,7 @@ Item {
             text: dr.actionText
             Layout.preferredWidth: 112
             onClicked: {
-                if (dr.state === "done") root.downloads.remove(dr.key)
+                if (dr.state === "done") root.kit.confirmRemoveDownload(root.downloads, dr.key, root.known ? root.row.title : "")
                 else if (dr.state === "queued" || dr.state === "downloading") root.downloads.cancel(dr.key)
                 else root.downloads.download(dr.key)
             }

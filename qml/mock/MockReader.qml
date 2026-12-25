@@ -138,7 +138,13 @@ QtObject {
         bookmarks = bookmarks.concat([{ id: "b" + bookmarks.length, chapter: chapterTitle, snippet: pageText.substring(0, 40), spine: chapterSpine, off: page }])
     }
     function goToBookmark(id) { for (var i = 0; i < bookmarks.length; ++i) if (bookmarks[i].id === id) { chapterSpine = bookmarks[i].spine; page = bookmarks[i].off; ++bookmarkJumps; canGoBack = true } }
-    function removeBookmark(id) { bookmarks = bookmarks.filter(function (b) { return b.id !== id }) }
+    property var _removed: ({})
+    function removeBookmark(id) { for (var i = 0; i < bookmarks.length; ++i) if (bookmarks[i].id === id) _removed[id] = { kind: "b", item: bookmarks[i] }; bookmarks = bookmarks.filter(function (b) { return b.id !== id }) }
+    function restoreRemoved(id) {
+        var r = _removed[id]; if (!r) return
+        if (r.kind === "b") bookmarks = bookmarks.concat([r.item]); else highlights = highlights.concat([r.item])
+        delete _removed[id]
+    }
     function addHighlight(note) {
         if (!hasSelection) return ""
         var id = "h" + highlights.length
@@ -146,7 +152,7 @@ QtObject {
         clearSelection()
         return id
     }
-    function removeHighlight(id) { highlights = highlights.filter(function (h) { return h.id !== id }) }
+    function removeHighlight(id) { for (var i = 0; i < highlights.length; ++i) if (highlights[i].id === id) _removed[id] = { kind: "h", item: highlights[i] }; highlights = highlights.filter(function (h) { return h.id !== id }) }
     function setHighlightNote(id, note) { highlights = highlights.map(function (h) { if (h.id === id) h.note = note; return h }) }
     function goToHighlight(id) { for (var i = 0; i < highlights.length; ++i) if (highlights[i].id === id) { chapterSpine = highlights[i].spine; page = highlights[i].off } }
 

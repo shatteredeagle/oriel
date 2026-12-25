@@ -26,6 +26,11 @@ Item {
     property string viewMode: "grid"       // "grid" | "list"
     property string statusFilter: "all"    // all | progress | notstarted | finished | downloaded
     property string query: ""
+    // `query` is what the box holds; the lists filter by appliedQuery, a moment later (one walk of the library per pause, not per key).
+    property string appliedQuery: ""
+    property int queryDelay: 180
+    onQueryChanged: { if (queryDelay <= 0 || query === "") { queryTimer.stop(); appliedQuery = query } else queryTimer.restart() }
+    Timer { id: queryTimer; interval: root.queryDelay; onTriggered: root.appliedQuery = root.query }
     property bool searchOpen: false
 
     readonly property bool filtered: filterKind.length > 0
@@ -161,7 +166,7 @@ Item {
         case "unfinished": if (m.isFinished) return false; break
         case "downloaded": if (kit.dlStateOfItem(m.bookId) !== "done") return false; break
         }
-        var words = query.toLowerCase().split(/\s+/)
+        var words = appliedQuery.toLowerCase().split(/\s+/)
         var hay = (m.title + " " + m.author + " " + m.narrator + " " + m.series).toLowerCase()
         for (var i = 0; i < words.length; ++i) {
             var w = words[i]
@@ -177,15 +182,15 @@ Item {
         return true
     }
     function refreshAll() { gridModel.refresh(); listModel.refresh() }
-    onQueryChanged: refreshAll()
+    onAppliedQueryChanged: refreshAll()
     onStatusFilterChanged: refreshAll()
     Connections {
         target: root.downloads
         ignoreUnknownSignals: true
         function onRevisionChanged() { if (root.statusFilter === "downloaded") root.refreshAll() }
     }
-    FilteredModel { id: gridModel; model: root.library; predicate: root.matches; delegate: gridDelegate }
-    FilteredModel { id: listModel; model: root.library; predicate: root.matches; delegate: rowDelegate }
+    FilteredModel { id: gridModel; active: root.viewMode === "grid"; model: root.library; predicate: root.matches; delegate: gridDelegate }
+    FilteredModel { id: listModel; active: root.viewMode === "list"; model: root.library; predicate: root.matches; delegate: rowDelegate }
 
     // ------------------------------------------------------------ small parts
     component TopButton: GlyphButton {
@@ -694,7 +699,7 @@ Item {
                     visible: root.section === "series"
                     library: root.library
                     kind: "series"
-                    query: root.query
+                    query: root.appliedQuery
                     onPicked: name => root.win.openGroup("series", name)
                 }
                 GroupList {
@@ -702,7 +707,7 @@ Item {
                     visible: root.section === "authors"
                     library: root.library
                     kind: "author"
-                    query: root.query
+                    query: root.appliedQuery
                     onPicked: name => root.win.openGroup("author", name)
                 }
             }

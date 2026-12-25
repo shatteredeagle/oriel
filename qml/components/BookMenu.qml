@@ -29,6 +29,7 @@ Menu {
     signal readAlong(string bookId)     // play the audio and follow it in the reader
     signal showFiltered(string kind, string value)
     signal markFinished(string bookId, bool finished)   // wanted state: true = "Mark as finished"
+    signal removeDownloadRequested(string key, string title)   // the host asks before deleting files
 
     MenuItem {
         visible: !menu.ebookOnly
@@ -74,7 +75,7 @@ Menu {
         visible: menu.downloads && menu.dlKey !== "" && menu.dlState === "done"
         height: visible ? implicitHeight : 0
         text: qsTr("Remove Download")
-        onTriggered: menu.downloads.remove(menu.dlKey)
+        onTriggered: menu.removeDownloadRequested(menu.dlKey, menu.book.title)
     }
     // the ebook of an audiobook, kept separately so reading works offline too
     MenuItem {
@@ -93,19 +94,29 @@ Menu {
         visible: menu.downloads && menu.ebookDlKey !== "" && menu.ebookDlState === "done"
         height: visible ? implicitHeight : 0
         text: qsTr("Remove Ebook Download")
-        onTriggered: menu.downloads.remove(menu.ebookDlKey)
+        onTriggered: menu.removeDownloadRequested(menu.ebookDlKey, menu.book.title)
     }
     MenuSeparator {}
     MenuItem {
         visible: menu.authorNames.length > 0
         height: visible ? implicitHeight : 0
         text: qsTr("Show Books by %1").arg(menu.authorNames[0])
+        contentItem: Label {
+            text: parent.text; font: parent.font; textFormat: Text.PlainText; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            color: parent.highlighted ? parent.palette.highlightedText : parent.palette.text   // server text: never rich text
+            Accessible.ignored: true
+        }
         onTriggered: menu.showFiltered("author", menu.authorNames[0])
     }
     MenuItem {
         visible: menu.seriesLabel.length > 0
         height: visible ? implicitHeight : 0
         text: qsTr("Show Series “%1”").arg(menu.seriesLabel)
+        contentItem: Label {
+            text: parent.text; font: parent.font; textFormat: Text.PlainText; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            color: parent.highlighted ? parent.palette.highlightedText : parent.palette.text   // server text: never rich text
+            Accessible.ignored: true
+        }
         onTriggered: menu.showFiltered("series", menu.seriesLabel)
     }
 }

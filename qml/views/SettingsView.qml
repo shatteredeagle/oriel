@@ -32,6 +32,8 @@ Rectangle {
         signOutSawBusy = sync.state === "syncing"
         sync.syncNow()
         signOutSawBusy = signOutSawBusy || sync.state === "syncing"
+        // syncNow() refused to start ("Sign in to sync.", not the writer): there is no pass to wait for
+        if (!signOutSawBusy && sync.state === "error") { signOutAfterSync = false; signOutFailed = true }
     }
 
     readonly property bool narrow: width < 560
@@ -39,13 +41,9 @@ Rectangle {
     property string noticesText: ""
     function loadNotices() {
         if (noticesText.length) return
+        // read in C++ (AppInfo::thirdPartyNotices): Qt 6 refuses XMLHttpRequest GET on qrc: files
         let text = ""
-        try {
-            const xhr = new XMLHttpRequest()
-            xhr.open("GET", "qrc:/legal/THIRD-PARTY-NOTICES.md", false)
-            xhr.send()
-            text = xhr.responseText
-        } catch (e) { }
+        try { if (root.info && root.info.thirdPartyNotices) text = root.info.thirdPartyNotices() } catch (e) { }
         noticesText = text.length ? text
             : qsTr("The third-party notices are not bundled in this build. See THIRD-PARTY-NOTICES.md in the source repository.")
     }
@@ -174,6 +172,10 @@ Rectangle {
                     Button { text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
                 }
                 onAccepted: root.session.logout()
+                // Cancel (or Escape, or a click outside) while "Sync now, then sign out" runs must really cancel:
+                // the sync itself finishes, but nobody is signed out because of it.
+                onClosed: root.signOutAfterSync = false
+                onAboutToShow: root.signOutAfterSync = false
                 ColumnLayout {
                     width: 320
                     spacing: 8
@@ -188,7 +190,7 @@ Rectangle {
                 enabled: root.signOutAfterSync
                 function onChanged() {
                     if (root.sync.state === "syncing") { root.signOutSawBusy = true; return }
-                    if (!root.signOutSawBusy) return
+                    if (!root.signOutSawBusy && root.sync.state !== "error") return
                     root.signOutAfterSync = false
                     if (root.sync.state === "synced" && root.sync.pendingCount === 0) { signOut.close(); root.session.logout() }
                     else root.signOutFailed = true
@@ -230,7 +232,7 @@ Rectangle {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                     text: root.syncText
-                    color: root.sync && root.sync.state === "error" ? Theme.danger : Theme.secondaryText
+                    color: root.sync && root.sync.state === "error" ? Theme.error : Theme.secondaryText
                     font.pointSize: Theme.smallPt
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
@@ -340,7 +342,7 @@ Rectangle {
                     Accessible.name: qsTr("Ebook sync server address")
                 }
                 PlainHttpWarning { address: bbUrl.text }
-                Note { text: qsTr("Leave empty to keep the reader off. When set, Now Playing shows Read Along for books that have an ebook.") }
+                Note { text: qsTr("Optional. Ebooks open in the reader without it. Set it for Read Along on Now Playing and to continue between listening and reading.") }
             }
             FormRow {
                 visible: root.reader !== null
@@ -430,7 +432,7 @@ Rectangle {
                     ComboBox {
                         enabled: root.downloads !== null
                         model: root.prefs.cacheChoices.map(function (m) { return m >= 1024 ? qsTr("%1 GB").arg(m / 1024) : qsTr("%1 MB").arg(m) })
-                        currentIndex: Math.max(0, root.prefs.cacheChoices.indexOf(root.prefs.cacheLimitMB))
+                        currentIndex: Math.max(0, root.prefs.cacheChoices.indexOf(root.downloads && root.downloads.cacheLimitMB > 0 ? root.downloads.cacheLimitMB : root.prefs.cacheLimitMB))
                         onActivated: i => { root.prefs.cacheLimitMB = root.prefs.cacheChoices[i]; if (root.downloads) root.downloads.cacheLimitMB = root.prefs.cacheLimitMB }
                         Accessible.name: qsTr("Cache size limit")
                     }
@@ -441,7 +443,7 @@ Rectangle {
                         color: Theme.secondaryText
                     }
                 }
-                Note { text: qsTr("Covers and the audio just ahead of the playhead. Downloaded books are not part of the cache.") }
+                Note { text: qsTr("Cover images only. Downloaded books are not part of the cache.") }
                 Button {
                     text: qsTr("Clear Cache")
                     enabled: root.downloads !== null && root.downloads.cacheBytes > 0
@@ -486,17 +488,19 @@ Rectangle {
                         { keys: qsTr("J  /  K"), what: qsTr("Skip back / forward") },
                         { keys: qsTr("Left  /  Right"), what: qsTr("Skip back / forward on the Now Playing page") },
                         { keys: qsTr("[  /  ]"), what: qsTr("Slower / faster") },
+                        { keys: "Ctrl+Left  /  Ctrl+Right", what: qsTr("Skip back / forward") },
                         { keys: qsTr("M"), what: qsTr("Mute or unmute") },
                         { keys: "Ctrl+Up  /  Ctrl+Down", what: qsTr("Volume up / down") },
-                        { keys: qsTr("P  /  N"), what: qsTr("Previous / next chapter") },
+                        { keys: qsTr("P  /  N  (or Ctrl+[  /  Ctrl+])"), what: qsTr("Previous / next chapter") },
                         { keys: "Ctrl+B", what: qsTr("Add a bookmark at this spot") },
                         { keys: "Ctrl+T", what: qsTr("Start or cancel the sleep timer") },
                         { keys: "Ctrl+N", what: qsTr("Show or hide Now Playing") },
                         { keys: "Ctrl+F", what: qsTr("Search") },
-                        { keys: "Ctrl+R", what: qsTr("Sync now: refresh the library and progress") },
+                        { keys: "Ctrl+R  /  F5", what: qsTr("Sync now: refresh the library and progress") },
                         { keys: "Ctrl+1 … Ctrl+5", what: qsTr("Library, Continue Listening, Authors, Series, Downloads") },
                         { keys: "Ctrl+,", what: qsTr("Settings") },
-                        { keys: "Ctrl+G  /  Ctrl+Shift+L", what: qsTr("Grid / list") }
+                        { keys: "Ctrl+G  /  Ctrl+Shift+L", what: qsTr("Grid / list") },
+                        { keys: "Ctrl+Q", what: qsTr("Quit") }
                     ]
                     delegate: RowLayout {
                         id: sc

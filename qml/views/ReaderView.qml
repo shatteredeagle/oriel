@@ -10,6 +10,13 @@ Rectangle {
     id: root
     property QtObject reader
     property QtObject library              // may be null; only used for "Mark as finished"
+    property var notify: null              // (text, actionText, callback) -> the window's Undo notice
+    // remove a bookmark or highlight, with Undo when the host shows notices
+    function removeAnnotation(id, isHighlight) {
+        if (isHighlight) reader.removeHighlight(id); else reader.removeBookmark(id)
+        if (notify && typeof reader.restoreRemoved === "function")
+            notify(isHighlight ? qsTr("Highlight removed") : qsTr("Bookmark removed"), qsTr("Undo"), function () { reader.restoreRemoved(id) })
+    }
     property bool darkChrome: Theme.isDark
     signal closeRequested()
     signal markFinishedRequested(string itemId, bool finished, string title)   // the ebook item being read; the window resolves its entry
@@ -533,6 +540,11 @@ Rectangle {
                         height: 34
                         leftPadding: 10 + 14 * Math.min(2, modelData.level)
                         text: modelData.title
+                        contentItem: Label {
+                            text: parent.text; font: parent.font; textFormat: Text.PlainText; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                            color: parent.highlighted ? parent.palette.highlightedText : parent.palette.text   // server text: never rich text
+                            Accessible.ignored: true
+                        }
                         font.bold: current
                         highlighted: current
                         Accessible.name: qsTr("Go to %1").arg(modelData.title)
@@ -571,7 +583,7 @@ Rectangle {
                         Button {
                             anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Remove"); flat: true
-                            onClicked: root.reader.removeBookmark(bmRow.modelData.id)
+                            onClicked: root.removeAnnotation(bmRow.modelData.id, false)
                             Accessible.name: qsTr("Remove this bookmark")
                         }
                     }
@@ -609,7 +621,7 @@ Rectangle {
                         Button {
                             anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Remove"); flat: true
-                            onClicked: root.reader.removeHighlight(hlRow.modelData.id)
+                            onClicked: root.removeAnnotation(hlRow.modelData.id, true)
                             Accessible.name: qsTr("Remove this highlight")
                         }
                     }
@@ -812,7 +824,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Button {
                     text: qsTr("Remove")
-                    onClicked: { var id = root.editingHighlight; hlPopup.close(); root.reader.removeHighlight(id) }
+                    onClicked: { var id = root.editingHighlight; hlPopup.close(); root.removeAnnotation(id, true) }
                     Accessible.name: qsTr("Remove this highlight")
                 }
                 Item { Layout.fillWidth: true }

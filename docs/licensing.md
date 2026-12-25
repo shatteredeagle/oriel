@@ -69,7 +69,7 @@ This is a plain-language working summary, not legal advice and not a legal concl
   as the desktop builds. FFmpeg is not used on Android (Media3 plays the audio).
 * Texts: `LICENSES/Apache-2.0.txt` and `LICENSES/BSD-2-Clause-micro-ecc.txt` were added. The APK carries
   `THIRD-PARTY-NOTICES.md` and every `LICENSES/*.txt` inside the app (`qrc:/legal/`, see `CMakeLists.txt`) and the
-  release page and repository carry them too. The in-app Licences view shows the notices file; the texts are in the resource for the record. Not verified: the opened content of the APK on a device, any per-library
+  release page and repository carry them too. The in-app Licences view shows the notices file, read in C++ (`AppInfo::thirdPartyNotices()`; Qt 6 blocks `XMLHttpRequest` GET on `qrc:` files, so QML cannot read it); the texts are in the resource for the record. Not verified: the opened content of the APK on a device, any per-library
   NOTICE files, and whether Qt's Android Gradle template adds dependencies not seen in the release report.
 * LGPL on Android: Qt stays as separate `.so` files in the APK, but relinking an APK needs re-signing with the user's own key;
   the replace steps in `THIRD-PARTY-NOTICES.md` do not cover Android yet (open item).
@@ -122,7 +122,7 @@ Qt Multimedia's FFmpeg backend loads whichever `libav*` it was linked against. R
 | Windows installer | `licenses\` in the install dir; installer licence page shows MIT plus a pointer | `build-windows.ps1` stages the files and generates the page text, `installer.nsi` shows it when `/DLICENSEFILE` is given |
 | Windows portable zip | `licenses\` | same staging folder |
 | Android APK / AAB | inside the app | the notices and every `LICENSES/*.txt` compiled in as `qrc:/legal/...` (`CMakeLists.txt`); no separate files are written into `assets/` |
-| In the app | Settings > About > Licences | `THIRD-PARTY-NOTICES.md` compiled in as `qrc:/legal/THIRD-PARTY-NOTICES.md` |
+| In the app | Settings > About > Licences | `THIRD-PARTY-NOTICES.md` compiled in as `qrc:/legal/THIRD-PARTY-NOTICES.md`, read by `AppInfo::thirdPartyNotices()` |
 
 ## iOS and the App Store (caveat from `docs/mobile-plan.md`)
 

@@ -71,7 +71,10 @@ Rectangle {
         onRead: id => root.readBook(id)
         onReadAlong: id => root.readAlong(id)
         onShowFiltered: (kind, value) => root.showFiltered(kind, value)
+        onRemoveDownloadRequested: (key, title) => removeDl.ask(key, title)
     }
+    RemoveDownloadDialog { id: removeDl; downloads: root.downloads }
+    readonly property alias removeDialog: removeDl
 
     color: Theme.base
     Accessible.role: Accessible.Pane
@@ -131,12 +134,14 @@ Rectangle {
 
     FilteredModel {
         id: gridModel
+        active: root.mode === "grid"
         model: root.library
         predicate: root.matches
         delegate: gridDelegate
     }
     FilteredModel {
         id: listModel
+        active: root.mode === "list"
         model: root.library
         predicate: root.matches
         delegate: rowDelegate
@@ -317,6 +322,9 @@ Rectangle {
                 Item { Layout.fillHeight: true }
             }
             HoverHandler { id: hover }
+            // a click only selects; say how to open (R3U-31)
+            ToolTip.visible: hover.hovered && !grid.moving; ToolTip.delay: 1200; ToolTip.timeout: 4000
+            ToolTip.text: qsTr("Double-click to open. Right-click for more.")
             TapHandler {
                 onTapped: { grid.currentIndex = cell.index; grid.forceActiveFocus() }
                 onDoubleTapped: root.openBook(cell.bookId)
@@ -459,6 +467,8 @@ Rectangle {
                              .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "")
             onClicked: { table.currentIndex = index; table.forceActiveFocus() }
             onDoubleClicked: root.openBook(bookId)
+            ToolTip.visible: hovered && !table.moving; ToolTip.delay: 1200; ToolTip.timeout: 4000
+            ToolTip.text: qsTr("Double-click to open. Right-click for more.")
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: { table.currentIndex = row.index; table.forceActiveFocus(); root.popupFor(row, row) }

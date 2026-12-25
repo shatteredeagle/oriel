@@ -166,6 +166,7 @@ void PlayerController::addBookmark()
     bookmarks_->add(ch.isEmpty() ? QString() : QStringLiteral("%1, %2").arg(ch, t), positionSec_);
 }
 
+void PlayerController::addBookmarkAt(double sec, const QString &title) { if (hasSession_ && bookmarks_) bookmarks_->add(title, sec); }
 void PlayerController::removeBookmark(int row) { if (bookmarks_) bookmarks_->remove(row); }
 void PlayerController::renameBookmark(int row, const QString &title) { if (bookmarks_) bookmarks_->rename(row, title); }
 
