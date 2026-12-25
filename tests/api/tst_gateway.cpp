@@ -269,7 +269,7 @@ private slots:
         QVERIFY(waitFor([&] { return QJsonDocument::fromJson(second.json().toUtf8()).object().value("phase").toString() == "waiting"; }));
         const QJsonObject w = QJsonDocument::fromJson(second.json().toUtf8()).object();
         mgr->approveDevice("not a link", "ABCD-2F7K");
-        QVERIFY(js().value("approveMessage").toString().contains("pairing link"));
+        QVERIFY(js().value("approveMessage").toString().contains("Choose the waiting device"));
         mgr->approveDevice(w.value("qrText").toString(), "WRNG-0000");
         QVERIFY(waitFor([&] { return js().value("approveMessage").toString().contains("does not match"); }));
         mgr->approveDevice(w.value("qrText").toString(), "abcd 2f7k");   // typed loosely

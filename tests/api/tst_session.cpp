@@ -168,7 +168,7 @@ private slots:
         QVERIFY(!s2.loggedIn());
         QVERIFY(s2.error().contains("password store"));
         QVERIFY(!s2.error().contains("JNI"));
-        QVERIFY(s2.error().contains("Try again"));
+        QVERIFY(s2.error().contains("tries again"));
         QVERIFY(!store.map.isEmpty());       // the stored sign-in is untouched
         store.failReads = 0;
         s2.restore();                         // the Try again button
