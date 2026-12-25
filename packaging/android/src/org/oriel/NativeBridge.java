@@ -61,6 +61,12 @@ public final class NativeBridge {
     public static void markReady() {
         ready = true;
         OrielLog.i(TAG, "native side ready");
+        // The remembered Play is NOT replayed here: nothing listens to the relay yet (the media session connects later), and a
+        // queued signal without a receiver is dropped. replayPendingPlay() runs once the session is connected (R3P-9).
+    }
+
+    /** Called by C++ once the media session listens to the relay: delivers a Play that came before the core was up. */
+    public static void replayPendingPlay() {
         if (pendingPlay) {
             pendingPlay = false;
             command(CMD_PLAY, 0);

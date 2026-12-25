@@ -411,7 +411,22 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     private boolean ensureCoreAndLoad(String bookId, boolean play) {
         CoreHost.ensureStarted(ctx);
-        if (!CoreHost.awaitReady(CORE_WAIT_MS)) return false;
+        if (!CoreHost.awaitReady(CORE_WAIT_MS)) {
+            // A slow cold start (R3P-9): do not give up after the wait. The request is made when the core reports ready; the
+            // core itself waits for the session to be restored before it asks the server. The remembered Play of NativeBridge
+            // is the fallback for a request that no longer has a listener (the process died).
+            final String id = bookId;
+            final boolean p = play;
+            CoreHost.addListener(new CoreHost.Listener() {
+                @Override public void onCoreReady() {
+                    CoreHost.removeListener(this);
+                    OrielLog.i(TAG, "core ready late: loading the requested book");
+                    CoreBridge.loadBook(id, p);
+                }
+                @Override public void onCoreFailed(String reason) { CoreHost.removeListener(this); }
+            });
+            return false;
+        }
         return CoreBridge.loadBook(bookId, play);
     }
 

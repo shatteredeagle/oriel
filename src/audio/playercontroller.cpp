@@ -273,13 +273,37 @@ void PlayerController::onSessionFailed(const QString &bookId, const QString &err
     setError(sanitize(err));
 }
 
+QUrl PlayerController::trackUrl(int idx)
+{
+    QUrl &u = session_.tracks[idx].url;
+    if (urlRefresher_) u = urlRefresher_(u);
+    return u;
+}
+
+void PlayerController::reloadCurrentFile()
+{
+    if (!hasSession_ || trackIdx_ < 0 || trackIdx_ >= session_.tracks.size()) return;
+    const bool resume = wantPlay_;
+    const bool retried = authRetried_;
+    struct Restore { bool &r; bool v; ~Restore() { r = v; } } keep{authRetried_, retried};   // loadTrack resets it
+    loadTrack(trackIdx_, positionSec_ - session_.tracks[trackIdx_].startOffsetSec);
+    if (resume) out_->play();
+}
+
+void PlayerController::reloadSourceIfIdle()
+{
+    if (!hasSession_ || wantPlay_) return;
+    reloadCurrentFile();
+}
+
 void PlayerController::loadTrack(int idx, double offsetInTrackSec)
 {
     trackIdx_ = idx;
     preloadedTrack_ = -1;
     // Replacing the source makes a real output report "position 0" on the spot; that is not the book position.
     QScopedValueRollback<bool> quiet(ignoreOutputPos_, true);
-    out_->setSource(session_.tracks[idx].url, qint64(std::llround(offsetInTrackSec * 1000.0)));
+    authRetried_ = false;
+    out_->setSource(trackUrl(idx), qint64(std::llround(offsetInTrackSec * 1000.0)));
 }
 
 // ---- transport -----------------------------------------------------------
@@ -556,7 +580,7 @@ void PlayerController::onOutputPosition(qint64 ms)
         const double trackEnd = session_.tracks[trackIdx_].startOffsetSec + session_.tracks[trackIdx_].durationSec;
         if (trackEnd - positionSec_ <= opts_.preloadLeadSec) {
             preloadedTrack_ = next;
-            out_->preload(session_.tracks[next].url);
+            out_->preload(trackUrl(next));
         }
     }
     sleepTick();
@@ -587,6 +611,24 @@ void PlayerController::onOutputFinished()
 void PlayerController::onOutputError(const QString &msg)
 {
     if (!hasSession_) return;
+    // R3P-2: a 401 on a file means the token in its url (or the player's header) has expired. Refresh once, reload the file at
+    // the same position and go on, instead of showing "sign in" for a session that is fine.
+    if (authRetry_ && !authRetried_ && (msg.contains(QLatin1String("401")) || msg.contains(QLatin1String("nauthori")))) {
+        authRetried_ = true;
+        const QString id = session_.bookId;
+        QPointer<PlayerController> self(this);
+        authRetry_([self, id](bool ok) {
+            if (!self || !self->hasSession_ || self->session_.bookId != id) return;
+            if (ok) { self->reloadCurrentFile(); return; }
+            self->onOutputErrorFinal(QStringLiteral("401: not authorised"));
+        });
+        return;
+    }
+    onOutputErrorFinal(msg);
+}
+
+void PlayerController::onOutputErrorFinal(const QString &msg)
+{
     accrue();
     setError(sanitize(msg));
     setPlaying(false);

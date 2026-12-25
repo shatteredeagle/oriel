@@ -140,6 +140,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         });
     }
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
+    m_dlManager->setAuthRetry([this](std::function<void(bool)> done) { m_client->refreshAccessToken(std::move(done)); });   // R3P-2
     if (o.minFreeBytes > 0) m_dlManager->setMinFreeBytes(o.minFreeBytes);
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
     m_marks = new FinishedMarks(QDir(dlRoot).filePath(QStringLiteral("finished-marks.json")), this);
@@ -199,10 +200,17 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         });
         // The gateway session rolls every ~30 minutes: the data source must get the new one (a seek or re-open uses it).
         connect(&RequestGate::instance(), &RequestGate::gatewayChanged, m3, [m3] { m3->refreshHeaders(); });
+        // A refreshed access token must reach ExoPlayer too: its bearer is what the header provider computes (R3P-2).
+        connect(m_client, &AbsClient::tokenRefreshed, m3, [m3] { m3->refreshHeaders(); });
     }
 #endif
     m_player = new PlayerController(m_playBackend, out, o.player, this);
     m_player->setBookmarkClient(m_client);
+    // R3P-2: the stream urls carry the token of the time the book was loaded. Every file handed to the output gets the current one,
+    // a 401 refreshes once and reloads the file, and a refresh while the book is paused reloads it with the new token.
+    m_player->setUrlRefresher([this](const QUrl &u) { return m_client->withCurrentToken(u); });
+    m_player->setAuthRetry([this](std::function<void(bool)> done) { m_client->refreshAccessToken(std::move(done)); });
+    connect(m_client, &AbsClient::tokenRefreshed, m_player, &PlayerController::reloadSourceIfIdle);
     m_player->setSettings(m_settings);
 #ifdef Q_OS_IOS
     {

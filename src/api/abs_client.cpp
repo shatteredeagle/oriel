@@ -93,6 +93,20 @@ QUrl AbsClient::resolveMediaUrl(const QUrl &relative) const
     return u;
 }
 
+QUrl AbsClient::withCurrentToken(const QUrl &url) const
+{
+    if (m_token.isEmpty() || !url.hasQuery()) return url;
+    QUrlQuery q(url);
+    if (!q.hasQueryItem("token")) return url;
+    if (url.host().compare(m_base.host(), Qt::CaseInsensitive) != 0 || url.port(-1) != m_base.port(-1)) return url;
+    if (q.queryItemValue("token", QUrl::FullyDecoded) == m_token) return url;
+    q.removeAllQueryItems("token");
+    q.addQueryItem("token", m_token);
+    QUrl u = url;
+    u.setQuery(q);
+    return u;
+}
+
 QString AbsClient::scrub(QString text) const
 {
     if (!m_token.isEmpty())

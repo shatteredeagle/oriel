@@ -9,6 +9,7 @@
 
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QTimer>
 
 namespace abp::android {
 
@@ -28,10 +29,14 @@ bool AndroidMediaSession::start()
     using detail::Command;
     connect(r, &detail::Relay::command, this, [this](int cmd, double arg) {
         switch (cmd) {
-        case Command::CmdPlay: emit playRequested(); break;
-        case Command::CmdPause: emit pauseRequested(); break;
-        case Command::CmdToggle: emit toggleRequested(); break;
-        case Command::CmdStop: emit stopRequested(); break;
+        case Command::CmdPlay:
+            // A Play with no book (a media button at a cold start, before the parked book has loaded) is not lost: play the
+            // book that arrives next, once it has loaded (R3P-9). Pause, Stop and Toggle cancel it.
+            if (player_ && !player_->hasBook()) { playWhenParked(); break; }
+            emit playRequested(); break;
+        case Command::CmdPause: cancelParkedPlay(); emit pauseRequested(); break;
+        case Command::CmdToggle: cancelParkedPlay(); emit toggleRequested(); break;
+        case Command::CmdStop: cancelParkedPlay(); emit stopRequested(); break;
         case Command::CmdNext: emit nextRequested(); break;
         case Command::CmdPrevious: emit previousRequested(); break;
         case Command::CmdSeekTo: emit seekRequested(arg); break;
@@ -51,7 +56,30 @@ bool AndroidMediaSession::start()
     connect(r, &detail::Relay::systemPause, this, [this](int) { emit pauseRequested(); }, Qt::QueuedConnection);
     started_ = true;
     if (!player_ && parent()) attachPlayer(parent()->findChild<PlayerController *>());
+    detail::replayPendingPlay();   // the receiver is connected now (a signal without one is dropped)
     return true;
+}
+
+void AndroidMediaSession::cancelParkedPlay()
+{
+    if (parkedPlay_) parkedPlay_->deleteLater();
+    parkedPlay_ = nullptr;
+}
+
+void AndroidMediaSession::playWhenParked()
+{
+    cancelParkedPlay();
+    auto *ctx = new QObject(this);
+    parkedPlay_ = ctx;
+    QPointer<PlayerController> p = player_;
+    connect(p, &PlayerController::hasBookChanged, ctx, [this, p, ctx] {
+        if (!p || !p->hasBook()) return;
+        ctx->deleteLater();
+        parkedPlay_ = nullptr;
+        // hasBookChanged comes before the first file reaches the output: let the load finish (R3P-1).
+        QTimer::singleShot(0, p, [this, p] { if (p && p->hasBook()) emit playRequested(); });
+    });
+    QTimer::singleShot(60000, ctx, [this, ctx] { if (parkedPlay_ == ctx) parkedPlay_ = nullptr; ctx->deleteLater(); });
 }
 
 void AndroidMediaSession::attachPlayer(PlayerController *player)
