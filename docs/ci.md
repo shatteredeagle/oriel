@@ -27,6 +27,15 @@ Builds on `orion` run under `nice -n 19` (and `ionice -c3`) with `-j4`.
 
 **No linux-arm64 job.** GitHub ran an arm64 Linux build on `ubuntu-24.04-arm`; no Forgejo runner has that architecture, so it is dropped on Forgejo.
 
+#### macOS runner QoS (open: the `macos` job is non-blocking until the owner fixes it)
+
+The Mac's runner is a launchd agent (`~/Library/LaunchAgents/org.forgejo.runner.plist`) with `ProcessType` = `Background` and `Nice` 10. macOS puts everything such a process starts into the background QoS class: timers fire late and I/O is throttled. The build is fine, but timing-sensitive tests fail or crawl in a job (`api_audio_sync`, `reader_ui_page`, `core_host`, `remote_contract` fail; `api_session` takes 25 s instead of 2.5 s). The same test binaries pass over ssh and when started through `launchctl submit` (standard class), and `taskpolicy -B` from inside the job does not lift it, so it is the plist. The fix, to be applied by the owner on the Mac (it also changes how the runner treats the owner's other repos, which is why CI did not do it):
+
+    sed -i '' 's|<key>ProcessType</key><string>Background</string>|<key>ProcessType</key><string>Standard</string>|' ~/Library/LaunchAgents/org.forgejo.runner.plist
+    launchctl bootout gui/$(id -u)/org.forgejo.runner && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.forgejo.runner.plist
+
+(`install-forgejo-runner.sh macmini` in homelab-remote writes that plist; change it there too.) Then delete `continue-on-error: true` from the `macos` job in `ci.yml`. The `macos dmg` release job is not timing-sensitive and is unaffected.
+
 ### `release.yml` (tags `v*`, manual dry run)
 
 1. `verify tag`: `scripts/ci/check-tag-version.sh`: the tag is `vX.Y.Z[-pre]`, X.Y.Z equals `project(oriel VERSION ...)`, and `CHANGELOG.md` has a `## X.Y.Z` section (the release fails otherwise, so write the notes in the version bump commit).
