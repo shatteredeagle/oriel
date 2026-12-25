@@ -319,6 +319,9 @@ Rectangle {
         spacing: 4
         Component.onCompleted: root._actionRows = root._actionRows.concat([actionRow])
         Component.onDestruction: root._actionRows = root._actionRows.filter(function (r) { return r !== actionRow })
+        // the end of the book: "Up next in <series>: <title>". It is part of this column, so actionsTopIn() counts it and the
+        // shell's notices ("Marked finished") rest above it instead of on top of it.
+        UpNextPrompt { Layout.fillWidth: true; player: root.player; library: root.library }
         Button {
             visible: root.readAlong
             Layout.fillWidth: true

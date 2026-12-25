@@ -122,6 +122,12 @@ Rectangle {
                 ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Read the ebook; the audio does not move the page")
             }
         }
+        UpNextPrompt {
+            Layout.fillWidth: true
+            Layout.topMargin: 10
+            player: root.player
+            library: root.library
+        }
         RowLayout {
             visible: root.canMark
             Layout.fillWidth: true
