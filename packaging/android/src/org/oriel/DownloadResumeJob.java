@@ -34,7 +34,7 @@ public final class DownloadResumeJob extends JobService {
         File f = new File(new File(CoreHost.dataDir(ctx), "downloads"), "index.json");
         if (!f.isFile()) return false;
         try (FileInputStream in = new FileInputStream(f)) {
-            return DownloadLogic.hasWork(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            return DownloadLogic.hasWork(new String(org.oriel.core.Streams.readAll(in), StandardCharsets.UTF_8));
         } catch (Exception e) { return false; }
     }
 
