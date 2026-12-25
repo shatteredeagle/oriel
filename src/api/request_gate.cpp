@@ -68,6 +68,7 @@ void RequestGate::resetForTest()
     {
         QMutexLocker l(&m_mu);
         m_access = {};
+        m_accessHost.clear();
         m_serverHost.clear();
         m_extraHost.clear();
         m_gatewayHost.clear();
@@ -77,16 +78,18 @@ void RequestGate::resetForTest()
     setBlocked(false);
 }
 
-void RequestGate::setAccess(const CfAccess &a)
+void RequestGate::setAccess(const CfAccess &a, const QString &host)
 {
     {
         QMutexLocker l(&m_mu);
         m_access = a;
+        m_accessHost = a.valid() ? host.toLower() : QString();
     }
     setBlocked(false);
     emit accessChanged();
 }
 
+QString RequestGate::accessHost() const { QMutexLocker l(&m_mu); return m_accessHost; }
 CfAccess RequestGate::access() const { QMutexLocker l(&m_mu); return m_access; }
 bool RequestGate::hasAccess() const { QMutexLocker l(&m_mu); return m_access.valid(); }
 
@@ -150,7 +153,9 @@ RequestGate::Headers RequestGate::headersFor(const QUrl &url) const
     if (!allows(url.host())) return {};
     QMutexLocker l(&m_mu);
     Headers h;
-    if (m_access.valid()) {
+    // A token bound to a host goes there and to the BookBridge host the user tied to it, never to another address the app is pointed at.
+    const QString host = url.host().toLower();
+    if (m_access.valid() && (m_accessHost.isEmpty() || host == m_accessHost || (!m_extraHost.isEmpty() && host == m_extraHost))) {
         h.append({"CF-Access-Client-Id", m_access.id.toLatin1()});
         h.append({"CF-Access-Client-Secret", m_access.secret.toLatin1()});
     }
@@ -267,12 +272,29 @@ QNetworkReply *GatedNam::createRequest(Operation op, const QNetworkRequest &orig
 // ---- log redaction ------------------------------------------------------------------------------------------------
 
 static QtMessageHandler g_prevHandler = nullptr;
-static void redactingHandler(QtMsgType t, const QMessageLogContext &c, const QString &msg)
+
+QString redactLogText(QString m)
 {
-    QString m = RequestGate::instance().scrub(msg);
+    m = RequestGate::instance().scrub(m);
     // Header values that slipped into a message, whatever the secret is.
     static const QRegularExpression re(QStringLiteral("(?i)((?:cf-access-client-(?:id|secret)|x-oriel-session|oriel_session)\\s*[:=]\\s*)[^\\s,;&\"']+"));
     m.replace(re, QStringLiteral("\\1<redacted>"));
+    // Audiobookshelf tokens in query strings and key=value text (Qt prints the whole url when an image or request fails).
+    static const QRegularExpression tok(QStringLiteral("(?i)((?:access_?|refresh_?|api_?)?(?:token|key)|password|secret)(\\s*=\\s*)[^&\\s,;\"'<>)]+"));
+    m.replace(tok, QStringLiteral("\\1\\2<redacted>"));
+    static const QRegularExpression bearer(QStringLiteral("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+"));
+    m.replace(bearer, QStringLiteral("\\1<redacted>"));
+    static const QRegularExpression userinfo(QStringLiteral("(?i)(https?://)[^/\\s:@]+(?::[^/\\s@]*)?@"));
+    m.replace(userinfo, QStringLiteral("\\1<cred>@"));
+    // A url keeps scheme, host and port only: paths and queries carry ids, tokens and file names.
+    static const QRegularExpression path(QStringLiteral("(?i)(https?://[^/\\s?#'\"<>)]+)[/?#][^\\s'\"<>)]*"));
+    m.replace(path, QStringLiteral("\\1/<path>"));
+    return m;
+}
+
+static void redactingHandler(QtMsgType t, const QMessageLogContext &c, const QString &msg)
+{
+    const QString m = redactLogText(msg);
     if (g_prevHandler) g_prevHandler(t, c, m);
 }
 

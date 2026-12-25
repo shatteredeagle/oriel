@@ -58,6 +58,7 @@ void AppContext::setupReader(const AppOptions &o)
     // (not at start, before the restore has decided).
     connect(session(), &Session::changed, m_reader, [this, wasIn = false]() mutable {
         const bool in = session()->loggedIn();
+        if (in) m_reader->setAccount(session()->username() + QLatin1Char('@') + session()->serverUrl());
         if (wasIn && !in) m_reader->client()->clearCache();
         wasIn = in;
     });

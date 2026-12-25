@@ -76,6 +76,7 @@ private:
     void set(bool loggedIn, bool busy, const QString &error);
     void loadAccess(std::function<void()> then);
     void restoreWithAccess();
+    void bindAccessTo(const QString &host);
     static QString accessAccount() { return QStringLiteral("oriel:cf-access"); }
     static QString account(const QString &url, const QString &user) { return user + QLatin1Char('@') + url; }
 
@@ -85,6 +86,7 @@ private:
     QSettings *m_settings;
     QString m_serverUrl, m_username, m_error, m_accessError;
     bool m_loggedIn = false, m_busy = false, m_ready = false;
+    bool m_accessFresh = false;   // the service token was entered this run and no sign-in has succeeded since
     int m_storeRetryMs = 2000;
     int m_storeRetries = 0;   // automatic re-reads of an unreadable token store during restore
     int m_gen = 0;   // invalidates callbacks from an older login/restore
