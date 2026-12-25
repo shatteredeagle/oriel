@@ -306,7 +306,7 @@ void installDevCommands(QCoreApplication &app)
             }
         } else if (cmd == "play") { loadBook(arg, true); L("play " + arg);
         } else if (cmd == "pause") { p->pause();
-        } else if (cmd == "resume") { p->play();
+        } else if (cmd == "resume") { if (!p->atEnd()) p->play();
         } else if (cmd == "seek") { p->seek(arg.toDouble());
         } else if (cmd == "rate") { p->setRate(arg.toDouble());
         } else if (cmd == "sleep") { p->startSleep(arg.toInt());

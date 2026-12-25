@@ -159,8 +159,8 @@ signals:
     void ebookPositionSuperseded(const QString &bookId);                           // the server holds a newer position
     void coverFetched(const QString &bookId, int width, const QByteArray &data, const QString &mime);
     void coverFailed(const QString &bookId, int width, bool notFound);   // with requestFailed("cover"); notFound: the server has no cover (HTTP 404)
-    void sessionSynced(const QString &sessionId);
-    void sessionClosed(const QString &sessionId);
+    void sessionSynced(const QString &sessionId, double positionSec);   // the answer carries the position of the request it belongs to
+    void sessionClosed(const QString &sessionId, double positionSec);
     void sessionSyncFailed(const QString &sessionId, bool authFailed);     // a sync could not be delivered (after any reopen attempt)
     void sessionReopened(const QString &sessionId, const QString &newId);  // the server forgot the session (404): a new one carries on
     void tokenRefreshed(const QString &accessToken, const QString &refreshToken);
@@ -199,6 +199,13 @@ private:
     void doSync(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
     void doClose(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
     void reopenAndRetry(const QString &playerId, bool close, double currentSec, double listenedSec);
+public:
+    // True for an id of a session this client opened (also after a reopen or a close): the server's realtime event for our own
+    // sync carries it, and must not be taken for another device (R3P-5).
+    bool ownsSession(const QString &serverSessionId) const { return !serverSessionId.isEmpty() && m_ownSessionIds.contains(serverSessionId); }
+    // Listening time that failed syncs of this session carried: handed over (and forgotten here) so it can be made durable (R3P-16).
+    double takeUnsentListened(const QString &playerId) { return m_unsentListened.take(playerId); }
+private:
     QString liveSession(const QString &playerId) const { return m_alias.value(playerId, playerId); }
     QUrl endpoint(const QString &path) const;
     void failOp(const QString &op, const Result &r);
@@ -224,6 +231,7 @@ private:
     QHash<QString, QString> m_sessionBook;   // player-visible session id -> book id
     QHash<QString, QString> m_alias;         // player-visible session id -> the id the server knows now (after a reopen)
     QSet<QString> m_reopening;
+    QSet<QString> m_ownSessionIds;           // every session id the server gave us in this run
     int m_timeoutMs = 20000;
     QHash<QString, BookProgress> m_progress;
     QHash<QString, QVector<Bookmark>> m_bookmarks;

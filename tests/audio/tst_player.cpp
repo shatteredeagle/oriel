@@ -741,6 +741,27 @@ private slots:
         QCOMPARE(session.status, PlaybackStatus::Stopped);
     }
 
+    // R3P-11: a stray Play from a headset or a car must not restart a finished book; the UI's play() does
+    void aMediaButtonPlayDoesNotRestartAFinishedBook()
+    {
+        FakeSession session;
+        MediaSessionBridge bridge(pc, &session);
+        load(1495);
+        run(6);
+        QVERIFY(pc->finished());
+        QVERIFY(pc->atEnd());
+        emit session.playRequested();
+        QVERIFY(!pc->playing());
+        QVERIFY(pc->finished());
+        QCOMPARE(pc->positionSec(), 1500.0);
+        emit session.toggleRequested();
+        QVERIFY(!pc->playing());
+        pc->play();                                // an explicit "listen again"
+        QVERIFY(pc->playing());
+        QVERIFY(!pc->finished());
+        QVERIFY(pc->positionSec() < 5.0);
+    }
+
     // ---- errors and loading ----------------------------------------------
 
     void staleSessionIsClosed()

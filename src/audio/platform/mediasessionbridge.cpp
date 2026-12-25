@@ -90,6 +90,7 @@ void MediaSessionBridge::pushMetadata()
 
 void MediaSessionBridge::startRequested()
 {
+    if (p_->atEnd()) return;   // a stray Play from a headset or a car must not restart a finished book (R3P-11); only the UI replays
     if (!p_->playing() && gate_ && gate_()) return;
     p_->play();
 }

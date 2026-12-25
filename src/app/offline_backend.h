@@ -32,6 +32,8 @@ public:
     void setAudioSync(AudioPositionSync *sync);
 
     // Close requests sent to the server that have not been answered yet (the app waits for them on exit).
+    // The account changes: answers still to come belong to the old one and must not touch the stores of the next (R3P-7).
+    void forgetLive() { m_live.clear(); }
     int pendingCloses() const { return m_pendingCloses; }
     static bool isOfflineId(const QString &sessionId) { return sessionId.startsWith(QLatin1String("offline:")); }
 
@@ -42,7 +44,7 @@ private:
     void saveChapters(const PlaybackSession &s) const;
     QVector<Chapter> loadChapters(const QString &bookId) const;
 
-    struct Live { QString book, title, author; double duration = 0, lastPos = 0; };
+    struct Live { QString book, title, author; double duration = 0, lastPos = 0, startSec = 0; };
     QPointer<AudioPositionSync> m_sync;
     QHash<QString, Live> m_live;   // session id -> what the queue needs when a sync fails
     QPointer<AbsClient> m_client;

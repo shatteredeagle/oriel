@@ -166,6 +166,8 @@ public slots:
     Q_INVOKABLE void loadBookParked(const QString &bookId);   // like loadBook but never starts playing (not even with autoPlayOnLoad)
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void play();
+    // True when the book is at its very end. A media button or a resumption must not restart it (R3P-11); play() from the UI does.
+    bool atEnd() const { return hasSession_ && positionSec_ >= session_.durationSec - 0.5; }
     Q_INVOKABLE void pause();
     Q_INVOKABLE void seek(double sec);
     Q_INVOKABLE void skip(double sec);

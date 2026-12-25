@@ -14,12 +14,13 @@ struct EbookPosition {
     QString cfi;
     double fraction = 0;        // 0..1
     int finished = -1;          // -1 leave the flag alone, 0 clear, 1 set
-    qint64 savedAt = 0;         // device clock, ms since epoch
+    qint64 savedAt = 0;         // recency; an adopted position carries the server's last-update time
     bool dirty = true;          // not yet accepted by the server
     // BASELINE: the location the server held when we last agreed with it (A1a). The upload decision compares the server
     // with this, never with the shared lastUpdate clock. baseKnown false: unknown (older files), decided by time.
     QString baseCfi;
     bool baseKnown = false;
+    qint64 touchedAt = 0;       // device clock, set by every put: the 90 day retention counts from here (not savedAt: that can be the server's time)
     bool valid() const { return !id.isEmpty() && !cfi.isEmpty(); }
 };
 

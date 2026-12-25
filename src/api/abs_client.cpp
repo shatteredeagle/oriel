@@ -759,6 +759,7 @@ void AbsClient::startSession(const QString &bookId)
             t.url = resolveMediaUrl(t.url);
         m_sessionDuration.insert(s.sessionId, s.durationSec);
         m_sessionBook.insert(s.sessionId, s.bookId);
+        m_ownSessionIds.insert(s.sessionId);
         emit sessionStarted(s);
     });
 }
@@ -778,7 +779,7 @@ void AbsClient::reopenAndRetry(const QString &playerId, bool close, double curre
     const QString book = m_sessionBook.value(playerId);
     if (book.isEmpty() || m_reopening.contains(playerId)) {   // unknown book, or a reopen is already under way: keep the time
         m_unsentListened[playerId] += listenedSec;
-        if (!close) emit sessionSyncFailed(playerId, false);
+        emit sessionSyncFailed(playerId, false);
         emit requestFailed(close ? "close" : "sync", QStringLiteral("The server no longer has this session"), false);
         return;
     }
@@ -789,10 +790,11 @@ void AbsClient::reopenAndRetry(const QString &playerId, bool close, double curre
         const PlaybackSession s = r.error.isEmpty() ? parse::playbackSession(r.doc.object()) : PlaybackSession();
         if (s.sessionId.isEmpty()) {
             m_unsentListened[playerId] += listenedSec;
-            if (!close) emit sessionSyncFailed(playerId, r.authFailed);
+            emit sessionSyncFailed(playerId, r.authFailed);
             return failOp(close ? "close" : "sync", r);
         }
         m_alias.insert(playerId, s.sessionId);
+        m_ownSessionIds.insert(s.sessionId);
         m_sessionDuration.insert(s.sessionId, m_sessionDuration.value(playerId, s.durationSec));
         emit sessionReopened(playerId, s.sessionId);
         if (close) doClose(playerId, currentSec, listenedSec, false);
@@ -823,7 +825,7 @@ void AbsClient::doSync(const QString &playerId, double currentSec, double listen
             emit sessionSyncFailed(playerId, r.authFailed);
             return failOp("sync", r);
         }
-        emit sessionSynced(playerId);
+        emit sessionSynced(playerId, currentSec);
     });
 }
 
@@ -840,7 +842,7 @@ void AbsClient::doClose(const QString &playerId, double currentSec, double liste
             return failOp("close", r);
         }
         m_sessionDuration.remove(sessionId); m_sessionBook.remove(playerId); m_alias.remove(playerId);
-        emit sessionClosed(playerId);
+        emit sessionClosed(playerId, currentSec);
     });
 }
 
