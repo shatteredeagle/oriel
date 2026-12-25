@@ -39,6 +39,7 @@ Rectangle {
             visible: root.titleItem === null
             Layout.fillWidth: true
             text: root.title
+            textFormat: Text.PlainText
             font.pointSize: Theme.titlePt * 0.9
             font.weight: Font.DemiBold
             elide: Text.ElideRight

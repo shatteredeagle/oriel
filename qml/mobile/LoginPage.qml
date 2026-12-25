@@ -82,6 +82,15 @@ Rectangle {
         }
     }
     onVisibleChanged: if (visible) fill(); else { focusLater.stop(); passField.text = ""; releaseInput() }
+    // The saved address and user name can arrive after the page is up (the core is still restoring, or its state reaches this UI
+    // process late). Fill a field that is still empty whenever they do; what the user typed is never replaced.
+    Connections {
+        target: root.session
+        ignoreUnknownSignals: true
+        function onServerUrlChanged() { if (root.visible && !urlField.text.length && root.session.serverUrl) urlField.text = root.session.serverUrl }
+        function onUsernameChanged() { if (root.visible && !userField.text.length && root.session.username) userField.text = root.session.username }
+        function onChanged() { onServerUrlChanged(); onUsernameChanged() }   // C++ Session and RemoteSession notify with changed()
+    }
 
     Flickable {
         id: flick
@@ -110,6 +119,7 @@ Rectangle {
             spacing: 12
 
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("Connect to your server")
                 font.pointSize: Theme.titlePt
@@ -119,6 +129,7 @@ Rectangle {
                 Accessible.role: Accessible.Heading
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("Sign in to the server that holds your audiobooks. Your password is only sent to that address.")
                 color: Theme.secondaryText
@@ -166,7 +177,11 @@ Rectangle {
             }
 
             RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; touch: true; serverText: root.serverText }
-            GatewayApprovedCue { session: root.session; touch: true }
+            GatewayApprovedCue {
+                session: root.session; touch: true
+                fieldsFilled: urlField.text.trim().length > 0 && userField.text.trim().length > 0 && passField.text.length > 0
+                onAutoSignIn: root.submit()
+            }
             RemoteAccessBanner { id: gwBanner; session: root.session; touch: true; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
 
             // Inline error: text plus a bordered box, never colour alone.
@@ -181,6 +196,7 @@ Rectangle {
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: root.shownError
                 Label {
+                    textFormat: Text.PlainText
                     id: errText
                     anchors.fill: parent; anchors.margins: 8
                     text: root.shownError

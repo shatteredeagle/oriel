@@ -35,6 +35,9 @@ public:
     bool paired() const { return !m_deviceId.isEmpty(); }
     QString gatewayUrl() const { return m_url; }
     bool canApprove() const { return paired() && m_canApprove; }
+    // The first Sign In at a gateway address met the Worker's `no_session` refusal: start the pairing request there, unless the device is
+    // paired or a request is already running (the user already pressed Sign In; no second tap).
+    void requestAccessFromRefusal(const QString &gatewayUrl);
     QString json() const;
 
     void requestAccess(const QString &gatewayUrl);

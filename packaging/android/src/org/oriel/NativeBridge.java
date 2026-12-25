@@ -82,6 +82,8 @@ public final class NativeBridge {
         if (!ready) {
             OrielLog.w(TAG, "core not ready, command " + cmd + (cmd == CMD_PLAY ? " kept" : " dropped"));
             if (cmd == CMD_PLAY) pendingPlay = true;
+            // A Pause, Stop or Toggle that follows a remembered Play cancels it (R2-17b): the user changed their mind while the core booted.
+            else if (cmd == CMD_PAUSE || cmd == CMD_STOP || cmd == CMD_TOGGLE) pendingPlay = false;
             return;
         }
         OrielLog.i(TAG, "command " + cmd + " arg=" + arg + " -> core (ping " + pingStatus() + ")");

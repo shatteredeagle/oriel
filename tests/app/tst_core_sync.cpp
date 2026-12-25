@@ -9,7 +9,10 @@
 #include "finished_marks.h"
 #include "oriel_core.h"
 #include "sync_now.h"
+#include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -533,6 +536,26 @@ private slots:
         QVERIFY(QFileInfo(catalog).exists());                         // bob's own catalog, written after his refresh
     }
 
+    void heldQueuesOfOtherAccountsAreCountedAndLabelled()
+    {
+        queueSomethingOffline();
+        signOutAndInAs("bob");
+        core->syncNow()->refreshPending();
+        const QVariantList held = core->syncNow()->heldQueues();
+        QCOMPARE(held.size(), 1);
+        QVERIFY(held[0].toMap().value("label").toString().startsWith("alice@"));
+        QCOMPARE(held[0].toMap().value("count").toInt(), 3);          // a position, a finished mark and an ebook position
+        // an older build left no label: the UI says "another account"
+        const QDir acc(QDir(dir.filePath("data")).filePath("accounts"));
+        for (const QString &d : acc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) QFile::remove(acc.filePath(d + "/label.txt"));
+        core->syncNow()->refreshPending();
+        QCOMPARE(core->syncNow()->heldQueues().size(), 1);
+        QVERIFY(core->syncNow()->heldQueues()[0].toMap().value("label").toString().isEmpty());
+        signOutAndInAs("alice");                                      // alice is back: nothing is held for her any more
+        core->syncNow()->refreshPending();
+        QVERIFY(core->syncNow()->heldQueues().isEmpty());
+    }
+
     void theSameAccountSigningBackInGetsItsQueueSent()
     {
         queueSomethingOffline();
@@ -601,6 +624,88 @@ private slots:
                 QVERIFY(c.finishedMarks()->dirtyIds().isEmpty());
             }
         }
+    }
+
+    // ---- R2-2: the count is the unsent entries only
+    void pendingCountOnlyCountsUnsentEntries()
+    {
+        EbookPosition e;
+        e.id = kLibBook; e.cfi = "epubcfi(/6/8)"; e.fraction = 0.3; e.savedAt = QDateTime::currentMSecsSinceEpoch();
+        core->ebookPositions()->put(e);
+        core->ebookPositions()->markSynced(kLibBook, e.cfi);      // accepted: kept as a baseline only
+        FinishedMark m;
+        m.id = "x"; m.audioId = "x"; m.owed = {"x"}; m.finished = true; m.dirty = true;
+        core->finishedMarks()->put(m);
+        core->finishedMarks()->delivered("x", "x", QDateTime::currentMSecsSinceEpoch());
+        QVERIFY(core->finishedMarks()->size() >= 1 && core->ebookPositions()->size() == 1);
+        core->syncNow()->refreshPending();
+        QCOMPARE(core->syncNow()->pendingCount(), 0);
+    }
+
+    // ---- R2-3: downloads, lastplayed.json, annotations and offline positions follow the account
+    void downloadsAreHeldPerAccount()
+    {
+        const QString data = dir.filePath("data");
+        QDir().mkpath(data + "/books/dl1");
+        QFile t(data + "/books/dl1/track-000-1.mp3");
+        QVERIFY(t.open(QIODevice::WriteOnly));
+        t.write("abcd");
+        t.close();
+        QFile ix(data + "/index.json");
+        QVERIFY(ix.open(QIODevice::WriteOnly));
+        ix.write("{\"version\":1,\"books\":[{\"id\":\"dl1\",\"title\":\"T\",\"author\":\"A\",\"state\":\"done\",\"tracks\":[{\"index\":1,\"mime\":\"audio/mpeg\",\"fileName\":\"track-000-1.mp3\",\"url\":\"http://x/a.mp3\",\"sizeBytes\":4,\"durationSec\":10,\"startOffsetSec\":0}]}]}");
+        ix.close();
+        QFile lp(data + "/lastplayed.json");
+        QVERIFY(lp.open(QIODevice::WriteOnly));
+        lp.write("{\"bookId\":\"dl1\"}");
+        lp.close();
+        core->settings()->setValue("offline/position/dl1", 12.5);
+        signOutAndInAs("bob");
+        QVERIFY(!core->downloadManager()->isDownloaded("dl1"));          // bob does not see alice's books
+        QVERIFY(!core->downloadManager()->info("dl1").valid);
+        QVERIFY(!QFile::exists(data + "/index.json"));
+        QVERIFY(!QFileInfo::exists(data + "/books"));
+        QVERIFY(!QFile::exists(data + "/lastplayed.json"));
+        QVERIFY(!core->settings()->contains("offline/position/dl1"));
+        signOutAndInAs("alice");
+        QVERIFY(core->downloadManager()->isDownloaded("dl1"));           // alice gets them back
+        QVERIFY(QFile::exists(data + "/lastplayed.json"));
+        QCOMPARE(core->settings()->value("offline/position/dl1").toDouble(), 12.5);
+    }
+
+    // ---- R2-22: a crash between moving the files and writing owner.txt is finished at the next start
+    void aInterruptedAccountChangeIsFinishedAtStart()
+    {
+        queueSomethingOffline();
+        const QString aliceKey = core->accountOwner();
+        const QString data = dir.filePath("data");
+        delete core;
+        core = nullptr;
+        auto tag = [](const QString &k) { return QString::fromLatin1(QCryptographicHash::hash(k.toUtf8(), QCryptographicHash::Sha1).toHex().left(16)); };
+        const QString bobKey = QString(aliceKey).replace("alice", "bob");
+        // as if the move had not begun: alice's files in place, owner.txt still alice, marker says alice -> bob
+        QFile mk(data + "/accounts/transition.json");
+        QVERIFY(mk.open(QIODevice::WriteOnly));
+        mk.write(QJsonDocument(QJsonObject{{"from", aliceKey}, {"to", bobKey}, {"phase", "stash"}}).toJson());
+        mk.close();
+        auto *ss = new QSettings(dir.filePath("session.ini"), QSettings::IniFormat, this);
+        ss->setValue("server/username", "bob");
+        ss->sync();
+        CoreOptions o;
+        abptest::FakeOutput fo;
+        o.output = &fo;
+        o.tokenStore = &store;
+        o.settings = new QSettings(dir.filePath("app.ini"), QSettings::IniFormat, this);
+        o.sessionSettings = ss;
+        o.downloadsDir = data;
+        o.coversDir = dir.filePath("covers");
+        o.mediaSession = false;
+        o.watchNetwork = false;
+        OrielCore c(o);
+        QVERIFY(c.accountOwner().startsWith("bob@"));
+        QVERIFY(c.audioSync()->store()->dirtyIds().isEmpty());
+        QVERIFY(QFile::exists(data + "/accounts/" + tag(aliceKey) + "/audio-positions.json"));   // filed under alice, not bob
+        QVERIFY(!QFile::exists(data + "/accounts/transition.json"));
     }
 
     void syncNowWhileSignedOutIsAnError()

@@ -172,6 +172,7 @@ Item {
             opacity: ab.enabled ? 1 : 0.5
         }
         contentItem: Label {
+            textFormat: Text.PlainText
             text: ab.text
             font: ab.font
             color: ab.primary ? Theme.highlightedText : Theme.text
@@ -207,11 +208,13 @@ Item {
             Layout.fillWidth: true
             spacing: 0
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: dr.info && dr.info.sizeBytes > 0 ? qsTr("%1 · %2").arg(dr.label).arg(root.sizeText(dr.info.sizeBytes)) : dr.label
                 elide: Text.ElideRight
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "dlState"
                 text: dr.stateText
                 color: Theme.secondaryText
@@ -295,6 +298,7 @@ Item {
                     radius: 8
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.topMargin: 4
                     visible: root.known
@@ -318,6 +322,7 @@ Item {
                         Accessible.name: qsTr("Author %1, show their books").arg(modelData)
                         Accessible.onPressAction: root.win.openGroup("author", modelData)
                         Label {
+                            textFormat: Text.PlainText
                             anchors.centerIn: parent
                             width: Math.min(implicitWidth, parent.width)
                             text: authorLink.modelData
@@ -340,6 +345,7 @@ Item {
                     Accessible.name: qsTr("Series %1, show the series").arg(name)
                     Accessible.onPressAction: root.win.openGroup("series", name)
                     Label {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: Math.min(implicitWidth, parent.width)
                         text: seriesLink.index.length ? qsTr("%1 · Book %2").arg(seriesLink.name).arg(seriesLink.index) : seriesLink.name
@@ -350,6 +356,7 @@ Item {
                     TapHandler { onTapped: root.win.openGroup("series", seriesLink.name) }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     visible: root.known && root.row.narrator.length > 0
                     text: qsTr("Narrated by %1").arg(root.known ? root.row.narrator : "")
@@ -361,6 +368,7 @@ Item {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 8
                     Label {
+                        textFormat: Text.PlainText
                         visible: root.hasAudio
                         text: root.known ? Fmt.duration(root.row.durationSec) : ""
                         color: Theme.secondaryText
@@ -410,6 +418,7 @@ Item {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     objectName: "statusLine"
                     Layout.fillWidth: true
                     visible: text.length > 0
@@ -459,7 +468,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         SectionTitle { Layout.fillWidth: true; text: qsTr("Chapters") }
-                        Label { text: Fmt.plural(root.chapterList.length, qsTr("chapter"), qsTr("chapters")); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
+                        Label { textFormat: Text.PlainText; text: Fmt.plural(root.chapterList.length, qsTr("chapter"), qsTr("chapters")); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
                     }
                     Repeater {
                         model: root.shownChapters
@@ -481,6 +490,7 @@ Item {
                             contentItem: RowLayout {
                                 spacing: 12
                                 Label {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     text: chap.ch.title
                                     elide: Text.ElideRight
@@ -488,6 +498,7 @@ Item {
                                     font.weight: chap.current ? Font.DemiBold : Font.Normal
                                 }
                                 Label {
+                                    textFormat: Text.PlainText
                                     text: Fmt.clock(chap.ch.startSec)
                                     color: Theme.secondaryText
                                     font.features: { "tnum": 1 }
@@ -517,7 +528,7 @@ Item {
                     background: Rectangle { color: parent.pressed ? Theme.hover : "transparent" }
                     contentItem: RowLayout {
                         Glyph { Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "bookmark"; stroke: 2; color: Theme.secondaryText }
-                        Label { Layout.fillWidth: true; text: qsTr("Bookmarks · %1").arg(root.bookmarkCount) }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("Bookmarks · %1").arg(root.bookmarkCount) }
                     }
                 }
 
@@ -527,6 +538,7 @@ Item {
                     spacing: 4
                     SectionTitle { text: qsTr("About") }
                     Label {
+                        textFormat: Text.PlainText
                         id: descLabel
                         objectName: "description"
                         Layout.fillWidth: true

@@ -8,6 +8,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QTcpSocket>
+#include <QUrlQuery>
 
 namespace abp {
 
@@ -47,7 +48,7 @@ private:
         id = id.left(id.indexOf(QLatin1Char('.')));
         const QUrl real = m_owner->m_urls.value(id);
         if (real.isEmpty()) { reply(404, "Not Found"); return; }
-        QNetworkRequest req(real);
+        QNetworkRequest req(m_owner->withCurrentToken(real));
         req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("oriel"));
         if (!range.isEmpty()) req.setRawHeader("Range", range);
         prepareRedirects(req);   // same-host guard (safe_redirect.h): a redirect elsewhere would carry the gateway headers along
@@ -142,6 +143,21 @@ QUrl StreamProxy::wrap(const QUrl &real)
     }
     const QString ext = QFileInfo(real.path()).suffix();
     return QUrl(QStringLiteral("http://127.0.0.1:%1/s/%2%3").arg(port()).arg(id, ext.isEmpty() ? QString() : QLatin1Char('.') + ext));
+}
+
+QUrl StreamProxy::withCurrentToken(const QUrl &real) const
+{
+    if (!m_tokenProvider) return real;
+    QUrlQuery q(real.query());
+    if (!q.hasQueryItem(QStringLiteral("token"))) return real;
+    const QString cur = m_tokenProvider();
+    if (cur.isEmpty() || q.queryItemValue(QStringLiteral("token")) == cur) return real;
+    q.removeAllQueryItems(QStringLiteral("token"));
+    q.addQueryItem(QStringLiteral("token"), cur);
+    QUrl u = real;
+    u.setQuery(q);
+    qInfo("auth: stream relay uses the refreshed access token");
+    return u;
 }
 
 bool StreamProxy::needed(const QUrl &u)

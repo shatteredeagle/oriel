@@ -6,9 +6,59 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+- Settings shows how many changes are held for other accounts on this device ("3 changes are waiting for alice@server"), on the phone and the desktop and in the remote replica. A human label is stored next to each held queue; queues held by older builds say "another account".
+- Tooltips (icon buttons with a book title), the sign-out dialog title, sheet and top-bar titles, the series confirmation and sheet messages are rendered as plain text, so a title that looks like markup is shown literally.
+
 ## [0.2.0] - 2026-12-20
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
+
+### Review fixes after the first 0.2.0 build (0.2.0 is still not tagged)
+
+Fixes from the two review rounds of 2026-12-24 (`docs/review-fable-2026-12-24.md`, `docs/review-fable-round2-2026-12-24.md`), by area.
+
+**Accounts and storage**
+
+- One account per store. The audio and ebook position queues, finished marks, cross-format history, `catalog.json` and `browse.json` belong to one `user@server`. When another account (or none) becomes current, through sign-out, a new login or a different restored session, the files are set aside under `accounts/<tag>/`, the in-memory copies and the cover cache are cleared before anything can be uploaded, and signing back in as the same account brings them back. Files from older builds are adopted by the first account that signs in.
+- Single instance on the desktop: starting Oriel a second time raises the running window and exits (`ORIEL_MULTI_INSTANCE=1` turns this off). The writer lock no longer goes stale by age, so a second writer cannot take it over from a running one.
+- Sign-out warns about unsent changes. The desktop dialog and the phone sheet say how many changes are still waiting (positions, finished marks, ebook positions) and offer to sync first.
+
+**Sign-in and startup**
+
+- A splash is shown on the desktop until the saved session is restored or rejected, instead of flashing the sign-in form.
+- Addresses typed without a scheme are accepted (https is assumed) and the normalised address is shown back. Both sign-in forms share one plain-http warning, so the desktop now warns too.
+- Desktop Library shows loading, error (with Try again) and empty states.
+- Gateway cue on sign-in, and the gateway banner is no longer hidden by gateway errors. Sign-in errors tell DNS failure, refused connection and no network apart, and name an address that is not an Audiobookshelf server. When the gateway is not paired yet, a blocked request says so.
+- Android asks for the notification permission once, with an explanation, at the first Play or download, not at launch.
+
+**Network and tokens**
+
+- A failed token refresh (network, 5xx, 429) is no longer treated as a sign-out; stored credentials are removed only when the server refuses the refresh (401/403). On restore, a 401/403 deletes the stored token only when the answer comes from Audiobookshelf; an answer from a proxy or WAF signs out in memory only.
+- The access token is only sent to the exact server, BookBridge and gateway hosts (no "last two labels" match). The stream relay refuses redirects it should not follow and answers 502.
+- A random device id per install, kept in settings, and the real app version and host name in the device info sent to the server.
+- Gateway and pairing clients retry a replayed or bad nonce at most twice in a row before the normal backoff. A `cf-access-*` header is treated as a Cloudflare Access refusal only on a 401/403 or a redirect, so a WAF or gateway page is not mistaken for it.
+
+**Android**
+
+- The token vault keeps its entries on transient errors; they are deleted only for a bad GCM tag, an invalidated or lost key, or a bad format.
+- App backup and device-to-device transfer are off (`allowBackup=false` and extraction rules). The cleartext-http decision is documented.
+
+**Phone and desktop UI**
+
+- Home shelf tiles get the long-press menu that Library tiles already had; on the desktop a touch long-press on a tile opens the context menu, and tiles have an accessible "more actions" element.
+- The "Finished" notice on Now Playing no longer covers the Finished tile, so a second tap no longer lands on the notice's Undo and flips the mark back.
+- The pairing link in the gateway panel has a Copy button. The pairing QR code is removed.
+
+**Speed**
+
+- Pulling the library no longer scans the whole book list once per progress row, and the cross-format history file is written once per pull. The library listing is requested with `minified=1`.
+
+**Build, CI and docs**
+
+- Release workflow: actions are pinned by commit SHA, Gradle dependencies are tracked by Dependabot, the draft release waits for a green `ci` run (`ci.yml` and `android.yml`) on the tagged commit, and so do the Linux, macOS and Android build jobs, so the signing key is not decoded for a commit that failed CI. A failed Windows job is shown in the release summary.
+- Tests wait on conditions instead of fixed sleeps in the page and performance tests; perf budgets scale on CI. What still waits and what is skipped: `docs/testing.md`.
+- The Android harness projects moved to `tools/android-harness`; unused `withSessionQuery` and `fetch(bool)` were removed.
+- Licence texts for the Android dependencies, Apache-2.0 and micro-ecc; README, known gaps and SECURITY refreshed.
 
 ### Added after the first 0.2.0 build (0.2.0 is still not tagged)
 

@@ -49,6 +49,7 @@ Rectangle {
     component Meta: ColumnLayout {
         spacing: 3
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: Fmt.cleanTitle(root.player.title)
             font.pointSize: root.compact ? Theme.basePt * 1.25 : Theme.titlePt
@@ -58,11 +59,13 @@ Rectangle {
             elide: Text.ElideRight
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: Fmt.authors(root.player.author).join(", ")
             elide: Text.ElideRight
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             visible: root.player.narrator.length > 0
             text: qsTr("Narrated by %1").arg(root.player.narrator)
@@ -73,6 +76,7 @@ Rectangle {
             font.pointSize: Theme.smallPt
         }
         Label {
+            textFormat: Text.PlainText
             visible: root.reader !== null && !root.reader.available && root.reader.status.length > 0
             Layout.fillWidth: true
             Layout.topMargin: 6
@@ -87,6 +91,7 @@ Rectangle {
             value: root.player.durationSec > 0 ? root.player.positionSec / root.player.durationSec : 0
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Chapter %1 of %2 · %3 left")
                   .arg(root.player.chapterIndex + 1).arg(root.player.chapterCount)
@@ -104,6 +109,7 @@ Rectangle {
                 name: "ebook"; stroke: 2; color: Theme.secondaryText
             }
             Label {
+                textFormat: Text.PlainText
                 text: root.ebookDlState === "done" ? qsTr("Ebook available offline") : qsTr("Has an ebook")
                 color: Theme.secondaryText
                 font.pointSize: Theme.smallPt
@@ -116,6 +122,12 @@ Rectangle {
                 ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Read the ebook; the audio does not move the page")
             }
         }
+        UpNextPrompt {
+            Layout.fillWidth: true
+            Layout.topMargin: 10
+            player: root.player
+            library: root.library
+        }
         RowLayout {
             visible: root.canMark
             Layout.fillWidth: true
@@ -127,6 +139,7 @@ Rectangle {
                 name: "check"; stroke: 2.4; color: Theme.highlight
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.bookFinished
                 text: qsTr("Finished")
                 color: Theme.secondaryText
@@ -152,6 +165,7 @@ Rectangle {
                 name: "download"; stroke: 2.2; color: Theme.secondaryText
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.dlState !== ""
                 text: root.dlState === "done" ? qsTr("Downloaded") : root.dlState === "failed" ? qsTr("Download failed") : qsTr("Downloading…")
                 color: Theme.secondaryText
@@ -204,6 +218,7 @@ Rectangle {
             Layout.fillHeight: true
             spacing: 10
             Label {
+                textFormat: Text.PlainText
                 Layout.leftMargin: 12
                 text: qsTr("Chapters")
                 font.bold: true
@@ -257,6 +272,7 @@ Rectangle {
                 checkable: true
                 focusPolicy: Qt.StrongFocus
                 contentItem: Label {
+                    textFormat: Text.PlainText
                     text: seg.text
                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                     color: seg.checked ? Theme.highlightedText : seg.palette.buttonText

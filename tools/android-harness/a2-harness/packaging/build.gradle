@@ -13,6 +13,9 @@ dependencies {
     implementation 'androidx.media3:media3-session:1.11.1'
     implementation 'androidx.media3:media3-datasource:1.11.1'
 }
+// Repository root. Qt copies this file into the build directory, so a path relative to this file cannot be relied on:
+// set ORIEL_SRC_DIR to your checkout, or build with the checkout as the working directory (relative fallback '../../..').
+def orielSrc = System.getenv('ORIEL_SRC_DIR') ?: '../../..'
 android {
     namespace = androidPackageName
     compileSdkVersion androidCompileSdkVersion
@@ -21,10 +24,10 @@ android {
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'
-            java.srcDirs = [qtAndroidDir + '/src', 'src', 'java', '/tmp/oriel-wt-S1/packaging/android/src']
+            java.srcDirs = [qtAndroidDir + '/src', 'src', 'java', orielSrc + '/packaging/android/src']
             kotlin.srcDirs = [qtAndroidDir + '/src', 'src', 'kotlin']
             aidl.srcDirs = [qtAndroidDir + '/src', 'src', 'aidl']
-            res.srcDirs = [qtAndroidDir + '/res', 'res', '/tmp/oriel-wt-S1/packaging/android/res']
+            res.srcDirs = [qtAndroidDir + '/res', 'res', orielSrc + '/packaging/android/res']
             resources.srcDirs = ['resources']
             renderscript.srcDirs = ['src']
             assets.srcDirs = ['assets']

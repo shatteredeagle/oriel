@@ -19,6 +19,7 @@ SidebarRow 1.0 SidebarRow.qml
 Prefs 1.0 Prefs.qml
 RemoteAccessForm 1.0 RemoteAccessForm.qml
 RemoteAccessBanner 1.0 RemoteAccessBanner.qml
+RestoreSplash 1.0 RestoreSplash.qml
 GatewayPanel 1.0 GatewayPanel.qml
 DevicesPanel 1.0 DevicesPanel.qml
 BookMenu 1.0 BookMenu.qml
@@ -30,3 +31,4 @@ SeriesHeader 1.0 SeriesHeader.qml
 FinishedActions 1.0 FinishedActions.qml
 PlainHttpWarning 1.0 PlainHttpWarning.qml
 GatewayApprovedCue 1.0 GatewayApprovedCue.qml
+UpNextPrompt 1.0 UpNextPrompt.qml

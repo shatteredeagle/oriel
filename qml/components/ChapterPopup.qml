@@ -34,6 +34,7 @@ Popup {
             contentItem: Row {
                 spacing: 8
                 Label {
+                    textFormat: Text.PlainText
                     width: 26; text: index + 1
                     horizontalAlignment: Text.AlignRight
                     color: highlighted ? palette.highlightedText : Theme.secondaryText
@@ -41,12 +42,14 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Label {
+                    textFormat: Text.PlainText
                     width: parent.width - 26 - 56 - 16
                     text: title; elide: Text.ElideRight
                     color: highlighted ? palette.highlightedText : palette.text
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Label {
+                    textFormat: Text.PlainText
                     width: 56; text: Fmt.clock(startSec)
                     horizontalAlignment: Text.AlignRight
                     color: highlighted ? palette.highlightedText : Theme.secondaryText

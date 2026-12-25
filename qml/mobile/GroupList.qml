@@ -115,8 +115,9 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
-                    Label { Layout.fillWidth: true; text: row.name; elide: Text.ElideRight; font.weight: Font.DemiBold }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.name; elide: Text.ElideRight; font.weight: Font.DemiBold }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         visible: text.length > 0
                         text: row.modelData.context
@@ -126,10 +127,12 @@ Item {
                 ColumnLayout {
                     spacing: 1
                     Label {
+                        textFormat: Text.PlainText
                         Layout.alignment: Qt.AlignRight
                         text: Fmt.plural(row.modelData.count, qsTr("book"), qsTr("books"))
                     }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.alignment: Qt.AlignRight
                         visible: text.length > 0
                         text: root.detailText(row.modelData)

@@ -41,6 +41,7 @@ public:
     QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_srv.serverPort())); }
     QList<SeenRequest> seen;
     int forceStatus = 0;           // when set, every request gets this status with a plain-text body
+    QHash<QByteArray, int> failOnce;   // path prefix -> status: the first request whose path starts with it gets that status, once
     QByteArray forceBody = "Boom";
     int replyDelayMs = 0;          // when set, every reply is written this long after its request arrived (the client sees the request as in flight)
     QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
@@ -54,6 +55,14 @@ public:
     QByteArray refreshTokenValue;               // non-empty: POST /auth/refresh with this x-refresh-token yields nextAccess
     QByteArray nextAccess = "ACCESS-2";
     bool loginReturnsTokens = false;            // login answers with accessToken + refreshToken (ABS 2.26+)
+    // Real ABS 2.26+ semantics: the refresh token is in the login/refresh body only when the request carried x-return-tokens /
+    // x-refresh-token; otherwise it is set as the httpOnly `refresh_token` cookie, and /auth/refresh reads that cookie.
+    bool absCookieSemantics = false;
+    // The Oriel gateway Worker in front: request headers outside its allow-list (x-return-tokens, x-refresh-token) never arrive and
+    // X-Powered-By is stripped from every answer.
+    bool behindWorker = false;
+    bool rotateRefresh = false;                 // each successful refresh issues a new refresh token (REFRESH-<n>)
+    int refreshes = 0;
     QSet<QByteArray> deadSessions;              // sync/close of these ids answers 404
     bool uniqueSessionIds = false;              // each /play answers a new session id (ses_1, ses_2, ...)
     int plays = 0;
@@ -108,8 +117,18 @@ private:
             return;
         r.body = buf.mid(hdrEnd + 4, len);
         buf.clear();
+        if (behindWorker) { r.headers.remove("x-return-tokens"); r.headers.remove("x-refresh-token"); }
         seen.append(r);
         reply(s, r);
+    }
+    static QByteArray refreshCookie(const QByteArray &v) { return "Set-Cookie: refresh_token=" + v + "; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax\r\n"; }
+    static QByteArray cookieValue(const QByteArray &header, const QByteArray &name)
+    {
+        for (const QByteArray &part : header.split(';')) {
+            const QByteArray p = part.trimmed();
+            if (p.startsWith(name + "=")) return p.mid(name.size() + 1);
+        }
+        return {};
     }
     QByteArray dateHeader() const
     {
@@ -118,7 +137,7 @@ private:
     }
     void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json", const QByteArray &extra = {})
     {
-        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + (expressHeader ? "X-Powered-By: Express\r\n" : "") + extra + allResponseHeaders + "Content-Type: " + type
+        const QByteArray wire = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nDate: " + dateHeader() + "\r\n" + (expressHeader && !behindWorker ? "X-Powered-By: Express\r\n" : "") + extra + allResponseHeaders + "Content-Type: " + type
                  + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
         if (replyDelayMs > 0) {
             QPointer<QTcpSocket> p(s);
@@ -140,6 +159,12 @@ private:
             return send(s, 401, "<html>Unauthorized</html>", "text/html", gatewayHeaders ? "Server: cloudflare\r\nCF-Access-Domain: abs.example.com\r\n" : "Server: cloudflare\r\n");
         }
         if (!redirectTo.isEmpty()) return send(s, 302, "", "text/html", "Location: " + redirectTo + "\r\n");
+        for (auto it = failOnce.begin(); it != failOnce.end(); ++it) {
+            if (!r.path.startsWith(it.key())) continue;
+            const int status = it.value();
+            failOnce.erase(it);
+            return send(s, status, "Unsupported method", "text/plain");
+        }
         if (forceStatus) {
             send(s, forceStatus, htmlOnError ? QByteArray("<html>nginx</html>") : forceBody, htmlOnError ? "text/html" : "text/plain");
             return;
@@ -158,8 +183,13 @@ private:
                 u.insert("username", who);   // a second account ("bob") for the account-switch tests
                 if (!loginReturnsTokens) { d.insert("user", u); return send(s, 200, QJsonDocument(d).toJson()); }
                 u.insert("accessToken", QString::fromLatin1(validToken));
-                u.insert("refreshToken", QString::fromLatin1(refreshTokenValue));
                 u.remove("token");
+                if (absCookieSemantics && r.headers.value("x-return-tokens") != "true") {
+                    u.insert("refreshToken", QJsonValue::Null);
+                    d.insert("user", u);
+                    return send(s, 200, QJsonDocument(d).toJson(), "application/json", refreshCookie(refreshTokenValue));
+                }
+                u.insert("refreshToken", QString::fromLatin1(refreshTokenValue));
                 d.insert("user", u);
                 return send(s, 200, QJsonDocument(d).toJson());
             }
@@ -167,10 +197,20 @@ private:
         }
         if (path == "/auth/refresh") {
             if (refreshStatus) return send(s, refreshStatus, "Try later", "text/plain");
-            if (r.method == "POST" && !refreshTokenValue.isEmpty() && r.headers.value("x-refresh-token") == refreshTokenValue) {
+            const QByteArray viaHeader = r.headers.value("x-refresh-token");
+            QByteArray presented = viaHeader;
+            if (absCookieSemantics && presented.isEmpty()) presented = cookieValue(r.headers.value("cookie"), "refresh_token");
+            if (r.method == "POST" && !refreshTokenValue.isEmpty() && presented == refreshTokenValue) {
                 validToken = nextAccess;
-                return send(s, 200, QJsonDocument(QJsonObject{{"user", QJsonObject{{"accessToken", QString::fromLatin1(nextAccess)}}}}).toJson());
+                ++refreshes;
+                if (rotateRefresh) refreshTokenValue = "REFRESH-" + QByteArray::number(refreshes + 1);
+                QJsonObject u{{"accessToken", QString::fromLatin1(nextAccess)}};
+                if (!absCookieSemantics || !viaHeader.isEmpty()) u.insert("refreshToken", QString::fromLatin1(refreshTokenValue));
+                else u.insert("refreshToken", QJsonValue::Null);
+                return send(s, 200, QJsonDocument(QJsonObject{{"user", u}}).toJson(), "application/json",
+                            absCookieSemantics ? refreshCookie(refreshTokenValue) : QByteArray());
             }
+            if (absCookieSemantics) return send(s, 401, QJsonDocument(QJsonObject{{"error", "Invalid refresh token"}}).toJson());
             return send(s, 401, "Invalid refresh token", "text/plain");
         }
         if (r.headers.value("authorization") != QByteArray("Bearer ") + validToken)
@@ -196,8 +236,12 @@ private:
             deletedProgress = QString::fromLatin1(path.mid(17));
             return send(s, 200, "OK", "text/plain");
         }
-        if (path.startsWith("/api/items/") && path.endsWith("/cover"))
+        if (path.startsWith("/api/items/") && path.endsWith("/cover")) {
+            const QString id = QString::fromLatin1(path.mid(11, path.size() - 11 - 6));
+            if (missingCovers.contains(id))
+                return send(s, 404, "not found", "text/plain");
             return send(s, 200, coverBytes, "image/webp");
+        }
         if (path == "/api/libraries")
             return send(s, 200, fixture(multiLib ? "libraries-multi.json" : "libraries.json"));
         if (path == "/api/libraries/lib2/items")
@@ -269,6 +313,7 @@ public:
     bool multiLib = false;
     QJsonArray bookmarks;
     QString deletedProgress;
+    QSet<QString> missingCovers;                 // item ids whose cover answers 404
     QByteArray coverBytes = "RIFF....WEBPfake-cover-bytes";
 private:
     QTcpServer m_srv;

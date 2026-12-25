@@ -40,6 +40,10 @@ endif()
 target_sources(oriel PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ios/Assets.xcassets")
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/packaging/ios/Assets.xcassets" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
+# Privacy manifest, copied to the bundle root (the App Store checks for PrivacyInfo.xcprivacy there).
+target_sources(oriel PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ios/PrivacyInfo.xcprivacy")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/packaging/ios/PrivacyInfo.xcprivacy" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+
 target_link_libraries(oriel PRIVATE "-framework UIKit" "-framework AVFoundation" "-framework MediaPlayer" "-framework Security"
     "-framework Network" "-framework CoreMedia")
 

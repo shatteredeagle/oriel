@@ -69,6 +69,7 @@ ColumnLayout {
             spacing: 6
             Glyph { Layout.preferredWidth: 18; Layout.preferredHeight: 18; name: "chevron-right"; color: Theme.secondaryText; rotation: root.expanded ? 90 : 0 }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: qsTr("Remote access")
                 color: Theme.text
@@ -77,6 +78,7 @@ ColumnLayout {
                 Accessible.ignored: true
             }
             Label {
+                textFormat: Text.PlainText
                 visible: root.configured || root.gatewayOn
                 text: qsTr("On")
                 color: Theme.secondaryText
@@ -91,7 +93,7 @@ ColumnLayout {
         visible: root.expanded
         Layout.fillWidth: true
         spacing: 8
-        Label { text: qsTr("Connect through the Oriel gateway"); color: Theme.text; font.weight: Font.DemiBold }
+        Label { textFormat: Text.PlainText; text: qsTr("Connect through the Oriel gateway"); color: Theme.text; font.weight: Font.DemiBold }
         GatewayPanel { Layout.fillWidth: true; session: root.session; touch: root.touch; serverText: root.serverText }
     }
 
@@ -109,7 +111,7 @@ ColumnLayout {
         contentItem: RowLayout {
             spacing: 6
             Glyph { Layout.preferredWidth: 18; Layout.preferredHeight: 18; name: "chevron-right"; color: Theme.secondaryText; rotation: root.advanced ? 90 : 0 }
-            Label { Layout.fillWidth: true; text: qsTr("Advanced (legacy): Cloudflare Access token"); color: Theme.text; elide: Text.ElideRight; Accessible.ignored: true }
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("Advanced (legacy): Cloudflare Access token"); color: Theme.text; elide: Text.ElideRight; Accessible.ignored: true }
         }
     }
     onConfiguredChanged: if (configured) advanced = true
@@ -122,6 +124,7 @@ ColumnLayout {
         spacing: 8
 
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.secondaryText
@@ -134,6 +137,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.text
@@ -176,7 +180,7 @@ ColumnLayout {
             border.color: Qt.alpha(Theme.error, 0.55)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: root.failure
-            Label { id: failText; anchors.fill: parent; anchors.margins: 8; text: root.failure; color: Theme.error; wrapMode: Text.Wrap }
+            Label { textFormat: Text.PlainText; id: failText; anchors.fill: parent; anchors.margins: 8; text: root.failure; color: Theme.error; wrapMode: Text.Wrap }
         }
 
         RowLayout {

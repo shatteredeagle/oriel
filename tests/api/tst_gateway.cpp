@@ -446,10 +446,7 @@ private slots:
         QVERIFY(!text.contains("ABCD"));                            // not the user code
         QVERIFY(!text.contains(o.value("fingerprint").toString())); // not even the fingerprint
         QVERIFY(!text.contains(RequestGate::instance().gatewaySession()) || RequestGate::instance().gatewaySession().isEmpty());
-        const QJsonArray rows = o.value("qr").toArray();
-        QVERIFY(rows.size() >= 21);
-        for (const auto &r : rows) QCOMPARE(r.toString().size(), rows.size());   // square
-        QCOMPARE(rows.first().toString().left(7), QString("1111111")); // finder pattern, top left
+        QVERIFY(!o.contains("qr"));                                 // R2-27: no per-second QR matrix work
         QCOMPARE(qrRows(QString()).size(), 0);
     }
 

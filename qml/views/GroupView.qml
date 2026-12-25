@@ -74,13 +74,14 @@ Rectangle {
             anchors.leftMargin: 16; anchors.rightMargin: 16
             spacing: 12
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 Layout.leftMargin: root.compact ? 0 : strip.width + 12
                 text: root.kind === "author" ? qsTr("Author") : qsTr("Series")
                 color: Theme.secondaryText; font.pointSize: Theme.smallPt
             }
-            Label { text: qsTr("Books"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Layout.preferredWidth: 96 }
-            Label { text: qsTr("Total length"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+            Label { textFormat: Text.PlainText; text: qsTr("Books"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Layout.preferredWidth: 96 }
+            Label { textFormat: Text.PlainText; text: qsTr("Total length"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
     }
@@ -140,8 +141,9 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
-                    Label { Layout.fillWidth: true; text: row.name; elide: Text.ElideRight; color: parent.parent.fg; font.weight: Font.DemiBold }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.name; elide: Text.ElideRight; color: parent.parent.fg; font.weight: Font.DemiBold }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         visible: text.length > 0
                         text: row.modelData.context
@@ -151,14 +153,16 @@ Rectangle {
                 ColumnLayout {
                     Layout.preferredWidth: 96
                     spacing: 1
-                    Label { text: Fmt.plural(row.modelData.count, qsTr("book"), qsTr("books")); color: parent.parent.fg }
+                    Label { textFormat: Text.PlainText; text: Fmt.plural(row.modelData.count, qsTr("book"), qsTr("books")); color: parent.parent.fg }
                     Label {
+                        textFormat: Text.PlainText
                         text: row.modelData.finished > 0 ? qsTr("%1 finished").arg(row.modelData.finished) : ""
                         visible: text.length > 0
                         color: parent.parent.fg2; font.pointSize: Theme.smallPt
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.preferredWidth: 90
                     horizontalAlignment: Text.AlignRight
                     text: row.modelData.sec > 0 ? Fmt.duration(row.modelData.sec) : row.modelData.ebooks > 0 ? Fmt.plural(row.modelData.ebooks, qsTr("ebook"), qsTr("ebooks")) : ""; color: parent.fg2

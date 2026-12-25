@@ -89,7 +89,16 @@ DownloadsController::DownloadsController(DownloadManager *mgr, AbsClient *client
     auto bump = [this] { ++m_revision; applyPolicy(); emit revisionChanged(); emit storageChanged(); };
     connect(mgr, &DownloadManager::bookAdded, this, bump);
     connect(mgr, &DownloadManager::bookRemoved, this, bump);
-    connect(mgr, &DownloadManager::bookChanged, this, bump);
+    // Progress arrives ~10 times a second per book and every bump walks the whole list: the first change goes out at once, the
+    // ones inside the next 250 ms are folded into one more bump at the end of the window.
+    m_bumpTimer.setSingleShot(true);
+    m_bumpTimer.setInterval(250);
+    connect(&m_bumpTimer, &QTimer::timeout, this, [this, bump] { if (m_bumpPending) { m_bumpPending = false; bump(); m_bumpTimer.start(); } });
+    connect(mgr, &DownloadManager::bookChanged, this, [this, bump] {
+        if (m_bumpTimer.isActive()) { m_bumpPending = true; return; }
+        bump();
+        m_bumpTimer.start();
+    });
     if (covers) {
         if (settings && settings->contains(QStringLiteral("cache/limitMB")))
             covers->setMaxBytes(qint64(qMax(16, settings->value(QStringLiteral("cache/limitMB")).toInt())) * 1024 * 1024);
@@ -130,9 +139,11 @@ void DownloadsController::applyPolicy()
     const bool hold = m_wifiOnly && m_net && m_net->metered();
     m_mgr->setHold(hold);
     const bool waiting = hold && activeCount() > 0;
-    // While something waits, look at the network now and then (the monitor never polls by itself).
-    if (waiting && !m_netPoll.isActive()) m_netPoll.start();
-    else if (!waiting && m_netPoll.isActive()) m_netPoll.stop();
+    // Under Wi-Fi only, look at the network now and then while anything is queued or running, not just while held: leaving
+    // Wi-Fi mid-download must pause it too (the monitor never polls by itself).
+    const bool watch = m_wifiOnly && m_net && activeCount() > 0;
+    if (watch && !m_netPoll.isActive()) m_netPoll.start();
+    else if (!watch && m_netPoll.isActive()) m_netPoll.stop();
     if (waiting == m_waiting) return;
     m_waiting = waiting;
     emit waitingForWifiChanged();

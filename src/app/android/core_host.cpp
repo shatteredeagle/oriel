@@ -132,6 +132,7 @@ int startCoreWith(const QString &dataDirIn, const CoreParts &parts)
     h->sessionSettings = new QSettings(QDir(dir).filePath(QStringLiteral("core-session.ini")), QSettings::IniFormat, app);
     h->core = std::make_unique<OrielCore>(serviceCoreOptions(dir, parts, h->appSettings, h->sessionSettings));
     h->tracker = new LastPlayedTracker(h->core->player(), dir, h->core->isWriter(), h->core.get());
+    QObject::connect(h->core.get(), &OrielCore::accountChanged, h->tracker, [t = h->tracker] { t->reload(); });
     g_host = h;
     // Restores the signed-in state from the token store; no network use beyond validating the token and loading the
     // library, and no playback.
@@ -219,6 +220,31 @@ bool loadLastPlayed()
 {
     const LastPlayedInfo l = lastPlayed();
     return l.isValid() && loadBook(l.bookId, false);   // parks at the saved position; play() is the caller's decision
+}
+
+void parkLastPlayedAfterStart()
+{
+    OrielCore *c = core();
+    if (!c) return;
+    auto *ctx = new QObject(c);
+    auto done = std::make_shared<bool>(false);
+    auto tryPark = [ctx, done] {
+        OrielCore *c = core();
+        if (*done || !c || !c->session()->loggedIn()) return;
+        // The library load goes first: the park opens a server session (POST /play), and the first screen needs the books more
+        // than the notification needs a parked book. Wait while it runs; a failed load does not hold the park back (offline,
+        // the cached library and the downloads are what the parked book is for), its retries run on their own.
+        if (c->catalog()->loading()) return;
+        *done = true;   // once per start, as before
+        ctx->deleteLater();
+        PlayerController *p = c->player();
+        if (!p->hasBook() && p->bookId().isEmpty() && !p->loading() && loadLastPlayed())   // the user or the car may have chosen meanwhile
+            logi(QStringLiteral("parked the last played book after start"));
+    };
+    // Queued: OrielCore's own Session::changed handler (it starts the library load) has run by then, whatever the connection order.
+    QObject::connect(c->session(), &Session::changed, ctx, tryPark, Qt::QueuedConnection);
+    QObject::connect(c->catalog(), &LibraryCatalog::loadingChanged, ctx, tryPark, Qt::QueuedConnection);
+    QTimer::singleShot(0, ctx, tryPark);
 }
 
 void stopCore()
@@ -355,17 +381,8 @@ int runServiceMain(int argc, char **argv, const std::function<void(QCoreApplicat
         notifyJava(true, QString());
     });
     // After a core restart (the system killed the process, a reboot) park the last book once the session is back, so the media
-    // session, the notification and a media button "play" have something to act on. Never plays by itself.
-    {
-        auto parked = std::make_shared<bool>(false);
-        QObject::connect(core()->session(), &Session::changed, &app, [parked] {
-            OrielCore *c = core();
-            if (*parked || !c || !c->session()->loggedIn()) return;
-            *parked = true;
-            if (!c->player()->hasBook() && c->player()->bookId().isEmpty() && loadLastPlayed())
-                logi(QStringLiteral("parked the last played book after start"));
-        });
-    }
+    // session, the notification and a media button "play" have something to act on. Never plays by itself; waits for the library.
+    parkLastPlayedAfterStart();
     // The IPC server for the UI process. The core is the single writer; the UI is a client that may come and go.
     abp::remote::CoreServer server(core());
     if (!server.listen(coreSocketPath())) {

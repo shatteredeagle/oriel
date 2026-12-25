@@ -25,6 +25,7 @@ ItemDelegate {
             color: row.destructive ? Theme.error : Theme.text
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: row.text
             elide: Text.ElideRight

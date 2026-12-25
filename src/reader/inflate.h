@@ -8,6 +8,6 @@ namespace abp {
 
 // Decodes a raw deflate stream. expectedSize is a hint (and an upper bound of maxSize protects against
 // decompression bombs). Returns false on corrupt or truncated input.
-bool inflateRaw(const QByteArray &in, QByteArray *out, qint64 maxSize = 256LL * 1024 * 1024);
+bool inflateRaw(const QByteArray &in, QByteArray *out, qint64 maxSize = 256LL * 1024 * 1024, qint64 expectedSize = 0);
 
 } // namespace abp

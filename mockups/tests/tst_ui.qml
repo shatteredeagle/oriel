@@ -243,6 +243,48 @@ TestCase {
         d.remove(id)
         compare(d.count, 0); compare(d.stateOf(id), "")
     }
+    // R2-19: removing a finished download asks first (trash button and the Delete key); cancelling a transfer does not
+    function test_downloads_remove_asks_first() {
+        var a = app(), d = a.downloads
+        a.navigate("downloads")
+        var dv = findByPredicate(a.contentItem, function (x) { return x.askRemove !== undefined })
+        verify(dv, "downloads view")
+        var n = d.count
+        verify(n >= 2)
+        var first = d.model.get(0), second = d.model.get(1)
+        compare(first.status, "done")
+        var confirm = dv.removeDialog
+        verify(confirm)
+        dv.askRemove(first.bookId, first.title, first.status)
+        tryCompare(confirm, "visible", true)
+        compare(d.count, n, "nothing is removed before the answer")
+        confirm.reject()
+        compare(d.count, n)
+        dv.askRemove(first.bookId, first.title, first.status)
+        tryCompare(confirm, "visible", true)
+        confirm.accept()
+        compare(d.count, n - 1)
+        // the Delete key asks too
+        var list = findByPredicate(dv, function (x) { return x.keyNavigationEnabled === true && x.currentIndex !== undefined })
+        verify(list)
+        list.currentIndex = 0
+        a.requestActivate()
+        tryVerify(function () { return a.active }, 3000, "the app window is the active window")
+        list.forceActiveFocus()
+        tryVerify(function () { return list.activeFocus }, 2000, "the list has keyboard focus")
+        var firstId = d.model.get(0).bookId
+        keyClick(Qt.Key_Delete)
+        tryCompare(confirm, "visible", true)
+        compare(d.count, n - 1, "Delete only opens the question")
+        confirm.reject()
+        compare(d.model.get(0).bookId, firstId)
+        // an unfinished transfer is cancelled at once
+        d.download(a.library.get(4).bookId)
+        var qid = a.library.get(4).bookId
+        compare(d.stateOf(qid), "queued")
+        dv.askRemove(qid, "x", "queued")
+        compare(d.stateOf(qid), "")
+    }
     function test_downloads_cancel() {
         var a = app(), d = a.downloads
         d.removeAll()
@@ -1361,6 +1403,55 @@ TestCase {
         compare(a.loginPage.visible, true, "restore decided: not signed in")
     }
 
+    function test_desktop_splash_escape_continue_offline() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        s.ready = false
+        a.splash.escapeDelay = 50
+        compare(a.splash.visible, true)
+        compare(a.splash.escapeShown, false, "no escape at first")
+        verify(a.hasCachedCatalog, "the mock library holds books")
+        tryCompare(a.splash, "escapeShown", true)
+        var off = findByPredicate(a.splash, function (x) { return x.objectName === "splashContinueOffline" })
+        verify(off); compare(off.visible, true)
+        off.clicked()
+        compare(a.offlineMode, true)
+        compare(a.splash.visible, false)
+        compare(a.loggedIn, true, "cached library opens without a session")
+        compare(a.loginPage.visible, false)
+        s.ready = true                         // the restore decided: back to what the session says
+        compare(a.offlineMode, false)
+        compare(a.loginPage.visible, true)
+    }
+
+    function test_desktop_splash_no_offline_without_cache() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        s.ready = false
+        a.splash.escapeDelay = 50
+        a.splash.canContinueOffline = false
+        tryCompare(a.splash, "escapeShown", true)
+        var off = findByPredicate(a.splash, function (x) { return x.objectName === "splashContinueOffline" })
+        compare(off.visible, false)
+        var si = findByPredicate(a.splash, function (x) { return x.objectName === "splashSignIn" })
+        compare(si.visible, true)
+    }
+
+    function test_desktop_restore_ceiling_falls_through_to_sign_in() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        a.restoreCeilingMs = 60
+        s.ready = false
+        compare(a.restoring, true)
+        tryCompare(a, "restoring", false)
+        compare(a.loginPage.visible, true, "sign-in form after the ceiling")
+        var note = findByPredicate(a.contentItem, function (x) { return x.objectName === "restoreGaveUpNote" })
+        verify(note); compare(note.visible, true)
+        s.ready = true
+        compare(a.restoreGaveUp, false)
+        compare(note.visible, false)
+    }
+
     function test_login_scheme_http_warning_and_gateway_cue() {
         var a = app(), s = a.session
         s.loggedIn = false
@@ -1375,16 +1466,34 @@ TestCase {
         verify(s.busy)
         tryVerify(function () { return !s.busy }, 3000)
         // the gateway banner is not hidden by the unpaired-gateway error; the cue says what to do after approval
-        var cue = findByPredicate(l, function (x) { return x.message !== undefined && x.message.indexOf("Press Sign In") >= 0 })
+        var cue = findByPredicate(l, function (x) { return x.fieldsFilled !== undefined && x.autoSignIn !== undefined })
         verify(cue); compare(cue.visible, false)
         s.loggedIn = false
+        // fields empty: the cue tells the user to press Sign In and nothing is sent
+        l.passText = ""
+        compare(cue.fieldsFilled, false)
+        s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
+        compare(cue.visible, true)
+        verify(cue.message.indexOf("Press Sign In") >= 0)
+        wait(50); compare(s.busy, false, "empty fields: no automatic sign-in")
+        s.gatewayForget()
+        // fields filled: approval signs in by itself, no second tap
+        l.serverText = "abs.example.com"; l.userText = "reader"; l.passText = "x"
+        compare(cue.fieldsFilled, true)
+        s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
+        verify(cue.message.indexOf("Signing you in") >= 0)
+        tryVerify(function () { return s.busy }, 1000, "signed in automatically")
+        tryVerify(function () { return !s.busy }, 3000)
+        s.loggedIn = false
+        s.gatewayForget()
+        l.passText = ""
         s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
         compare(cue.visible, true)
         var banner = findByPredicate(l, function (x) { return x.suppress !== undefined && x.openRequested !== undefined })
         verify(banner)
         s.remoteAccessBlocked = true
         s.gatewayForget()
-        s.error = "This server is behind an Oriel gateway. Request access below, then sign in."
+        s.error = "This server needs the owner's approval before you can sign in."
         compare(banner.suppress, false, "not suppressed by a gateway error")
         s.error = ""; s.remoteAccessBlocked = false
     }
@@ -1492,14 +1601,10 @@ TestCase {
         var code = findByPredicate(panel, function (x) { return x.text === "ABCD-2F7K" })
         verify(code && code.visible, "user code shown")
         verify(findByPredicate(panel, function (x) { return typeof x.text === "string" && x.text.indexOf("E94A-16C0") === 0 && x.visible }), "fingerprint shown")
-        // U7: no QR (nothing can scan it); the pairing link is shown with a Copy button
+        // U7/R2-27: no QR and no pairing link on the requesting device; the approver's pending list is the way
         compare(findByName(panel, "QR code with the gateway address and this device's id, no secret", false), null)
-        var link = findByName(panel, "Pairing link for another approved device", true)
-        verify(link, "pairing link shown"); verify(link.text.indexOf("oriel-gateway://pair") === 0)
-        var copy = findByName(panel, "Copy the pairing link", true)
-        verify(copy, "Copy button shown")
-        copy.clicked()
-        compare(copy.text, "Copied")
+        compare(findByName(panel, "Pairing link for another approved device", false), null)
+        compare(findByName(panel, "Copy the pairing link", false), null)
         verify(s.gw.qrText.indexOf("ABCD") < 0, "the code is not in the link")
         verify(findByName(panel, "Pairing code: A B C D   dash   2 F 7 K", false) !== null || findByPredicate(panel, function (x) { return x.Accessible && x.Accessible.name.indexOf("Pairing code") === 0 }) !== null, "code has a spoken form")
         // wrong claim code, then the right one
@@ -1524,7 +1629,7 @@ TestCase {
         findByName(panel, "One-time claim code", true).text = "abcde-fghjk"
         findByName(panel, "Claim this device with the one-time code", true).clicked()
         compare(panel.phase, "approved"); compare(devices.visible, true, "claimed device sees Devices")
-        findByName(devices, "Pairing link or device id of the new device", true).text = "dev_mock2"
+        findByName(devices, "Device id of the new device", true).text = "dev_mock2"
         findByName(devices, "Code shown on the new device", true).text = "WRNG-0000"
         findByName(devices, "Approve the new device", true).clicked()
         compare(s.gw.approveOk, false); verify(s.gw.approveMessage.indexOf("does not match") >= 0)
@@ -1535,7 +1640,7 @@ TestCase {
         s.gatewayRefreshDevices()
         verify(findByPredicate(devices, function (x) { return typeof x.text === "string" && x.text.indexOf("kitchen-pc") >= 0 && x.visible }), "pending request listed")
         findByName(devices, "Approve Oriel on kitchen-pc: enter the code it shows", true).clicked()
-        compare(findByName(devices, "Pairing link or device id of the new device", true).text, "dev_req1")
+        compare(findByName(devices, "Device id of the new device", true).text, "dev_req1")
         findByName(devices, "Deny Oriel on kitchen-pc", true).clicked()
         compare(s.gw.pending.length, 0)
         var selfRevoke = findByName(devices, "Revoke is not available for this device", true)
@@ -1547,6 +1652,16 @@ TestCase {
         verify(findByName(devices, "Keep Oriel on old-laptop", true))
         rv.clicked()
         compare(s.gw.devices[1].status, "revoked")
+        // R2-8: a device name is whatever the requester sent. Markup in it must show as text, never render (no styled text,
+        // no <img> fetch on the approver's screen), in the pending rows and in the device rows.
+        var evil = "<b>OK</b><img src='http://x.invalid/a.png'>"
+        s.gwSet({ pending: [{ deviceId: "dev_evil1", name: evil, platform: "<i>p</i>", fingerprint: "AAAA-BBBB", status: "pending" }],
+                  devices: [{ deviceId: "dev_evil2", name: evil, platform: "<u>q</u>", status: "approved", canApprove: false, lastSeen: 0 }] })
+        var shown = []
+        walkAll(devices, function (it) { if (typeof it.text === "string" && it.text.indexOf("<") >= 0 && it.textFormat !== undefined) shown.push(it) })
+        verify(shown.length >= 3, "markup names are on screen: " + shown.length)
+        for (var q = 0; q < shown.length; ++q)
+            compare(shown[q].textFormat, Text.PlainText, "plain text: " + shown[q].text)
         // revoked while connected: the banner says so
         s.gwSet({ phase: "revoked" })
         var banner = findByPredicate(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })

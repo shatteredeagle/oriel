@@ -10,5 +10,9 @@ QtObject {
     property bool keepScreenOn: false
     property int keepScreenOnCalls: 0
     function setKeepScreenOn(on) { keepScreenOn = on; keepScreenOnCalls++ }
+    property bool notificationsOn: true
+    property int notificationSettingsOpened: 0
+    function notificationsEnabled() { return notificationsOn }
+    function openNotificationSettings() { notificationSettingsOpened++; return true }
     function refresh() {}
 }

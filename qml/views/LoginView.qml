@@ -35,6 +35,14 @@ Rectangle {
     }
     Component.onCompleted: fill()
     onVisibleChanged: if (visible) fill()
+    // The saved address and user name may arrive after the form is up: fill a field that is still empty, never replace typing.
+    Connections {
+        target: root.session
+        ignoreUnknownSignals: true
+        function onServerUrlChanged() { if (root.visible && !urlField.text.length && root.session.serverUrl) urlField.text = root.session.serverUrl }
+        function onUsernameChanged() { if (root.visible && !userField.text.length && root.session.username) userField.text = root.session.username }
+        function onChanged() { onServerUrlChanged(); onUsernameChanged() }   // C++ Session and RemoteSession notify with changed()
+    }
 
     ColumnLayout {
         anchors.centerIn: parent
@@ -42,6 +50,7 @@ Rectangle {
         spacing: 16
 
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Connect to your server")
             font.pointSize: Theme.titlePt
@@ -49,6 +58,7 @@ Rectangle {
             wrapMode: Text.Wrap
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Sign in to the server that holds your audiobooks. Your password is only sent to that address.")
             color: Theme.secondaryText
@@ -63,7 +73,7 @@ Rectangle {
             columnSpacing: 12
             rowSpacing: 10
 
-            Label { text: qsTr("Server"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            Label { textFormat: Text.PlainText; text: qsTr("Server"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
             TextField {
                 id: urlField
                 Layout.fillWidth: true
@@ -74,7 +84,7 @@ Rectangle {
                 Accessible.name: qsTr("Server address")
                 onAccepted: userField.forceActiveFocus()
             }
-            Label { text: qsTr("Username"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            Label { textFormat: Text.PlainText; text: qsTr("Username"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
             TextField {
                 id: userField
                 Layout.fillWidth: true
@@ -85,7 +95,7 @@ Rectangle {
                 Accessible.name: qsTr("Username")
                 onAccepted: passField.forceActiveFocus()
             }
-            Label { text: qsTr("Password"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
+            Label { textFormat: Text.PlainText; text: qsTr("Password"); Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; Layout.minimumWidth: 70; horizontalAlignment: Text.AlignRight; visible: parent.columns === 2 }
             TextField {
                 id: passField
                 Layout.fillWidth: true
@@ -99,7 +109,11 @@ Rectangle {
 
         PlainHttpWarning { address: urlField.text }
         RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; serverText: root.serverText }
-        GatewayApprovedCue { session: root.session }
+        GatewayApprovedCue {
+            session: root.session
+            fieldsFilled: urlField.text.trim().length > 0 && userField.text.trim().length > 0 && passField.text.length > 0
+            onAutoSignIn: root.submit()
+        }
         // not suppressed when a gateway error shows: only when the error is word for word the banner's sentence
         RemoteAccessBanner { id: gwBanner; session: root.session; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
 
@@ -115,6 +129,7 @@ Rectangle {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: root.shownError
             Label {
+                textFormat: Text.PlainText
                 id: errText
                 anchors.fill: parent
                 anchors.margins: 8
@@ -127,7 +142,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             BusyIndicator { running: root.session.busy; visible: running; implicitWidth: 22; implicitHeight: 22 }
-            Label { visible: root.session.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
+            Label { textFormat: Text.PlainText; visible: root.session.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
             Item { Layout.fillWidth: true }
             Button {
                 text: qsTr("Sign In")

@@ -89,6 +89,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 4
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.name
                 font.pointSize: Theme.basePt * (root.compact ? 1.3 : 1.7)
@@ -100,6 +101,7 @@ Rectangle {
                 Accessible.name: root.name
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: root._summary.authors.join(", ")
@@ -107,6 +109,7 @@ Rectangle {
                 color: Theme.secondaryText
             }
             Label {
+                textFormat: Text.PlainText
                 id: meta
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -120,6 +123,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 text: qsTr("%1 of %2 finished").arg(root._summary.finished).arg(root._summary.count)

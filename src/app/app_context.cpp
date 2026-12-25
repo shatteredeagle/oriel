@@ -53,6 +53,13 @@ void AppContext::setupReader(const AppOptions &o)
     ro.tokenStore = o.tokenStore;
     m_reader = new ReaderController(ro, this);
     connect(player(), &PlayerController::bookIdChanged, m_reader, [this] { m_reader->probe(player()->bookId()); });
+    // The BookBridge cache (downloaded EPUBs, word maps) belongs to the signed-in account: drop it on the sign-out transition only
+    // (not at start, before the restore has decided).
+    connect(session(), &Session::changed, m_reader, [this, wasIn = false]() mutable {
+        const bool in = session()->loggedIn();
+        if (wasIn && !in) m_reader->client()->clearCache();
+        wasIn = in;
+    });
     connect(player(), &PlayerController::chaptersChanged, m_reader, [this] {
         QVector<AudioChapter> chs;
         const auto *cm = qobject_cast<ChapterModel *>(player()->chapters());

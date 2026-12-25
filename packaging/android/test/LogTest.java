@@ -19,6 +19,16 @@ public class LogTest {
         check(r.contains("books.example.com"), "host kept: " + r);
         check(!OrielLog.redact("password=hunter2 ok").contains("hunter2"), "password");
         check(!OrielLog.redact("CF-Access-Client-Secret: abcdef0123 and cf-access-client-id=xyz.access").matches(".*(abcdef0123|xyz\\.access).*"), "Cloudflare Access headers");
+        String[] secrets = {
+            "{\"token\":\"s3cr3tA\",\"x\":1}", "{\"accessToken\": \"s3cr3tA\"}", "{\"refreshToken\":\"s3cr3tA\"}",
+            "refresh_token=s3cr3tA&a=b", "Authorization: Basic s3cr3tA", "authorization=\"Bearer s3cr3tA\"", "{'idToken': 's3cr3tA'}",
+            "x-api-key: s3cr3tA", "Cookie: sid=1; accessToken=s3cr3tA", "client_secret=s3cr3tA", "{\"password\":\"s3cr3tA with space\"}",
+        };
+        for (String x : secrets) {
+            String o = OrielLog.redact(x);
+            check(!o.contains("s3cr3tA") && !o.contains("with space"), "redacted JSON/header form: " + x + " -> " + o);
+        }
+        check(OrielLog.redact("{\"token\":\"s3cr3tA\",\"x\":1}").contains("\"x\":1"), "other JSON fields kept");
         check(OrielLog.redact("position 12345 fine").equals("position 12345 fine"), "plain text untouched");
         check(OrielLog.redact(null).equals("null"), "null");
 

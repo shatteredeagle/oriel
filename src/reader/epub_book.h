@@ -36,7 +36,10 @@ public:
     // document's <html>/<body>. Pages are turned right to left (Left means forward) and a spread has its first page on the right.
     bool rtl() const { return m_rtl; }
     const QVector<TocEntry> &toc() const { return m_toc; }
+    // Images and other binaries (up to ZipReader::kMaxEntry).
     QByteArray read(const QString &path) const { return m_zip.read(path); }
+    // Text documents and style sheets (up to ZipReader::kMaxTextEntry).
+    QByteArray readText(const QString &path) const { return m_zip.read(path, nullptr, ZipReader::kMaxTextEntry); }
     bool contains(const QString &path) const { return m_zip.contains(path); }
     // Uncompressed size of a spine document: a cheap stand-in for its share of the book (reading progress).
     qint64 spineBytes(int spineIndex) const { return spineIndex >= 0 && spineIndex < m_spine.size() ? m_zip.uncompressedSize(m_spine[spineIndex].path) : 0; }
@@ -51,6 +54,8 @@ public:
 
 private:
     explicit EpubBook(QByteArray data) : m_zip(std::move(data)) {}
+    QByteArray readOpen(const QString &path);
+    qint64 m_openBudget = 48LL * 1024 * 1024;
     void parseToc(const QString &navPath, const QString &ncxPath);
     ZipReader m_zip;
     QString m_title, m_author;

@@ -189,9 +189,9 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { Layout.fillWidth: true; text: r.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
-                        Label { visible: r.value.length > 0; Layout.fillWidth: true; text: r.value; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
-                        Label { visible: r.note.length > 0; Layout.fillWidth: true; text: r.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: r.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; visible: r.value.length > 0; Layout.fillWidth: true; text: r.value; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; visible: r.note.length > 0; Layout.fillWidth: true; text: r.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                     }
                     Glyph { visible: r.chevron; Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "chevron-right"; color: Theme.secondaryText }
                 }
@@ -219,8 +219,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { Layout.fillWidth: true; text: sr.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
-                        Label { visible: sr.note.length > 0; Layout.fillWidth: true; text: sr.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: sr.label; wrapMode: Text.Wrap; color: Theme.text; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; visible: sr.note.length > 0; Layout.fillWidth: true; text: sr.note; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                     }
                     // drawn switch: track plus knob, and the position is also the knob side (not colour alone)
                     Rectangle {
@@ -273,6 +273,19 @@ Rectangle {
                 chevron: false
                 enabled: !root.win.syncing
                 onClicked: root.win.syncNow()
+            }
+            // Changes held for other accounts on this phone (they go out when that account signs in again).
+            Repeater {
+                model: root.win.sync && root.win.sync.heldQueues ? root.win.sync.heldQueues : []
+                delegate: Label {
+                    objectName: "heldQueueNote"
+                    Layout.fillWidth: true
+                    leftPadding: Theme.gutter; rightPadding: Theme.gutter
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    color: Theme.secondaryText
+                    text: SignOutText.heldText(modelData)
+                }
             }
 
             // -------------------------------------------------------------- playback
@@ -431,11 +444,12 @@ Rectangle {
                     id: bbUrl
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
                     text: root.reader ? root.reader.serverUrl : ""
-                    placeholderText: qsTr("http://host:5758/koreader")
+                    placeholderText: qsTr("https://host:5758/koreader")
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     onActiveFocusChanged: if (activeFocus) scroller.ensureVisible(bbUrl)
                     Accessible.name: qsTr("Ebook sync server address")
                 }
+                PlainHttpWarning { address: bbUrl.text; touch: true }
                 TextField {
                     id: bbUser
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
@@ -454,6 +468,7 @@ Rectangle {
                     Accessible.name: qsTr("Ebook sync password")
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.secondaryText
@@ -482,6 +497,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: text.length > 0
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
@@ -492,6 +508,28 @@ Rectangle {
             }
 
             // -------------------------------------------------------------- battery
+            Section { text: qsTr("Notifications"); visible: Qt.platform.os === "android" }
+            Row56 {
+                id: notifRow
+                visible: Qt.platform.os === "android"
+                readonly property bool available: root.win.platform !== null && typeof root.win.platform.openNotificationSettings === "function"
+                property bool enabledNow: false
+                function reread() { enabledNow = available && root.win.platform.notificationsEnabled() }
+                Component.onCompleted: reread()
+                Connections {
+                    target: Qt.application
+                    function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) notifRow.reread() }
+                }
+                label: qsTr("Playback and download notifications")
+                value: !available ? "" : (enabledNow ? qsTr("On") : qsTr("Off"))
+                note: !available ? qsTr("Only available on Android.")
+                    : (enabledNow ? qsTr("Tap to open the system notification settings for Oriel.")
+                                  : qsTr("Without them you cannot pause from the lock screen or see download progress. Tap to turn them on in the system settings."))
+                tappable: available
+                chevron: available
+                onClicked: root.win.platform.openNotificationSettings()
+            }
+
             Section { text: qsTr("Battery"); visible: Qt.platform.os !== "ios" }   // Android wording; iOS has no per-app battery switch
             Note {
                 visible: Qt.platform.os !== "ios"

@@ -18,6 +18,10 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTimer>
+#ifdef Q_OS_LINUX
+#include <unistd.h>
+#endif
 #include <QWindow>
 #include <QtQml>
 
@@ -48,6 +52,43 @@ QString portableDir()
         return {};
     return exeDir.filePath("oriel-data");
 }
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+// The first instance did not answer the raise request. Ask whether to start another one anyway: a desktop dialog when the
+// system has one (kdialog, zenity, osascript), else the terminal when there is one. False: do not start.
+bool askStartAnyway()
+{
+    const QString text = QObject::tr("Oriel seems to be running already but did not answer. Start another window anyway? "
+                                     "Two windows can both upload your listening position.");
+    const auto run = [](const QString &prog, const QStringList &args, bool *found) {
+        QProcess p;
+        p.start(prog, args);
+        if (!p.waitForStarted(1500)) { *found = false; return false; }
+        *found = true;
+        p.waitForFinished(-1);
+        return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+    };
+    bool found = false;
+#if defined(Q_OS_MACOS)
+    const QString script = QStringLiteral("display dialog \"%1\" buttons {\"Cancel\", \"Start anyway\"} default button \"Cancel\"").arg(text);
+    return run(QStringLiteral("osascript"), {QStringLiteral("-e"), script}, &found) && found;
+#elif defined(Q_OS_LINUX)
+    const bool r = run(QStringLiteral("kdialog"), {QStringLiteral("--yesno"), text, QStringLiteral("--title"), QStringLiteral("Oriel")}, &found);
+    if (found) return r;
+    const bool z = run(QStringLiteral("zenity"), {QStringLiteral("--question"), QStringLiteral("--title=Oriel"), QStringLiteral("--text=") + text}, &found);
+    if (found) return z;
+    if (isatty(0) && isatty(2)) {
+        std::fprintf(stderr, "%s [y/N] ", qPrintable(text));
+        char buf[8] = {};
+        return std::fgets(buf, sizeof buf, stdin) && (buf[0] == 'y' || buf[0] == 'Y');
+    }
+    return false;
+#else
+    Q_UNUSED(run); Q_UNUSED(found); Q_UNUSED(text);
+    return false;
+#endif
+}
+#endif
 
 #ifdef ABP_DEV_TOKEN
 struct DevTokenStore : abp::ITokenStore {
@@ -285,17 +326,39 @@ int main(int argc, char *argv[])
     if (qEnvironmentVariableIsEmpty("ORIEL_MULTI_INSTANCE")) {
         const QString dir = !portable.isEmpty() ? portable : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         single = std::make_unique<abp::SingleInstance>(dir, QStringLiteral("oriel-instance"));
-        if (!single->acquire()) {
+        switch (single->tryAcquire()) {
+        case abp::SingleInstance::Outcome::Owner:
+            break;
+        case abp::SingleInstance::Outcome::Raised:
             qInfo("oriel is already running: asked it to come to the front");
             return 0;
+        case abp::SingleInstance::Outcome::NoAnswer:
+            // Another process holds the lock but did not answer: hung, still starting, or not Oriel. Say so; starting a second
+            // one is the user's call (two writers would both upload positions), never silent.
+            if (!askStartAnyway()) {
+                std::fprintf(stderr, "oriel: another instance holds the lock in %s but did not answer. "
+                                     "Close it, or set ORIEL_MULTI_INSTANCE=1 to start anyway.\n", qPrintable(dir));
+                return 1;
+            }
+            single.reset();   // run without the guard
+            break;
         }
-        QObject::connect(single.get(), &abp::SingleInstance::raiseRequested, &app, [] {
+        if (single) QObject::connect(single.get(), &abp::SingleInstance::raiseRequested, &app, [](const QString &token) {
+            // Wayland ignores requestActivate() from a window that was not just used unless it carries an activation token:
+            // use the one the second launch got from its launcher, and when the window still is not in front flash its
+            // taskbar entry (QWindow::alert) so the click is visibly answered.
+            if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token.toLatin1());
             for (QWindow *w : QGuiApplication::topLevelWindows()) {
                 if (w->windowStates() & Qt::WindowMinimized) w->showNormal();
                 w->show();
                 w->raise();
                 w->requestActivate();
             }
+            QTimer::singleShot(400, qApp, [] {
+                qunsetenv("XDG_ACTIVATION_TOKEN");
+                for (QWindow *w : QGuiApplication::topLevelWindows())
+                    if (w->isVisible() && !w->isActive()) w->alert(0);
+            });
         });
     }
 #endif

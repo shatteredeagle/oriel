@@ -39,7 +39,7 @@ BottomSheet {
                 Accessible.name: qsTr("Stop reading aloud")
             }
         }
-        Label { Layout.leftMargin: Theme.gutter; text: qsTr("Speed"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.role: Accessible.Heading }
+        Label { textFormat: Text.PlainText; Layout.leftMargin: Theme.gutter; text: qsTr("Speed"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.role: Accessible.Heading }
         Slider {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
@@ -67,6 +67,7 @@ BottomSheet {
             onClicked: root.tts.stopAtChapterEnd = !root.tts.stopAtChapterEnd
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             visible: root.tts !== null && root.tts.error.length > 0

@@ -235,6 +235,8 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     listenedSec_ = 0;
     lastTickMs_ = lastSyncMs_ = opts_.clock();
     positionSec_ = std::clamp(ns.startSec, 0.0, ns.durationSec);
+    accruePos_ = positionSec_;
+    setFinished(false);
     lastEmitPos_ = -1;
     preloadedTrack_ = -1;
     trackIdx_ = trackIndexFor(positionSec_);
@@ -409,8 +411,9 @@ void PlayerController::resetState()
     trackIdx_ = 0;
     buffering_ = false;
     sleepMode_ = SleepOff;
-    sleepLeftSec_ = 0;
+    sleepDeadlineMs_ = 0;
     sleepRemaining_ = 0;
+    setFinished(false);
     fade_ = 1.0;
     if (bookmarks_) bookmarks_->setBookId({});
     emit bookIdChanged();
@@ -430,6 +433,13 @@ void PlayerController::setPlaying(bool on)
     if (wantPlay_ == on) return;
     wantPlay_ = on;
     emit playingChanged();
+}
+
+void PlayerController::setFinished(bool f)
+{
+    if (finished_ == f) return;
+    finished_ = f;
+    emit finishedChanged();
 }
 
 void PlayerController::setError(const QString &e)
@@ -510,6 +520,8 @@ void PlayerController::jumpTo(double sec, bool emitSeeked)
     accrue();
     sec = std::clamp(sec, 0.0, session_.durationSec);
     positionSec_ = sec;
+    accruePos_ = sec;   // a jump is not listening
+    setFinished(false);
     const int ti = trackIndexFor(sec);
     const double off = sec - session_.tracks[ti].startOffsetSec;
     if (ti != trackIdx_) {
@@ -519,6 +531,9 @@ void PlayerController::jumpTo(double sec, bool emitSeeked)
         out_->seek(qint64(std::llround(off * 1000.0)));
     }
     updateChapter();
+    // An explicit move re-anchors "end of chapter" to the chapter the user landed in: seeking past the boundary must not
+    // fire at once, and seeking back must not keep the old chapter.
+    if (sleepMode_ == SleepChapter) sleepChapter_ = chapterIdx_;
     lastEmitPos_ = sec;
     emit positionChanged();
     if (emitSeeked) emit seeked(sec);
@@ -565,6 +580,7 @@ void PlayerController::onOutputFinished()
     emit positionChanged();
     setPlaying(false);
     sync(false);
+    setFinished(true);
     emit bookFinished();
 }
 
@@ -593,10 +609,18 @@ void PlayerController::accrue()
 {
     const qint64 now = opts_.clock();
     // A suspend/resume or stalled loop must not credit hours of listening.
-    const double dt = std::clamp<qint64>(now - lastTickMs_, 0, 5000) / 1000.0;
+    const qint64 raw = std::max<qint64>(now - lastTickMs_, 0);
+    double dt = std::min<qint64>(raw, 5000) / 1000.0;
+    const bool listening = hasSession_ && wantPlay_ && !buffering_;
+    if (listening && raw > 5000) {
+        // A long gap is either a stalled loop (audio kept playing) or a suspend (it did not). The book position tells
+        // which: credit what the audio provably advanced (in wall seconds at the current rate), never more than elapsed.
+        const double played = (positionSec_ - accruePos_) / std::max(rate_, 0.1);
+        if (played > dt) dt = std::min(double(raw) / 1000.0, played);
+    }
     lastTickMs_ = now;
-    if (hasSession_ && wantPlay_ && !buffering_) listenedSec_ += dt;
-    if (sleepMode_ == SleepMinutes) sleepLeftSec_ -= dt;
+    accruePos_ = positionSec_;
+    if (listening) listenedSec_ += dt;
 }
 
 void PlayerController::sync(bool close)
@@ -626,7 +650,8 @@ void PlayerController::startSleep(int minutes)
     setDefaultSleepMinutes(minutes);
     accrue();
     sleepMode_ = SleepMinutes;
-    sleepLeftSec_ = minutes * 60.0;
+    // A monotonic deadline, not a countdown fed by ticks: a stalled or slow tick loop cannot stretch it.
+    sleepDeadlineMs_ = opts_.clock() + qint64(minutes) * 60000;
     sleepTick();
 }
 
@@ -692,7 +717,7 @@ void PlayerController::sleepTick()
     if (sleepMode_ == SleepOff || !hasSession_) return;
     double left;
     if (sleepMode_ == SleepMinutes) {
-        left = sleepLeftSec_;
+        left = double(sleepDeadlineMs_ - opts_.clock()) / 1000.0;
     } else if (chapterIdx_ > sleepChapter_) {
         left = 0;   // overshot the boundary between two position updates
     } else {
@@ -709,7 +734,7 @@ void PlayerController::sleepTick()
 void PlayerController::finishSleep()
 {
     sleepMode_ = SleepOff;
-    sleepLeftSec_ = 0;
+    sleepDeadlineMs_ = 0;
     if (wantPlay_) {
         accrue();
         setPlaying(false);

@@ -34,6 +34,7 @@ Item {
 
         // tiny covers (list rows): a single initial reads better than 6px type
         Text {
+            textFormat: Text.PlainText
             visible: placeholder.width < 60
             anchors.centerIn: parent
             text: Fmt.mainTitle(root.title).replace(/^(the|a|an)\s+/i, "").charAt(0).toUpperCase()
@@ -48,6 +49,7 @@ Item {
             width: parent.width * 0.82
             spacing: parent.height * 0.04
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: Fmt.mainTitle(root.title)
                 color: "#f2f2f2"
@@ -61,6 +63,7 @@ Item {
             Rectangle { width: placeholder.width * 0.16; height: 1; color: Qt.alpha("#ffffff", 0.55) }
         }
         Text {
+            textFormat: Text.PlainText
             x: parent.width * 0.09
             width: parent.width * 0.82
             anchors.bottom: parent.bottom

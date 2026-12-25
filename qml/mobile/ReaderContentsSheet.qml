@@ -45,7 +45,7 @@ BottomSheet {
                     leftPadding: Theme.gutter; rightPadding: Theme.gutter
                     Accessible.name: qsTr("Start of story")
                     onClicked: { root.reader.goToStart(); root.close() }
-                    contentItem: Label { text: qsTr("Start of story"); elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: Theme.highlight; font.weight: Font.DemiBold; Accessible.ignored: true }
+                    contentItem: Label { textFormat: Text.PlainText; text: qsTr("Start of story"); elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: Theme.highlight; font.weight: Font.DemiBold; Accessible.ignored: true }
                     background: Rectangle { color: parent.down ? Theme.hover : "transparent" }
                 }
                 ScrollBar.vertical: ScrollBar {}
@@ -63,7 +63,7 @@ BottomSheet {
                     leftPadding: Theme.gutter + (modelData.level || 0) * 16; rightPadding: Theme.gutter
                     Accessible.name: current ? qsTr("%1, current chapter").arg(modelData.title) : modelData.title
                     onClicked: { root.reader.goToToc(index); root.close() }
-                    contentItem: Label { text: modelData.title; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: Theme.text; font.weight: current ? Font.DemiBold : Font.Normal; Accessible.ignored: true }
+                    contentItem: Label { textFormat: Text.PlainText; text: modelData.title; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: Theme.text; font.weight: current ? Font.DemiBold : Font.Normal; Accessible.ignored: true }
                     background: Rectangle { color: current ? Theme.hover : (down ? Theme.hover : "transparent") }
                 }
             }
@@ -76,6 +76,7 @@ BottomSheet {
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Bookmarks")
                 Label {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent; visible: bmList.count === 0
                     width: parent.width - 2 * Theme.gutter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     text: qsTr("No bookmarks yet. Tap the bookmark button on a page to add one."); color: Theme.secondaryText
@@ -92,8 +93,8 @@ BottomSheet {
                         onClicked: { root.reader.goToBookmark(modelData.id); root.close() }
                         contentItem: Column {
                             spacing: 2
-                            Label { width: parent.width; text: modelData.chapter; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
-                            Label { width: parent.width; text: modelData.snippet; elide: Text.ElideRight; color: Theme.secondaryText; Accessible.ignored: true }
+                            Label { textFormat: Text.PlainText; width: parent.width; text: modelData.chapter; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
+                            Label { textFormat: Text.PlainText; width: parent.width; text: modelData.snippet; elide: Text.ElideRight; color: Theme.secondaryText; Accessible.ignored: true }
                         }
                     }
                     IconButton { glyph: "trash"; tip: qsTr("Remove bookmark"); onClicked: root.reader.removeBookmark(modelData.id) }
@@ -108,6 +109,7 @@ BottomSheet {
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Highlights")
                 Label {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent; visible: hlList.count === 0
                     width: parent.width - 2 * Theme.gutter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     text: qsTr("No highlights yet. Press and hold a word, then choose Highlight."); color: Theme.secondaryText
@@ -124,9 +126,9 @@ BottomSheet {
                         onClicked: { root.reader.goToHighlight(modelData.id); root.close() }
                         contentItem: Column {
                             spacing: 2
-                            Label { width: parent.width; text: modelData.chapter; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
-                            Label { width: parent.width; text: modelData.text; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; Accessible.ignored: true }
-                            Label { visible: modelData.note.length > 0; width: parent.width; text: modelData.note; elide: Text.ElideRight; color: Theme.secondaryText; font.italic: true; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                            Label { textFormat: Text.PlainText; width: parent.width; text: modelData.chapter; font.weight: Font.DemiBold; font.pointSize: Theme.smallPt; elide: Text.ElideRight; Accessible.ignored: true }
+                            Label { textFormat: Text.PlainText; width: parent.width; text: modelData.text; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; Accessible.ignored: true }
+                            Label { textFormat: Text.PlainText; visible: modelData.note.length > 0; width: parent.width; text: modelData.note; elide: Text.ElideRight; color: Theme.secondaryText; font.italic: true; font.pointSize: Theme.smallPt; Accessible.ignored: true }
                         }
                     }
                     IconButton { glyph: "trash"; tip: qsTr("Remove highlight"); onClicked: root.reader.removeHighlight(modelData.id) }

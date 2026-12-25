@@ -128,7 +128,7 @@ TestCase {
     }
     function test_signout_dialog_pending_syncs_then_signs_out() {
         var a = openSignOut(desk(), 4)
-        verify(dlgFind(a, "signOutBody").text.indexOf("4 change") >= 0)
+        verify(dlgFind(a, "signOutBody").text.indexOf("4 change") >= 0 && dlgFind(a, "signOutBody").text.indexOf("lost") < 0)
         var first = dlgFind(a, "signOutSyncFirst")
         compare(first.visible, true)
         compare(first.text, "Sync now, then sign out")

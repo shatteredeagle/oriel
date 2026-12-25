@@ -198,9 +198,10 @@ private:
 
 } // namespace
 
-bool inflateRaw(const QByteArray &in, QByteArray *out, qint64 maxSize)
+bool inflateRaw(const QByteArray &in, QByteArray *out, qint64 maxSize, qint64 expectedSize)
 {
     out->clear();
+    if (expectedSize > 0) out->reserve(qsizetype(qMin(expectedSize, maxSize)));   // one allocation, no growth copies
     return Decoder(in, out, maxSize).run();
 }
 

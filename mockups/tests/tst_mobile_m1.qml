@@ -589,6 +589,23 @@ TestCase {
         wait(300)
         return a.sheetHost.entries[0]
     }
+    // R2-22: changes held for another account are named in Settings, only when there are any
+    function test_settings_names_held_queues_of_other_accounts() {
+        var a = app()
+        a.sync.heldQueues = []
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        wait(100)
+        verify(!find(st, function (x) { return x.objectName === "heldQueueNote" }))
+        a.sync.heldQueues = [{ label: "<b>al</b>@x.org", count: 3 }, { label: "", count: 1 }]
+        wait(100)
+        var notes = []
+        walk(st, function (x) { if (x.objectName === "heldQueueNote") notes.push(x) })
+        compare(notes.length, 2)
+        compare(notes[0].text, "3 change(s) are waiting for <b>al</b>@x.org.")
+        compare(notes[0].textFormat, Text.PlainText)
+        compare(notes[1].text, "1 change(s) are waiting for another account.")
+    }
     function test_sign_out_clean_queue_keeps_the_plain_text() {
         var a = app()
         a.sync.pendingCount = 0
@@ -602,6 +619,7 @@ TestCase {
         a.sync.pendingCount = 3
         var sh = signOutSheet(a)
         verify(sh.message.indexOf("3 change") >= 0 && sh.message.indexOf("not reached the server") >= 0)
+        verify(sh.message.indexOf("stay on this device") >= 0 && sh.message.indexOf("lost") < 0, "kept, not lost")
         compare(sh.confirmText, "Sync now, then sign out")
         compare(sh.alternateText, "Sign out without syncing")
         var ok = find(sh, function (x) { return x.Accessible && x.Accessible.name === "Sync now, then sign out" })
@@ -643,6 +661,23 @@ TestCase {
     }
 
     // ------------------------------------------------------------------ Login
+    // The saved address and user name reach the page after it is up (the core still restoring, or a failed restore): empty fields
+    // are filled then; what the user typed stays.
+    function test_login_fills_late_saved_address_and_user() {
+        var a = app()
+        a.session.loggedIn = false
+        var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
+        verify(lp); compare(lp.visible, true)
+        lp.serverText = ""; lp.userText = ""
+        a.session.serverUrl = "https://late.example.com"
+        a.session.username = "late-user"
+        compare(lp.serverText, "https://late.example.com")
+        compare(lp.userText, "late-user")
+        lp.userText = "typed"
+        a.session.username = "someone-else"
+        compare(lp.userText, "typed", "typing is never replaced")
+    }
+
     function test_login_page_shown_when_signed_out() {
         var a = app()
         a.session.loggedIn = false
@@ -763,9 +798,7 @@ TestCase {
         req.clicked()
         compare(a.session.gw.phase, "waiting")
         compare(named(form, "QR code with the gateway address and this device's id, no secret"), null, "no QR: nothing can scan it")
-        var copyBtn = named(form, "Copy the pairing link")
-        verify(copyBtn, "Copy button shown")
-        tryVerify(function () { return copyBtn.height >= 48 && copyBtn.width <= 360 }, 3000, "touch size, fits the phone: " + copyBtn.width + "x" + copyBtn.height)
+        compare(named(form, "Copy the pairing link"), null, "no pairing link (R2-27): the approver's list shows the request")
         a.session.gatewayCancel()
         form.advanced = true
         var id = named(form, "Cloudflare Access Client ID"), secret = named(form, "Cloudflare Access Client Secret")
@@ -825,5 +858,40 @@ TestCase {
         wait(50)
         compare(Theme.useTokens, Qt.platform.os === "android" || Qt.platform.os === "ios")
         compare(Theme.fontScale, 1.0)
+    }
+
+    function test_phone_restore_splash_no_sign_in_flash() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        s.ready = false
+        a.splash.escapeDelay = 50
+        compare(a.restoring, true)
+        compare(a.splash.visible, true)
+        var lp = find(a.contentItem, function (x) { return x.submit !== undefined && x.serverText !== undefined })
+        verify(lp, "login page found")
+        compare(lp.visible, false, "no sign-in flash while the session is restored")
+        compare(a.splash.escapeShown, false)
+        tryCompare(a.splash, "escapeShown", true)
+        var off = find(a.splash, function (x) { return x.objectName === "splashContinueOffline" })
+        compare(off.visible, true)
+        off.clicked()
+        compare(a.loggedIn, true, "cached library without a session")
+        compare(a.splash.visible, false)
+        s.ready = true
+        compare(a.offlineMode, false)
+        compare(lp.visible, true, "restore decided: not signed in")
+    }
+
+    function test_phone_restore_ceiling_shows_sign_in_with_message() {
+        var a = app(), s = a.session
+        s.loggedIn = false
+        a.restoreCeilingMs = 60
+        s.ready = false
+        compare(a.splash.visible, true)
+        tryCompare(a.splash, "visible", false)
+        var note = find(a.contentItem, function (x) { return x.objectName === "restoreGaveUpNote" })
+        verify(note); compare(note.visible, true)
+        s.ready = true
+        compare(note.visible, false)
     }
 }

@@ -10,7 +10,7 @@
 namespace abp {
 
 const char *RequestGate::kBlockedMessage = "Remote access token rejected or missing";
-const char *RequestGate::kGatewayUnpairedMessage = "This server is behind an Oriel gateway. Request access below, then sign in.";
+const char *RequestGate::kGatewayUnpairedMessage = "This server needs the owner's approval before you can sign in.";
 const char *RequestGate::kSessionHeader = "X-Oriel-Session";
 const char *RequestGate::kSessionParam = "oriel_session";
 
@@ -209,6 +209,22 @@ bool RequestGate::isGatewayRefusal(int status, const QList<QNetworkReply::RawHea
     return serverCloudflare && !powered;
 }
 
+// A refusal that carries the Worker's own `no_session` marker, from an address we do not yet know as a gateway, means this server is behind an
+// Oriel gateway and this device has no session: the first sign-in of a never-paired device. Remember the address as the gateway (so the
+// message is the gateway sentence) and tell the app, which starts the pairing request without a second tap.
+void RequestGate::noteGatewayFromRefusal(int status, const QByteArray &code, const QUrl &url)
+{
+    if (status != 401 || code.trimmed().toLower() != "no_session") return;
+    if (url.host().isEmpty() || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http"))) return;
+    if (gatewayMode() || hasAccess() || !allows(url.host())) return;
+    QUrl origin;
+    origin.setScheme(url.scheme());
+    origin.setHost(url.host());
+    if (url.port() > 0) origin.setPort(url.port());
+    setGatewayHost(url.host());
+    emit gatewayDetected(origin.toString(QUrl::RemoveUserInfo));
+}
+
 void RequestGate::setBlocked(bool b)
 {
     if (m_blocked == b) return;
@@ -222,7 +238,10 @@ bool RequestGate::inspect(QNetworkReply *r)
     const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QUrl target = r->property("oriel.accessRedirect").toUrl();
     const bool refused = isGatewayRefusal(status, r->rawHeaderPairs(), target);
-    if (refused) setBlocked(true);
+    if (refused) {
+        setBlocked(true);
+        noteGatewayFromRefusal(status, r->rawHeader("X-Oriel-Gateway-Error"), r->request().url());
+    }
     else if (status > 0 && allows(r->request().url().host())) setBlocked(false);   // the origin answered: the gateway let us through
     return refused;
 }

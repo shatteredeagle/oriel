@@ -65,6 +65,10 @@ bool loadBook(const QString &bookId, bool thenPlay);
 // Loads the last book into the player (parked, NOT playing) so that a play command can start it at once. False when
 // there is none or the core is not running. Never starts playback.
 bool loadLastPlayed();
+// After a core (re)start: parks the last book once, when the session is signed in AND the first library load has finished
+// (loaded or failed). The park opens a server session (POST /play), so it never races the library fetch. Skipped when a book
+// is loaded or loading by then. runServiceMain calls it; the desktop test drives it with startCoreWith.
+void parkLastPlayedAfterStart();
 
 // Final sync and teardown. Safe to call twice.
 void stopCore();

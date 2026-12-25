@@ -57,18 +57,6 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     private static final long SNAPSHOT_WAIT_MS = 6000;   // children with no snapshot yet while the core boots
 
     /** Callers whose package name the system verifies and that may browse and start playback (design 16.2 / 16.4). */
-    static final Set<String> ALLOWED_PACKAGES = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList(
-        "com.google.android.projection.gearhead",       // Android Auto
-        "com.google.android.googlequicksearchbox",      // Google Assistant, voice "play X"
-        "com.google.android.carassistant",              // Assistant / Gemini surface used on the car screen
-        "com.google.android.apps.automotive.templates.host", // Automotive OS host (not a goal, harmless)
-        "com.android.systemui",                          // lock screen, quick settings, media output
-        "com.android.bluetooth",                         // AVRCP browsing from car stereos
-        "android"                                        // the framework: media buttons
-    )));
-    /** Debug builds also accept the Media Controller Test app, org.oriel.* test harnesses and any trusted controller. */
-    static final String MEDIA_CONTROLLER_TEST = "com.android.mediacontrollertest";
-
     private final Context ctx;
     private final String appId;
     private final boolean debuggable;
@@ -95,18 +83,12 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     // ---- validation ------------------------------------------------------------------------------------
 
-    private boolean allowed(MediaLibrarySession s, MediaSession.ControllerInfo c) {
-        String pkg = c.getPackageName();
-        boolean ok = pkg.equals(appId) || ALLOWED_PACKAGES.contains(pkg) || isProjectionPackage(pkg) || c.getUid() == android.os.Process.SYSTEM_UID
-            || s.isAutoCompanionController(c) || c.isTrusted() || (debuggable && (pkg.equals(MEDIA_CONTROLLER_TEST) || pkg.startsWith("org.oriel.") || c.isTrusted()));
-        if (!ok) OrielLog.w(TAG, "rejecting controller " + pkg + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
+    /** Library access and custom commands: see AccessPolicy. Also used by AutoSessionCallback for the custom commands. */
+    boolean allowed(MediaSession s, MediaSession.ControllerInfo c) {
+        boolean companion = (s instanceof MediaLibrarySession) && ((MediaLibrarySession) s).isAutoCompanionController(c);
+        boolean ok = AccessPolicy.trusted(c.getPackageName(), appId, c.getUid() == android.os.Process.SYSTEM_UID, companion, c.isTrusted(), debuggable);
+        if (!ok) OrielLog.w(TAG, "untrusted controller " + c.getPackageName() + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
         return ok;
-    }
-
-    /** The Android Auto host runs in several packages and processes of the gearhead family; the system verifies the name. */
-    static boolean isProjectionPackage(String pkg) {
-        return pkg.equals("com.google.android.projection.gearhead") || pkg.startsWith("com.google.android.projection.gearhead.")
-            || pkg.equals("android.auto") || pkg.startsWith("android.auto.");
     }
 
     private static <V> ListenableFuture<LibraryResult<V>> denied() {
@@ -155,17 +137,34 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     // ---- root ---------------------------------------------------------------------------------------------
 
     /**
-     * Accept every controller with all player and library commands. Found on the phone (A3a): the default result of Media3 1.11
-     * handed a controller an empty player command set against this BookPlayer, so play, play-from-id and play-from-search from
-     * a car or the Assistant were dropped before reaching onAddMediaItems. Access to content is decided per call (allowed()).
+     * Accept every controller (a media button from any app must still work), but only a trusted one (allowed()) gets all
+     * player and library commands. Found on the phone (A3a): the default result of Media3 1.11 handed a controller an empty
+     * player command set against this BookPlayer, so play from a car or the Assistant was dropped before reaching
+     * onAddMediaItems. An untrusted controller gets transport commands only and no library or custom session commands.
      */
     @Override
     public MediaSession.ConnectionResult onConnect(MediaSession s, MediaSession.ControllerInfo c) {
+        if (!allowed(s, c)) {
+            androidx.media3.common.Player.Commands.Builder t = new androidx.media3.common.Player.Commands.Builder().addAll(TRANSPORT_COMMANDS);
+            return new MediaSession.ConnectionResult.AcceptedResultBuilder(s)
+                .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
+                .setAvailablePlayerCommands(t.build()).build();
+        }
         androidx.media3.common.Player.Commands.Builder all = new androidx.media3.common.Player.Commands.Builder().addAllCommands();
         return new MediaSession.ConnectionResult.AcceptedResultBuilder(s)
             .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
             .setAvailablePlayerCommands(all.build()).build();
     }
+
+    /** What an untrusted controller may do: play, pause, stop, skip and seek, and read what is playing. */
+    static final int[] TRANSPORT_COMMANDS = {
+        androidx.media3.common.Player.COMMAND_PLAY_PAUSE, androidx.media3.common.Player.COMMAND_PREPARE, androidx.media3.common.Player.COMMAND_STOP,
+        androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT, androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS,
+        androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        androidx.media3.common.Player.COMMAND_SEEK_FORWARD, androidx.media3.common.Player.COMMAND_SEEK_BACK,
+        androidx.media3.common.Player.COMMAND_GET_CURRENT_MEDIA_ITEM, androidx.media3.common.Player.COMMAND_GET_METADATA,
+        androidx.media3.common.Player.COMMAND_GET_TIMELINE,
+    };
 
     @Override
     public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(

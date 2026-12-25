@@ -166,7 +166,7 @@ void DownloadManager::save()
         for (const Track &t : b->tracks) {
             tracks.append(QJsonObject{{"index", t.index}, {"startOffsetSec", t.startOffsetSec},
                                       {"durationSec", t.durationSec}, {"mime", t.mime}, {"fileName", t.fileName},
-                                      {"url", stripCredentials(t.url).toString()}, {"sizeBytes", double(t.sizeBytes)}});
+                                      {"url", stripCredentials(t.url).toString()}, {"sizeBytes", double(t.sizeBytes)}, {"validator", t.validator}});
         }
         // A book that was downloading when we stop is stored as queued: it resumes on the next start.
         const S::State st = b->state == S::Downloading ? S::Queued : b->state;
@@ -221,6 +221,7 @@ void DownloadManager::load()
             t.fileName = to.value("fileName").toString();
             t.url = QUrl(to.value("url").toString());
             t.sizeBytes = static_cast<qint64>(to.value("sizeBytes").toDouble());
+            t.validator = to.value("validator").toString();
             if (t.fileName.isEmpty() || t.fileName.contains('/') || t.fileName.contains('\\')) continue;
             b->tracks.push_back(t);
         }
@@ -319,6 +320,27 @@ void DownloadManager::retryNow()
         if (b->state == S::Queued && b->tracks.isEmpty() && !b->planPending) { b->planPending = true; m_source->requestPlan(b->id); }
     }
     pump();
+}
+
+void DownloadManager::releaseAll()
+{
+    const QStringList ids = m_order;
+    for (const QString &id : ids) {
+        Book *b = find(id);
+        if (!b) continue;
+        stopTransfer(*b);
+        m_books.remove(id);
+        m_order.removeAll(id);
+        delete b;
+        emit bookRemoved(id);
+    }
+}
+
+void DownloadManager::reload()
+{
+    load();
+    for (const QString &id : std::as_const(m_order)) emit bookAdded(id);
+    if (m_autoResume && m_source->ready()) resumeAll();
 }
 
 // ---- commands ----------------------------------------------------------------------------------
@@ -469,11 +491,20 @@ void DownloadManager::pump()
     if (wake) QTimer::singleShot(int(qMax<qint64>(50, wake - now)), this, [this] { pump(); });
 }
 
-bool DownloadManager::enoughSpace(Book &b)
+qint64 DownloadManager::remainingBytes(const Book &b) const
 {
     qint64 need = 0;
     for (const Track &t : b.tracks)
         if (!t.complete && t.sizeBytes > 0) need += qMax<qint64>(0, t.sizeBytes - t.doneBytes);
+    return need;
+}
+
+bool DownloadManager::enoughSpace(Book &b)
+{
+    // What the books already downloading still have to write is not free either: two books may not claim the same space.
+    qint64 need = remainingBytes(b);
+    for (const Book *o : std::as_const(m_books))
+        if (o != &b && o->state == S::Downloading) need += remainingBytes(*o);
     QDir().mkpath(bookDir(b.id));
     const qint64 free = m_freeSpace(bookDir(b.id));
     if (free >= 0 && free < need + m_minFree) {
@@ -543,6 +574,9 @@ void DownloadManager::startTransfer(Book &b, const QUrl &url, const QString &par
         req.setRawHeader("Range", "bytes=" + QByteArray::number(existing) + "-" + QByteArray::number(m_cap - 1));
     else if (existing > 0)
         req.setRawHeader("Range", "bytes=" + QByteArray::number(existing) + "-");
+    // With a validator the server answers a changed file with the whole new body (200) instead of the tail of a different file.
+    if (existing > 0 && b.cur >= 0 && !b.tracks[b.cur].validator.isEmpty())
+        req.setRawHeader("If-Range", b.tracks[b.cur].validator.toLatin1());
     b.lastEmit.start();
     b.reply = m_nam->get(req);
     guardRedirects(b.reply);
@@ -578,6 +612,14 @@ void DownloadManager::onReadyRead(Book &b)
     }
     if (!b.headerChecked) {
         b.headerChecked = true;
+        if (b.cur >= 0 && (status == 200 || status == 206)) {
+            // A strong ETag, else Last-Modified, identifies these bytes (weak ETags are not allowed in If-Range).
+            QString v = QString::fromLatin1(b.reply->rawHeader("ETag")).trimmed();
+            if (v.startsWith(QLatin1String("W/"))) v.clear();
+            if (v.isEmpty()) v = QString::fromLatin1(b.reply->rawHeader("Last-Modified")).trimmed();
+            Track &vt = b.tracks[b.cur];
+            if ((status == 200 || vt.validator.isEmpty()) && vt.validator != v) { vt.validator = v; save(); }
+        }
         if (status == 200 && b.existing > 0) {
             // The server ignored our Range: start the file over.
             b.file->resize(0);

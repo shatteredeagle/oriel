@@ -27,3 +27,9 @@ javac -d "$out" "$src/UnplugSetting.java" "$here"/UnplugSettingTest.java
 java -cp "$out" org.oriel.UnplugSettingTest
 javac -d "$out" "$src/core/VaultErrors.java" "$here"/VaultErrorsTest.java
 java -cp "$out" org.oriel.core.VaultErrorsTest
+javac -d "$out" "$src/AccessPolicy.java" "$here"/AccessPolicyTest.java
+java -cp "$out" org.oriel.AccessPolicyTest
+javac -d "$out" "$here"/ApiLevelLintTest.java
+java -cp "$out" org.oriel.ApiLevelLintTest "$here/../src"
+javac -d "$out" "$src/core/Streams.java" "$here"/StreamsTest.java
+java -cp "$out" org.oriel.core.StreamsTest

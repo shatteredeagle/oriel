@@ -72,6 +72,9 @@ public:
     // Sets the flag and the two progress values of an entry without any request (the core applying a server or queued value).
     void setFinishedState(const QString &bookId, bool finished, double progress, double ebookProgress = -1, qint64 lastUpdate = 0);
     Q_INVOKABLE bool isFinishedBook(const QString &itemId) const;
+    // The next playable book after `itemId` in its series (the smallest higher sequence number among books with audio):
+    // {bookId, title, series}, or an empty map when there is none or the book has no numbered series entry.
+    Q_INVOKABLE QVariantMap nextInSeries(const QString &itemId) const;
     // The entry that holds an ABS item: itemId itself, or the entry whose merged ebook companion it is. "" when unknown.
     Q_INVOKABLE QString titleOf(const QString &itemId) const;
     Q_INVOKABLE QString entryOf(const QString &itemId) const;

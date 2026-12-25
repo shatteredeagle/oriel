@@ -75,7 +75,7 @@ Rectangle {
             }
             contentItem: RowLayout {
                 spacing: 6
-                Label { Layout.fillWidth: true; text: root.currentLibraryName; elide: Text.ElideRight; color: libBtn.palette.buttonText }
+                Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: root.currentLibraryName; elide: Text.ElideRight; color: libBtn.palette.buttonText }
                 Glyph { Layout.preferredWidth: 12; Layout.preferredHeight: 12; name: "down"; stroke: 2.2; color: libBtn.palette.buttonText }
             }
             Menu {
@@ -115,6 +115,7 @@ Rectangle {
                 height: section === "main" ? 0 : section === "device" ? 30 : 17
                 visible: height > 0
                 Label {
+                    textFormat: Text.PlainText
                     visible: parent.section === "device"
                     anchors.left: parent.left; anchors.leftMargin: 8
                     anchors.bottom: parent.bottom; anchors.bottomMargin: 4
@@ -149,12 +150,14 @@ Rectangle {
             spacing: 0
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.bottomMargin: 8; color: Theme.separator }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.userLabel
                 elide: Text.ElideRight
                 font.pointSize: Theme.smallPt
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.serverLabel
                 elide: Text.ElideMiddle

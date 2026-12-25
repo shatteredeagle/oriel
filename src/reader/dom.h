@@ -25,6 +25,9 @@ struct DomNode {
     const DomNode *textSlot(int k) const;
 };
 
+// Elements nested deeper than this are treated as a parse error (the walkers and the node destructor recurse).
+constexpr int kMaxXmlDepth = 256;
+
 // Parses XHTML/XML leniently: undefined HTML entities are replaced, a parse error keeps what was read so far.
 std::unique_ptr<DomNode> parseXml(const QByteArray &data);
 

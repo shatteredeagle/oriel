@@ -63,6 +63,9 @@ private slots:
     void autosavesAfterAPause();
     void savesWhenTheAppLeavesTheForeground();
     void finishedAtTheLastPage();
+    void jumpingToTheEndIsNotFinished();
+    void finishedIsReportedOncePerArrival();
+    void playerBookChangeDoesNotCloseTheBook();
     void audioPlayerEmptyingDoesNotCloseTheBook();
     void plainReadWhileAudioPlaysDoesNotFollow();
     void closingPlainReadRestoresReadAlong();
@@ -264,10 +267,56 @@ void TstEbook::audioPlayerEmptyingDoesNotCloseTheBook()
     QVERIFY(m_r->ebookOnly());
     QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
     m_r->nextPage();
-    m_r->probe(QStringLiteral("some-audiobook"));  // an audiobook starts: the ebook is put away, position kept
-    QVERIFY(!m_r->ebookOnly());
-    QVERIFY(!m_r->isOpen());
+    m_r->closeReader();
     QVERIFY(saved.size() >= 1);
+}
+
+void TstEbook::playerBookChangeDoesNotCloseTheBook()
+{
+    makeReader();
+    openItem();
+    m_r->nextPage();
+    const int spine = m_r->chapterSpine(), page = m_r->page();
+    m_r->probe(QStringLiteral("some-audiobook"));  // a media button or Android Auto starts another book: the ebook stays
+    QVERIFY(m_r->ebookOnly());
+    QVERIFY(m_r->isOpen());
+    QCOMPARE(m_r->chapterSpine(), spine);
+    QCOMPARE(m_r->page(), page);
+    m_r->probe(QStringLiteral("another-audiobook"));
+    QVERIFY(m_r->isOpen());
+}
+
+void TstEbook::jumpingToTheEndIsNotFinished()
+{
+    for (int how = 0; how < 3; ++how) {
+        makeReader();
+        openItem();
+        QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+        if (how == 0) m_r->bookEnd();
+        else if (how == 1) { m_r->goToToc(m_r->toc().size() - 1); m_r->chapterEnd(); }
+        else { m_r->bookEnd(); m_r->prevPage(); m_r->bookEnd(); }   // a step back, then a jump to the end again
+        QVERIFY(m_r->atChapterEnd());
+        m_r->closeReader();
+        QVERIFY(saved.size() >= 1);
+        for (const auto &args : saved) QVERIFY2(!args.at(3).toBool(), qPrintable(QStringLiteral("jump %1").arg(how)));
+    }
+}
+
+void TstEbook::finishedIsReportedOncePerArrival()
+{
+    makeReader();
+    openItem();
+    QSignalSpy saved(m_r.get(), &ReaderController::progressChanged);
+    for (int i = 0; i < 400 && !(m_r->chapterSpine() > 0 && m_r->atChapterEnd() && m_r->readProgress() > 0.999); ++i) m_r->nextPage();
+    m_r->closeReader();
+    QCOMPARE(saved.size(), 1);
+    QVERIFY(saved.last().at(3).toBool());
+    // read it again from the end without moving: nothing is sent a second time
+    m_r->openEbookItem(QStringLiteral("item-1"), QStringLiteral("epub"));
+    m_r->openReader();
+    QVERIFY(m_r->isOpen());
+    m_r->closeReader();
+    QCOMPARE(saved.size(), 1);
 }
 
 void TstEbook::plainReadWhileAudioPlaysDoesNotFollow()

@@ -10,6 +10,8 @@ QtObject {
     property int calls: 0
     property int pendingCount: 0            // changes waiting on this device; a good pass clears it unless keepPending
     property bool keepPending: false
+    property var heldQueues: []             // [{label, count}] of other accounts
+    onHeldQueuesChanged: changed()
     function refreshPending() {}
     onPendingCountChanged: changed()
     property bool autoFinish: false         // true: succeeds after a short delay (demo / render)

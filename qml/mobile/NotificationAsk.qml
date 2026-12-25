@@ -31,6 +31,14 @@ QtObject {
 
     property Component sheetC: ConfirmSheet {}
 
+    // Playback that started from the car, a headset button or the lock screen never raised playingChanged in this UI: when
+    // the UI opens (or comes back to the front) while a book is already playing, ask once then (R2-18).
+    Component.onCompleted: Qt.callLater(function () { if (root.player && root.player.playing) root._maybeAsk() })
+    property Connections _a: Connections {
+        target: Qt.application
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && root.player && root.player.playing) root._maybeAsk() }
+    }
+
     property Connections _p: Connections {
         target: root.player
         ignoreUnknownSignals: true

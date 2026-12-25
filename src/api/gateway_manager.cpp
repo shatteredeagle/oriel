@@ -81,6 +81,7 @@ void GatewayManager::loadKey(const std::function<void()> &once)
         m_storeRetries = 0;
         m_storeError.clear();
         const bool exists = st == KeyLoad::Present;
+        qInfo("gateway: restore: %s, device key %s", paired() ? "paired" : "not paired", exists ? "present" : "missing");
         if (!paired()) { resumePending(exists); if (wasWaiting) emit changed(); once(); return; }
         if (!exists) {   // paired, but the key is really gone (restore on another device, keystore reset): the old approval is useless
             m_keyError = tr("This device's key is gone. Request access again.");
@@ -100,8 +101,13 @@ void GatewayManager::startSessionFor(const std::function<void()> &once)
     const QUrl u(m_url);
     RequestGate::instance().setGatewayHost(u.host());
     // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
-    auto conns = std::make_shared<std::pair<QMetaObject::Connection, QMetaObject::Connection>>();
-    auto finish = [conns, once] { QObject::disconnect(conns->first); QObject::disconnect(conns->second); once(); };
+    struct Conns { QMetaObject::Connection first, second; bool logged = false; };
+    auto conns = std::make_shared<Conns>();
+    auto finish = [this, conns, once] {
+        QObject::disconnect(conns->first); QObject::disconnect(conns->second);
+        if (!conns->logged) { conns->logged = true; qInfo("gateway: restore: session %s, continuing", qPrintable(GatewaySession::stateName(m_session->state()))); }
+        once();
+    };
     conns->first = connect(m_session, &GatewaySession::sessionRefreshed, this, finish, Qt::SingleShotConnection);
     conns->second = connect(m_session, &GatewaySession::changed, this, [this, finish] {
         if (m_session->state() != GatewaySession::State::Fetching) finish();   // answered, or failed: do not hold the app back
@@ -315,6 +321,14 @@ void GatewayManager::requestAccess(const QString &gatewayUrl)
     });
 }
 
+void GatewayManager::requestAccessFromRefusal(const QString &gatewayUrl)
+{
+    using S = PairingClient::State;
+    const S st = m_pairing->state();
+    if (paired() || m_keyBusy || st == S::Starting || st == S::Waiting || st == S::Approved) return;
+    requestAccess(gatewayUrl);
+}
+
 // A name the owner can recognise on the admin page. Android reports the host name "localhost", so use the phone model there.
 QString GatewayManager::deviceLabel()
 {
@@ -466,9 +480,7 @@ QString GatewayManager::json() const
                                                   m_session->state() == GatewaySession::State::Error));
     o["message"] = message;
     if (pairingOpen) {
-        const QStringList rows = qrRows(pairingLink(m_pendingUrl, m_pairing->deviceId()));
-        o["qrText"] = pairingLink(m_pendingUrl, m_pairing->deviceId());
-        o["qr"] = QJsonArray::fromStringList(rows);
+        o["qrText"] = pairingLink(m_pendingUrl, m_pairing->deviceId());   // not shown; kept for tests and approveDevice()
     }
     if (paired()) o["link"] = pairingLink(m_url, m_deviceId);
     o["resumed"] = pairingOpen && m_pairing->resumed();

@@ -16,6 +16,7 @@ Item {
         width: Math.min(parent.width - 48, 360)
         spacing: 6
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.heading
             font.pointSize: Theme.titlePt * 0.9
@@ -23,6 +24,7 @@ Item {
             wrapMode: Text.Wrap
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.body
             color: Theme.secondaryText

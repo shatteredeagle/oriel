@@ -20,6 +20,7 @@ ItemDelegate {
     contentItem: Row {
         spacing: 6
         Label {
+            textFormat: Text.PlainText
             width: parent.width - countLabel.width - (countLabel.visible ? 6 : 0)
             anchors.verticalCenter: parent.verticalCenter
             text: row.label
@@ -27,6 +28,7 @@ ItemDelegate {
             color: row.selected ? Theme.highlightedText : Theme.text
         }
         Label {
+            textFormat: Text.PlainText
             id: countLabel
             visible: row.count >= 0
             anchors.verticalCenter: parent.verticalCenter

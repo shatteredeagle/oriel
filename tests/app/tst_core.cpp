@@ -8,6 +8,8 @@
 #include "oriel_core.h"
 #include "single_instance.h"
 #include <QCoreApplication>
+#include <QLocalServer>
+#include <thread>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -155,6 +157,81 @@ private slots:
         QVERIFY(!snap.nodes["tab:recent"].items.isEmpty());
     }
 
+    // A library restored from disk before the session knows the server had relative cover urls ("/api/items/x/cover"): QML
+    // resolved them against its own file (qrc:/api/items/...). No url until the address is known, real ones at sign-in.
+    void restoredLibraryNeverHasRelativeCoverUrls()
+    {
+        MockAbs mock;
+        {
+            abptest::FakeOutput out;
+            QSettings *s, *ss;
+            OrielCore core(options(&out, "a", s, ss));
+            core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+            QTRY_VERIFY(core.library()->totalCount() > 0);
+            QTRY_VERIFY(QFile::exists(core.catalogPath()));
+            core.shutdown();
+        }
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore cold(options(&out, "a", s, ss));
+        QVERIFY(cold.library()->totalCount() > 0);
+        for (const BookSummary &b : cold.library()->allBooks())
+            QVERIFY2(b.coverUrl.isEmpty() || !b.coverUrl.isRelative(), qPrintable(b.coverUrl.toString()));
+        // At the moment the session is signed in (before the library reload has answered) every cover is a server url.
+        bool checked = false, allAbsolute = true;
+        connect(cold.session(), &Session::changed, this, [&] {
+            if (checked || !cold.session()->loggedIn()) return;
+            checked = true;
+            for (const BookSummary &b : cold.library()->allBooks())
+                allAbsolute = allAbsolute && b.coverUrl.host() == mock.url().host() && b.coverUrl.port() == mock.url().port();
+        });
+        cold.session()->restore();
+        QTRY_VERIFY(checked);
+        QVERIFY(allAbsolute);
+    }
+
+    // One failed items request (the server or a connection hiccup at start-up) must not leave an empty library: the catalog
+    // tries again by itself. Before, Home stayed on "Your library is empty" until the user pulled to refresh.
+    void libraryLoadRetriesAfterATransientFailure()
+    {
+        MockAbs mock;
+        mock.failOnce.insert("/api/libraries/", 501);   // the items request only
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore core(options(&out, "a", s, ss));
+        core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core.session()->loggedIn());
+        QTRY_VERIFY_WITH_TIMEOUT(core.library()->totalCount() > 0, 10000);   // default first retry after 2 s
+        QVERIFY(core.catalog()->error().isEmpty());
+        QVERIFY(!core.catalog()->loading());
+        QCOMPARE(mock.count("GET", "/api/libraries/"), 2);
+    }
+
+    // A refused token is not retried (the session handles it), and the retries stop after the last delay.
+    void libraryLoadRetriesAreBounded()
+    {
+        MockAbs mock;
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore core(options(&out, "a", s, ss));
+        core.catalog()->setRetryDelays({20, 20});
+        core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core.library()->totalCount() > 0);
+        const int before = mock.count("GET", "/api/libraries");
+        mock.forceStatus = 503;
+        core.catalog()->refresh();
+        QTRY_VERIFY(!core.catalog()->loading() && !core.catalog()->retryPending() && mock.count("GET", "/api/libraries") >= before + 3);
+        QTest::qWait(150);
+        QCOMPARE(mock.count("GET", "/api/libraries"), before + 3);   // the refresh and 2 retries
+        QVERIFY(!core.catalog()->error().isEmpty());
+        mock.forceStatus = 401;
+        core.catalog()->refresh();
+        QTRY_VERIFY(!core.catalog()->loading());
+        QTest::qWait(150);
+        QVERIFY(!core.catalog()->retryPending());
+        QCOMPARE(mock.count("GET", "/api/libraries"), before + 4);
+    }
+
     void corruptCatalogFileStartsEmpty()
     {
         QDir().mkpath(dir.filePath("data"));
@@ -225,9 +302,14 @@ private slots:
         // the old 30 s setting either; it guards the second-writer outcome, setStaleLockTime(0) itself rests on Qt's documentation)
         QFile lockFile(QDir(writer.dataDir()).filePath("writer.lock"));
         QVERIFY(lockFile.exists());
+#ifndef Q_OS_WIN
+        // Windows: QLockFile keeps the file open with FILE_SHARE_READ only, so a second handle with write access (needed to
+        // open ReadWrite and to set the file time) is refused with a sharing violation. The age cannot be faked there; the
+        // second core below must still not take the lock of a live writer.
         QVERIFY(lockFile.open(QIODevice::ReadWrite));
         QVERIFY(lockFile.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime));
         lockFile.close();
+#endif
         CoreOptions o2 = options(&out2, "r", s2, ss2);
         o2.writerMode = CoreOptions::WriterMode::Enforce;
         OrielCore second(o2);
@@ -246,6 +328,44 @@ private slots:
         QTRY_VERIFY(raised.count() >= 1);        // ... after asking the first one to come to the front
         SingleInstance other(dir.filePath("inst2"), "oriel-test");   // another data directory is independent
         QVERIFY(other.acquire());
+    }
+
+    void aSecondLaunchPassesItsActivationTokenAndHearsTheAnswer()
+    {
+        // R2-26: the launcher's XDG activation token reaches the first instance, which answers so the second can tell
+        const QString d = dir.filePath("inst-token");
+        qputenv("XDG_ACTIVATION_TOKEN", "tok-123_abc");
+        SingleInstance first(d, "oriel-test-tok");
+        QVERIFY(first.acquire());
+        QSignalSpy raised(&first, &SingleInstance::raiseRequested);
+        SingleInstance::Outcome out = SingleInstance::Outcome::NoAnswer;
+        std::thread t([&] {                       // the second process; this thread keeps the first one's event loop running
+            SingleInstance second(d, "oriel-test-tok");
+            out = second.tryAcquire(true, 3000);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(raised.count() >= 1, 5000);
+        t.join();
+        qunsetenv("XDG_ACTIVATION_TOKEN");
+        QCOMPARE(raised.first().at(0).toString(), QString("tok-123_abc"));
+        QVERIFY(out == SingleInstance::Outcome::Raised);
+    }
+
+    void aHolderThatNeverAnswersIsReportedNotSilentlyIgnored()
+    {
+        const QString d = dir.filePath("inst-silent");
+        SingleInstance first(d, "oriel-test-silent");
+        QVERIFY(first.acquire());
+        QLocalServer::removeServer(first.serverName());         // swap the real listener for one that never answers
+        QLocalServer mute;
+        QVERIFY(mute.listen(first.serverName()));
+        SingleInstance::Outcome out = SingleInstance::Outcome::Raised;
+        std::thread t([&] {
+            SingleInstance second(d, "oriel-test-silent");
+            out = second.tryAcquire(true, 300);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(mute.hasPendingConnections(), 3000);
+        t.join();
+        QVERIFY(out == SingleInstance::Outcome::NoAnswer);
     }
 
     void desktopDefaultIsAlwaysTheWriter()

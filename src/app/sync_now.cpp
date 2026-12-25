@@ -6,6 +6,8 @@
 #include "api/finished_marks.h"
 #include "api/audio_pending.h"
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 
 namespace abp {
 
@@ -43,10 +45,24 @@ void SyncNow::refreshPending()
 {
     int n = 0;
     if (m_core->audioSync()) n += int(m_core->audioSync()->store()->dirtyIds().size());
-    if (m_core->finishedMarks()) n += m_core->finishedMarks()->size();
-    if (m_core->ebookPositions()) n += m_core->ebookPositions()->size();
-    if (n == m_pendingCount) return;
+    if (m_core->finishedMarks()) n += int(m_core->finishedMarks()->dirtyIds().size());
+    if (m_core->ebookPositions()) n += int(m_core->ebookPositions()->dirtyIds().size());
+    QVariantList held;
+    const QDir accounts(QDir(m_core->downloadsRoot()).filePath(QStringLiteral("accounts")));
+    for (const QString &tag : accounts.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QDir d(accounts.filePath(tag));
+        int c = 0;
+        c += int(AudioPendingStore(d.filePath(QStringLiteral("audio-positions.json"))).dirtyIds().size());
+        c += int(FinishedMarks(d.filePath(QStringLiteral("finished-marks.json"))).dirtyIds().size());
+        c += int(EbookPendingStore(d.filePath(QStringLiteral("ebook-positions.json"))).dirtyIds().size());
+        if (c <= 0) continue;
+        QFile lf(d.filePath(QStringLiteral("label.txt")));
+        const QString label = lf.open(QIODevice::ReadOnly) ? QString::fromUtf8(lf.readAll()).trimmed() : QString();
+        held << QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("count"), c}};
+    }
+    if (n == m_pendingCount && held == m_held) return;
     m_pendingCount = n;
+    m_held = held;
     emit changed();
 }
 

@@ -101,6 +101,7 @@ public:
     SyncNow *syncNow() const { return m_syncNow; }   // user-triggered library + progress sync (docs/sync.md)
     QSettings *settings() const { return m_settings; }
     QString dataDir() const { return m_dataDir; }
+    QString downloadsRoot() const { return m_dlRoot; }   // accounts/<tag>/ of the other accounts live under it
     QString catalogPath() const;
     QString snapshotPath() const;
     QString accountOwner() const { return m_owner; }   // "user@server" the stores belong to, "" when none
@@ -141,6 +142,8 @@ public:
 
 signals:
     void snapshotWritten();
+    // The stores, downloads and caches now belong to another account (or none): objects that cache them re-read.
+    void accountChanged();
     // The reading position of an ebook moved on another device and was adopted here (the open reader follows).
     void ebookFollowed(const QString &bookId, const QString &cfi, double fraction);
 
@@ -153,9 +156,15 @@ private:
     // uploaded for anyone else, and the same account signing in again gets them back.
     void bindAccount(const QString &key);
     void reconcileOwnerAtStart(const QString &initialKey);
-    bool stashActive(const QString &tag);
+    bool stashActive(const QString &tag, const QString &label = {});
     bool restoreStash(const QString &tag);
     void reloadStores();
+    void writeTransition(const QString &from, const QString &to, const char *phase);
+    void writeOwner();
+    void finishTransition();
+    void recoverTransition();
+    void holdOfflinePositions(const QString &tag, bool hold);
+    QString annotationsDir() const;
     QList<QPair<QString, QString>> accountFiles() const;   // (directory, file name) of every per-account file
     void setupMediaSession();
     void wireLibrary();

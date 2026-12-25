@@ -52,6 +52,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 0
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.player ? Fmt.cleanTitle(root.player.title) : ""
                 font.weight: Font.DemiBold
@@ -60,6 +61,7 @@ Rectangle {
                 Accessible.ignored: true
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.player ? root.player.chapterTitle : ""
                 font.pointSize: Theme.smallPt

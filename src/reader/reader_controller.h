@@ -191,6 +191,7 @@ public:
     Q_INVOKABLE void scrollLines(int n);                  // n text lines, negative: up
     Q_INVOKABLE void scrollToFraction(double f);          // the scrollbar: 0..1 of the scrollable height
     Q_INVOKABLE bool atChapterEnd() const;
+    void notePagedToEnd();
     Q_INVOKABLE bool atChapterStart() const;
     // The span of document positions in view: the page (the two pages of a spread), or the scrolled window.
     int viewStart() const;
@@ -418,6 +419,9 @@ private:
     QString m_ebookId, m_ebookFormat, m_startCfi, m_lastSavedCfi;
     QTimer m_save;
     PositionConverter *m_conv = nullptr;
+    bool m_pagedToEnd = false;              // the end of the last chapter was reached by paging, not by a jump
+    bool m_endReported = false;             // that arrival has been sent as finished already
+    bool m_pagingNow = false;               // inside nextPage()/scrollBy(): moves are paging, not jumps
     bool m_holdSave = false;                // an adopted location is on show: nothing is saved until the user moves
     bool m_adopted = false;                 // the reader shows a location adopted from the audio
     int m_navCount = 0;                     // user navigations since the ebook was requested

@@ -188,6 +188,6 @@ public final class CoreHost {
     }
 
     private static String read(File f) throws Exception {
-        try (FileInputStream in = new FileInputStream(f)) { return new String(in.readAllBytes(), StandardCharsets.UTF_8); }
+        try (FileInputStream in = new FileInputStream(f)) { return new String(Streams.readAll(in), StandardCharsets.UTF_8); }
     }
 }

@@ -26,6 +26,10 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
 
     AutoSessionCallback(MediaLibrarySession.Callback delegate, SessionActions actions) { d = delegate; this.actions = actions; }
 
+    private boolean allowed(MediaSession s, MediaSession.ControllerInfo c) {
+        return !(d instanceof LibraryCallback) || ((LibraryCallback) d).allowed(s, c);
+    }
+
     @Override public ListenableFuture<MediaSession.ConnectionResult> onConnectAsync(MediaSession session, MediaSession.ControllerInfo controller) {
         final long t0 = android.os.SystemClock.elapsedRealtime();
         OrielLog.i("OrielLibrary", "connect from " + controller.getPackageName() + " uid=" + controller.getUid() + " trusted=" + controller.isTrusted()
@@ -34,6 +38,7 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
             OrielLog.i("OrielLibrary", "connect from " + controller.getPackageName() + (r.isAccepted ? " accepted" : " REFUSED") + " in "
                 + (android.os.SystemClock.elapsedRealtime() - t0) + " ms");
             if (!r.isAccepted) return r;
+            if (!allowed(session, controller)) return r;   // untrusted: transport commands only, no car buttons or custom commands
             return new MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(SessionActions.withCommands(r.availableSessionCommands))
                 .setAvailablePlayerCommands(r.availablePlayerCommands)
@@ -48,6 +53,10 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
                                                                      SessionCommand command, Bundle args) {
         OrielLog.i("OrielSession", "custom command '" + command.customAction + "' from " + controller.getPackageName());
         if (SessionActions.handles(command)) {
+            if (!allowed(session, controller)) {
+                OrielLog.w("OrielSession", "custom command '" + command.customAction + "' refused for untrusted " + controller.getPackageName());
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED));
+            }
             actions.run(command.customAction);
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
         }
@@ -68,8 +77,16 @@ final class AutoSessionCallback implements MediaLibrarySession.Callback {
     @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession s, MediaSession.ControllerInfo c) { return d.onPlaybackResumption(s, c); }
     @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession s, MediaSession.ControllerInfo c, boolean isForPlayback) { return d.onPlaybackResumption(s, c, isForPlayback); }
     @Override public boolean onMediaButtonEvent(MediaSession s, MediaSession.ControllerInfo c, android.content.Intent i) {
-        OrielLog.i("OrielSession", "media button event from " + c.getPackageName() + " key=" + i.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT, android.view.KeyEvent.class));
+        OrielLog.i("OrielSession", "media button event from " + c.getPackageName() + " key=" + keyEventOf(i));
         return d.onMediaButtonEvent(s, c, i);
+    }
+    /** API 33 added the typed getParcelableExtra; minSdk is 28, so older releases use the deprecated form. Never throws. */
+    @SuppressWarnings("deprecation")
+    static Object keyEventOf(android.content.Intent i) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) return i.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT, android.view.KeyEvent.class);
+            return i.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT);
+        } catch (Throwable t) { return null; }
     }
     @Override public void onPlayerInteractionFinished(MediaSession s, MediaSession.ControllerInfo c, androidx.media3.common.Player.Commands cmds) { d.onPlayerInteractionFinished(s, c, cmds); }
 

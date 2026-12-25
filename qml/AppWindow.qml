@@ -40,10 +40,23 @@ ApplicationWindow {
     property var savedSort: null          // sort to restore after a series was opened in series order
 
     readonly property bool compact: width < 760
-    readonly property bool loggedIn: session ? session.loggedIn : false
+    // "Continue offline" from the splash: the cached library without a session, until the restore decides
+    property bool offlineMode: false
+    readonly property bool loggedIn: (session ? session.loggedIn : false) || offlineMode
     // The saved sign-in is still being read (keychain, gateway, first /api/me): neither the sign-in form nor the library yet.
-    // Sessions without a `ready` property (mocks) are always ready.
-    readonly property bool restoring: session ? session.ready === false : false
+    // Sessions without a `ready` property (mocks) are always ready. A read that does not return within restoreCeilingMs
+    // (a stuck keychain or wallet prompt) gives up: restoreGaveUp shows the sign-in form with a message.
+    readonly property bool sessionReady: session ? session.ready !== false : true
+    property bool restoreGaveUp: false
+    property int restoreCeilingMs: 10000
+    readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
+    readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
+    onSessionReadyChanged: if (sessionReady) { offlineMode = false; restoreGaveUp = false }
+    Timer {
+        interval: win.restoreCeilingMs
+        running: !win.sessionReady && !win.restoreGaveUp
+        onTriggered: win.restoreGaveUp = true
+    }
     readonly property alias splash: splashItem          // test hook
     readonly property bool browsing: page === "library" || page === "continue" || page === "authors" || page === "series"
     readonly property bool sortable: page === "library" || page === "continue"
@@ -110,6 +123,7 @@ ApplicationWindow {
                 id: confirmText
                 objectName: "seriesConfirmText"
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText   // the series name comes from the server
                 text: finishedObj.seriesConfirm(seriesConfirm.seriesName, seriesConfirm.ids, seriesConfirm.wanted)
             }
         }
@@ -133,7 +147,7 @@ ApplicationWindow {
         Timer { id: hideTimer; interval: 9000; onTriggered: undoBar.visible = false }
         RowLayout {
             spacing: 12
-            Label { text: undoBar.text; wrapMode: Text.Wrap; Layout.maximumWidth: win.width - 160 }
+            Label { textFormat: Text.PlainText; text: undoBar.text; wrapMode: Text.Wrap; Layout.maximumWidth: win.width - 160 }
             Button {
                 objectName: "undoButton"
                 visible: undoBar.action.length > 0
@@ -340,6 +354,7 @@ ApplicationWindow {
                 onClicked: win.drawerOpen = true
             }
             Label {
+                textFormat: Text.PlainText
                 text: win.pageTitle()
                 font.pointSize: Theme.basePt * 1.2
                 font.weight: Font.DemiBold
@@ -347,6 +362,7 @@ ApplicationWindow {
                 Layout.maximumWidth: win.width * (win.compact ? 0.34 : 0.4)
             }
             Label {
+                textFormat: Text.PlainText
                 visible: !win.compact && win.browsing && shown >= 0
                 readonly property int shown: view.shownCount
                 text: Fmt.plural(shown, win.page === "authors" ? qsTr("author") : win.page === "series" ? qsTr("series") : qsTr("book"),
@@ -378,6 +394,7 @@ ApplicationWindow {
                     spacing: 6
                     Glyph { name: "sort"; width: 18; height: 18; color: sortBtn.palette.buttonText; anchors.verticalCenter: parent.verticalCenter }
                     Label {
+                        textFormat: Text.PlainText
                         visible: !win.compact
                         text: win.sortNames[win.sortKey]
                         anchors.verticalCenter: parent.verticalCenter
@@ -461,19 +478,23 @@ ApplicationWindow {
     }
 
     // Neutral page while the saved sign-in is restored, so a returning user never sees the sign-in form flash up.
-    Rectangle {
+    RestoreSplash {
         id: splashItem
         anchors.fill: parent
         visible: win.restoring
-        color: Theme.window
-        Accessible.role: Accessible.Pane
-        Accessible.name: qsTr("Opening Oriel")
-        ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 12
-            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: splashItem.visible; implicitWidth: 28; implicitHeight: 28 }
-            Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Opening Oriel\u2026"); color: Theme.secondaryText }
-        }
+        canContinueOffline: win.hasCachedCatalog
+        onContinueOffline: win.offlineMode = true
+        onSignIn: win.restoreGaveUp = true
+    }
+    // The restore gave up (stuck keychain or very slow server): say why the sign-in form is showing
+    Label {
+        objectName: "restoreGaveUpNote"
+        visible: win.restoreGaveUp && !win.loggedIn
+        anchors { top: parent.top; left: parent.left; right: parent.right; margins: 12 }
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        color: Theme.secondaryText
+        text: qsTr("Couldn\u2019t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
     }
 
     component AppSidebar: Sidebar {
@@ -610,7 +631,7 @@ ApplicationWindow {
         y: parent ? parent.height - height - 72 : 0
         padding: 10
         z: 100
-        Label { text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }
+        Label { textFormat: Text.PlainText; text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }
     }
 
     Drawer {

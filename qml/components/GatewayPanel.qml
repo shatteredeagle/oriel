@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // "Connect through the Oriel gateway" (docs/remote-access.md): ask the owner's gateway for access, show the code, the key
-// fingerprint and a pairing link with Copy (gateway address and device id only, never a secret), and report waiting / approved / denied /
+// fingerprint, and report waiting / approved / denied /
 // expired / revoked. Talks only to `session`: gatewayJson (see GatewayManager::json), gatewayRequestAccess(url),
 // gatewayCancel(), gatewayClaim(code), gatewayForget().
 ColumnLayout {
@@ -21,15 +21,6 @@ ColumnLayout {
     spacing: 8
 
     function mmss(s) { var m = Math.floor(s / 60), r = s % 60; return m + ":" + (r < 10 ? "0" : "") + r }
-    property bool linkCopied: false
-    Timer { id: copiedTimer; interval: 2500; onTriggered: root.linkCopied = false }
-    function copyLink() {
-        linkClip.text = st.qrText || ""
-        linkClip.selectAll()
-        linkClip.copy()
-        linkCopied = true
-        copiedTimer.restart()
-    }
     function spaced(code) { return (code || "").split("").join(" ") }
     readonly property string statusText: {
         switch (phase) {
@@ -48,6 +39,7 @@ ColumnLayout {
     }
 
     Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         color: Theme.secondaryText
@@ -111,9 +103,10 @@ ColumnLayout {
         border.color: Qt.alpha(bad ? Theme.error : Theme.highlight, 0.55)
         Accessible.role: Accessible.AlertMessage
         Accessible.name: root.statusText
-        Label { id: statusLabel; anchors.fill: parent; anchors.margins: 8; text: root.statusText; color: parent.bad ? Theme.error : Theme.text; wrapMode: Text.Wrap; Accessible.ignored: true }
+        Label { textFormat: Text.PlainText; id: statusLabel; anchors.fill: parent; anchors.margins: 8; text: root.statusText; color: parent.bad ? Theme.error : Theme.text; wrapMode: Text.Wrap; Accessible.ignored: true }
     }
     Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         visible: root.phase !== "none" && root.phase !== "waiting" && (root.st.message || "").length > 0 && root.statusText !== root.st.message
         wrapMode: Text.Wrap
@@ -121,18 +114,20 @@ ColumnLayout {
         text: root.st.message || ""
     }
 
-    // ------------------------------------------------------------ waiting: code, fingerprint, pairing link
+    // ------------------------------------------------------------ waiting: code, fingerprint
     ColumnLayout {
         visible: root.phase === "waiting" && !!root.st.userCode
         Layout.fillWidth: true
         spacing: 8
         Label {
+            textFormat: Text.PlainText
             visible: !!root.st.resumed
             Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
             text: qsTr("Your earlier request is still open: same code as before.")
         }
-        Label { text: qsTr("Give the owner this code"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
+        Label { textFormat: Text.PlainText; text: qsTr("Give the owner this code"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
         Label {
+            textFormat: Text.PlainText
             id: codeLabel
             text: root.st.userCode || ""
             font.pointSize: Theme.basePt * 2
@@ -142,8 +137,9 @@ ColumnLayout {
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Pairing code") + ": " + root.spaced((root.st.userCode || "").replace("-", " dash "))
         }
-        Label { text: qsTr("Key fingerprint (the owner compares it)"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
+        Label { textFormat: Text.PlainText; text: qsTr("Key fingerprint (the owner compares it)"); color: Theme.secondaryText; font.pointSize: Theme.smallPt }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.st.fingerprint || ""
             font.family: "monospace"
@@ -152,39 +148,20 @@ ColumnLayout {
             Accessible.name: qsTr("Key fingerprint") + ": " + (root.st.fingerprint || "").replace(/-/g, " ")
         }
         Label {
+            textFormat: Text.PlainText
             text: qsTr("Expires in %1").arg(root.mmss(root.st.secondsLeft || 0))
             color: Theme.secondaryText
             Accessible.name: qsTr("Code expires in %1 minutes and seconds").arg(root.mmss(root.st.secondsLeft || 0))
         }
-        // The pairing link (gateway address and this device's id, never a secret). It used to come with a QR code, but nothing in
-        // the app or the admin page can scan one, so the link is offered as text with Copy instead. A system share sheet exists
-        // only for the log (platform.shareLog), so there is no Share button: Copy, then paste into any app.
+        // R2-27: there is no pairing link here. Nothing registers the oriel-gateway:// scheme and an approver's Devices list already
+        // shows this request (name, key, id) within 10 seconds, so a link to copy and paste was a dead end.
         Label {
-            visible: linkField.text.length > 0
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.secondaryText
             font.pointSize: Theme.smallPt
-            text: qsTr("The pairing link holds only the gateway address and this device's id. The code above is never inside it.")
-        }
-        TextField {
-            id: linkField
-            objectName: "pairingLink"
-            Layout.fillWidth: true; Layout.minimumHeight: root.fieldHeight
-            readOnly: true
-            selectByMouse: true
-            text: root.st.qrText || ""
-            Accessible.name: qsTr("Pairing link for another approved device")
-        }
-        TextEdit { id: linkClip; visible: false }
-        Button {
-            objectName: "copyPairingLink"
-            visible: linkField.text.length > 0
-            Layout.fillWidth: root.touch
-            Layout.preferredHeight: root.touch ? 48 : -1
-            text: root.linkCopied ? qsTr("Copied") : qsTr("Copy link")
-            Accessible.name: qsTr("Copy the pairing link")
-            onClicked: root.copyLink()
+            text: qsTr("On an approved device, open Settings, Devices. This request is listed there; approve it with the code above.")
         }
         Button {
             Layout.fillWidth: root.touch
@@ -195,7 +172,7 @@ ColumnLayout {
         }
 
         // First device: the one-time claim code the owner prints with `npm run claim`
-        Label { text: qsTr("First device? Claim with the owner's code"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Layout.topMargin: 6 }
+        Label { textFormat: Text.PlainText; text: qsTr("First device? Claim with the owner's code"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Layout.topMargin: 6 }
         TextField {
             id: claimField
             Layout.fillWidth: true; Layout.minimumHeight: root.fieldHeight
@@ -220,9 +197,9 @@ ColumnLayout {
         visible: !!root.st.paired
         Layout.fillWidth: true
         spacing: 6
-        Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text; text: qsTr("Gateway: %1").arg(root.st.url || "") }
-        Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"; text: qsTr("This device's key: %1").arg(root.st.fingerprint || "") }
-        Label { visible: !!root.st.keyKind; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+        Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text; text: qsTr("Gateway: %1").arg(root.st.url || "") }
+        Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"; text: qsTr("This device's key: %1").arg(root.st.fingerprint || "") }
+        Label { textFormat: Text.PlainText; visible: !!root.st.keyKind; color: Theme.secondaryText; font.pointSize: Theme.smallPt
                 text: root.st.keyKind === "android-keystore" ? qsTr("The key is held by the Android Keystore and cannot be exported.") : qsTr("The key is kept in the system password store.") }
         Button {
             Layout.fillWidth: root.touch

@@ -247,6 +247,67 @@ private slots:
         g.close();
         QCOMPARE(LastPlayedTracker::load(dir.filePath("d")).bookId, QString("fresh"));
     }
+
+    // The emulator flake (S2 "Your library is empty"): the park after start sent POST /play in the same moment as the library
+    // load started, and the items request that followed could fail (the smoke mock read it from a keep-alive connection the
+    // unread /play body had poisoned: HTTP 501). The catalog never tried again. Now the park waits until the library load
+    // has finished, and a failed load retries by itself (the park does not wait for the retry).
+    void startupParkWaitsForTheLibraryLoad_data()
+    {
+        QTest::addColumn<bool>("failFirstItems");
+        QTest::newRow("load ok") << false;
+        QTest::newRow("first items request fails") << true;
+    }
+    void startupParkWaitsForTheLibraryLoad()
+    {
+        QFETCH(bool, failFirstItems);
+        MockAbs mock;
+        if (failFirstItems) mock.failOnce.insert("/api/libraries/", 501);   // "/api/libraries" (the list) is not matched
+        QDir().mkpath(dir.filePath("d"));
+        QFile g(LastPlayedTracker::filePath(dir.filePath("d")));
+        QVERIFY(g.open(QIODevice::WriteOnly));
+        g.write(R"({"bookId":"li_fixture_threefile","title":"T","author":"A","positionSec":3,"durationSec":10,"savedAt":9000})");
+        g.close();
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        core()->catalog()->setRetryDelays({300});
+        parkLastPlayedAfterStart();
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        QTRY_VERIFY2(core()->player()->hasBook(), qPrintable(core()->player()->error()));   // parked
+        QVERIFY(!core()->player()->playing());
+        QTRY_VERIFY_WITH_TIMEOUT(core()->library()->totalCount() > 0, 5000);             // loaded (on the retry when the first failed)
+        int items = 0, firstPlay = -1, firstItems = -1;
+        for (int i = 0; i < mock.seen.size(); ++i) {
+            const SeenRequest &r = mock.seen.at(i);
+            if (r.method == "GET" && r.path.startsWith("/api/libraries/")) { if (!items++) firstItems = i; }
+            if (r.method == "POST" && r.path.endsWith("/play") && firstPlay < 0) firstPlay = i;
+        }
+        QCOMPARE(items, failFirstItems ? 2 : 1);
+        QVERIFY2(firstItems >= 0 && firstPlay > firstItems, "the park's POST /play went out before the library load had finished");
+    }
+
+    // No session, no park: nothing happens before the sign-in, and a book the user picked meanwhile is never replaced.
+    void startupParkNeverReplacesAChosenBook()
+    {
+        MockAbs mock;
+        QDir().mkpath(dir.filePath("d"));
+        QFile g(LastPlayedTracker::filePath(dir.filePath("d")));
+        QVERIFY(g.open(QIODevice::WriteOnly));
+        g.write(R"({"bookId":"some-other-book","title":"T","author":"A","positionSec":3,"durationSec":10,"savedAt":9000})");
+        g.close();
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        parkLastPlayedAfterStart();
+        QTest::qWait(50);
+        QCOMPARE(mock.count("POST", "/api/items/"), 0);
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        QVERIFY(loadBook("li_fixture_threefile", false));                 // the user's choice, while the library loads
+        QTRY_VERIFY(core()->library()->totalCount() > 0);
+        QTRY_VERIFY(core()->player()->hasBook());
+        QTest::qWait(100);
+        QCOMPARE(core()->player()->bookId(), QString("li_fixture_threefile"));
+        QCOMPARE(mock.count("POST", "/api/items/some-other-book"), 0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCoreHost)

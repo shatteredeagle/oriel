@@ -3,8 +3,10 @@
 #include "api/request_gate.h"
 #include "api/safe_redirect.h"
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,7 +28,8 @@ QString BookBridgeClient::md5Hex(const QString &password)
 void BookBridgeClient::configure(const QUrl &baseUrl, const QString &user, const QString &password)
 {
     QString s = baseUrl.toString().trimmed();
-    if (!s.isEmpty() && !s.contains(QStringLiteral("://"))) s.prepend(QStringLiteral("http://"));
+    // No scheme: https. Plain http is allowed (a home server) only when typed out; the settings forms warn about it.
+    if (!s.isEmpty() && !s.contains(QStringLiteral("://"))) s.prepend(QStringLiteral("https://"));
     QUrl u(s);
     QString path = u.path();
     while (path.endsWith(QLatin1Char('/'))) path.chop(1);
@@ -68,8 +71,20 @@ static bool authRefused(QNetworkReply *r, int status)
     return (status == 401 || status == 403) && !RequestGate::instance().inspect(r);
 }
 
+// Aborts a download that announces or delivers more than `limit` bytes (a hostile or broken server must not fill the phone).
+static void capDownload(QNetworkReply *r, qint64 limit)
+{
+    QObject::connect(r, &QNetworkReply::downloadProgress, r, [r, limit](qint64 got, qint64 total) {
+        if (got > limit || total > limit) {
+            r->setProperty("abpTooBig", true);
+            r->abort();
+        }
+    });
+}
+
 QString BookBridgeClient::errorText(QNetworkReply *r) const
 {
+    if (r->property("abpTooBig").toBool()) return QStringLiteral("The server's file is too large");
     const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (RequestGate::instance().inspect(r)) return QString::fromLatin1(RequestGate::kBlockedMessage);
     if (status) return QStringLiteral("Server returned HTTP %1").arg(status);
@@ -80,6 +95,7 @@ void BookBridgeClient::fetchManifest()
 {
     if (!isConfigured()) { emit failed(QStringLiteral("manifest"), {}, QStringLiteral("Ebook sync server is not configured"), false); return; }
     QNetworkReply *r = get(endpoint(QStringLiteral("/device-sync/manifest")));
+    capDownload(r, kMaxManifestBytes);
     connect(r, &QNetworkReply::finished, this, [this, r] {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -116,29 +132,70 @@ void BookBridgeClient::fetchEpub(const QString &absId)
 {
     const BookBridgeBook b = m_books.value(absId);
     if (b.absId.isEmpty() || b.downloadPath.isEmpty()) { emit noEbook(absId); return; }
+    if (b.size > m_maxEpubBytes) { emit failed(QStringLiteral("epub"), absId, QStringLiteral("The book is too large to open here"), false); return; }
     const QString file = m_cacheDir.isEmpty() ? QString() : QDir(m_cacheDir).filePath(QStringLiteral("epub-%1-%2.epub").arg(safeName(absId), safeName(b.contentHash)));
     if (!file.isEmpty()) {
         QFile f(file);
-        if (f.open(QIODevice::ReadOnly)) {
-            const QByteArray data = f.readAll();
-            if (b.size <= 0 || data.size() == b.size) { emit epubReady(absId, data); return; }
+        if (f.open(QIODevice::ReadOnly) && f.size() <= m_maxEpubBytes) {
+            if (b.size <= 0 || f.size() == b.size) {
+                const QByteArray data = f.readAll();
+                f.close();
+                QFile(file).setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);   // least recently used goes first
+                emit epubReady(absId, data);
+                return;
+            }
         }
     }
     QUrl u = m_base;
     u.setPath(b.downloadPath);
     QNetworkReply *r = get(u);
+    capDownload(r, m_maxEpubBytes);
     connect(r, &QNetworkReply::finished, this, [this, r, absId, file] {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (r->error() != QNetworkReply::NoError) { emit failed(QStringLiteral("epub"), absId, errorText(r), authRefused(r, status)); return; }
         const QByteArray data = r->readAll();
+        if (data.size() > m_maxEpubBytes) { emit failed(QStringLiteral("epub"), absId, QStringLiteral("The server's file is too large"), false); return; }
         if (!file.isEmpty()) {
             QDir().mkpath(m_cacheDir);
             QSaveFile f(file);
-            if (f.open(QIODevice::WriteOnly)) { f.write(data); f.commit(); }
+            if (f.open(QIODevice::WriteOnly)) { f.write(data); if (f.commit()) evictCache(file, absId); }
         }
         emit epubReady(absId, data);
     });
+}
+
+// Keeps the cache bounded: older copies of the same book go, then the least recently used books until both limits hold.
+void BookBridgeClient::evictCache(const QString &keepFile, const QString &absId)
+{
+    if (m_cacheDir.isEmpty()) return;
+    const QDir dir(m_cacheDir);
+    const QString mine = QStringLiteral("epub-%1-").arg(safeName(absId));
+    QFileInfoList epubs = dir.entryInfoList({QStringLiteral("epub-*.epub")}, QDir::Files, QDir::Time);   // newest first
+    qint64 total = 0;
+    int kept = 0;
+    for (const QFileInfo &fi : std::as_const(epubs)) {
+        const bool keep = fi.absoluteFilePath() == QFileInfo(keepFile).absoluteFilePath();
+        const bool staleCopy = !keep && !keepFile.isEmpty() && fi.fileName().startsWith(mine);   // same book, an older content hash
+        if (!keep && (staleCopy || kept >= m_maxCachedEpubs || total + fi.size() > m_maxCacheBytes)) { QFile::remove(fi.absoluteFilePath()); continue; }
+        total += fi.size();
+        ++kept;
+    }
+    // Word maps: bounded by count (each is a .json plus its .etag).
+    const QFileInfoList maps = dir.entryInfoList({QStringLiteral("wordmap-*.json")}, QDir::Files, QDir::Time);
+    for (int i = m_maxCachedWordMaps; i < maps.size(); ++i) {
+        QFile::remove(maps[i].absoluteFilePath());
+        QFile::remove(maps[i].absoluteFilePath().chopped(5) + QStringLiteral(".etag"));
+    }
+}
+
+// Sign-out: everything this client cached for the account goes (only its own file names; the folder may hold other things).
+void BookBridgeClient::clearCache()
+{
+    if (m_cacheDir.isEmpty()) return;
+    const QDir dir(m_cacheDir);
+    const QStringList patterns = {QStringLiteral("epub-*"), QStringLiteral("wordmap-*")};
+    for (const QString &name : dir.entryList(patterns, QDir::Files)) QFile::remove(dir.filePath(name));
 }
 
 QString BookBridgeClient::wordMapPath(const QString &absId) const
@@ -155,9 +212,10 @@ void BookBridgeClient::fetchWordMapAttempt(const QString &absId, int attempt)
     QByteArray cached, etag;
     if (!m_cacheDir.isEmpty()) {
         QFile body(wordMapPath(absId) + QStringLiteral(".json")), tag(wordMapPath(absId) + QStringLiteral(".etag"));
-        if (body.open(QIODevice::ReadOnly) && tag.open(QIODevice::ReadOnly)) { cached = body.readAll(); etag = tag.readAll().trimmed(); }
+        if (body.open(QIODevice::ReadOnly) && body.size() <= kMaxWordMapBytes && tag.open(QIODevice::ReadOnly)) { cached = body.readAll(); etag = tag.readAll().trimmed(); }
     }
     QNetworkReply *r = get(endpoint(QStringLiteral("/device-sync/books/%1/word-map").arg(absId)), cached.isEmpty() ? QByteArray() : etag);
+    capDownload(r, kMaxWordMapBytes);
     connect(r, &QNetworkReply::finished, this, [this, r, absId, attempt, cached] {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -173,6 +231,7 @@ void BookBridgeClient::fetchWordMapAttempt(const QString &absId, int attempt)
         }
         if (r->error() != QNetworkReply::NoError) { emit failed(QStringLiteral("wordmap"), absId, errorText(r), authRefused(r, status)); return; }
         const QByteArray data = r->readAll();
+        if (data.size() > kMaxWordMapBytes) { emit failed(QStringLiteral("wordmap"), absId, QStringLiteral("The server's file is too large"), false); return; }
         if (!m_cacheDir.isEmpty()) {
             QDir().mkpath(m_cacheDir);
             const QByteArray tag = r->rawHeader("ETag");
@@ -182,6 +241,7 @@ void BookBridgeClient::fetchWordMapAttempt(const QString &absId, int attempt)
                 if (b.commit()) {
                     QSaveFile t(wordMapPath(absId) + QStringLiteral(".etag"));
                     if (t.open(QIODevice::WriteOnly)) { t.write(tag); t.commit(); }
+                    evictCache(QString(), absId);
                 }
             }
         }

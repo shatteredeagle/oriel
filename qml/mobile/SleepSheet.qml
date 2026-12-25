@@ -34,6 +34,7 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
         spacing: 12
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Sleep timer")
             font.weight: Font.DemiBold
@@ -46,6 +47,7 @@ Item {
             visible: root.active
             spacing: 12
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.endOfChapter ? qsTr("Pausing at the end of the chapter, in %1").arg(Fmt.clock(root.player.sleepRemainingSec))
                                         : qsTr("Pausing in %1").arg(Fmt.clock(root.player.sleepRemainingSec))
@@ -110,6 +112,7 @@ Item {
             }
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("The volume fades out before playback pauses.")
             color: Theme.secondaryText

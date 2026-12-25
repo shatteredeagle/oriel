@@ -2,6 +2,7 @@
 #include "library_catalog.h"
 #include "book_merge.h"
 #include <QDateTime>
+#include <QUrlQuery>
 
 namespace abp {
 
@@ -47,6 +48,12 @@ LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *
     m_persistTimer.setSingleShot(true);
     m_persistTimer.setInterval(10000);
     connect(&m_persistTimer, &QTimer::timeout, this, &LibraryCatalog::saveNow);
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, [this] {
+        if (!m_client || !m_client->hasToken()) return;   // signed out meanwhile
+        qInfo("library: trying the load again (%d of %d)", m_retries, int(m_retryDelays.size()));
+        startLoad(false);
+    });
     connect(books, &QAbstractItemModel::dataChanged, this, &LibraryCatalog::persistSoon);   // live progress
     connect(client, &AbsClient::librariesReady, this, [this](const QVector<LibraryInfo> &all) {
         QVector<LibraryInfo> libs;       // podcast libraries are not supported by the player
@@ -82,15 +89,17 @@ LibraryCatalog::LibraryCatalog(AbsClient *client, LibraryModel *books, QObject *
             return;
         setLoading(false);
         setError({});
+        m_retries = 0;
         if (m_fromCache) { m_fromCache = false; emit fromCacheChanged(); }
         saveNow();
         emit itemsLoaded(m_current, m_books ? m_books->totalCount() : 0);
     });
-    connect(client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &err, bool) {
+    connect(client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &err, bool authFailed) {
         if (m_loading && (op == QLatin1String("libraries") || op == QLatin1String("items"))) {
             m_waiting.clear();
             setLoading(false);
             setError(err);
+            if (!authFailed) retryLater();   // a refused token is the session's business (sign in again), not ours
         }
     });
 }
@@ -103,8 +112,11 @@ bool LibraryCatalog::applyState(const CatalogState &st)
     m_list.setLibraries(st.libraries);
     m_current = m_list.indexOfId(st.currentLibraryId) >= 0 ? st.currentLibraryId : st.libraries.first().id;
     QVector<BookSummary> books = st.books;
+    // The file holds a reference, never the token. Before the session has set the server address there is no url to build
+    // (a relative one ended up as qrc:/api/... in QML): none for now, refreshCoverUrls() fills them in at sign-in.
+    const bool haveServer = m_client && !m_client->serverUrl().isEmpty();
     for (BookSummary &b : books)
-        b.coverUrl = m_client ? m_client->coverUrl(b.bookId) : QUrl();   // the file holds a reference, never the token
+        b.coverUrl = haveServer ? m_client->coverUrl(b.bookId) : QUrl();
     m_books->setBooks(books);
     return true;
 }
@@ -127,6 +139,8 @@ bool LibraryCatalog::setPersistPath(const QString &path)
 void LibraryCatalog::resetForAccountChange()
 {
     m_persistTimer.stop();
+    m_retryTimer.stop();
+    m_retries = 0;
     m_waiting.clear();
     m_got.clear();
     m_real.clear();
@@ -213,11 +227,39 @@ void LibraryCatalog::setPreferredLibraryId(const QString &id)
     emit preferredChanged();
 }
 
-void LibraryCatalog::refresh()
+void LibraryCatalog::refresh() { startLoad(true); }
+
+void LibraryCatalog::startLoad(bool userRequested)
 {
+    if (userRequested) {   // a new load gets the whole retry sequence again
+        m_retryTimer.stop();
+        m_retries = 0;
+    }
     setLoading(true);
     setError({});
     m_client->fetchLibraries();
+}
+
+void LibraryCatalog::retryLater()
+{
+    if (m_retryTimer.isActive() || m_retries >= m_retryDelays.size()) return;
+    const int delay = m_retryDelays.at(m_retries++);
+    qInfo("library: the load failed (%s), trying again in %d ms", qPrintable(m_error), delay);
+    m_retryTimer.start(delay);
+}
+
+void LibraryCatalog::refreshCoverUrls()
+{
+    if (!m_client || !m_books || m_client->serverUrl().isEmpty()) return;
+    const bool token = m_client->hasToken();
+    QVector<BookSummary> books = m_books->allBooks();
+    bool changed = false;
+    for (BookSummary &b : books) {
+        if (!b.coverUrl.isRelative() && (!token || QUrlQuery(b.coverUrl).hasQueryItem(QStringLiteral("token")))) continue;
+        b.coverUrl = m_client->coverUrl(b.bookId);
+        changed = true;
+    }
+    if (changed) m_books->setBooks(books);
 }
 
 void LibraryCatalog::selectLibrary(const QString &id)
@@ -245,6 +287,8 @@ void LibraryCatalog::reloadItems()
 {
     if (m_current.isEmpty())
         return refresh();
+    m_retryTimer.stop();
+    m_retries = 0;
     setLoading(true);
     setError({});
     fetchCurrent();

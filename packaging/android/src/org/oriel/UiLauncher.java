@@ -47,26 +47,57 @@ public final class UiLauncher {
     }
 
     private static final String PREFS = "oriel_ui";
-    private static final String KEY_NOTIF_ANSWERED = "notifPromptAnswered";
+    private static final String KEY_NOTIF_DECLINED = "notifPromptDeclined";   // "Not now" on our explanation
+    private static final String KEY_NOTIF_REQUESTS = "notifSystemRequests";   // times the system dialog was really shown
+    private static boolean askedThisProcess;                                   // at most one system dialog per app start
 
     /**
-     * Android 13+: true when the UI should explain and then ask for POST_NOTIFICATIONS (not granted, and the user has not
-     * answered our explanation yet). Nothing asks at launch: the UI calls this at the first Play or download (review U6).
+     * Android 13+: true when the UI should explain and then ask for POST_NOTIFICATIONS: not granted, "Not now" was not chosen,
+     * the system dialog has been shown fewer than twice (Android refuses a third), and not already this process.
+     * "Answered" is no longer saved before the dialog: it is read from the real permission state, so a system "Don't allow"
+     * is retried once on a later start and a request that never reached the dialog (no Activity) is not counted. Nothing
+     * asks at launch: the UI calls this at the first Play or download, and when it opens while a book plays (R2-18).
      */
     public static boolean needsNotificationPermission(Context ctx) {
         if (Build.VERSION.SDK_INT < 33) return false;
         if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false;
-        return !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NOTIF_ANSWERED, false);
+        android.content.SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return !askedThisProcess && !p.getBoolean(KEY_NOTIF_DECLINED, false) && p.getInt(KEY_NOTIF_REQUESTS, 0) < 2;
     }
 
-    /** The user answered the explanation: remember it (asked once per install); on allow, show the system dialog. */
+    /** Notifications from this app are allowed (the permission on 13+, the per-app switch before). False when unknown. */
+    public static boolean notificationsEnabled(Context ctx) {
+        try {
+            android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
+            return nm != null && nm.areNotificationsEnabled();
+        } catch (RuntimeException e) { return false; }
+    }
+
+    /** The system notification settings page for this app (Settings row). Returns false when it could not be opened. */
+    public static boolean openNotificationSettings(Context ctx) {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return true;
+        } catch (RuntimeException e) { Log.w(TAG, "notification settings: " + e); return false; }
+    }
+
+    /**
+     * The user answered our explanation. "Not now" is remembered. "Continue" shows the system dialog; only when it really was
+     * requested (an Activity context) the request is counted, and a context that is not an Activity leaves the question open
+     * for the next UI start instead of marking it answered.
+     */
     public static void answerNotificationPrompt(final Context ctx, final boolean allow) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NOTIF_ANSWERED, true).apply();
-        if (!allow || !(ctx instanceof Activity)) return;
+        final android.content.SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!allow) { p.edit().putBoolean(KEY_NOTIF_DECLINED, true).apply(); return; }
+        if (!(ctx instanceof Activity)) { Log.w(TAG, "notification permission: context is not an Activity, not asking"); return; }
         final Activity a = (Activity) ctx;
         a.runOnUiThread(() -> {
             if (Build.VERSION.SDK_INT < 33) return;
             Log.i(TAG, "requesting POST_NOTIFICATIONS");
+            askedThisProcess = true;
+            p.edit().putInt(KEY_NOTIF_REQUESTS, p.getInt(KEY_NOTIF_REQUESTS, 0) + 1).apply();
             a.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4711);
         });
     }
