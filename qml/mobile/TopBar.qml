@@ -35,7 +35,6 @@ Rectangle {
             onClicked: root.backClicked()
         }
         Label {
-            textFormat: Text.PlainText
             id: plain
             visible: root.titleItem === null
             Layout.fillWidth: true
