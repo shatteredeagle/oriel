@@ -151,6 +151,8 @@ Do not list `macos` as required: it is skipped on pull requests that touch no na
 
 ## Known flakes and gaps
 
+- **`downloads_manager` / `cancelDeletesEverything` is a real intermittent memory corruption**, not a CI problem: it showed up as a SIGSEGV on the GitHub macOS runner and on Forgejo/Linux as `corrupted double-linked list` (SIGABRT, then the test hangs until its 300 s timeout). Both Forgejo jobs therefore run ctest with `--repeat until-pass:3` (a retry shows as `Failed` followed by `Passed` in the log). It needs a look with ASan/valgrind; the retry only keeps the pipeline usable.
+
 - macOS `ctest` runs with `--repeat until-pass:3`. On the hosted runner `downloads_manager` (`cancelDeletesEverything`, SIGSEGV, address 0x2bc894) and `remote_contract` (`listeningMovesLastUpdate`, a book not yet present) each failed once and passed on retry; neither reproduces on the dev Mac mini (8 of 8 clean). A retry shows as `Test Passed` after a `Failed` line in the log: if it starts needing the third attempt, look at it.
 - `tests/remote` `positionIsPushedOnlyWhileVisible` compared a throttled push for exact equality; it now allows one throttle window of lag.
 - `release.yml` also runs (as a dry run, no release) on a pull request that changes it or `scripts/ci/`, so a change to the release path is tested before a tag needs it. The macOS smoke test (`packaging/macos/smoke-test.sh`, needs a window server) is skipped there (`SKIP_SMOKE=1`); run `packaging/macos/build-dmg.sh` locally before a real release.

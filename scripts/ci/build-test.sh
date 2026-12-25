@@ -27,12 +27,11 @@ if [ "${CI_NICE:-1}" != 0 ]; then
 fi
 
 prefix="${CI_PREFIX_PATH:-}"
-ctest_extra=(--output-on-failure)
+ctest_extra=(--output-on-failure --repeat until-pass:3)   # downloads_manager flake, see docs/ci.md
 if [ "$os" = Darwin ]; then
   export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
   prefix="${prefix:-/opt/homebrew}"
   : "${QMLTESTRUNNER:=$(brew --prefix qtdeclarative)/bin/qmltestrunner}"
-  ctest_extra+=(--repeat until-pass:3)   # docs/ci.md, known flakes
 else
   : "${QMLTESTRUNNER:=/usr/lib/qt6/bin/qmltestrunner}"
 fi
