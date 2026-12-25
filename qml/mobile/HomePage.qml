@@ -343,11 +343,18 @@ Rectangle {
             }
 
             EmptyState {
+                // A failed or running load is not an empty library (the first screen said "empty" while the load had failed).
+                readonly property string loadError: root.library && typeof root.library.error === "string" ? root.library.error : ""
+                readonly property bool loading: !!root.library && root.library.loading === true
                 visible: root.library !== null && root.recentRows.length === 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: 280
-                heading: qsTr("Your library is empty")
-                body: qsTr("Pull down to refresh, or check that the server has books in this library.")
+                heading: loadError.length ? qsTr("Can’t load your library") : loading ? qsTr("Loading your library") : qsTr("Your library is empty")
+                body: loadError.length ? loadError
+                    : loading ? qsTr("This takes a moment the first time.")
+                    : qsTr("Pull down to refresh, or check that the server has books in this library.")
+                actionText: loadError.length && !loading ? qsTr("Try again") : ""
+                onAction: root.refresh()
             }
             Item { Layout.preferredHeight: 8 }
         }

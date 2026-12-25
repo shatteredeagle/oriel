@@ -155,6 +155,81 @@ private slots:
         QVERIFY(!snap.nodes["tab:recent"].items.isEmpty());
     }
 
+    // A library restored from disk before the session knows the server had relative cover urls ("/api/items/x/cover"): QML
+    // resolved them against its own file (qrc:/api/items/...). No url until the address is known, real ones at sign-in.
+    void restoredLibraryNeverHasRelativeCoverUrls()
+    {
+        MockAbs mock;
+        {
+            abptest::FakeOutput out;
+            QSettings *s, *ss;
+            OrielCore core(options(&out, "a", s, ss));
+            core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+            QTRY_VERIFY(core.library()->totalCount() > 0);
+            QTRY_VERIFY(QFile::exists(core.catalogPath()));
+            core.shutdown();
+        }
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore cold(options(&out, "a", s, ss));
+        QVERIFY(cold.library()->totalCount() > 0);
+        for (const BookSummary &b : cold.library()->allBooks())
+            QVERIFY2(b.coverUrl.isEmpty() || !b.coverUrl.isRelative(), qPrintable(b.coverUrl.toString()));
+        // At the moment the session is signed in (before the library reload has answered) every cover is a server url.
+        bool checked = false, allAbsolute = true;
+        connect(cold.session(), &Session::changed, this, [&] {
+            if (checked || !cold.session()->loggedIn()) return;
+            checked = true;
+            for (const BookSummary &b : cold.library()->allBooks())
+                allAbsolute = allAbsolute && b.coverUrl.host() == mock.url().host() && b.coverUrl.port() == mock.url().port();
+        });
+        cold.session()->restore();
+        QTRY_VERIFY(checked);
+        QVERIFY(allAbsolute);
+    }
+
+    // One failed items request (the server or a connection hiccup at start-up) must not leave an empty library: the catalog
+    // tries again by itself. Before, Home stayed on "Your library is empty" until the user pulled to refresh.
+    void libraryLoadRetriesAfterATransientFailure()
+    {
+        MockAbs mock;
+        mock.failOnce.insert("/api/libraries/", 501);   // the items request only
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore core(options(&out, "a", s, ss));
+        core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core.session()->loggedIn());
+        QTRY_VERIFY_WITH_TIMEOUT(core.library()->totalCount() > 0, 10000);   // default first retry after 2 s
+        QVERIFY(core.catalog()->error().isEmpty());
+        QVERIFY(!core.catalog()->loading());
+        QCOMPARE(mock.count("GET", "/api/libraries/"), 2);
+    }
+
+    // A refused token is not retried (the session handles it), and the retries stop after the last delay.
+    void libraryLoadRetriesAreBounded()
+    {
+        MockAbs mock;
+        abptest::FakeOutput out;
+        QSettings *s, *ss;
+        OrielCore core(options(&out, "a", s, ss));
+        core.catalog()->setRetryDelays({20, 20});
+        core.session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core.library()->totalCount() > 0);
+        const int before = mock.count("GET", "/api/libraries");
+        mock.forceStatus = 503;
+        core.catalog()->refresh();
+        QTRY_VERIFY(!core.catalog()->loading() && !core.catalog()->retryPending() && mock.count("GET", "/api/libraries") >= before + 3);
+        QTest::qWait(150);
+        QCOMPARE(mock.count("GET", "/api/libraries"), before + 3);   // the refresh and 2 retries
+        QVERIFY(!core.catalog()->error().isEmpty());
+        mock.forceStatus = 401;
+        core.catalog()->refresh();
+        QTRY_VERIFY(!core.catalog()->loading());
+        QTest::qWait(150);
+        QVERIFY(!core.catalog()->retryPending());
+        QCOMPARE(mock.count("GET", "/api/libraries"), before + 4);
+    }
+
     void corruptCatalogFileStartsEmpty()
     {
         QDir().mkpath(dir.filePath("data"));

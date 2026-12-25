@@ -78,6 +78,15 @@ public:
     Q_INVOKABLE void selectIndex(int row);
     Q_INVOKABLE void reloadItems();
 
+    // A load that failed for a reason other than the credentials (timeout, 5xx, a dropped or reused connection) is tried
+    // again on its own after each of these delays, so one bad answer at start-up never leaves an empty library behind.
+    // A new load (refresh, another library, an account change) starts the sequence over. Tests shorten it.
+    void setRetryDelays(const QList<int> &ms) { m_retryDelays = ms; }
+    bool retryPending() const { return m_retryTimer.isActive(); }
+    // Rebuilds every book's cover url from the client: a library restored from disk before the server address was known
+    // has relative urls (QML resolved them against qrc:). Called when the session is signed in. No-op when none changed.
+    void refreshCoverUrls();
+
 signals:
     void currentChanged();
     void loadingChanged();
@@ -90,6 +99,8 @@ signals:
 
 private:
     void fetchCurrent();                 // one fetch per library in scope; results are merged as they arrive
+    void startLoad(bool userRequested);  // refresh() or reloadItems(): libraries first when none are known
+    void retryLater();
     void publish();
     void setLoading(bool l);
     void setError(const QString &e);
@@ -109,6 +120,9 @@ private:
     QStringList m_real;                          // ids of the real book libraries (not the "all" entry)
     QSet<QString> m_waiting;                     // libraries whose items are still in flight
     QHash<QString, QVector<BookSummary>> m_got;  // libraries already received for this load
+    QTimer m_retryTimer;
+    QList<int> m_retryDelays{2000, 5000, 15000};
+    int m_retries = 0;                           // automatic retries used by the current load
 };
 
 } // namespace abp

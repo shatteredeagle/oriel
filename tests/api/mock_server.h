@@ -41,6 +41,7 @@ public:
     QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_srv.serverPort())); }
     QList<SeenRequest> seen;
     int forceStatus = 0;           // when set, every request gets this status with a plain-text body
+    QHash<QByteArray, int> failOnce;   // path prefix -> status: the first request whose path starts with it gets that status, once
     QByteArray forceBody = "Boom";
     int replyDelayMs = 0;          // when set, every reply is written this long after its request arrived (the client sees the request as in flight)
     QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
@@ -140,6 +141,12 @@ private:
             return send(s, 401, "<html>Unauthorized</html>", "text/html", gatewayHeaders ? "Server: cloudflare\r\nCF-Access-Domain: abs.example.com\r\n" : "Server: cloudflare\r\n");
         }
         if (!redirectTo.isEmpty()) return send(s, 302, "", "text/html", "Location: " + redirectTo + "\r\n");
+        for (auto it = failOnce.begin(); it != failOnce.end(); ++it) {
+            if (!r.path.startsWith(it.key())) continue;
+            const int status = it.value();
+            failOnce.erase(it);
+            return send(s, status, "Unsupported method", "text/plain");
+        }
         if (forceStatus) {
             send(s, forceStatus, htmlOnError ? QByteArray("<html>nginx</html>") : forceBody, htmlOnError ? "text/html" : "text/plain");
             return;

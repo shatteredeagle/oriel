@@ -403,7 +403,11 @@ void OrielCore::onSessionChanged()
             m_itemSource->setServerUrl(m_client->serverUrl());
             m_itemSource->setToken(m_client->token());
         }
-        if (!m_wasLoggedIn) { m_catalog->refresh(); syncPendingEbookPositions(); }
+        if (!m_wasLoggedIn) {
+            m_catalog->refreshCoverUrls();   // a library restored from disk before the server address was known
+            m_catalog->refresh();
+            syncPendingEbookPositions();
+        }
         evaluateRealtime();
     } else if (m_wasLoggedIn) {
         if (m_realtime) { m_realtime->stop(); m_idleTimer.stop(); }
