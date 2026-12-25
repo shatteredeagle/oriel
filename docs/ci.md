@@ -48,7 +48,7 @@ Android signing is decided on the host: when `~/.oriel/keystore.properties` exis
 
 **Windows** is never part of a tag run. Manual run only: Actions, `release`, Run workflow, tick `windows`. It runs on `venus`, which is the family PC: start it only while `labrun hosts` shows `venus ... gate=OK` and with the owner's go. It builds the installer and portable zip and prints their checksums (the files stay in `dist/` on the machine). The Windows packaging script has never been verified ([build-windows.md](build-windows.md)). Optional repository variable `WINDOWS_QT_ROOT` points at the Qt kit.
 
-**Dry run:** Actions, `release`, Run workflow, keep `dry_run` ticked (optionally set `tag`). It runs the whole pipeline except the release and uploads: the files stay in `dist/` of each job workspace and their SHA-256 sums are printed in the log.
+**Dry run:** Actions, `release`, Run workflow (optionally set `tag`). A manual run is always a dry run; only a tag push releases. It runs the whole pipeline except the release and uploads: the files stay in `dist/` of each job workspace and their SHA-256 sums are printed in the log.
 
 Forgejo job logs are not reachable through the API. When a job fails, reproduce it by hand the way it runs: a fresh `git clone` of the branch on the machine (`labrun macmini -- ...` for the Mac) and the same `scripts/ci/...` command.
 

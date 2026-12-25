@@ -11,8 +11,9 @@
 # straight to the draft release (created first, after the test gate), and `finish` adds SHA256SUMS.txt.
 # No secrets or variables are needed: the release uses the job token (github.token).
 #
-# Manual run (Actions > release > Run workflow): `dry_run` (default on) builds everything and creates no release; the files stay in
+# Manual run (Actions > release > Run workflow) is ALWAYS a dry run: it builds everything and creates no release; the files stay in
 # dist/ in the job workspace and their checksums are printed in the log. `tag` pretends a tag (default v<CMake version>).
+# A real release only comes from pushing a tag.
 name: release
 
 on:
@@ -20,10 +21,6 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: 'Build only, create no release'
-        type: boolean
-        default: true
       tag:
         description: 'Tag to pretend for a dry run (default: v<CMake version>)'
         type: string
@@ -70,11 +67,8 @@ jobs:
           if [ "${{ github.event_name }}" = push ]; then
             tag="${{ github.ref_name }}"; real=true
           else
-            tag="${{ inputs.tag }}"
+            tag="${{ github.event.inputs.tag }}"
             [ -n "$tag" ] || tag="v$(sed -n 's/^project(oriel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
-            if [ "${{ inputs.dry_run }}" != true ]; then
-              echo "a manual run can only be a dry run: tag and push vX.Y.Z to release" >&2; exit 1
-            fi
           fi
           version="$(scripts/ci/check-tag-version.sh "$tag")"   # tag shape, CMake version and CHANGELOG section
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -257,7 +251,7 @@ jobs:
   windows:
     name: windows installer and zip (manual, experimental)
     needs: [verify, test]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows && needs.test.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.windows == 'true' && needs.test.result == 'success' }}
     runs-on: venus
     timeout-minutes: 90
     steps:
