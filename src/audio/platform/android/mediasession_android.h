@@ -31,6 +31,9 @@ public:
     void attachPlayer(PlayerController *player);
 
 private:
+    void playWhenParked();
+    void cancelParkedPlay();
+    QPointer<QObject> parkedPlay_;
     void pushChapters();
     void pushBookId();
     void pushSleep();

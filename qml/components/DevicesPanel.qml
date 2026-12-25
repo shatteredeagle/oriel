@@ -16,6 +16,8 @@ ColumnLayout {
     readonly property var pendingRows: st.pending || []
     readonly property var deviceRows: st.devices || []
     visible: !!st.paired && !!st.canApprove
+    // The device whose revoke is waiting for its second tap. Kept here, not in the rows: the rows are rebuilt on every refresh (every 10 s).
+    property string confirmingId: ""
     spacing: 8
     function when(unix) { return unix ? Qt.formatDateTime(new Date(unix * 1000), "yyyy-MM-dd HH:mm") : "" }
     onVisibleChanged: if (visible && session) Qt.callLater(function () { if (root.session) root.session.gatewayRefreshDevices() })
@@ -42,7 +44,7 @@ ColumnLayout {
         textFormat: Text.PlainText
         visible: root.pendingRows.length === 0
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
-        text: root.st.devicesLoaded ? qsTr("No device is asking for access right now.") : qsTr("Loading...")
+        text: root.st.devicesLoaded ? qsTr("No device is asking for access right now.") : qsTr("Loading…")
     }
     Repeater {
         model: root.pendingRows
@@ -111,13 +113,13 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Button {
+        PrimaryButton {
             id: approve
             Layout.fillWidth: root.touch
             Layout.preferredHeight: root.touch ? 48 : -1
             highlighted: true
             enabled: !root.st.approveBusy && linkField.text.trim().length > 0 && codeField.text.trim().length > 0
-            text: root.st.approveBusy ? qsTr("Approving...") : qsTr("Approve")
+            text: root.st.approveBusy ? qsTr("Approving…") : qsTr("Approve")
             Accessible.name: qsTr("Approve the new device")
             onClicked: root.session.gatewayApprove(linkField.text, codeField.text)
         }
@@ -133,14 +135,14 @@ ColumnLayout {
         textFormat: Text.PlainText
         visible: root.deviceRows.length === 0
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
-        text: root.st.devicesLoaded ? qsTr("No devices yet.") : qsTr("Loading...")
+        text: root.st.devicesLoaded ? qsTr("No devices yet.") : qsTr("Loading…")
     }
     Repeater {
         model: root.deviceRows
         delegate: ColumnLayout {
             id: row
             required property var modelData
-            property bool confirming: false
+            readonly property bool confirming: root.confirmingId !== "" && root.confirmingId === modelData.deviceId
             readonly property bool revoked: modelData.status === "revoked"
             Layout.fillWidth: true
             spacing: 4
@@ -162,21 +164,21 @@ ColumnLayout {
                     enabled: !modelData.self
                     text: row.confirming ? qsTr("Confirm revoke") : qsTr("Revoke")
                     Accessible.name: modelData.self ? qsTr("Revoke is not available for this device") : qsTr("Revoke %1").arg(modelData.name)
-                    onClicked: { if (row.confirming) { row.confirming = false; root.session.gatewayRevoke(modelData.deviceId) } else row.confirming = true }
+                    onClicked: { if (row.confirming) { root.confirmingId = ""; root.session.gatewayRevoke(modelData.deviceId) } else root.confirmingId = modelData.deviceId }
                 }
                 Button {
                     visible: row.confirming
                     Layout.preferredHeight: root.touch ? 48 : -1
                     text: qsTr("Keep")
                     Accessible.name: qsTr("Keep %1").arg(modelData.name)
-                    onClicked: row.confirming = false
+                    onClicked: root.confirmingId = ""
                 }
             }
             Label {
                 textFormat: Text.PlainText
                 visible: !!modelData.self
                 Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
-                text: qsTr("A device cannot revoke itself. Use Forget on this device, or ask the owner.")
+                text: qsTr("A device cannot revoke itself. Use Disconnect this device, or ask the owner.")
             }
         }
     }

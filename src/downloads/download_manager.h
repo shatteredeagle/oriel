@@ -78,6 +78,9 @@ public:
     void resume(const QString &bookId);   // also retries a failed book
     void cancel(const QString &bookId);   // aborts and deletes everything for the book
     void remove(const QString &bookId) { cancel(bookId); }
+    // R3P-2: a 401 on a file is not final: `retry` refreshes the access token (done(true) when it did) and the file is asked for
+    // once more. Unset: a 401 fails the book as before.
+    void setAuthRetry(std::function<void(std::function<void(bool)>)> retry) { m_authRetry = std::move(retry); }
 
     // Queries
     QStringList bookIds() const { return m_order; }
@@ -100,6 +103,7 @@ public:
 
 signals:
     void bookAdded(const QString &bookId);
+    void aboutToRemove(const QString &bookId);   // before the files go: a player holding them must let go (R3P-18)
     void bookRemoved(const QString &bookId);
     void bookChanged(const QString &bookId);    // state or progress (progress throttled to ~10/s)
     void finished(const QString &bookId);       // reached Done
@@ -132,6 +136,8 @@ private:
         QFile *file = nullptr;
         int cur = -1;           // track being fetched, -2 = cover
         bool retriedFull = false;
+        bool replanned = false;     // the sizes in the plan did not match what the server sent: asked for a new plan once
+        bool authRetried = false;   // one token refresh per file (R3P-2)
         int retries = 0;            // consecutive transient failures without receiving data
         qint64 notBefore = 0;       // ms since epoch: do not start before (backoff)
         qint64 firstFailAt = 0;     // ms since epoch of the first failure in the current streak
@@ -187,6 +193,7 @@ private:
     int m_stallMs = 30000;
     int m_retryBase = 2000, m_retryMax = 60000, m_giveUpMs = 15 * 60 * 1000;
     qint64 m_cap = 0;
+    std::function<void(std::function<void(bool)>)> m_authRetry;
     bool m_autoResume = true;
     std::function<qint64(const QString &)> m_freeSpace;
 };

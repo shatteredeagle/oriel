@@ -15,6 +15,13 @@ AudioPositionSync::AudioPositionSync(AbsClient *client, const QString &file, QOb
         settle(id);
     });
     connect(m_client, &AbsClient::audioPositionFailed, this, [this](const QString &id, bool) { settle(id); });
+    // The server will never take this entry (item deleted, payload refused): drop it, or it is retried for the life of the
+    // process and blocks "Sync now, then sign out" (R3P-15).
+    connect(m_client, &AbsClient::audioPositionRefused, this, [this](const QString &id) {
+        qWarning("sync: queue book=%s refused by the server for good, dropped", qPrintable(id));
+        m_store->drop(id);
+        emit entryDropped(id);
+    });
     connect(m_client, &AbsClient::loginSucceeded, this, [this] { syncAll(); });   // the store holds only this account's queue (OrielCore::bindAccount)
     connect(m_client, &AbsClient::progressReady, this, [this] { syncAll(); });   // sign-in restore, library refresh: the server is reachable
     m_timer.setInterval(60000);
@@ -30,7 +37,8 @@ void AudioPositionSync::syncAll()
 
 void AudioPositionSync::syncBook(const QString &bookId)
 {
-    if (!m_client->hasToken() || !m_store->get(bookId).needsUpload() || m_busy.contains(bookId)) {
+    if (m_busy.contains(bookId)) return;   // a caller waiting for the upload gets the real bookSettled when this one ends (R3P-6)
+    if (!m_client->hasToken() || !m_store->get(bookId).needsUpload()) {
         emit bookSettled(bookId);
         return;
     }
@@ -95,7 +103,9 @@ AudioPositionSync::RemoteResult AudioPositionSync::applyRemote(const QString &bo
         }
         if (!m_store->has(bookId) && serverSec <= 1.0) { log("nothing to adopt", true); return out; }
         // Stamp with the server's own last-update time so "last played" ranks adopted books by recency, not by arrival order.
-        m_store->adopt(bookId, serverSec, (serverLastUpdate > 0 && serverLastUpdate <= now) ? serverLastUpdate : now, persist);
+        // The recency is the server's time moved onto the device clock; the retention (touchedAt) is always the device clock.
+        const qint64 recency = serverLastUpdate > 0 ? std::min(serverLastUpdate - m_client->skewMs(), now) : now;
+        m_store->adopt(bookId, serverSec, recency, now, persist);
         out.action = RemoteResult::Adopted;
         out.usedSec = serverSec;
         log("adopted (no local move)");

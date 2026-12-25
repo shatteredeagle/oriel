@@ -86,6 +86,7 @@ Rectangle {
                         required property string id
                         required property string name
                         text: name
+                        contentItem: Label { textFormat: Text.PlainText; text: parent.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: parent.palette.windowText; opacity: parent.enabled ? 1 : 0.5 }
                         checkable: true
                         autoExclusive: true
                         checked: id === root.currentLibraryId
@@ -100,7 +101,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: root.items
-            interactive: false
+            clip: true
+            interactive: contentHeight > height      // a short window scrolls the list instead of drawing it over the user name
             spacing: 1
             activeFocusOnTab: true
             currentIndex: root.indexOfKey(root.current)

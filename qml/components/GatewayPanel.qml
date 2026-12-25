@@ -20,14 +20,16 @@ ColumnLayout {
     readonly property int fieldHeight: touch ? 56 : 34
     spacing: 8
 
+    property bool confirmingDisconnect: false
+    onStChanged: if (!st.paired) confirmingDisconnect = false
     function mmss(s) { var m = Math.floor(s / 60), r = s % 60; return m + ":" + (r < 10 ? "0" : "") + r }
     function spaced(code) { return (code || "").split("").join(" ") }
     readonly property string statusText: {
         switch (phase) {
-        case "starting": return qsTr("Contacting the gateway...")
-        case "waiting": return st.paired ? qsTr("Waiting for the gateway to approve this device again...") : qsTr("Waiting for the owner to approve this device.")
+        case "starting": return qsTr("Contacting the gateway…")
+        case "waiting": return st.paired ? qsTr("Waiting for the gateway to approve this device again…") : qsTr("Waiting for the owner to approve this device.")
         case "approved": return qsTr("Connected through the gateway")
-        case "connecting": return qsTr("Connecting through the gateway...")
+        case "connecting": return qsTr("Connecting through the gateway…")
         case "offline": return qsTr("The gateway cannot be reached right now. Trying again.")
         case "denied": return qsTr("The owner denied this request.")
         case "expired": return qsTr("The code expired before it was approved. Request access again.")
@@ -44,7 +46,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         color: Theme.secondaryText
         font.pointSize: Theme.smallPt
-        text: qsTr("The owner of the server approves this device once. No password or token is stored on it: only a key that never leaves the device. Use the address of your Oriel gateway.")
+        text: qsTr("The owner of the server approves this device once. No gateway password is stored on it: only a key that never leaves the device. Use the address of your Oriel gateway.")
     }
 
     // Foreground: a store that was locked a moment ago may be open now, a gateway that was down may be back.
@@ -52,7 +54,7 @@ ColumnLayout {
         target: Qt.application
         function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && root.st.canRetry && root.session) root.session.gatewayRetry() }
     }
-    Button {
+    PrimaryButton {
         objectName: "gatewayTryAgain"
         visible: !!root.st.canRetry
         Layout.fillWidth: root.touch
@@ -81,7 +83,7 @@ ColumnLayout {
         EnterKey.type: Qt.EnterKeyGo
         onAccepted: root.session.gatewayRequestAccess(text)
     }
-    Button {
+    PrimaryButton {
         visible: root.canRequest
         Layout.fillWidth: root.touch
         Layout.preferredHeight: root.touch ? 48 : -1
@@ -186,7 +188,7 @@ ColumnLayout {
             Layout.fillWidth: root.touch
             Layout.preferredHeight: root.touch ? 48 : -1
             enabled: claimField.text.trim().length > 0 && !root.st.claiming
-            text: root.st.claiming ? qsTr("Claiming...") : qsTr("Claim with code")
+            text: root.st.claiming ? qsTr("Claiming…") : qsTr("Claim with code")
             Accessible.name: qsTr("Claim this device with the one-time code")
             onClicked: root.session.gatewayClaim(claimField.text)
         }
@@ -201,12 +203,31 @@ ColumnLayout {
         Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.secondaryText; font.family: "monospace"; text: qsTr("This device's key: %1").arg(root.st.fingerprint || "") }
         Label { textFormat: Text.PlainText; visible: !!root.st.keyKind; color: Theme.secondaryText; font.pointSize: Theme.smallPt
                 text: root.st.keyKind === "android-keystore" ? qsTr("The key is held by the Android Keystore and cannot be exported.") : qsTr("The key is kept in the system password store.") }
-        Button {
-            Layout.fillWidth: root.touch
-            Layout.preferredHeight: root.touch ? 48 : -1
-            text: qsTr("Disconnect this device")
-            Accessible.name: qsTr("Disconnect this device from the gateway and delete its key")
-            onClicked: root.session.gatewayForget()
+        // Two steps, like Revoke: forgetting the key means the owner has to approve this device again.
+        Label {
+            textFormat: Text.PlainText; objectName: "disconnectWarning"
+            visible: root.confirmingDisconnect
+            Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text
+            text: qsTr("This deletes this device's key. The owner has to approve this device again before it can connect.")
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            Button {
+                objectName: "disconnectButton"
+                height: root.touch ? 48 : implicitHeight
+                width: root.touch && !root.confirmingDisconnect ? parent.width : implicitWidth
+                text: root.confirmingDisconnect ? qsTr("Confirm disconnect") : qsTr("Disconnect this device")
+                Accessible.name: root.confirmingDisconnect ? qsTr("Confirm: disconnect this device from the gateway and delete its key") : qsTr("Disconnect this device from the gateway and delete its key")
+                onClicked: { if (root.confirmingDisconnect) { root.confirmingDisconnect = false; root.session.gatewayForget() } else root.confirmingDisconnect = true }
+            }
+            Button {
+                objectName: "disconnectCancel"
+                visible: root.confirmingDisconnect
+                height: root.touch ? 48 : implicitHeight
+                text: qsTr("Cancel")
+                onClicked: root.confirmingDisconnect = false
+            }
         }
     }
 }

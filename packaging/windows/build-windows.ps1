@@ -4,7 +4,7 @@
 # Needs (on PATH or via -QtRoot): Qt 6 MSVC kit (e.g. C:\Qt\6.8.0\msvc2022_64), Visual Studio Build Tools
 # in the environment (run from "x64 Native Tools" or let the script call vcvars64), cmake, ninja,
 # NSIS (makensis) for the installer. Without makensis only the portable zip is produced.
-# Runs in the Package step of .github/workflows/windows.yml. See docs/build-windows.md.
+# Built and packaged in CI on windows-latest; never run on a Windows desktop by hand. See docs/build-windows.md.
 param(
   [string]$Version = "",
   [string]$QtRoot = $env:QT_ROOT,

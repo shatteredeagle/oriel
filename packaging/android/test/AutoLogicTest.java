@@ -94,7 +94,7 @@ public class AutoLogicTest {
         check(new SnapshotStore(new File("/nonexistent/browse.json")).get().status == BrowseSnapshot.Status.MISSING, "never existed is missing");
 
         // ---- session probe
-        check(SessionProbe.isSignedIn(tmp("ini", "[server]\nurl=http://x\nusername=jesse\n")), "signed in");
+        check(SessionProbe.isSignedIn(tmp("ini", "[server]\nurl=http://x\nusername=alice\n")), "signed in");
         check(!SessionProbe.isSignedIn(tmp("ini", "[server]\nurl=http://x\n")), "logout keeps only the url: signed out");
         check(!SessionProbe.isSignedIn(tmp("ini", "[other]\nusername=x\n")), "username outside [server] ignored");
         check(!SessionProbe.isSignedIn(new File("/nonexistent/core-session.ini")), "no ini: signed out");

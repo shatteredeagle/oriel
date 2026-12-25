@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Builds the throwaway session probe without Gradle (aapt2 + javac + d8 + apksigner). Output: $OUT/probe.apk
 set -e
 SDK=${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}; BT=$SDK/build-tools/36.1.0; JAR=$SDK/platforms/android-36/android.jar

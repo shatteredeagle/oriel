@@ -716,6 +716,205 @@ private slots:
         QCOMPARE(core->syncNow()->state(), QStringLiteral("error"));
     }
 
+    // ---- round 3, playback (R3P-3 ... R3P-19)
+    int firstIndex(const QByteArray &method, const QByteArray &prefix, int from = 0) const
+    {
+        for (int i = from; i < mock->seen.size(); ++i)
+            if (mock->seen.at(i).method == method && mock->seen.at(i).path.startsWith(prefix)) return i;
+        return -1;
+    }
+    int lastIndex(const QByteArray &method, const QByteArray &prefix) const
+    {
+        for (int i = mock->seen.size() - 1; i >= 0; --i)
+            if (mock->seen.at(i).method == method && mock->seen.at(i).path.startsWith(prefix)) return i;
+        return -1;
+    }
+    void loadPlayBookPaused()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        QVERIFY(!core->player()->playing());
+    }
+
+    // R3P-3: the retention counts from the device clock, not from the server's last-update stamp
+    void anAdoptedPositionOfAnOldBookSurvivesTheRetentionAtTheNextStart()
+    {
+        const qint64 hundredDays = 100LL * 24 * 3600 * 1000;
+        core->applyRemoteProgress(kLibBook, prog(18720, serverNow() - hundredDays), "socket", "Pixel");
+        QCOMPARE(st()->get(kLibBook).positionSec, 18720.0);
+        QVERIFY(st()->get(kLibBook).savedAt < QDateTime::currentMSecsSinceEpoch() - hundredDays + 60000);   // recency stays the server's
+        st()->reload();   // what the next start does: read the file, prune what is old
+        QVERIFY(st()->has(kLibBook));
+        QCOMPARE(st()->get(kLibBook).positionSec, 18720.0);
+    }
+
+    void anEntryNobodyTouchedForNinetyDaysIsStillPruned()
+    {
+        st()->adopt(kLibBook, 700, 1, 1, true);   // recency and device time both ancient
+        st()->reload();
+        QVERIFY(!st()->has(kLibBook));
+    }
+
+    // R3P-4: the queue's own fetch decides for the server: the loaded, paused book follows
+    void theQueueDecidingForTheServerMovesTheLoadedPausedBook()
+    {
+        loadPlayBookPaused();
+        mock->forceStatus = 503;
+        core->player()->seek(2000);
+        QTRY_VERIFY(st()->get(kPlayBook).dirty);
+        mock->forceStatus = 0;
+        mock->ebookProgress = QJsonObject{{"id", "mp"}, {"currentTime", 3000.0}, {"duration", 8400.75}, {"lastUpdate", double(serverNow() + 60000)}};
+        core->noteNetworkRegained();
+        QTRY_COMPARE(core->player()->positionSec(), 3000.0);
+        QCOMPARE(st()->get(kPlayBook).positionSec, 3000.0);
+    }
+
+    // R3P-5: our own sync, echoed by the server's realtime event, is not another device
+    void ourOwnSessionsEchoIsNeverAdopted()
+    {
+        loadPlayBookPaused();
+        core->player()->seek(1000);
+        core->player()->seek(1200);
+        BookProgress echo = prog(1000, serverNow());
+        echo.sessionId = QStringLiteral("play_fixture_1");   // the session the mock's /play opened
+        emit core->realtime()->progressUpdated(kPlayBook, echo, QStringLiteral("Oriel on this phone"));
+        QCOMPARE(core->player()->positionSec(), 1200.0);
+        QVERIFY(!core->player()->notice().startsWith("Position updated"));
+        BookProgress other = prog(5000, serverNow() + 1000);
+        other.sessionId = QStringLiteral("some-other-device-session");
+        emit core->realtime()->progressUpdated(kPlayBook, other, QStringLiteral("Pixel"));
+        QCOMPARE(core->player()->positionSec(), 5000.0);
+    }
+
+    // R3P-5: an acknowledgement belongs to the position it was sent with, not to the newest one
+    void anAcknowledgementDoesNotMakeALaterFailedMoveLookSynced()
+    {
+        loadPlayBookPaused();
+        mock->replyDelayMs = 250;
+        core->player()->seek(1000);
+        QTRY_VERIFY(mock->count("POST", "/api/session/play_fixture_1/sync") >= 1);
+        mock->failOnce["/api/session/"] = 503;
+        core->player()->seek(1200);
+        QTRY_VERIFY(st()->get(kPlayBook).dirty);                       // the second one did not land
+        QTRY_COMPARE_WITH_TIMEOUT(st()->get(kPlayBook).baseSec, 1000.0, 5000);   // the first one did: that is the baseline
+        QCOMPARE(st()->get(kPlayBook).positionSec, 1200.0);
+        QVERIFY(st()->get(kPlayBook).dirty);
+        mock->replyDelayMs = 0;
+        mock->ebookProgress = QJsonObject{{"id", "mp"}, {"currentTime", 1000.0}, {"duration", 8400.75}, {"lastUpdate", double(serverNow() - 5000)}};
+        core->audioSync()->syncAll();
+        QTRY_COMPARE(mock->ebookProgress.value("currentTime").toDouble(), 1200.0);   // uploaded, not discarded as "only the server moved"
+    }
+
+    // R3P-6: /play waits for the upload that is already running
+    void aBookWhoseQueuedPositionIsBeingUploadedIsNotPlayedBeforeTheUpload()
+    {
+        st()->noteServerValue(kPlayBook, 0);
+        st()->record(kPlayBook, 2000, 8400.75, QDateTime::currentMSecsSinceEpoch());
+        mock->seen.clear();
+        mock->replyDelayMs = 150;
+        core->audioSync()->syncAll();
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        const int play = firstIndex("POST", "/api/items/li_fixture_threefile/play");
+        const int up = std::max(lastIndex("PATCH", "/api/me/progress/"), lastIndex("POST", "/api/session/local"));
+        QVERIFY2(up >= 0 && play >= 0, "both requests were sent");
+        QVERIFY2(play > up, "the upload came first");
+    }
+
+    // R3P-7: the final close of a signed-out account, failing late, is not recorded for the next account
+    void aLateFailingCloseOfTheOldAccountNeverReachesTheNextOne()
+    {
+        loadPlayBookPaused();
+        core->player()->seek(1500);
+        QTRY_VERIFY(mock->count("POST", "/api/session/play_fixture_1/sync") >= 1);
+        mock->seen.clear();
+        mock->replyDelayMs = 400;
+        mock->failOnce["/api/session/"] = 503;
+        core->session()->logout();
+        mock->replyDelayMs = 0;
+        QTRY_VERIFY(!core->session()->loggedIn());
+        core->session()->login(mock->url().toString(), "bob", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY2(core->session()->loggedIn(), qPrintable(core->session()->error()));
+        QTest::qWait(900);                                             // the close has failed by now
+        QVERIFY(core->accountOwner().startsWith("bob@"));
+        QVERIFY(!st()->has(kPlayBook));                                // bob's queue holds nothing of alice's
+        QCOMPARE(mock->count("PATCH", "/api/me/progress/"), 0);
+        QCOMPARE(mock->count("POST", "/api/session/local"), 0);
+        // her position waits under her own account
+        core->session()->logout();
+        QTRY_VERIFY(!core->session()->loggedIn());
+        core->session()->login(mock->url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core->session()->loggedIn());
+        QVERIFY(st()->has(kPlayBook));
+        QCOMPARE(st()->get(kPlayBook).positionSec, 1500.0);
+    }
+
+    // R3P-10: marking the loaded book finished closes its session first, so no old position follows the mark
+    void markingTheLoadedBookFinishedDoesNotLetTheSessionReportTheOldPosition()
+    {
+        QVector<BookSummary> all = core->library()->allBooks();
+        BookSummary b;
+        b.bookId = kPlayBook; b.title = "Fixture"; b.author = "A"; b.durationSec = 8400.75; b.hasAudio = true;
+        all.push_back(b);
+        core->library()->setBooks(all);
+        loadPlayBookPaused();
+        core->player()->seek(4200);
+        mock->seen.clear();
+        core->library()->markFinished(kPlayBook, true);
+        QTRY_VERIFY(!core->player()->hasBook());
+        QTRY_VERIFY(mock->count("PATCH", QByteArray("/api/me/progress/") + kPlayBook) >= 1);
+        QTRY_VERIFY(mock->count("POST", "/api/session/play_fixture_1/close") >= 1);
+        QTest::qWait(300);
+        const int mark = lastIndex("PATCH", QByteArray("/api/me/progress/") + kPlayBook);
+        const int close = lastIndex("POST", "/api/session/play_fixture_1/close");
+        QVERIFY2(close < mark || mock->seen.at(close).json().value("currentTime").toDouble() >= 8400.0, "no old position after the mark");
+        QCOMPARE(mock->seen.at(mark).json().value("isFinished").toBool(), true);
+    }
+
+    // R3P-16: the listening time of an online session that lost the server is on disk, not only in memory
+    void listeningTimeOfAnOnlineSessionThatLostTheServerIsQueuedOnDisk()
+    {
+        loadPlayBookPaused();
+        core->player()->play();
+        QVERIFY(core->player()->playing());
+        QTest::qWait(1200);                                            // some listening time to lose
+        mock->forceStatus = 503;
+        core->player()->seek(600);                                    // a sync that fails (the position is queued)
+        QTRY_VERIFY(st()->get(kPlayBook).dirty);
+        core->player()->pause();
+        QTRY_VERIFY(st()->get(kPlayBook).positionSec > 0);
+        core->player()->stop();                                        // closed while the server is still away
+        QTRY_VERIFY(!core->player()->hasBook());
+        QTest::qWait(200);
+        st()->reload();                                                // what a restart sees
+        QVERIFY(st()->has(kPlayBook));
+        QVERIFY(st()->get(kPlayBook).dirty);
+        QCOMPARE(st()->get(kPlayBook).positionSec, 600.0);
+        QVERIFY(st()->get(kPlayBook).listenedDirty);                   // the listening time is queued too, not carried in memory
+        QVERIFY(st()->get(kPlayBook).listenedSec > 0);
+    }
+
+    // R3P-19: a failed move never deletes what is in the destination
+    void aFailedStashLeavesTheOldAccountsFilesAlone()
+    {
+        const QString data = dir.filePath("data");
+        queueSomethingOffline();
+        QVERIFY(!st()->dirtyIds().isEmpty());
+        const QString books = QDir(data).filePath("books");
+        QDir().mkpath(books + "/some-book");
+        QFile f(books + "/some-book/a.m4b");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("audio");
+        f.close();
+        // bob's held downloads folder is in the way (non-empty) of the old account's `books` going into accounts/<alice>/books
+        const QString tag = QCryptographicHash::hash(core->accountOwner().toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
+        QDir().mkpath(data + "/accounts/" + tag + "/books/blocker");
+        core->session()->logout();
+        QTRY_VERIFY(!core->session()->loggedIn());
+        QVERIFY(QFile::exists(books + "/some-book/a.m4b"));            // alice's download was not deleted
+        QVERIFY(QFile::exists(data + "/accounts/" + tag + "/books/blocker"));
+    }
+
     void extraHeadersReachHttpAndSurviveInTheSettings()
     {
         core->setExtraHeaders(QStringLiteral("CF-Access-Client-Id: abc\nCF-Access-Client-Secret: def"));

@@ -49,13 +49,21 @@ public:
     static QString blockedMessage();
     Q_PROPERTY(bool gatewayUnpaired READ gatewayUnpaired NOTIFY gatewayChanged)
 
-    void setAccess(const CfAccess &a);    // also clears the blocked state
+    // `host` binds the token to one host (R3S-5): the headers go there (and to the BookBridge host) and nowhere else, so a sign-in at another
+    // address cannot hand it the id and secret. Empty = not bound yet (tests, a token entered before any server address is known).
+    void setAccess(const CfAccess &a, const QString &host = {});    // also clears the blocked state
+    QString accessHost() const;
     CfAccess access() const;
     bool hasAccess() const;
     // Hosts that receive the headers: exactly the server's, the ebook sync server's and the gateway's. Never a sibling subdomain.
-    void setServerHost(const QString &host);
-    void setExtraHost(const QString &host);
+    // `scheme` and `port` (-1 = the scheme's default) pin the origin: when given, headers go only to that scheme and port (an http to https
+    // upgrade of the same port is fine), never to another port or to plain http on the same name. Empty `scheme` means "host only".
+    void setServerHost(const QString &host, const QString &scheme = {}, int port = -1);
+    void setExtraHost(const QString &host, const QString &scheme = {}, int port = -1);
+    void setServerOrigin(const QUrl &u) { setServerHost(u.host(), u.scheme(), u.port(-1)); }
+    void setExtraOrigin(const QUrl &u) { setExtraHost(u.host(), u.scheme(), u.port(-1)); }
     bool allows(const QString &host) const;
+    bool allowsUrl(const QUrl &url) const;   // host and (when recorded) scheme + port
 
     // Adds the two headers when a credential is set and the request's host is allowed. Idempotent. Thread-safe.
     void apply(QNetworkRequest &req) const;
@@ -64,7 +72,7 @@ public:
     // ---- Oriel gateway mode (docs/remote-access.md, src/api/gateway_*.h) ----
     // The Worker gateway needs no Cloudflare secret on the device: only a short-lived session, sent as `X-Oriel-Session` (headers). The gateway also accepts
     // `?oriel_session=` on GET/HEAD urls, but the app never builds such a url. The session goes to the gateway's host only, never to another host.
-    void setGatewayHost(const QString &host);                       // "" leaves gateway mode
+    void setGatewayHost(const QString &host, const QString &scheme = {}, int port = -1);   // "" leaves gateway mode
     QString gatewayHost() const;
     bool gatewayMode() const;
     void setGatewaySession(const QString &token, qint64 expiresAt);   // also clears the blocked state
@@ -111,7 +119,11 @@ private:
     void noteGatewayFromRefusal(int status, const QByteArray &code, const QUrl &url);
     mutable QMutex m_mu;
     CfAccess m_access;
+    QString m_accessHost;
+    struct OriginPin { QString scheme; int port = -1; };
+    static bool pinOk(const OriginPin &pin, const QUrl &url);
     QString m_serverHost, m_extraHost, m_gatewayHost, m_gwSession;
+    OriginPin m_serverPin, m_extraPin, m_gatewayPin;
     qint64 m_gwExpires = 0;
     bool m_blocked = false;
 };
@@ -130,5 +142,8 @@ inline QNetworkAccessManager *makeNam(QObject *parent = nullptr) { return new Ga
 
 // Chains a log handler that removes the Access secret and id from every message (a safety net: callers must not log them).
 void installRedactingLogHandler();
+// The redaction the handler applies, for sinks that are not reached through it (the Android persistent log): Access id/secret, gateway
+// session, `token=`-style parameters, Bearer values, user:pass@, and every url cut to scheme://host/<path>.
+QString redactLogText(QString text);
 
 } // namespace abp

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "gateway_manager.h"
-#include "qr_code.h"
 #include "request_gate.h"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -99,7 +98,7 @@ void GatewayManager::loadKey(const std::function<void()> &once)
 void GatewayManager::startSessionFor(const std::function<void()> &once)
 {
     const QUrl u(m_url);
-    RequestGate::instance().setGatewayHost(u.host());
+    RequestGate::instance().setGatewayHost(u.host(), u.scheme(), u.port(-1));
     // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
     struct Conns { QMetaObject::Connection first, second; bool logged = false; };
     auto conns = std::make_shared<Conns>();
@@ -406,7 +405,7 @@ void GatewayManager::approveDevice(const QString &linkOrId, const QString &codeI
     m_approveOk = false;
     QString url, target;
     if (!canApprove()) { m_approveMsg = tr("This device is not allowed to approve other devices."); emit changed(); return; }
-    if (!parsePairingLink(linkOrId, &url, &target)) { m_approveMsg = tr("Paste the pairing link or the device id shown on the other device."); emit changed(); return; }
+    if (!parsePairingLink(linkOrId, &url, &target)) { m_approveMsg = tr("Choose the waiting device in the list, then enter its code."); emit changed(); return; }
     if (!url.isEmpty()) {
         const QUrl a(url), b(m_url);
         if (a.host().toLower() != b.host().toLower()) { m_approveMsg = tr("That device is asking a different gateway."); emit changed(); return; }
@@ -424,7 +423,7 @@ void GatewayManager::approveDevice(const QString &linkOrId, const QString &codeI
         m_approveBusy = false;
         m_approveOk = r.ok;
         if (r.ok) { m_approveMsg = tr("Approved. The other device is now connected (key %1).").arg(r.str("fingerprint")); m_devicesMsg.clear(); m_devicesMsgIsError = false; refreshDevices(); }
-        else if (r.error == QLatin1String("wrong_code")) m_approveMsg = tr("That code does not match. %n attempt(s) left.", nullptr, r.body.value(QStringLiteral("attemptsLeft")).toInt());
+        else if (r.error == QLatin1String("wrong_code")) { const int left = r.body.value(QStringLiteral("attemptsLeft")).toInt(); m_approveMsg = left == 1 ? tr("That code does not match. 1 attempt left.") : tr("That code does not match. %1 attempts left.").arg(left); }
         else m_approveMsg = GatewayApi::describe(r);
         emit changed();
     });

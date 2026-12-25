@@ -15,9 +15,22 @@ Rectangle {
     }
     property bool fieldsFilled: false          // set by the page: server, username and password are all typed
     signal autoSignIn()
-    readonly property string message: fieldsFilled ? qsTr("Approved. This device is connected through the gateway. Signing you in...")
-                                                    : qsTr("Approved. This device is connected through the gateway. Press Sign In.")
-    onVisibleChanged: if (visible && fieldsFilled && !(session && session.busy)) Qt.callLater(function () { if (root.visible && root.fieldsFilled) root.autoSignIn() })
+    // True only while the automatic sign-in that follows the approval is running; typing the first character of the password later does
+    // not start anything, so the cue must not say "Signing you in" then.
+    property bool autoRunning: false
+    property bool autoSawBusy: false
+    readonly property bool sessionBusy: !!session && session.busy
+    onSessionBusyChanged: { if (sessionBusy) autoSawBusy = true; else if (autoSawBusy) autoRunning = false }
+    readonly property string message: autoRunning ? qsTr("Approved. This device is connected through the gateway. Signing you in…")
+                                                   : qsTr("Approved. This device is connected through the gateway. Press Sign In.")
+    onVisibleChanged: {
+        if (!visible) { autoRunning = false; return }
+        if (fieldsFilled && !sessionBusy) {
+            autoRunning = true; autoSawBusy = false; autoGuard.restart()
+            Qt.callLater(function () { if (root.visible && root.fieldsFilled) root.autoSignIn(); else root.autoRunning = false })
+        }
+    }
+    Timer { id: autoGuard; interval: 4000; onTriggered: if (!root.sessionBusy) root.autoRunning = false }
     Layout.fillWidth: true
     visible: !!gw.paired && gw.phase === "approved" && !(session && session.loggedIn)
     implicitHeight: cueText.implicitHeight + 16

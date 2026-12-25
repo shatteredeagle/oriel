@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Compile and run the pure-Java logic tests with a plain JDK (no Android SDK needed).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,3 +34,5 @@ javac -d "$out" "$here"/ApiLevelLintTest.java
 java -cp "$out" org.oriel.ApiLevelLintTest "$here/../src"
 javac -d "$out" "$src/core/Streams.java" "$here"/StreamsTest.java
 java -cp "$out" org.oriel.core.StreamsTest
+javac -d "$out" "$src/SafeHttp.java" "$here"/SafeHttpTest.java
+java -cp "$out" org.oriel.SafeHttpTest

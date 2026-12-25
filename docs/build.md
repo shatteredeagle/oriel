@@ -4,7 +4,7 @@ Naming: the product is Oriel (executable `oriel`). Internal names are kept on pu
 
 ## Requirements
 
-Qt 6.5 or newer (Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, Test), CMake 3.21+, Ninja, a C++17 compiler. The api lane also needs QtKeychain (`qtkeychain-qt6` on Arch, `libqt6keychain1-dev` on Debian, `brew install qtkeychain`).
+Qt 6.10 or newer (Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, WebSockets, TextToSpeech, Test), CMake 3.21 or newer, Ninja, a C++17 compiler. CI builds Qt 6.12.1 (Linux, macOS, Android) and 6.10.3 (Windows); nothing older is tested. The code itself needs at least Qt 6.6 (`QTextToSpeech::engineCapabilities`) and the phone shell needs 6.9 (`SafeArea`); `CMakeLists.txt` still declares 6.5 as its floor, which is not a tested version. The api lane also needs QtKeychain (`qtkeychain-qt6` on Arch, `libqt6keychain1-dev` on Debian, `brew install qtkeychain`).
 
 ## Local build and tests
 
@@ -38,16 +38,12 @@ The portable zip contains `oriel.portable`, so it keeps its data beside the exe.
 
 ### Verification status
 
-- Verified: Linux and macOS (Apple Silicon Mac, Homebrew Qt 6.12) configure, build and pass all 14 ctest entries. `packaging/macos/build-dmg.sh` produced a dmg on an Apple Silicon Mac (ad-hoc signed, arm64 only); see docs/build-macos.md.
-- NOT verified: Windows entirely (docs/build-windows.md), the AppImage script and the release workflow, signing and notarization, an Intel or universal macOS build.
+- Verified: Linux and macOS (Apple Silicon Mac, Homebrew Qt 6.12) configure, build and pass all ctest entries (55 at the time of writing; `ctest -N` lists them). `packaging/macos/build-dmg.sh` produced a dmg on an Apple Silicon Mac (ad-hoc signed, arm64 only); see docs/build-macos.md.
+- Built in CI but never started by hand: the Windows installer and zip (docs/build-windows.md). NOT verified: a package started on a clean system, signing and notarization, an Intel or universal macOS build.
 - Licensing before any release: ship the Qt LGPL texts and `THIRD-PARTY-NOTICES.md`, and do not bundle a GPL FFmpeg build of Qt (use Qt's official builds).
 
 ## Releases
 
-1. Bump the version in `CMakeLists.txt`, and add a `## x.y.z` section to `CHANGELOG.md` (user-facing: what changed, what to do after upgrading, known limits) in the same commit.
-2. Tag the commit `vX.Y.Z` and push the tag.
-3. Run the three packaging scripts above on their platforms, passing the version, and collect the files from `dist/`.
-4. Create a GitHub release for the tag with the CHANGELOG section as its notes, and upload the `dist/` files as assets.
-5. Test the uploaded assets from the release page, not from local builds.
+The release procedure, and which pipeline produces which files, is in [releasing.md](releasing.md) (the only description of it). The packaging scripts above are what the pipelines call; run them by hand only for a local test.
 
 Unsigned builds: macOS shows "cannot be verified" (right click, Open, or `xattr -dr com.apple.quarantine oriel.app`); Windows SmartScreen shows "unknown publisher" (More info, Run anyway).

@@ -18,7 +18,8 @@ Oriel is alpha and has no releases yet. Only the current `master` branch is supp
 - TLS and certificate handling, including anything that makes Oriel accept an invalid certificate or downgrade a connection.
 - URL handling: redirects that send credentials to another host, server-supplied URLs (media, covers, artwork) that could be abused, path or scheme confusion with a subpath server address.
 - Local file handling in the downloads and cover cache (path traversal from server-supplied names, for example).
-- Parsing of untrusted server responses leading to crashes or code execution.
+- Parsing of untrusted server responses leading to crashes or code execution, including EPUB, zip and XML files and BookBridge answers.
+- The gateway client: device key and pairing, the request gate, and anything that sends credentials or server traffic to a host other than the ones the user entered.
 
 ## Out of scope
 
@@ -31,8 +32,4 @@ Oriel is alpha and has no releases yet. Only the current `master` branch is supp
 
 ## Known issues
 
-Listed in [docs/known-gaps.md](docs/known-gaps.md): stream and cover URLs carry `?token=` (as Audiobookshelf clients do), libav logging is not silenced on Windows, there is no opt-in for self-signed certificates and the desktop sign-in form does not warn about plain http yet (the phone does). You do not need to report these again.
-
-## Maintainer TODO (not part of the policy)
-
-Private vulnerability reporting must be switched on in the repository settings (Settings, Code security, Private vulnerability reporting) before this policy is accurate. Until then the "Report a vulnerability" button does not exist.
+Listed in [docs/known-gaps.md](docs/known-gaps.md): stream and cover URLs carry `?token=` (as Audiobookshelf clients do), libav logging is not silenced on Windows, there is no opt-in for self-signed certificates, and the gateway's own rate limiting is the only throttle in front of pairing. You do not need to report these again.

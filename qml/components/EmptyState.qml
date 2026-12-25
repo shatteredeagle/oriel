@@ -36,7 +36,7 @@ Item {
             Layout.topMargin: 8
             visible: root.actionText.length > 0
             Layout.minimumHeight: Theme.isMobile ? Theme.touchMin : 0
-            text: root.actionText
+            text: root.actionText // plain-ok: app-owned action label
             onClicked: root.action()
         }
     }

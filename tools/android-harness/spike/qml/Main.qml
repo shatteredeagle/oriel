@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // THROWAWAY A0 spike UI: logs what the platform gives us for palette (Q3) and font scale (Q4).
 import QtQuick
 import QtQuick.Controls.Basic

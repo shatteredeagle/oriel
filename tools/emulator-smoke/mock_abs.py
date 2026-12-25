@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Tiny mock Audiobookshelf server for the emulator smoke test (Python stdlib only).
 
 Serves the repo's fixtures/ so the app can sign in and load a library without a real server:

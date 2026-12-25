@@ -1,66 +1,71 @@
 # Continuous integration and releases
 
-**Forgejo is the primary CI.** The workflows in `.forgejo/workflows/` run on the owner's self-hosted Forgejo (`jesse/oriel`, private) on the lab machines. The GitHub workflows in `.github/workflows/` are kept as they are but are secondary: GitHub Actions is blocked by billing on the private repo, so they do not run. Forgejo ignores `.github/workflows/` as soon as `.forgejo/workflows/` exists. The GitHub section below is the reference for what they do and what they cost if billing returns. No secret is stored in the tree.
+This page describes what the workflows do. How a release is made, and which pipeline produces which files, is in [releasing.md](releasing.md); this page does not repeat it.
+
+There are two sets of workflows. `.github/workflows/` run on GitHub-hosted runners: on the public repository they run on every push and pull request and are the CI that contributors see (and the release gate checks that `ci` and `android` are green on the tagged commit). `.forgejo/workflows/` are the maintainer's own pipeline on a private Forgejo instance with self-hosted runners; they are not needed to build or contribute, and a Forgejo instance ignores `.github/workflows/` when `.forgejo/workflows/` exists. No secret is stored in the tree.
 
 ## Forgejo workflows
 
 Runners are user-level with the **host executor**: no docker and no node, so there are no `uses:` actions and no artifact upload. Checkout is plain git with the job token, and every step calls a script in `scripts/ci/` (so the YAML stays thin and any step can be run by hand). Nothing needs a secret or a repository variable.
 
-| Label | Machine | Used for |
+| Runner role | Machine | Used for |
 |---|---|---|
-| `orion` | Arch desktop (also the owner's desktop): system Qt 6.12, Qt 6.12.1 Android kits in `~/Qt`, JDK 21, Android SDK/NDK. Runner capacity 2. | verify, linux, android, AppImage, signed Android |
-| `macmini` | Apple M4 mini, Xcode, Homebrew Qt and qtkeychain. launchd runner. | macOS build and test, dmg |
-| `venus` | Windows PC, family machine behind a gate. | Windows, manual runs only |
+| Linux runner | A Linux desktop that is also in daily use: system Qt 6.12, Qt 6.12.1 Android kits in `~/Qt`, JDK 21, Android SDK/NDK. Runner capacity 2. | verify, linux, android, AppImage, signed Android |
+| macOS runner | An Apple Silicon Mac with Xcode, Homebrew Qt and qtkeychain, run as a launchd agent. | macOS build and test, dmg |
+| Windows runner | A shared Windows PC that is only used on request. | Windows, manual runs only |
+
+The workflow files name the runners by their labels; replace the labels with yours to reuse them.
 
 Every job keeps a copy of its output on the machine, `~/.cache/oriel-ci/logs/<step>-<time>.log` (newest 20), because Forgejo job logs are not reachable through the API (`scripts/ci/logged.sh`).
 
-Builds on `orion` run under `nice -n 19` (and `ionice -c3`) with `-j4`.
+Builds on the Linux runner run under `nice -n 19` (and `ionice -c3`) with `-j4`.
 
 ### `ci.yml` (push to `master`, pull requests, manual)
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `verify` | orion | `scripts/ci/verify.sh`: shell syntax of every tracked `*.sh`, workflow YAML parses, a11y lint, an SPDX header report and a CHANGELOG report (the two reports never fail). |
-| `linux` | orion | `scripts/ci/build-test.sh`: CMake + Ninja Debug with tests against the system Qt (6.12), `ctest -j2` (isolated XDG dirs), then `mockups/tests/run.sh` (a11y lint and one `qmltestrunner` per suite with its own `XDG_CONFIG_HOME`), all offscreen with the software scene graph. |
-| `android` | orion | `scripts/ci/android-check.sh`: the Java unit tests (`packaging/android/test/run.sh`) and an arm64 debug APK build. Nothing is uploaded; the job checks that it builds. |
-| `macos` | macmini | The same `build-test.sh` with Homebrew Qt (see Known flakes). Skipped on pushes to branches other than `master`; it runs on `master`, on pull requests and on a manual run. |
+| `verify` | Linux runner | `scripts/ci/verify.sh`: shell syntax of every tracked `*.sh`, workflow YAML parses, a11y lint, an SPDX header report and a CHANGELOG report (the two reports never fail). |
+| `linux` | Linux runner | `scripts/ci/build-test.sh`: CMake + Ninja Debug with tests against the system Qt (6.12), `ctest -j2` (isolated XDG dirs), then `mockups/tests/run.sh` (a11y lint and one `qmltestrunner` per suite with its own `XDG_CONFIG_HOME`), all offscreen with the software scene graph. |
+| `android` | Linux runner | `scripts/ci/android-check.sh`: the Java unit tests (`packaging/android/test/run.sh`) and an arm64 debug APK build. Nothing is uploaded; the job checks that it builds. |
+| `macos` | macOS runner | The same `build-test.sh` with Homebrew Qt (see Known flakes). Skipped on pushes to branches other than `master`; it runs on `master`, on pull requests and on a manual run. |
 
 `concurrency` (group `oriel-ci-<ref>`) cancels a run that a newer push to the same ref supersedes. Branch pushes do not start `ci`; open a pull request or use Actions, `ci`, Run workflow on the branch.
 
 **No linux-arm64 job.** GitHub ran an arm64 Linux build on `ubuntu-24.04-arm`; no Forgejo runner has that architecture, so it is dropped on Forgejo.
 
-#### macOS runner QoS (open: the `macos` job is non-blocking until the owner fixes it)
+#### macOS runner QoS (fixed: the `macos` job blocks again)
 
-The Mac's runner is a launchd agent (`~/Library/LaunchAgents/org.forgejo.runner.plist`) with `ProcessType` = `Background` (later `Standard`) and `Nice` 10. Neither `Background` nor `Standard` is enough: macOS runs everything such a launchd job starts at a lowered QoS, so timers fire late and I/O is throttled. The build is fine, but timing-sensitive tests fail or crawl in a job (`api_audio_sync`, `reader_ui_page`, `core_host`, `remote_contract` fail; `api_session` takes 25 s instead of 2.5 s). The same test binaries pass over ssh and when started through `launchctl submit` (standard class), and `taskpolicy -B` from inside the job does not lift it, so it is the plist. Measured on the Mac mini (same binaries, `reader_ui_page` + `remote_contract`, run as launchd agents): `Standard` + `Nice` 10 fails 11 of 15 runs (`realViewScrollsAndAnswersKeys` viewStart 55 vs 88, `positionIsPushedOnlyWhileVisible` pushed 1), `Standard` without Nice 8 of 12, `Interactive` 12 of 12 and `Interactive` + `Nice` 10 12 of 12. So `Nice` is harmless; `ProcessType` must be `Interactive`. The fix, to be applied by the owner on the Mac (it also changes how the runner treats the owner's other repos, which is why CI did not do it):
+The Mac's runner is a launchd agent (`~/Library/LaunchAgents/org.forgejo.runner.plist`) with `ProcessType` = `Background` (later `Standard`) and `Nice` 10. Neither `Background` nor `Standard` is enough: macOS runs everything such a launchd job starts at a lowered QoS, so timers fire late and I/O is throttled. The build is fine, but timing-sensitive tests fail or crawl in a job (`api_audio_sync`, `reader_ui_page`, `core_host`, `remote_contract` fail; `api_session` takes 25 s instead of 2.5 s). The same test binaries pass over ssh and when started through `launchctl submit` (standard class), and `taskpolicy -B` from inside the job does not lift it, so it is the plist. Measured on the Mac mini (same binaries, `reader_ui_page` + `remote_contract`, run as launchd agents): `Standard` + `Nice` 10 fails 11 of 15 runs (`realViewScrollsAndAnswersKeys` viewStart 55 vs 88, `positionIsPushedOnlyWhileVisible` pushed 1), `Standard` without Nice 8 of 12, `Interactive` 12 of 12 and `Interactive` + `Nice` 10 12 of 12. So `Nice` is harmless; `ProcessType` must be `Interactive`. The fix is applied on the Mac by the maintainer (it also changes how the runner treats other repositories, which is why CI does not do it):
 
     sed -i '' 's|<key>ProcessType</key><string>Standard</string>|<key>ProcessType</key><string>Interactive</string>|' ~/Library/LaunchAgents/org.forgejo.runner.plist
     launchctl bootout gui/$(id -u)/org.forgejo.runner && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.forgejo.runner.plist
 
-(`install-forgejo-runner.sh macmini` in homelab-remote writes that plist; change it there too.) Then delete `continue-on-error: true` from the `macos` job in `ci.yml`. The `macos dmg` release job is not timing-sensitive and is unaffected.
+The runner plist now has `ProcessType` `Interactive`, a run was green, and the `macos` job no longer has `continue-on-error`. The `macos dmg` release job is not timing-sensitive and is unaffected.
 
 ### `release.yml` (tags `v*`, manual dry run)
 
-1. `verify tag`: `scripts/ci/check-tag-version.sh`: the tag is `vX.Y.Z[-pre]`, X.Y.Z equals `project(oriel VERSION ...)`, and `CHANGELOG.md` has a `## X.Y.Z` section (the release fails otherwise, so write the notes in the version bump commit).
-2. `test gate`: `scripts/ci/build-test.sh` on orion. Nothing is built or published if it fails.
+1. `verify tag`: `scripts/ci/check-tag-version.sh`: the tag is `vX.Y.Z[-pre]`, X.Y.Z equals `project(oriel VERSION ...)`, `CHANGELOG.md` has a `## X.Y.Z` section and `[Unreleased]` is empty (the release fails otherwise, so write the notes in the version bump commit).
+2. `test gate`: `scripts/ci/build-test.sh` on the Linux runner. Nothing is built or published if it fails.
 3. `draft release` (tag pushes only): a **draft** Forgejo release "Oriel X.Y.Z" with the CHANGELOG section as notes (a tag with a suffix is a pre-release). Created with `github.token`, no extra secret.
-4. In parallel, each uploading its files straight to the draft: `linux appimage` (orion, `scripts/ci/appimage.sh`), `android apk and aab` (orion, `scripts/ci/android-release.sh`), `macos dmg` (macmini, `scripts/ci/dmg.sh`, ad-hoc signed, file name ends `-unsigned.dmg`).
+4. In parallel, each uploading its files straight to the draft: `linux appimage` (Linux runner, `scripts/ci/appimage.sh`), `android apk and aab` (Linux runner, `scripts/ci/android-release.sh`), `macos dmg` (macOS runner, `scripts/ci/dmg.sh`, ad-hoc signed, file name ends `-unsigned.dmg`).
 
-   The AppImage must be built against Qt's official binaries: the distro Qt on orion links a GPL FFmpeg and `packaging/check-ffmpeg-license.sh` (rightly) refuses it. `scripts/ci/install-qt-linux.sh` installs Qt 6.12.1 with `qtmultimedia qtwebsockets qtimageformats qtspeech qtshadertools` through an aqtinstall venv into `~/Qt-ci` (about 1 GB, once, separate from the Android kits in `~/Qt`) and builds QtKeychain against it. It also sets `NO_STRIP=1` (linuxdeploy's bundled `strip` cannot read the `.relr.dyn` sections of a current Arch) and must not set `LD_LIBRARY_PATH` (it breaks the AppImage helper binaries on a machine with AppImageLauncher). `packaging/linux/build-appimage.sh` therefore points the run path of `usr/bin/oriel` at the official Qt kit and QtKeychain (patchelf) before linuxdeploy runs, so `ldd` cannot resolve a distribution Qt in `/usr/lib` first, and `packaging/linux/check-appimage.sh` fails the build when (1) a bundled `libQt6*.so` differs byte for byte from the kit, (2) any bundled ELF file needs glibc newer than 2.34 (the build host is newer than that, so `build-appimage.sh` first removes the host libraries that did not come from the Qt kit or QtKeychain and need a newer glibc, and whatever links to them: glib, libva, PulseAudio, krb5, OpenSSL 4 and the like are left to the user's system; the offscreen Qt platform plugin is bundled for the start-up check), or (3) the packed AppImage does not stay up for 10 s under `QT_QPA_PLATFORM=offscreen` or does not log its `Oriel <version>` header (the app has no `--version` flag). The release tools are pinned by release tag and SHA-256 in `build-appimage.sh` (linuxdeploy `1-alpha-20251107-1`, its Qt plugin `1-alpha-20250213-1`, the AppImage runtime `type2-runtime 20251108` passed through `LDAI_RUNTIME_FILE`), QtKeychain by commit (`build-qtkeychain.sh`) and aqtinstall by version (`install-qt-linux.sh`, 3.3.0). To update a pin, change tag and hash together in one commit.
+   The AppImage must be built against Qt's official binaries: the distro Qt on the Linux runner links a GPL FFmpeg and `packaging/check-ffmpeg-license.sh` (rightly) refuses it. `scripts/ci/install-qt-linux.sh` installs Qt 6.12.1 with `qtmultimedia qtwebsockets qtimageformats qtspeech qtshadertools` through an aqtinstall venv into `~/Qt-ci` (about 1 GB, once, separate from the Android kits in `~/Qt`) and builds QtKeychain against it. It also sets `NO_STRIP=1` (linuxdeploy's bundled `strip` cannot read the `.relr.dyn` sections of a current Arch) and must not set `LD_LIBRARY_PATH` (it breaks the AppImage helper binaries on a machine with AppImageLauncher). `packaging/linux/build-appimage.sh` therefore points the run path of `usr/bin/oriel` at the official Qt kit and QtKeychain (patchelf) before linuxdeploy runs, so `ldd` cannot resolve a distribution Qt in `/usr/lib` first, and `packaging/linux/check-appimage.sh` fails the build when (1) a bundled `libQt6*.so` differs from the kit copy (ignoring the run path), (2) any bundled ELF file needs glibc newer than 2.34 (the build host is newer than that, so `build-appimage.sh` first removes the host libraries that did not come from the Qt kit or QtKeychain and need a newer glibc, and whatever links to them: glib, libva, PulseAudio, krb5, OpenSSL 4 and the like are left to the user's system; the offscreen Qt platform plugin is bundled for the start-up check), or (3) the packed AppImage does not stay up for 10 s under `QT_QPA_PLATFORM=offscreen` or does not log its `Oriel <version>` header (the app has no `--version` flag). The release tools are pinned by release tag and SHA-256 in `build-appimage.sh` (linuxdeploy `1-alpha-20251107-1`, its Qt plugin `1-alpha-20250213-1`, the AppImage runtime `type2-runtime 20251108` passed through `LDAI_RUNTIME_FILE`), QtKeychain by commit (`build-qtkeychain.sh`) and aqtinstall by version (`install-qt-linux.sh`, 3.3.0). To update a pin, change tag and hash together in one commit.
 
    macOS: `packaging/macos/build-dmg.sh` runs `vtool -show-build` over every Mach-O file of the bundle and compares the highest `minos` with `LSMinimumSystemVersion`. Homebrew bottles are built for the macOS they were poured on, so a Homebrew dmg raises the declared minimum to what it really needs (printed as a warning); with official Qt (`QT_ROOT=...`) set `STRICT_MINOS=1` to fail instead. `MACOSX_DEPLOYMENT_TARGET=13.0` is exported for everything the script compiles. All three packaging scripts pass `-DORIEL_RELEASE=ON` when given a version, so a shallow checkout by SHA (no tag) still builds `X.Y.Z` without the `+<hash>` build id.
+
 5. `checksums`: `SHA256SUMS.txt` over every uploaded asset. The owner reviews the draft and publishes it ([releasing.md](releasing.md)).
 
-Android signing is decided on the host: when `~/.oriel/keystore.properties` exists on orion (see [play/signing.md](play/signing.md)) the APK and AAB are signed with the upload key and named `...-upload-key...`; otherwise they get a throw-away key and `...-debug-signed...` names (not for Play) and the job log says so. The keystore is read from the host by Gradle and is never copied, printed or uploaded.
+Android signing is decided on the host: when `~/.oriel/keystore.properties` exists on the Linux runner (see [play/signing.md](play/signing.md)) the APK and AAB are signed with the upload key and named `...-upload-key...`; otherwise they get a throw-away key and `...-debug-signed...` names (not for Play) and the job log says so. The keystore is read from the host by Gradle and is never copied, printed or uploaded.
 
-**Windows** is never part of a tag run. Manual run only: Actions, `release`, Run workflow, tick `windows`. It runs on `venus`, which is the family PC: start it only while `labrun hosts` shows `venus ... gate=OK` and with the owner's go. It builds the installer and portable zip and prints their checksums (the files stay in `dist/` on the machine). The Windows packaging script has never been verified ([build-windows.md](build-windows.md)). Optional repository variable `WINDOWS_QT_ROOT` points at the Qt kit.
+**Windows** is never part of a Forgejo tag run. Manual run only: Actions, `release`, Run workflow, tick `windows`. It runs on the Windows runner, a shared PC: start it only when its owner agrees. It builds the installer and portable zip and prints their checksums (the files stay in `dist/` on the machine, so the Forgejo release has no Windows files; the GitHub release does, see [releasing.md](releasing.md)). The Windows packaging has been built in CI but never started on a desktop ([build-windows.md](build-windows.md)). Optional repository variable `WINDOWS_QT_ROOT` points at the Qt kit.
 
 **Android TLS:** the APK ships OpenSSL 3.5 (supported until April 2030), built by `scripts/ci/build-android-openssl.sh` from the official tarball whose SHA-256 is pinned in the script (the KDAB prebuilts are 3.1.8, out of support). `android-release.sh` builds it once into `~/Android/openssl-3.5` on the host (needs patchelf). Review this pin at every release: change `OPENSSL_VERSION` and `OPENSSL_SHA256` together.
 
-**Windows package:** the installer's uninstaller deletes only the files the installer put there (list generated by `build-windows.ps1`), the installer refuses a non-empty folder that is not an earlier Oriel install, and the Visual C++ runtime DLLs are copied next to `oriel.exe` (not the `vc_redist` installer). Untested here: no NSIS on the Linux build host.
+**Windows package:** the installer's uninstaller deletes only the files the installer put there (list generated by `build-windows.ps1`), the installer refuses a non-empty folder that is not an earlier Oriel install, and the Visual C++ runtime DLLs are copied next to `oriel.exe` (not the `vc_redist` installer). Not run on a Windows desktop.
 
-**Dry run:** Actions, `release`, Run workflow (optionally set `tag`). A manual run is always a dry run (GitHub: `release.yml` has no `dry_run` input any more, the release job needs a tag push); only a tag push releases. Tag and input values reach the shell only through `env:`. A re-run of a tag deletes the stale GitHub draft of that tag before creating the new one (published releases are never touched); the Forgejo script reuses an existing draft. It runs the whole pipeline except the release and uploads: the files stay in `dist/` of each job workspace and their SHA-256 sums are printed in the log.
+**Dry run (Forgejo):** Actions, `release`, Run workflow (optionally set `tag`). A manual run is always a dry run (GitHub: `release.yml` has no `dry_run` input any more, the release job needs a tag push); only a tag push releases. Tag and input values reach the shell only through `env:`. A re-run of a tag deletes the stale GitHub draft of that tag before creating the new one (published releases are never touched); the Forgejo script reuses an existing draft. It runs the whole pipeline except the release and uploads: the files stay in `dist/` of each job workspace and their SHA-256 sums are printed in the log.
 
-Forgejo job logs are not reachable through the API. When a job fails, reproduce it by hand the way it runs: a fresh `git clone` of the branch on the machine (`labrun macmini -- ...` for the Mac) and the same `scripts/ci/...` command.
+Forgejo job logs are not reachable through the API. When a job fails, reproduce it by hand the way it runs: a fresh `git clone` of the branch on the machine (on the Mac for the macOS jobs) and the same `scripts/ci/...` command.
 
 ### Running the steps by hand
 
@@ -73,9 +78,9 @@ Forgejo job logs are not reachable through the API. When a job fails, reproduce 
 
 Known gaps on Forgejo: no arm64 Linux, no macOS smoke test (`SKIP_SMOKE=1`, it needs a window server), no notarization, no branch protection configured.
 
-# GitHub Actions (secondary, billing-blocked)
+# GitHub Actions
 
-What follows describes `.github/workflows/`, which is kept for the day GitHub billing works again. The numbers in it were measured on GitHub-hosted runners.
+What follows describes `.github/workflows/`. They run on GitHub-hosted runners (on a private repository only while GitHub billing allows it; on a public one always). The numbers in it were measured on GitHub-hosted runners in December 2026.
 
 ## Workflows
 
@@ -92,7 +97,7 @@ Tests that need a network or a live server are opt-in already and are not enable
 
 ## Release (`release.yml`)
 
-1. The owner tags: `git tag -a vX.Y.Z -m "Oriel X.Y.Z" && git push origin vX.Y.Z` ([releasing.md](releasing.md)). Nothing else creates tags.
+1. The owner tags ([releasing.md](releasing.md) has the full procedure): `git tag -a vX.Y.Z -m "Oriel X.Y.Z" && git push origin vX.Y.Z` ([releasing.md](releasing.md)). Nothing else creates tags.
 2. `verify` runs `scripts/ci/check-tag-version.sh`: the tag must be `vX.Y.Z[-pre]`, X.Y.Z must equal `project(oriel VERSION ...)` in `CMakeLists.txt`, and `CHANGELOG.md` must have notes for it (`scripts/release-notes.sh`).
 3. Builds: Linux AppImage (`packaging/linux/build-appimage.sh`), macOS dmg, Android release APK and AAB, Windows zip and installer (experimental, may be missing).
 4. A draft GitHub Release is created with the changelog section as notes and `SHA256SUMS.txt`. The owner reviews and publishes it. A tag with a suffix (`v0.3.0-beta.1`) becomes a draft pre-release.
@@ -121,7 +126,7 @@ How to make the keystore: [play/signing.md](play/signing.md). Without them the b
 ## Security and hygiene
 
 - Every workflow sets `permissions: contents: read`; only the release job gets `contents: write`.
-- Actions are pinned to exact version tags. Dependabot (monthly, one grouped PR for all actions) proposes updates. Pin third-party actions to a commit SHA if you want stronger guarantees (`pin-github-action` does it).
+- Actions are pinned to a commit SHA (the tag is in a comment next to it). Dependabot (monthly, one grouped PR for all actions) proposes updates; review the pins when a release is prepared, they are older than the current action releases.
 - `.github/CODEOWNERS` makes `@shatteredeagle` the reviewer of everything.
 - `concurrency` cancels a superseded run of the same ref (not for release).
 
@@ -142,7 +147,7 @@ How to make the keystore: [play/signing.md](play/signing.md). Without them the b
     scripts/ci/check-tag-version.sh v0.2.0
     scripts/release-notes.sh 0.2.0
 
-Android, AppImage and dmg packaging: [build-android.md](build-android.md), `packaging/linux/build-appimage.sh`, `packaging/macos/build-dmg.sh`. On the herdr box use `labrun` for the builds.
+Android, AppImage and dmg packaging: [build-android.md](build-android.md), `packaging/linux/build-appimage.sh`, `packaging/macos/build-dmg.sh`. Heavy builds are best run on a machine with enough cores; nothing here depends on one.
 
 ## Branch protection (suggested, not enabled)
 

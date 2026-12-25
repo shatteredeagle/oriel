@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "app_info.h"
+#include <QFile>
 #include <QSysInfo>
 
 // Set by CMake (cmake/OrielVersion.cmake); the fallbacks only matter for a build outside the project's CMake.
@@ -26,6 +27,13 @@ QString AppInfo::copyText() { return QStringLiteral("Oriel ") + fullVersion(); }
 QString AppInfo::logHeader()
 {
     return QStringLiteral("Oriel %1 (Qt %2, %3)").arg(fullVersion(), QString::fromLatin1(qVersion()), QSysInfo::productType());
+}
+
+QString AppInfo::readNotices(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QString::fromUtf8(f.readAll());
 }
 
 } // namespace abp

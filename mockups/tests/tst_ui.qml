@@ -16,6 +16,7 @@ TestCase {
     function app() {
         var a = createTemporaryObject(appC, null)
         verify(a, "app created")
+        a.searchDelay = 0       // tests assert right after typing; the debounce has its own test (tst_r3u)
         return a
     }
 
@@ -964,6 +965,9 @@ TestCase {
         a.openMenu("book")
         verify(menuTexts(a.view.bookMenu).indexOf("Remove Download") >= 0)
         menuItem(a.view.bookMenu, "Remove Download").triggered()
+        compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "done", "asks first")
+        tryVerify(function () { return a.view.removeDialog.opened })
+        a.view.removeDialog.accept()
         compare(a.downloads.stateOf(a.downloads.ebookKey(id)), "")
     }
 

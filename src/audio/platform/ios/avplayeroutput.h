@@ -44,8 +44,9 @@ public:
     // The gateway session rolled (about every 30 minutes): rebuild the active item with the new headers at the same position.
     void refreshHeaders();
     // AVAudioSessionMediaServicesWereReset: the audio daemon restarted and every AVPlayer is dead. Creates new players and reloads
-    // the active file at the same position (playing again when it was).
-    void rebuildPlayers();
+    // the active file at the same position (playing again when it was). `knownPositionMs` >= 0: the position the controller holds,
+    // used instead of reading the dead players.
+    void rebuildPlayers(qint64 knownPositionMs = -1);
 
 private:
     std::function<QUrl(const QUrl &)> rewrite_;

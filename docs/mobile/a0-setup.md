@@ -1,6 +1,6 @@
 # Android toolchain setup (A0, reproducible)
 
-Written 2026-12-18 on Orion (EndeavourOS, x86_64, 16 cores). No secrets in this file. Versions are what was actually installed and used.
+Written 2026-12-18 on a Linux desktop (x86_64, 16 cores). No secrets in this file. Versions are what was actually installed and used.
 
 | Piece | Version | Where |
 |---|---|---|
@@ -10,7 +10,7 @@ Written 2026-12-18 on Orion (EndeavourOS, x86_64, 16 cores). No secrets in this 
 | SDK platform | `android-37.0` added next to the existing `android-36`; build-tools 36.1.0 | `~/Android/Sdk` |
 | JDK with `javac` | Temurin 21.0.7 from `~/.gradle/jdks`. The system `/usr/lib/jvm/java-21-openjdk` is a JRE only (no `javac`), and Qt's Gradle build fails on it with "does not provide the required capabilities: [JAVA_COMPILER]" | `JAVA_HOME` below |
 | Gradle / AGP | 9.5.1 / 9.2.1, both from Qt's template, downloaded on first build | `~/.gradle` |
-| OpenSSL 3 for Android | prebuilt `libssl_3.so` and `libcrypto_3.so` from the KDAB `android_openssl` repo (`ssl_3`, commit b71f147), arm64-v8a and x86_64 only | `~/Android/openssl3/<abi>/` |
+| OpenSSL 3 for Android | `libssl_3.so` and `libcrypto_3.so`, OpenSSL 3.5.10 built from the official tarball by `scripts/ci/build-android-openssl.sh <dir>` (arm64-v8a only; the KDAB prebuilts of the spike were 3.1.8, out of support) | `~/Android/openssl-3.5/<abi>/` |
 | Emulator | AVD `oriel_a0`, Pixel 6 profile, system image `android-34;google_apis;x86_64` (the one already installed), 3 GB RAM | `~/.android/avd` |
 
 ## Commands
@@ -28,12 +28,8 @@ nice -n 19 $A install-qt all_os android 6.12.1 android_x86_64    -m qtmultimedia
 # 2. NDK and platform
 yes | ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "ndk;30.0.16248370" "platforms;android-37.0"
 
-# 3. OpenSSL 3 (clone, copy the four .so files, delete the clone: it is 209 MB)
-git clone --depth 1 https://github.com/KDAB/android_openssl.git /tmp/ossl
-mkdir -p ~/Android/openssl3/{arm64-v8a,x86_64}
-cp /tmp/ossl/ssl_3/arm64-v8a/lib{ssl,crypto}_3.so ~/Android/openssl3/arm64-v8a/
-cp /tmp/ossl/ssl_3/x86_64/lib{ssl,crypto}_3.so    ~/Android/openssl3/x86_64/
-rm -rf /tmp/ossl
+# 3. OpenSSL 3.5 (built from the pinned official tarball; needs patchelf, perl, make)
+ANDROID_NDK_ROOT=~/Android/Sdk/ndk/30.0.16248370 scripts/ci/build-android-openssl.sh ~/Android/openssl-3.5
 
 # 4. environment (source before building)
 export ANDROID_SDK_ROOT=$HOME/Android/Sdk ANDROID_HOME=$ANDROID_SDK_ROOT

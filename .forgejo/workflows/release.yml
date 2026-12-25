@@ -183,11 +183,12 @@ jobs:
     runs-on: orion
     timeout-minutes: 90
     env:
-      JAVA_HOME: /home/jesse/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2
       TAG: ${{ needs.verify.outputs.tag }}
       VERSION: ${{ needs.verify.outputs.version }}
       REAL: ${{ needs.verify.outputs.real }}
     steps:
+      - name: Select the JDK
+        run: echo "JAVA_HOME=${ORIEL_JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2}" >> "$GITHUB_ENV"
       - name: Checkout
         env:
           TOKEN: ${{ github.token }}

@@ -48,7 +48,7 @@ Item {
         anchors.fill: parent
         color: Theme.scrim
         opacity: root.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity { NumberAnimation { duration: Theme.ms(150) } }
         TapHandler { onTapped: root.close(); gesturePolicy: TapHandler.ReleaseWithinBounds }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
@@ -68,7 +68,7 @@ Item {
         Behavior on y {
             enabled: !drag.active
             NumberAnimation {
-                duration: 180; easing.type: Easing.OutCubic
+                duration: Theme.ms(180); easing.type: Easing.OutCubic
                 onRunningChanged: if (!running) {
                     if (root.shown) root.opened()
                     else { root.visible = false; root.closed() }

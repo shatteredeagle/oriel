@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
-    <!-- PLACEHOLDER id: change together with the final app name and the Developer ID App ID. -->
+    <!-- The id is final (org.oriel.client, docs/build-macos.md); it must match the Developer ID App ID. -->
     <key>CFBundleIdentifier</key><string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>

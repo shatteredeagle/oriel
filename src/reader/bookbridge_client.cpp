@@ -38,7 +38,7 @@ void BookBridgeClient::configure(const QUrl &baseUrl, const QString &user, const
     u.setQuery(QString());
     u.setFragment(QString());
     m_base = u;
-    RequestGate::instance().setExtraHost(u.host());   // the Cloudflare Access token goes here too (same Access policy)
+    RequestGate::instance().setExtraOrigin(u);   // the Cloudflare Access token goes here too (same Access policy)
     m_user = user;
     m_key = password.isEmpty() ? QString() : md5Hex(password);
     m_books.clear();

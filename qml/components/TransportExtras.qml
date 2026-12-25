@@ -20,7 +20,7 @@ RowLayout {
 
     ToolButton {
         id: speed
-        text: root.rateText(root.player.rate)
+        text: root.rateText(root.player.rate) // plain-ok: formatted number
         font.features: { "tnum": 1 }
         implicitWidth: 52; implicitHeight: 36
         Accessible.name: qsTr("Playback speed %1").arg(text)
@@ -32,7 +32,7 @@ RowLayout {
                 model: root.rates
                 MenuItem {
                     required property real modelData
-                    text: root.rateText(modelData)
+                    text: root.rateText(modelData) // plain-ok: formatted number
                     checkable: true
                     checked: Math.abs(root.player.rate - modelData) < 0.001
                     onTriggered: root.player.setRate(modelData)
@@ -73,7 +73,7 @@ RowLayout {
                 model: [15, 30, 45, 60]
                 MenuItem {
                     required property int modelData
-                    text: root.sleepDefault === modelData ? qsTr("%1 minutes (default)").arg(modelData) : qsTr("%1 minutes").arg(modelData)
+                    text: root.sleepDefault === modelData ? qsTr("%1 minutes (default)").arg(modelData) : qsTr("%1 minutes").arg(modelData) // plain-ok: integer minutes
                     onTriggered: root.player.startSleep(modelData)
                 }
             }

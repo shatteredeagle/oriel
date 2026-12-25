@@ -30,7 +30,7 @@ Rectangle {
     color: Theme.schemeDark ? "#e4e5e8" : "#2c2d31"
     Behavior on opacity {
         NumberAnimation {
-            duration: 150
+            duration: Theme.ms(150)
             onRunningChanged: if (!running && root.opacity === 0) { root.visible = false; root.dismissed() }
         }
     }

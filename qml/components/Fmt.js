@@ -15,7 +15,7 @@ function clock(sec) {
 function duration(sec) {
     var m = Math.round(sec / 60), h = Math.floor(m / 60)
     m = m % 60
-    return h > 0 ? h + " h " + m + " m" : m + " m"
+    return h > 0 ? h + " h " + m + " m" : (sec > 0 && m === 0 ? "<1 m" : m + " m")
 }
 
 function cleanTitle(t) {

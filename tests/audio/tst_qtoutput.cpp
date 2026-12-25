@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Integration: PlayerController + the real QMediaPlayer based output over
 // ffmpeg-generated multi-file media. Skips (does not fail) on machines with no
-// usable audio backend/device, e.g. a headless CI box.
+// audio device or ffmpeg, e.g. a headless CI box (the binary then exits 77: ctest shows "Skipped"). With a device and
+// media, a player error or a position that never moves FAILS.
 #include "fakes.h"
 #include "mediafixture.h"
 #include "playercontroller.h"
@@ -41,7 +42,9 @@ private slots:
     {
         QString why;
         media = generateMedia(&why);
-        if (media.isEmpty()) QSKIP(qPrintable(why));
+        if (media.isEmpty()) { g_wholeBinarySkipped = true; QSKIP(qPrintable(why)); }
+        // No output device (a hosted runner): nothing here can play, and the binary shows as Skipped, not Passed.
+        if (QMediaDevices::audioOutputs().isEmpty()) { g_wholeBinarySkipped = true; QSKIP("no audio output device"); }
     }
 
     void fixtureMatchesDeclaredDurations()
@@ -55,7 +58,6 @@ private slots:
 
     void playsAcrossFilesGaplessly()
     {
-        if (QMediaDevices::audioOutputs().isEmpty()) QSKIP("no audio output device");
         FakeBackend be;
         QtAudioOutput out;
         PlayerController::Options o;
@@ -67,9 +69,11 @@ private slots:
         pc.loadBook(QStringLiteral("real"));
         emit be.sessionStarted(session());
 
-        // Backend present but not usable (no codec/device)? Skip rather than fail.
+        // A device and media exist, so the player must play: an error or a position that never moves is the regression
+        // this test is for, not a reason to skip.
         QTest::qWait(1500);
-        if (!pc.error().isEmpty() || pc.positionSec() <= 0.0) QSKIP(qPrintable("audio backend unusable: " + pc.error()));
+        QVERIFY2(pc.error().isEmpty(), qPrintable("player error: " + pc.error()));
+        QVERIFY2(pc.positionSec() > 0.0, "position never moved in 1.5 s although a device and media exist");
 
         QTRY_VERIFY_WITH_TIMEOUT(fin.size() == 1, 15000);
         QCOMPARE(pc.positionSec(), 8.0);
@@ -85,7 +89,6 @@ private slots:
 
     void seekAcrossFilesWithRealPlayer()
     {
-        if (QMediaDevices::audioOutputs().isEmpty()) QSKIP("no audio output device");
         FakeBackend be;
         QtAudioOutput out;
         PlayerController::Options o;
@@ -97,7 +100,7 @@ private slots:
         QCOMPARE(pc.chapterIndex(), 1);
         pc.play();
         QTest::qWait(1200);
-        if (!pc.error().isEmpty()) QSKIP(qPrintable("audio backend unusable: " + pc.error()));
+        QVERIFY2(pc.error().isEmpty(), qPrintable("player error: " + pc.error()));
         QTRY_VERIFY_WITH_TIMEOUT(pc.positionSec() > 4.3, 5000);
         QVERIFY(pc.chapterIndex() >= 1);
         pc.stop();
@@ -105,5 +108,10 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstQtOutput)
+int main(int argc, char **argv)
+{
+    QGuiApplication app(argc, argv);
+    TstQtOutput tc;
+    return runSkipAware(&tc, argc, argv);
+}
 #include "tst_qtoutput.moc"

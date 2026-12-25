@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "sync_now.h"
+#include <QFileInfo>
 #include "api/audio_sync.h"
 #include "oriel_core.h"
 #include "api/ebook_pending.h"
@@ -51,10 +52,22 @@ void SyncNow::refreshPending()
     const QDir accounts(QDir(m_core->downloadsRoot()).filePath(QStringLiteral("accounts")));
     for (const QString &tag : accounts.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         const QDir d(accounts.filePath(tag));
+        // Read the held queues again only when their files changed (this runs every 3 s for the life of the core).
+        QString sig;
+        for (const char *name : {"audio-positions.json", "finished-marks.json", "ebook-positions.json"}) {
+            const QFileInfo fi(d.filePath(QLatin1String(name)));
+            sig += QString::number(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1) + QLatin1Char('/') + QString::number(fi.size()) + QLatin1Char(';');
+        }
         int c = 0;
-        c += int(AudioPendingStore(d.filePath(QStringLiteral("audio-positions.json"))).dirtyIds().size());
-        c += int(FinishedMarks(d.filePath(QStringLiteral("finished-marks.json"))).dirtyIds().size());
-        c += int(EbookPendingStore(d.filePath(QStringLiteral("ebook-positions.json"))).dirtyIds().size());
+        const auto cached = m_heldCache.constFind(tag);
+        if (cached != m_heldCache.constEnd() && cached->first == sig) {
+            c = cached->second;
+        } else {
+            c += int(AudioPendingStore(d.filePath(QStringLiteral("audio-positions.json"))).dirtyIds().size());
+            c += int(FinishedMarks(d.filePath(QStringLiteral("finished-marks.json"))).dirtyIds().size());
+            c += int(EbookPendingStore(d.filePath(QStringLiteral("ebook-positions.json"))).dirtyIds().size());
+            m_heldCache.insert(tag, {sig, c});
+        }
         if (c <= 0) continue;
         QFile lf(d.filePath(QStringLiteral("label.txt")));
         const QString label = lf.open(QIODevice::ReadOnly) ? QString::fromUtf8(lf.readAll()).trimmed() : QString();

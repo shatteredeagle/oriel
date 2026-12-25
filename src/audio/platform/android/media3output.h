@@ -42,6 +42,7 @@ private:
     HeaderProvider headers_;
     QUrl lastUrl_;
     qint64 positionMs_ = 0;
+    int sourceGen_ = 0;   // bumped by every setSource; Java echoes it with each position and finish report
 };
 
 } // namespace abp::android

@@ -26,6 +26,10 @@ QtObject {
     property bool muted: false
     property bool playing: false
     property bool buffering: false
+    property string error: ""              // like the real player: a failed load or output ("This book has no audio files.")
+    property bool loading: false           // a load is in flight (true only while loadDelayMs > 0 or a test sets it)
+    property int loadDelayMs: 0            // > 0: loadBook answers late, like the remote proxy (the core answers over a socket)
+    property string failLoadWith: ""       // non-empty: the next load fails with this message
     property bool finished: false          // true from the end of the book until the next load, seek or play (like the real player)
     property string notice: ""
     property int sleepRemainingSec: 0
@@ -42,7 +46,15 @@ QtObject {
 
     property bool _sleepAtChapterEnd: false
 
+    property string _pendingId: ""
+    property Timer loadTimer: Timer { interval: p.loadDelayMs; onTriggered: { p.loading = false; var id = p._pendingId; p._pendingId = ""; p._load(id) } }
     function loadBook(id) {
+        error = ""
+        if (failLoadWith.length) { error = failLoadWith; failLoadWith = ""; return }
+        if (loadDelayMs > 0) { _pendingId = id; loading = true; loadTimer.restart(); return }
+        _load(id)
+    }
+    function _load(id) {
         var i = library.indexOfBook(id)
         if (i < 0) return
         var b = library.get(i)

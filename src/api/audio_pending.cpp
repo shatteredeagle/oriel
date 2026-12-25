@@ -57,6 +57,7 @@ void AudioPendingStore::record(const QString &id, double positionSec, double dur
     p.positionSec = std::max(0.0, positionSec);
     if (durationSec > 0) p.durationSec = durationSec;
     p.savedAt = nowMs;
+    p.touchedAt = nowMs;
     p.dirty = true;
     if (!title.isEmpty()) p.title = title;
     if (!author.isEmpty()) p.author = author;
@@ -75,6 +76,7 @@ void AudioPendingStore::beginSession(const QString &id, double startSec, qint64 
 {
     if (id.isEmpty()) return;
     AudioPosition &p = entry(id);
+    p.touchedAt = nowMs;
     if (!p.listenedDirty) {   // an unsent session keeps accumulating: its time must not be lost
         p.sessionId = QStringLiteral("oriel-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         p.startedAt = nowMs;
@@ -109,14 +111,33 @@ bool AudioPendingStore::knownServerValue(const QString &id, double *sec) const
 
 void AudioPendingStore::adopt(const QString &id, double sec, qint64 nowMs, bool persist)
 {
+    adopt(id, sec, nowMs, nowMs, persist);
+}
+
+void AudioPendingStore::adopt(const QString &id, double sec, qint64 recencyMs, qint64 nowMs, bool persist)
+{
     AudioPosition &p = entry(id);
     p.positionSec = sec;
     p.baseSec = sec;
     p.baseKnown = true;
     p.dirty = false;
-    p.savedAt = nowMs;
+    p.savedAt = recencyMs;
+    p.touchedAt = nowMs;
     m_seen.insert(id, sec);
     if (persist) save(); else m_dirtyFile = true;
+}
+
+void AudioPendingStore::acknowledge(const QString &id, double sec, qint64 nowMs)
+{
+    auto it = m_all.find(id);
+    if (it == m_all.end()) { noteServerValue(id, sec); return; }
+    if (!it->dirty) { adopt(id, sec, nowMs); return; }
+    it->baseSec = sec;
+    it->baseKnown = true;
+    if (std::fabs(it->positionSec - sec) < 0.01) it->dirty = false;   // what we owed is what the server accepted
+    it->touchedAt = nowMs;
+    m_seen.insert(id, sec);
+    save();
 }
 
 void AudioPendingStore::setAlternate(const QString &id, double sec, qint64 atMs, bool isLocal, qint64 nowMs)
@@ -125,7 +146,7 @@ void AudioPendingStore::setAlternate(const QString &id, double sec, qint64 atMs,
     p.altSec = sec;
     p.altAt = atMs;
     p.altIsLocal = isLocal;
-    Q_UNUSED(nowMs)
+    p.touchedAt = nowMs;
     save();
 }
 
@@ -160,7 +181,11 @@ void AudioPendingStore::load()
     QFile f(m_file);
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonDocument d = QJsonDocument::fromJson(f.readAll());
-    if (!d.isObject() || d.object().value("version").toInt() != kVersion) return;
+    if (!d.isObject() || d.object().value("version").toInt() != kVersion) {
+        // Another version (a downgrade): keep the file aside rather than let the next save overwrite it (R3P-21).
+        if (d.isObject()) { f.close(); QFile::rename(m_file, m_file + QStringLiteral(".version-%1-%2").arg(d.object().value("version").toInt()).arg(QDateTime::currentSecsSinceEpoch())); }
+        return;
+    }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     for (const QJsonValue &v : d.object().value("positions").toArray()) {
         const QJsonObject o = v.toObject();
@@ -169,6 +194,7 @@ void AudioPendingStore::load()
         p.positionSec = o.value("pos").toDouble();
         p.durationSec = o.value("dur").toDouble();
         p.savedAt = static_cast<qint64>(o.value("savedAt").toDouble());
+        p.touchedAt = o.contains("touchedAt") ? static_cast<qint64>(o.value("touchedAt").toDouble()) : now;   // older files: retention restarts now
         p.baseSec = o.value("base").toDouble();
         p.baseKnown = o.value("baseKnown").toBool();
         p.dirty = o.value("dirty").toBool();
@@ -183,7 +209,7 @@ void AudioPendingStore::load()
         p.altAt = static_cast<qint64>(o.value("altAt").toDouble());
         p.altIsLocal = o.value("altIsLocal").toBool();
         if (p.altSec >= 0 && now - p.altAt > kAltKeepMs) p.altSec = -1;
-        if (p.id.isEmpty() || (!p.needsUpload() && now - p.savedAt > kKeepSyncedMs)) continue;
+        if (p.id.isEmpty() || (!p.needsUpload() && now - p.touchedAt > kKeepSyncedMs)) continue;
         m_all.insert(p.id, p);
     }
 }
@@ -193,7 +219,7 @@ void AudioPendingStore::save() const
     m_dirtyFile = false;
     QJsonArray arr;
     for (const AudioPosition &p : m_all)
-        arr.append(QJsonObject{{"id", p.id}, {"pos", p.positionSec}, {"dur", p.durationSec}, {"savedAt", double(p.savedAt)},
+        arr.append(QJsonObject{{"id", p.id}, {"pos", p.positionSec}, {"dur", p.durationSec}, {"savedAt", double(p.savedAt)}, {"touchedAt", double(p.touchedAt)},
                                {"base", p.baseSec}, {"baseKnown", p.baseKnown}, {"dirty", p.dirty},
                                {"sessionId", p.sessionId}, {"startedAt", double(p.startedAt)}, {"startSec", p.startSec},
                                {"listened", p.listenedSec}, {"listenedDirty", p.listenedDirty},

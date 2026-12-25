@@ -1,10 +1,10 @@
 # Building for Windows
 
-Status: everything here was written on Linux. Attempts to build on a Windows machine were refused, and WSL Ubuntu cannot produce a native exe anyway. Nothing on this page has been run on Windows.
+Status: the scripts were written on Linux and are built and packaged in CI on `windows-latest` (see "First CI results" below). Nobody has started the resulting installer, zip or app on a Windows desktop.
 
 ## Needs (on the Windows machine)
 
-- Qt 6.5+ MSVC kit (e.g. `C:\Qt\6.8.0\msvc2022_64`) including Multimedia; set `QT_ROOT` or pass `-QtRoot`.
+- Qt 6.10 or newer MSVC kit (CI uses 6.10.3, e.g. `C:\Qt\6.10.3\msvc2022_64`) including Multimedia; set `QT_ROOT` or pass `-QtRoot`.
 - Visual Studio Build Tools with the Windows 10/11 SDK (the SDK carries the C++/WinRT headers used for SMTC), CMake, Ninja.
 - QtKeychain built for that Qt (the api lane needs it).
 - NSIS (`makensis`) for the installer. Without it only the portable zip is produced.

@@ -202,6 +202,12 @@ void CoreServer::noteTokenChanged()
 void CoreServer::onNewConnection()
 {
     while (QLocalSocket *s = m_server.nextPendingConnection()) {
+        if (!peerIsCurrentUser(s)) {   // another account's process: no answer, nothing
+            qWarning("oriel core: refused a connection from another user");
+            s->abort();
+            s->deleteLater();
+            continue;
+        }
         auto *p = new Peer;
         p->sock = s;
         m_peers.append(p);

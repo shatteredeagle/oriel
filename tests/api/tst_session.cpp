@@ -168,7 +168,7 @@ private slots:
         QVERIFY(!s2.loggedIn());
         QVERIFY(s2.error().contains("password store"));
         QVERIFY(!s2.error().contains("JNI"));
-        QVERIFY(s2.error().contains("Try again"));
+        QVERIFY(s2.error().contains("tries again"));
         QVERIFY(!store.map.isEmpty());       // the stored sign-in is untouched
         store.failReads = 0;
         s2.restore();                         // the Try again button
@@ -340,7 +340,9 @@ private slots:
         using H = QList<QPair<QByteArray, QByteArray>>;
         QVERIFY(AbsClient::isAbsAuthFailure(401, H{{"X-Powered-By", "Express"}}, "<html>x</html>", false));
         QVERIFY(AbsClient::isAbsAuthFailure(401, {}, "Unauthorized", false));
-        QVERIFY(AbsClient::isAbsAuthFailure(401, {}, "<html>sign in</html>", true));   // through the Worker
+        QVERIFY(AbsClient::isAbsAuthFailure(401, {}, "Unauthorized", true));          // through the Worker: Audiobookshelf's own body
+        QVERIFY(!AbsClient::isAbsAuthFailure(401, {}, "<html>sign in</html>", true)); // ... a Cloudflare page is not (R3S-7)
+        QVERIFY(!AbsClient::isAbsAuthFailure(403, {}, "Unauthorized", true));
         QVERIFY(!AbsClient::isAbsAuthFailure(401, {}, "<html>sign in</html>", false));
         QVERIFY(!AbsClient::isAbsAuthFailure(401, H{{"WWW-Authenticate", "Basic realm=x"}}, "Unauthorized", false));   // a Basic-auth proxy
         QVERIFY(!AbsClient::isAbsAuthFailure(200, H{{"X-Powered-By", "Express"}}, "", true));
@@ -455,6 +457,135 @@ private slots:
         QCOMPARE(expired.count(), 0);
         QVERIFY(s.client()->hasToken());
         QCOMPARE(store.map.size(), 2);
+    }
+    // R3S-7: a 403 or a 401 page that Cloudflare itself makes on the gateway hostname (no X-Oriel-Gateway-Error, HTML) is "cannot check now".
+    void gatewayCloudflareBlockKeepsStoredTokens_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::newRow("403") << 403;
+        QTest::newRow("401") << 401;
+    }
+    void gatewayCloudflareBlockKeepsStoredTokens()
+    {
+        QFETCH(int, status);
+        enterGatewayMode();
+        srv->behindWorker = true;
+        storeStaleSession();
+        store.map.insert("alice@" + srv->url().toString() + "#refresh", "RT");
+        srv->forceStatus = status;
+        srv->htmlOnError = true;
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!s.loggedIn());
+        QCOMPARE(store.map.size(), 2);
+        QVERIFY(s.error() != QStringLiteral("Your session expired. Sign in again."));
+    }
+    // ... and so is a 403 from Audiobookshelf itself: it is not an expiry.
+    void restoreWith403KeepsStoredTokens()
+    {
+        storeStaleSession();
+        srv->forceStatus = 403;
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!s.loggedIn());
+        QCOMPARE(store.map.size(), 1);
+    }
+    // R3S-12
+    void logoutEndsTheServerSessionAndForgetsTheCookie()
+    {
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        srv->allResponseHeaders = "Set-Cookie: refresh_token=OLD-ACCOUNT; Path=/\r\n";
+        Session s(nullptr, nullptr, &store, settings);
+        s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        s.client()->fetchMe();
+        QTRY_VERIFY(srv->seen.last().path.startsWith("/api/me"));
+        QVERIFY(srv->seen.last().headers.value("cookie").contains("OLD-ACCOUNT"));   // the jar does hold it
+        s.logout();
+        QTRY_COMPARE(srv->logouts, 1);
+        QCOMPARE(srv->logoutRefresh, QByteArray("REFRESH-1"));
+        QVERIFY(srv->logoutBody.contains("REFRESH-1"));
+        srv->allResponseHeaders.clear();
+        srv->seen.clear();
+        s.login(srv->url().toString(), "bob", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        QVERIFY(!srv->seen.isEmpty());
+        QCOMPARE(srv->seen.first().path, QByteArray("/login"));
+        QVERIFY2(srv->seen.first().headers.value("cookie").isEmpty(), "the next account's login carried the previous refresh cookie");
+    }
+    void aRefreshThatAnswersAfterSignOutIsDropped()
+    {
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        Session s(nullptr, nullptr, &store, settings);
+        s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        QSignalSpy refreshed(s.client(), &AbsClient::tokenRefreshed);
+        srv->validToken = "EXPIRED-NOW";
+        srv->replyDelayMs = 300;
+        s.client()->fetchMe();
+        auto sawRefresh = [this] { for (const SeenRequest &r : srv->seen) if (r.path == "/auth/refresh") return true; return false; };
+        QTRY_VERIFY(sawRefresh());
+        s.logout();                                  // the refresh is still out
+        QTest::qWait(900);
+        QCOMPARE(refreshed.count(), 0);
+        QVERIFY(!s.client()->hasToken());
+        QVERIFY(s.client()->refreshToken().isEmpty());
+        QVERIFY(store.map.isEmpty());                // nothing of the old account was written back
+    }
+    // R3S-5: the Access service token belongs to one host.
+    void accessTokenIsBoundToItsHost()
+    {
+        const QString id = QStringLiteral("abcdefgh12345678.access"), secret = QStringLiteral("sssssssssssssss1");
+        srv->requireCfId = id.toLatin1();
+        srv->requireCfSecret = secret.toLatin1();
+        store.map.insert("oriel:cf-access", id + ":" + secret);   // saved by an older version: no host recorded
+        settings->setValue("server/url", srv->url().toString());
+        settings->setValue("server/username", "alice");
+        store.map.insert("alice@" + srv->url().toString(), token());
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(s.loggedIn());
+        QCOMPARE(settings->value("access/host").toString(), QStringLiteral("127.0.0.1"));   // adopted by the saved server
+        QVERIFY(s.remoteAccessConfigured());
+        // A sign-in at another address never carries it (only the host name differs; the mock answers on both).
+        srv->seen.clear();
+        const QString other = QStringLiteral("http://localhost:%1").arg(srv->url().port());
+        s.login(other, "bob", MockAbs::kPassword);
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!srv->seen.isEmpty());
+        for (const SeenRequest &r : srv->seen) {
+            QVERIFY(!r.headers.contains("cf-access-client-id"));
+            QVERIFY(!r.headers.contains("cf-access-client-secret"));
+        }
+        QVERIFY(!s.remoteAccessError().isEmpty());
+        QCOMPARE(RequestGate::instance().accessHost(), QStringLiteral("127.0.0.1"));
+        QVERIFY(RequestGate::instance().headersFor(QUrl(other)).isEmpty());
+    }
+    void accessTokenOfAnotherServerIsNotLoaded()
+    {
+        store.map.insert("oriel:cf-access", "abcdefgh12345678.access:sssssssssssssss1");
+        settings->setValue("access/host", "elsewhere.example");
+        storeStaleSession();
+        Session s(nullptr, nullptr, &store, settings);
+        s.restore();
+        QTRY_VERIFY(!s.busy());
+        QVERIFY(!s.remoteAccessConfigured());
+        QCOMPARE(store.map.value("oriel:cf-access"), QStringLiteral("abcdefgh12345678.access:sssssssssssssss1"));   // kept for that server
+    }
+    // A token typed on the form before the first sign-in binds to the address that sign-in uses.
+    void freshAccessTokenBindsToTheSignInAddress()
+    {
+        Session s(nullptr, nullptr, &store, settings);
+        s.setRemoteAccess(QStringLiteral("abcdefgh12345678.access"), QStringLiteral("sssssssssssssss1"));
+        QVERIFY(RequestGate::instance().accessHost().isEmpty());
+        s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        QCOMPARE(RequestGate::instance().accessHost(), QStringLiteral("127.0.0.1"));
+        QCOMPARE(settings->value("access/host").toString(), QStringLiteral("127.0.0.1"));
     }
     void logoutClearsEverything()
     {

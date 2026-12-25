@@ -31,6 +31,12 @@ ApplicationWindow {
     property string lastPage: "library"
     property string viewMode: "grid"     // grid | list
     property string searchText: ""
+    // What the lists filter by: searchText after a short pause, so typing does not re-walk the whole library on every key.
+    // Clearing the box applies at once. searchDelay 0 (tests) applies at once too.
+    property string appliedQuery: ""
+    property int searchDelay: 180
+    onSearchTextChanged: { if (searchDelay <= 0 || searchText === "") { queryTimer.stop(); appliedQuery = searchText } else queryTimer.restart() }
+    Timer { id: queryTimer; interval: win.searchDelay; onTriggered: win.appliedQuery = win.searchText }
     property string filterKind: ""       // "" | author | series
     property string filterValue: ""
     property bool drawerOpen: false
@@ -52,6 +58,8 @@ ApplicationWindow {
     readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
     readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
     onSessionReadyChanged: if (sessionReady) { offlineMode = false; restoreGaveUp = false }
+    // Signed out (expired session, Sign Out): the page and filters of the previous account are not there after the next sign-in (R3U-10)
+    onLoggedInChanged: if (!loggedIn) { page = "library"; searchText = ""; filterKind = ""; filterValue = ""; drawerOpen = false }
     Timer {
         interval: win.restoreCeilingMs
         running: !win.sessionReady && !win.restoreGaveUp
@@ -75,8 +83,8 @@ ApplicationWindow {
     minimumWidth: 480
     minimumHeight: 420
     visible: true
-    title: restoring ? qsTr("Oriel") : !loggedIn ? qsTr("Sign In")
-         : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Library")
+    title: restoring ? qsTr("Oriel") : !loggedIn ? qsTr("Sign In – Oriel")
+         : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Oriel")
 
     Prefs { id: prefsObj }
     Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
@@ -151,7 +159,7 @@ ApplicationWindow {
             Button {
                 objectName: "undoButton"
                 visible: undoBar.action.length > 0
-                text: undoBar.action
+                text: undoBar.action // plain-ok: app-owned action label
                 flat: true
                 onClicked: { var cb = undoBar.callback; undoBar.dismiss(); if (cb) cb() }
             }
@@ -284,7 +292,7 @@ ApplicationWindow {
     // The reader owns Space while it is reading a book aloud (ReaderListen.qml).
     // Space is play/pause on every page, including the reader. A plain ebook on the reader page owns the chapter keys (Ctrl+Left/Right, [ and ]).
     readonly property bool readerOwnsKeys: page === "reader" && reader !== null && reader.ebookOnly === true
-    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
+    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined || activeFocusItem.takesSpace === true))
                                       && !(reader && reader.tts && reader.tts.active)
     // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
     readonly property bool arrowsSkip: page === "nowplaying"
@@ -303,7 +311,8 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+Down"]; enabled: win.loggedIn; onActivated: win.stepVolume(-1) }
     Shortcut { sequences: ["N", "Ctrl+]"]; enabled: win.live; onActivated: win.player.nextChapter() }
     Shortcut { sequences: ["P", "Ctrl+["]; enabled: win.live; onActivated: win.player.prevChapter() }
-    Shortcut { sequences: ["Ctrl+B"]; enabled: win.live && win.hasBookmarks; onActivated: win.player.addBookmark() }
+    // the reader page owns Ctrl+B (page bookmark); with both enabled the key did nothing there
+    Shortcut { sequences: ["Ctrl+B"]; enabled: win.live && win.hasBookmarks && win.page !== "reader"; onActivated: win.player.addBookmark() }
     Shortcut { sequences: ["Ctrl+T"]; enabled: win.live; onActivated: win.toggleSleep() }
     Shortcut { sequences: ["Ctrl+N"]; enabled: win.loggedIn; onActivated: win.toggleNowPlaying() }
     Shortcut { sequences: ["Ctrl+F"]; enabled: win.loggedIn && win.browsing; onActivated: search.forceActiveFocus() }
@@ -475,6 +484,7 @@ ApplicationWindow {
         anchors.fill: parent
         visible: !win.loggedIn && !win.restoring
         session: win.session
+        restoreGaveUp: win.restoreGaveUp
     }
 
     // Neutral page while the saved sign-in is restored, so a returning user never sees the sign-in form flash up.
@@ -495,6 +505,15 @@ ApplicationWindow {
         wrapMode: Text.Wrap
         color: Theme.secondaryText
         text: qsTr("Couldn\u2019t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
+    }
+    // the splash is gone for good once it gave up: the cached library stays one click away
+    Button {
+        objectName: "gaveUpContinueOffline"
+        visible: win.restoreGaveUp && !win.loggedIn && win.hasCachedCatalog
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 16 }
+        flat: true
+        text: qsTr("Continue offline")
+        onClicked: win.offlineMode = true
     }
 
     component AppSidebar: Sidebar {
@@ -520,6 +539,11 @@ ApplicationWindow {
             session: win.session
             onOpenRequested: win.navigate("settings")
         }
+        OfflineNotice {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 8
+            session: win.session; library: win.library
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -544,7 +568,7 @@ ApplicationWindow {
                     downloads: win.downloads
                     playingId: win.player.bookId ? String(win.player.bookId) : ""
                     mode: win.viewMode
-                    query: win.searchText
+                    query: win.appliedQuery
                     kind: win.filterKind.length ? win.filterKind : (win.page === "continue" ? "continue" : "all")
                     kindValue: win.filterValue
                     sortKey: win.canSort ? win.sortKey : -1
@@ -561,14 +585,14 @@ ApplicationWindow {
                     id: authorsView
                     library: win.library
                     kind: "author"
-                    query: win.searchText
+                    query: win.appliedQuery
                     onPicked: name => win.showFiltered("author", name)
                 }
                 GroupView {
                     id: seriesView
                     library: win.library
                     kind: "series"
-                    query: win.searchText
+                    query: win.appliedQuery
                     onPicked: name => win.showFiltered("series", name)
                 }
                 DownloadsView {
@@ -585,11 +609,22 @@ ApplicationWindow {
                     onReadRequested: win.page = "reader"
                     onEbookReadRequested: id => win.readBook(id)
                     onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
+                    notify: function (t, a, cb) { undoBar.show(t, a, cb) }
                 }
-                ReaderView { id: readerView; reader: win.reader; library: win.library
+                ReaderView { id: readerView; reader: win.reader; library: win.library; notify: function (t, a, cb) { undoBar.show(t, a, cb) }
                     onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
                     onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
             }
+        }
+
+        // loading, buffering and a failed load (R3U-1)
+        PlaybackStatus {
+            id: playStatus
+            Layout.fillWidth: true
+            Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 8
+            player: win.player
+            canRetry: continuityObj.lastLoadId.length > 0
+            onRetryRequested: { dismissed = true; continuityObj.listen(continuityObj.lastLoadId, true, win.prefs.defaultRate) }
         }
 
         TransportBar {
@@ -628,7 +663,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         visible: !!win.player && win.player.notice !== undefined && win.player.notice.length > 0
         anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
-        y: parent ? parent.height - height - 72 : 0
+        y: parent ? parent.height - height - 72 - (undoBar.visible ? undoBar.height + 8 : 0) : 0     // above the Undo notice, not on it
         padding: 10
         z: 100
         Label { textFormat: Text.PlainText; text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }

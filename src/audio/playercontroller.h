@@ -154,6 +154,14 @@ public:
 
     // Bookmarks are served by the ABS client (GET/POST/PATCH/DELETE /api/me/item/{id}/bookmark).
     void setBookmarkClient(AbsClient *client);
+    // R3P-2: the stream urls carry the token of the time the book was loaded. `refresher` returns a url with the current one; it is
+    // applied each time a file is handed to the output. `authRetry` refreshes the token (done(true) when it worked); the player
+    // calls it once when the output reports a 401 and then reloads the file at the same position.
+    void setUrlRefresher(std::function<QUrl(const QUrl &)> refresher) { urlRefresher_ = std::move(refresher); }
+    void setAuthRetry(std::function<void(std::function<void(bool)>)> retry) { authRetry_ = std::move(retry); }
+    // The token changed: hand the current file to the output again, at the same position, when nothing is playing (a playing
+    // file keeps its connection; its next file, seek-reload or reconnect uses the new url).
+    void reloadSourceIfIdle();
     // Remembers the playback rate, volume, mute flag and the sleep-timer default under "player/" (group of the given
     // QSettings, which must outlive the controller). Restores the saved rate right away.
     void setSettings(QSettings *settings);
@@ -166,6 +174,8 @@ public slots:
     Q_INVOKABLE void loadBookParked(const QString &bookId);   // like loadBook but never starts playing (not even with autoPlayOnLoad)
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void play();
+    // True when the book is at its very end. A media button or a resumption must not restart it (R3P-11); play() from the UI does.
+    bool atEnd() const { return hasSession_ && positionSec_ >= session_.durationSec - 0.5; }
     Q_INVOKABLE void pause();
     Q_INVOKABLE void seek(double sec);
     Q_INVOKABLE void skip(double sec);
@@ -181,6 +191,7 @@ public slots:
     Q_INVOKABLE void startSleepEndOfChapter();
     Q_INVOKABLE void cancelSleep();
     Q_INVOKABLE void addBookmark();                       // "<chapter>, m:ss" at the current position
+    Q_INVOKABLE void addBookmarkAt(double sec, const QString &title);   // Undo of a delete: the same time and title
     Q_INVOKABLE void removeBookmark(int row);
     Q_INVOKABLE void renameBookmark(int row, const QString &title);
     Q_INVOKABLE void stop();       // pause, final sync, close the session, unload
@@ -287,6 +298,12 @@ private:
     int sleepRemaining_ = 0;
     double fade_ = 1.0;
     double lastEmitPos_ = -1;
+    std::function<QUrl(const QUrl &)> urlRefresher_;
+    std::function<void(std::function<void(bool)>)> authRetry_;
+    bool authRetried_ = false;       // one refresh-and-reload per file
+    QUrl trackUrl(int idx);
+    void reloadCurrentFile();
+    void onOutputErrorFinal(const QString &msg);
     bool ignoreOutputPos_ = false;   // true while we ourselves stop or replace the source
 };
 

@@ -12,7 +12,8 @@ Popup {
     height: Math.min(380, list.contentHeight + 8)
     modal: false
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    onOpened: list.positionViewAtIndex(Math.max(0, player.chapterIndex), ListView.Center)
+    focus: true
+    onOpened: { list.positionViewAtIndex(Math.max(0, player.chapterIndex), ListView.Center); list.forceActiveFocus() }
 
     ListView {
         id: list
@@ -20,6 +21,11 @@ Popup {
         clip: true
         model: pop.player ? pop.player.chapters : null
         currentIndex: pop.player ? pop.player.chapterIndex : -1
+        keyNavigationEnabled: true
+        focus: true
+        function pick() { if (currentIndex >= 0) { pop.player.seekToChapter(currentIndex); pop.close() } }
+        Keys.onReturnPressed: pick()
+        Keys.onEnterPressed: pick()
         ScrollBar.vertical: ScrollBar {}
         Accessible.name: qsTr("Chapters")
         delegate: ItemDelegate {
@@ -28,7 +34,7 @@ Popup {
             required property double startSec
             width: ListView.view.width
             height: 28
-            highlighted: ListView.isCurrentItem
+            highlighted: ListView.isCurrentItem && list.activeFocus || index === pop.player.chapterIndex
             Accessible.name: title
             onClicked: { pop.player.seekToChapter(index); pop.close() }
             contentItem: Row {

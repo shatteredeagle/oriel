@@ -79,7 +79,7 @@ Rectangle {
         var m = downloads ? downloads.model : null
         for (var i = 0; m && i < m.count && rows.length < shelfLimit; ++i) {
             var r = m.get(i)
-            if (r.status === "done") rows.push({ bookId: r.bookId, title: r.title, author: r.author, coverUrl: r.coverUrl, sizeBytes: r.sizeBytes, isEbook: r.isEbook === true })
+            if (r.status === "done") rows.push({ bookId: r.bookId, title: r.title, author: r.author, coverUrl: r.coverUrl, sizeBytes: r.sizeBytes, isEbook: r.isEbook === true, itemId: r.itemId || "" })
         }
         downloadedRows = rows
     }
@@ -91,6 +91,8 @@ Rectangle {
         function onModelReset() { root.recomputeDownloads() }
         function onDataChanged() { root.recomputeDownloads() } }
     Connections { target: root.player; ignoreUnknownSignals: true; function onBookIdChanged() { root.recompute() } }
+    // progress, finished and lastUpdate change in place (dataChanged, no reset): the Continue shelf must follow
+    Connections { target: root.library; ignoreUnknownSignals: true; function onDataChanged() { Qt.callLater(root.recompute) } }
 
     function cardStatus(r) { return St.status(r.progress, r.isFinished, r.durationSec, r.ebookProgress, r.hasEbook) }
     // Long press on a tile (and the accessible "more actions" element): the same sheet the library tiles open.
@@ -323,9 +325,9 @@ Rectangle {
                     downloaded: true
                     status: qsTr("Downloaded \u00b7 %1").arg(St.sizeText(modelData.sizeBytes))
                     hasAudio: !modelData.isEbook
-                    onPlay: if (modelData.isEbook) root.win.openBook(modelData.bookId); else root.win.openBookPlayer(modelData.bookId)
-                    onOpen: root.win.openBook(modelData.bookId)
-                    onMore: root.openBookSheet(modelData.bookId)
+                    onPlay: if (modelData.isEbook) root.win.openDownload(modelData); else root.win.openBookPlayer(modelData.bookId)
+                    onOpen: root.win.openDownload(modelData)
+                    onMore: root.openBookSheet(root.win.downloadEntryId(modelData))
                 }
             }
 

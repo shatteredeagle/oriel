@@ -63,6 +63,12 @@ Item {
         return e
     }
 
+    // the sheet is gone by now: one line says what happens next, and why a download waits (R3U-27)
+    function sayDownloading(k, ttl, dls) {
+        if (k && k.win && typeof k.win.showSnackbar === "function")
+            k.win.showSnackbar(dls && dls.waitingForWifi === true ? qsTr("Waiting for Wi-Fi: “%1” downloads when you are on Wi-Fi").arg(Fmt.cleanTitle(ttl))
+                                                                 : qsTr("Downloading “%1”").arg(Fmt.cleanTitle(ttl)), "", null)
+    }
     function trigger(key) {
         // close first: the host may tear this sheet down, and the action only needs what is captured here
         var id = bookId, ttl = title, author = authorNames[0], series = seriesLabel, dk = dlKey, ek = ebookDlKey, dls = downloads, k = kit
@@ -73,12 +79,12 @@ Item {
         case "read": k.read(id); break
         case "readAlong": k.readAlong(id); break
         case "markFinished": k.toggleFinished(id, ttl); break
-        case "download": dls.download(dk); break
+        case "download": dls.download(dk); sayDownloading(k, ttl, dls); break
         case "cancel": dls.cancel(dk); break
-        case "remove": dls.remove(dk); break
-        case "ebookDownload": dls.download(ek); break
+        case "remove": k.confirmRemoveDownload(dls, dk, ttl); break
+        case "ebookDownload": dls.download(ek); sayDownloading(k, ttl, dls); break
         case "ebookCancel": dls.cancel(ek); break
-        case "ebookRemove": dls.remove(ek); break
+        case "ebookRemove": k.confirmRemoveDownload(dls, ek, ttl); break
         case "author": k.showFiltered("author", author); break
         case "series": k.showFiltered("series", series); break
         }

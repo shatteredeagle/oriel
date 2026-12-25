@@ -7,7 +7,7 @@ This is a plain-language working summary, not legal advice and not a legal concl
 
 * Oriel's own code is **MIT** (`LICENSE`). Every first-party source file carries
   `SPDX-License-Identifier: MIT` (`scripts/add-spdx-headers.py` adds it to new files; run it with
-  `--write` before committing a new source file, or just add the line yourself).
+  `--write` before committing a new source file, or just add the line yourself; it covers `src`, `qml`, `tests`, `scripts`, `packaging`, `cmake`, `tools` and `mockups/tests`, and its dry run lists what is missing). The QML suites in `mockups/tests/` were still without the line when this was written.
 * Oriel uses **Qt 6 under the LGPL-3.0** and loads **FFmpeg (LGPL)** through Qt Multimedia. Both are
   separate shared libraries that we do not modify. Keeping it that way is what keeps MIT-plus-LGPL
   workable on desktop.
@@ -64,12 +64,12 @@ This is a plain-language working summary, not legal advice and not a legal concl
   JetBrains annotations 23.0.0 and JSpecify 1.0.0. All are Apache-2.0. Re-run the report and update
   `THIRD-PARTY-NOTICES.md` whenever `build.gradle` or a Qt upgrade changes this list (Qt's Gradle template also pulls
   AndroidX pieces).
-* The APK also carries `libssl_3.so` and `libcrypto_3.so` (OpenSSL 3.1.8, prebuilt by KDAB `android_openssl`
-  commit b71f147, Apache-2.0), Qt (LGPL, as shared libraries inside the APK), and the same static micro-ecc and Nayuki code
+* The APK also carries `libssl_3.so` and `libcrypto_3.so` (OpenSSL 3.5.10, built by `scripts/ci/build-android-openssl.sh`
+  from the official source tarball, Apache-2.0), Qt (LGPL, as shared libraries inside the APK), and the same static micro-ecc and Nayuki code
   as the desktop builds. FFmpeg is not used on Android (Media3 plays the audio).
 * Texts: `LICENSES/Apache-2.0.txt` and `LICENSES/BSD-2-Clause-micro-ecc.txt` were added. The APK carries
   `THIRD-PARTY-NOTICES.md` and every `LICENSES/*.txt` inside the app (`qrc:/legal/`, see `CMakeLists.txt`) and the
-  release page and repository carry them too. The in-app Licences view shows the notices file; the texts are in the resource for the record. Not verified: the opened content of the APK on a device, any per-library
+  release page and repository carry them too. The in-app Licences view shows the notices file, read in C++ (`AppInfo::thirdPartyNotices()`; Qt 6 blocks `XMLHttpRequest` GET on `qrc:` files, so QML cannot read it); the texts are in the resource for the record. Not verified: the opened content of the APK on a device, any per-library
   NOTICE files, and whether Qt's Android Gradle template adds dependencies not seen in the release report.
 * LGPL on Android: Qt stays as separate `.so` files in the APK, but relinking an APK needs re-signing with the user's own key;
   the replace steps in `THIRD-PARTY-NOTICES.md` do not cover Android yet (open item).
@@ -87,8 +87,10 @@ the licence texts, and a way for the user to replace Qt and still run the app.
 | Source for Qt | links to download.qt.io (exact version) plus a written offer in `THIRD-PARTY-NOTICES.md` |
 | No restrictions | the MIT licence on Oriel does not forbid reverse engineering for debugging Qt modifications |
 
-**Release builds must state the exact Qt version** in the release notes so the source link points to
-the right tarball.
+**Release builds must state the exact Qt version of each package** in the release notes so the source
+link points to the right tarball. The Qt version differs by package (Linux AppImage and Android 6.12.1,
+Windows 6.10.3, macOS the Homebrew Qt of the build day), so the 0.2.0 notes in `CHANGELOG.md` list it per file;
+do the same in every release (`docs/releasing.md`, step 1).
 
 ## FFmpeg
 
@@ -105,9 +107,11 @@ Qt Multimedia's FFmpeg backend loads whichever `libav*` it was linked against. R
   but the notices must then say LGPL-3.0 for FFmpeg).
 * It is wired into `packaging/linux/build-appimage.sh` (after the AppDir is populated and before the
   AppImage is made), `packaging/macos/build-dmg.sh` (before signing) and
-  `packaging/windows/build-windows.ps1`. On Linux and macOS it fails when no bundled FFmpeg is found
+  `packaging/windows/build-windows.ps1`. On Linux it fails when no bundled FFmpeg is found
   (`REQUIRE_FFMPEG=1` is the default there, because then the app would use a system FFmpeg we cannot
-  vouch for); set `REQUIRE_FFMPEG=0` only if you know why.
+  vouch for). On macOS the default is not to require one: Homebrew's Qt Multimedia has only the
+  AVFoundation backend, which uses the system's media framework and no FFmpeg. Set `REQUIRE_FFMPEG=0`
+  or `1` explicitly only if you know why.
 * If it fails: install Qt from the official installer, point the build at it (`QMAKE=`,
   `CMAKE_PREFIX_PATH`, `QT_ROOT`), and rebuild. Do not "fix" it by deleting the libraries.
 * A distro package (not an AppImage) may use the system FFmpeg; then the packager's distribution
@@ -122,7 +126,7 @@ Qt Multimedia's FFmpeg backend loads whichever `libav*` it was linked against. R
 | Windows installer | `licenses\` in the install dir; installer licence page shows MIT plus a pointer | `build-windows.ps1` stages the files and generates the page text, `installer.nsi` shows it when `/DLICENSEFILE` is given |
 | Windows portable zip | `licenses\` | same staging folder |
 | Android APK / AAB | inside the app | the notices and every `LICENSES/*.txt` compiled in as `qrc:/legal/...` (`CMakeLists.txt`); no separate files are written into `assets/` |
-| In the app | Settings > About > Licences | `THIRD-PARTY-NOTICES.md` compiled in as `qrc:/legal/THIRD-PARTY-NOTICES.md` |
+| In the app | Settings > About > Licences | `THIRD-PARTY-NOTICES.md` compiled in as `qrc:/legal/THIRD-PARTY-NOTICES.md`, read by `AppInfo::thirdPartyNotices()` |
 
 ## iOS and the App Store (caveat from `docs/mobile-plan.md`)
 
@@ -141,15 +145,19 @@ source yourself".
 
 Things this document could not confirm. Treat them as open items before the first public release.
 
-* **Windows and macOS dependency lists.** Nothing was built or inspected on Windows or macOS. The
-  `.ps1`, `.nsi` and macOS CMake changes were written on Linux and never run. In particular:
+* **Windows and macOS dependency lists.** The Windows package is built and packaged in CI (the `Package`
+  step of `windows.yml`) and the macOS dmg script has been run, but no package was opened and inspected on
+  those systems, and nobody has started the Windows files. In particular:
   `MACOSX_PACKAGE_LOCATION` for the licence files, the NSIS licence page, and
   `check-ffmpeg-license.ps1`.
 * **What the official Qt binaries bundle.** Which libav* file names Qt's installer ships on each
   platform (the scripts assume `libav*.so*`, `libav*.dylib`, `avcodec-NN.dll`), and the full list of
   third-party libraries inside Qt's binaries, which Qt documents at
   https://doc.qt.io/qt-6/licenses-used-in-qt.html but we did not audit.
-* **The contents of the AppImage.** `linuxdeploy` copies the dependency closure of the binary and
+* **The contents of the AppImage.** The Forgejo release job builds it on a host that has a system Qt, and
+  linuxdeploy can then bundle that host's Qt and libraries instead of the official ones (round 3 review
+  R3B-2); until that is fixed and the inventory is redone, the notices do not cover those host libraries.
+  `linuxdeploy` copies the dependency closure of the binary and
   plugins (ICU, HarfBuzz, FreeType, libpng, libcurl, Kerberos, ...). The notices list only the Qt-level
   families; a full per-library inventory of a built AppImage was not done. Run the check script and
   `find build/AppDir -name '*.so*'` on a real build and extend the notices if a library is not covered.

@@ -196,6 +196,28 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(srv->localSessions.size(), 1);
     }
+    // R3P-15: an entry the server will never take is dropped; one that failed for a transient reason stays queued.
+    void aDefinitelyRefusedEntryIsDroppedButATransientFailureStays()
+    {
+        const qint64 t = nowMs();
+        serverRow(100, t - 100000);
+        AudioPositionSync sync(c, file());
+        AudioPendingStore *st = sync.store();
+        st->noteServerValue(kBook, 100);
+        st->record(kBook, 400, 10000, t, 0, "Fixture", "Author");
+        srv->failOnce.insert("/api/me/progress/", 503);   // the GET of the check
+        QSignalSpy settled(&sync, &AudioPositionSync::bookSettled);
+        sync.syncAll();
+        QTRY_COMPARE(settled.count(), 1);
+        QVERIFY(st->get(kBook).dirty);                    // unreachable: stays
+        srv->failOnce.clear();
+        QSignalSpy dropped(&sync, &AudioPositionSync::entryDropped);
+        srv->forceStatus = 404;                           // the item is gone: the GET says 404, the PATCH too
+        sync.syncAll();
+        QTRY_COMPARE(dropped.count(), 1);
+        QVERIFY(!st->has(kBook));
+        srv->forceStatus = 0;
+    }
     void positionOnlyWhenNoListening()
     {
         serverRow(100, 1);
@@ -250,6 +272,20 @@ private slots:
         QCOMPARE(srv->count("PATCH", "/api/me/progress/"), 0);
         QCOMPARE(sync.store()->get(kBook).positionSec, 900.0);
     }
+    void equalClocksEstimateZeroSkew()
+    {
+        // The Date header has whole-second resolution and arrives after the latency: with equal clocks the estimate is within about
+        // a second of zero (not systematically below it), and anything that small is reported as zero.
+        for (int i = 0; i < 12; ++i) {
+            AbsClient fresh;
+            fresh.setServerUrl(srv->url());
+            QSignalSpy pinged(&fresh, &AbsClient::pingFinished);
+            fresh.ping();
+            QVERIFY(pinged.wait());
+            QCOMPARE(fresh.skewMs(), qint64(0));
+            QTest::qWait(97);   // walks the wall clock across the second boundary over the loop
+        }
+    }
     void bothMovedWithSkewedServerClock_data()
     {
         QTest::addColumn<qint64>("skew");
@@ -261,8 +297,8 @@ private slots:
         QFETCH(qint64, skew);
         srv->clockSkewMs = skew;
         const qint64 t = nowMs();
-        // another device wrote 2 s BEFORE we saved (real time); stamped with the server's skewed clock
-        serverRow(900, t - 2000 + skew);
+        // another device wrote 6 s BEFORE we saved (real time); stamped with the server's skewed clock
+        serverRow(900, t - 6000 + skew);
         AudioPositionSync sync(c, file());
         QSignalSpy pinged(c, &AbsClient::pingFinished);
         c->ping();                                          // learns the skew from the Date header

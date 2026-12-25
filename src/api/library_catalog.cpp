@@ -156,8 +156,8 @@ void LibraryCatalog::resetForAccountChange()
 bool LibraryCatalog::saveNow()
 {
     m_persistTimer.stop();
-    if (m_persistPath.isEmpty() || !m_persistWritable || m_fromCache || m_loading) return false;
-    if (m_current.isEmpty() || m_list.rowCount() == 0) return false;   // never overwrite a good file with nothing
+    if (m_persistPath.isEmpty() || !m_persistWritable || m_loading) return false;
+    if (m_current.isEmpty() || m_list.rowCount() == 0 || m_books->totalCount() == 0) return false;   // never overwrite a good file with nothing
     CatalogState st;
     for (int i = 0; i < m_list.rowCount(); ++i) st.libraries.push_back(m_list.at(i));
     st.currentLibraryId = m_current;
@@ -170,7 +170,7 @@ bool LibraryCatalog::saveNow()
 
 void LibraryCatalog::persistSoon()
 {
-    if (m_persistPath.isEmpty() || !m_persistWritable || m_fromCache) return;
+    if (m_persistPath.isEmpty() || !m_persistWritable) return;   // also while the books are the cached copy: progress made then must survive
     if (!m_persistTimer.isActive()) m_persistTimer.start();
 }
 

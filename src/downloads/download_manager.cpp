@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "api/request_gate.h"
 #include "api/safe_redirect.h"
+#include <QPointer>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -429,7 +430,8 @@ void DownloadManager::resume(const QString &id)
 {
     Book *b = find(id);
     if (!b || (b->state != S::Paused && b->state != S::Failed)) return;
-    b->retriedFull = false;
+    b->retriedFull = false; b->replanned = false;
+    b->authRetried = false;
     b->notBefore = 0; b->stalled = false; b->retries = 0; b->firstFailAt = 0;
     if (b->tracks.isEmpty()) {
         b->planPending = true;
@@ -446,6 +448,7 @@ void DownloadManager::cancel(const QString &id)
 {
     Book *b = find(id);
     if (!b) return;
+    emit aboutToRemove(id);
     stopTransfer(*b);
     if (b->state == S::Downloading) --m_active;
     m_candidates.remove(id);
@@ -726,6 +729,20 @@ void DownloadManager::onFinished(Book &b)
             b.coverTried = true; QFile::remove(coverPart); next(b); return;   // a missing cover is not fatal
         }
         if (transient) { transientFail(b, errText); return; }
+        if ((status == 401 || status == 403) && m_authRetry && !b.authRetried && b.cur != -2) {
+            // R3P-2: the token the file was asked with may simply have expired: refresh once, then ask again.
+            b.authRetried = true;
+            const QString id = b.id;
+            QPointer<DownloadManager> self(this);
+            m_authRetry([self, id](bool ok) {
+                if (!self) return;
+                Book *bb = self->find(id);
+                if (!bb || bb->state != S::Downloading) return;   // paused, cancelled or removed while the refresh ran
+                if (ok) self->next(*bb);
+                else self->fail(*bb, QStringLiteral("Not authorised (HTTP 401)"));
+            });
+            return;
+        }
         if (status >= 400) {
             const QString what = (status == 401 || status == 403) ? QStringLiteral("Not authorised (HTTP %1)") : QStringLiteral("Server error (HTTP %1)");
             fail(b, what.arg(status));
@@ -754,6 +771,16 @@ void DownloadManager::finishTrack(Book &b)
     Track &t = b.tracks[b.cur];
     const QString fin = trackPath(b, t), part = fin + ".part";
     const qint64 got = QFileInfo(part).size();
+    if (t.sizeBytes > 0 && got != t.sizeBytes && !b.replanned && b.cur >= 0) {
+        // The file on the server is not the one the plan described (replaced with a different size): ask for a new plan once.
+        QFile::remove(part);
+        b.replanned = true;
+        b.planPending = true;
+        stopTransfer(b);
+        setState(b, S::Queued);
+        m_source->requestPlan(b.id);
+        return;
+    }
     if (t.sizeBytes > 0 && got != t.sizeBytes) {
         if (got > t.sizeBytes) {   // corrupt: cannot be resumed
             QFile::remove(part);
@@ -772,7 +799,8 @@ void DownloadManager::finishTrack(Book &b)
     }
     t.complete = true;
     t.doneBytes = QFileInfo(fin).size();
-    b.retriedFull = false;
+    b.retriedFull = false; b.replanned = false;
+    b.authRetried = false;
     save();
     emitProgress(b, true);
     next(b);

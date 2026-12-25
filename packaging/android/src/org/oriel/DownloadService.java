@@ -31,6 +31,8 @@ public final class DownloadService extends Service {
     private static final int CMD_PAUSE_ALL = 0, CMD_CANCEL_ALL = 1;
 
     private static volatile DownloadService instance;
+    private static volatile boolean wanted;  // a start was requested and no stop since: a late onStartCommand must stop at once when false
+    private android.os.PowerManager.WakeLock wake;   // held while the service runs: transfers with the screen off (R3P-17)
     private static Notification last;       // the newest progress notification, shown when the service (re)starts
 
     private static native void nativeCommand(int cmd);
@@ -84,6 +86,7 @@ public final class DownloadService extends Service {
         Context app = ctx.getApplicationContext();
         try {
             if (active <= 0) {
+                wanted = false;
                 DownloadResumeJob.cancel(app);
                 last = null;
                 DownloadService s = instance;
@@ -91,6 +94,15 @@ public final class DownloadService extends Service {
                 return;
             }
             DownloadResumeJob.schedule(app, wifiOnly);
+            if (waitingWifi) {
+                // Held for Wi-Fi: nothing transfers, so no foreground service; the resume job (unmetered constraint) brings it back.
+                wanted = false;
+                last = null;
+                DownloadService s = instance;
+                if (s != null) s.finish();
+                return;
+            }
+            wanted = true;
             ensureChannels(app);
             last = build(app, active, title, DownloadLogic.percent(pct / 100.0), waitingWifi, waitingNet);
             DownloadService s = instance;
@@ -125,12 +137,20 @@ public final class DownloadService extends Service {
     }
 
     private void finish() {
+        try { if (wake != null && wake.isHeld()) wake.release(); } catch (RuntimeException e) { /* already released */ }
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         instance = this;
+        if (wake == null) {
+            try {
+                android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+                if (pm != null) { wake = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "oriel:downloads"); wake.setReferenceCounted(false); }
+            } catch (RuntimeException e) { Log.w(TAG, "wake lock: " + e); }
+        }
+        try { if (wake != null && !wake.isHeld()) wake.acquire(6 * 60 * 60 * 1000L); } catch (RuntimeException e) { Log.w(TAG, "wake lock: " + e); }
         String act = intent == null ? null : intent.getAction();
         if (ACT_PAUSE.equals(act) || ACT_CANCEL.equals(act)) {
             try { nativeCommand(ACT_PAUSE.equals(act) ? CMD_PAUSE_ALL : CMD_CANCEL_ALL); }
@@ -149,6 +169,7 @@ public final class DownloadService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (!wanted) { finish(); return START_NOT_STICKY; }   // the queue emptied before this start ran: a foreground start must still be answered with startForeground, then stop
         CoreHostBridge.ensure(this);
         return START_NOT_STICKY;
     }
@@ -159,7 +180,11 @@ public final class DownloadService extends Service {
         finish();
     }
 
-    @Override public void onDestroy() { if (instance == this) instance = null; super.onDestroy(); }
+    @Override public void onDestroy() {
+        try { if (wake != null && wake.isHeld()) wake.release(); } catch (RuntimeException e) { /* already released */ }
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
 
     @Override public IBinder onBind(Intent intent) { return null; }
 }

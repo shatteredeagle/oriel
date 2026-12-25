@@ -38,16 +38,20 @@ Media3AudioOutput::~Media3AudioOutput() = default;
 // ExoPlayer reads with its own data source (no Qt): hand it the gateway headers the url's host needs, or clear them.
 void Media3AudioOutput::pushHeaders(const QUrl &url)
 {
-    QString id, secret, session;
+    QString id, secret, session, bearer;
     lastUrl_ = url;
     if (headers_)
         for (const auto &h : headers_(url)) {
             if (h.first.compare("X-Oriel-Session", Qt::CaseInsensitive) == 0) session = QString::fromLatin1(h.second);
             if (h.first.compare("CF-Access-Client-Id", Qt::CaseInsensitive) == 0) id = QString::fromLatin1(h.second);
             else if (h.first.compare("CF-Access-Client-Secret", Qt::CaseInsensitive) == 0) secret = QString::fromLatin1(h.second);
+            // The current access token (R3P-2): the urls carry the one from when the book was loaded. Never logged.
+            else if (h.first.compare("Authorization", Qt::CaseInsensitive) == 0 && h.second.startsWith("Bearer "))
+                bearer = QString::fromLatin1(h.second.mid(7));
         }
     QJniObject::callStaticMethod<void>(kBridge, "setAccessHeaders", "(Ljava/lang/String;Ljava/lang/String;)V",
                                        QJniObject::fromString(id).object<jstring>(), QJniObject::fromString(secret).object<jstring>());
+    QJniObject::callStaticMethod<void>(kBridge, "setBearer", "(Ljava/lang/String;)V", QJniObject::fromString(bearer).object<jstring>());
     // The Oriel gateway session goes in a header too (never in the url): Media3 can send one.
     QJniObject::callStaticMethod<void>(kBridge, "setGatewaySession", "(Ljava/lang/String;)V", QJniObject::fromString(session).object<jstring>());
 }
@@ -56,8 +60,10 @@ void Media3AudioOutput::setSource(const QUrl &url, qint64 startMs)
 {
     pushHeaders(url);
     positionMs_ = startMs;
-    QJniObject::callStaticMethod<void>(kBridge, "setSource", "(Ljava/lang/String;J)V",
-                                       QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>(), jlong(startMs));
+    const int gen = ++sourceGen_;
+    detail::setSourceGeneration(gen);   // before the call: reports of the previous source are stale from here on
+    QJniObject::callStaticMethod<void>(kBridge, "setSource", "(Ljava/lang/String;JI)V",
+                                       QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>(), jlong(startMs), jint(gen));
 }
 
 void Media3AudioOutput::preload(const QUrl &url)

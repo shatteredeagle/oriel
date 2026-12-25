@@ -39,6 +39,7 @@ signals:
     void conflictResolved(const QString &bookId, bool localWon, double usedSec, double otherSec, qint64 otherAtMs, bool significant);
     void positionAdopted(const QString &bookId, double sec);   // the server's position replaced ours
     void bookSettled(const QString &bookId);
+    void entryDropped(const QString &bookId);                  // the server refused the queued position for good
 
 private:
     void onFetched(const QString &bookId, int status, const BookProgress &bp);

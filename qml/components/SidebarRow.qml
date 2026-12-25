@@ -13,7 +13,7 @@ ItemDelegate {
     property bool showFocus: false
     highlighted: selected
     focusPolicy: Qt.NoFocus          // the list owns keyboard focus
-    Accessible.name: count >= 0 ? qsTr("%1, %2 books").arg(label).arg(count) : label
+    Accessible.name: count >= 0 ? (count === 1 ? qsTr("%1, 1 book").arg(label) : qsTr("%1, %2 books").arg(label).arg(count)) : label
     Accessible.role: Accessible.ListItem
     Accessible.selected: selected
 

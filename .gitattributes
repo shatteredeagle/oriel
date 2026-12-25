@@ -1,0 +1,23 @@
+# Line endings: LF in the repository and in checkouts, so shell scripts, the NSIS and
+# PowerShell files and the JSON fixtures behave the same on every machine.
+* text=auto eol=lf
+
+# Binary files: never convert, never diff as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.epub binary
+*.zip binary
+*.jar binary
+*.apk binary
+*.aab binary
+*.ogg binary
+*.mp3 binary
+*.m4a binary
+*.m4b binary
+*.wav binary
+*.ttf binary
+*.otf binary

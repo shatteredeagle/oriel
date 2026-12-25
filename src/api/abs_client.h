@@ -35,7 +35,14 @@ public:
     // "https://host[:port][/prefix]". A missing scheme is treated as https.
     void setServerUrl(const QUrl &url);
     QUrl serverUrl() const { return m_base; }
-    void setToken(const QString &token) { m_token = token; }
+    // Dropping the access or refresh token (sign-out, a new sign-in) also invalidates a refresh that is still in flight: its answer is
+    // discarded instead of putting the old account's tokens back (R3S-12).
+    void setToken(const QString &token) { if (token.isEmpty()) ++m_authGen; m_token = token; }
+    // Tells the server to end this session (POST /logout with the refresh token, ABS 2.26+), best effort and without waiting. Call it
+    // while the tokens are still held; a client with no refresh token sends nothing.
+    void serverLogout();
+    // Forgets every cookie the network manager holds (the refresh_token cookie of the previous account).
+    void clearCookies();
     // Identity sent in deviceInfo of play/sync requests: a random per-install id (Session persists it), the app version, a device name.
     void setDeviceInfo(const QString &id, const QString &name, const QString &version)
     {
@@ -50,7 +57,9 @@ public:
     // Whether a 401/403 that RequestGate did not take for a gateway refusal was written by Audiobookshelf. Any of:
     //  - X-Powered-By: Express (ABS's own server, when nothing in between removed it);
     //  - the request went through the Oriel gateway Worker (`throughGateway`): the Worker strips X-Powered-By, and every error it
-    //    makes itself carries X-Oriel-Gateway-Error (RequestGate catches those first), so a 401 it passes on came from the origin;
+    //    makes itself carries X-Oriel-Gateway-Error (RequestGate catches those first). A refusal without that header may still be
+    //    Cloudflare's own (a WAF rule, a country block, a challenge page: R3S-7), so only a 401 with Audiobookshelf's bare
+    //    "Unauthorized" body counts, which the Worker passes through;
     //  - the body is passport's bare "Unauthorized" with no WWW-Authenticate challenge (what ABS's JWT check answers; a Basic-auth
     //    proxy sends a challenge, an HTML sign-in page is not that text).
     static bool isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool throughGateway);
@@ -64,7 +73,7 @@ public:
     QString token() const { return m_token; }   // for the download source; never log it
     // Short-lived access tokens (Audiobookshelf 2.26+): with a refresh token a 401 is answered by POST /auth/refresh and
     // one retry. Empty (a legacy long-lived token, an API key): a 401 goes straight to requestFailed.
-    void setRefreshToken(const QString &t) { m_refreshToken = t; }
+    void setRefreshToken(const QString &t) { if (t.isEmpty()) ++m_authGen; m_refreshToken = t; }
     QString refreshToken() const { return m_refreshToken; }   // never log it
     // Extra request headers (a gateway such as Cloudflare Access needs them): applied to every HTTP request this client
     // makes, the websocket handshake included. Empty by default. Values may be secrets: never logged.
@@ -84,6 +93,9 @@ public:
     // URLs that embed the token as ?token= (what ABS expects for <img>/audio loaders that cannot send headers).
     QUrl coverUrl(const QString &bookId, int width = 0) const;
     QUrl resolveMediaUrl(const QUrl &relative) const;
+    // A media url made earlier, with the token it carries replaced by the current one (only for our own server; a url without
+    // ?token= is returned as it is). The players ask this at every load, so a refreshed token reaches them (R3P-2).
+    QUrl withCurrentToken(const QUrl &url) const;
 
     void login(const QString &username, const QString &password);
     void ping();
@@ -131,6 +143,8 @@ public:
 
     // IPlaybackBackend
     void startSession(const QString &bookId) override;
+    // As startSession, but gives up after timeoutMs (> 0) instead of the default transfer timeout.
+    void startSessionWithin(const QString &bookId, int timeoutMs);
     void syncSession(const QString &sessionId, double currentSec, double listenedSec) override;
     void closeSession(const QString &sessionId, double currentSec, double listenedSec) override;
 
@@ -159,14 +173,16 @@ signals:
     void ebookPositionSuperseded(const QString &bookId);                           // the server holds a newer position
     void coverFetched(const QString &bookId, int width, const QByteArray &data, const QString &mime);
     void coverFailed(const QString &bookId, int width, bool notFound);   // with requestFailed("cover"); notFound: the server has no cover (HTTP 404)
-    void sessionSynced(const QString &sessionId);
-    void sessionClosed(const QString &sessionId);
+    void sessionSynced(const QString &sessionId, double positionSec);   // the answer carries the position of the request it belongs to
+    void sessionClosed(const QString &sessionId, double positionSec);
     void sessionSyncFailed(const QString &sessionId, bool authFailed);     // a sync could not be delivered (after any reopen attempt)
     void sessionReopened(const QString &sessionId, const QString &newId);  // the server forgot the session (404): a new one carries on
     void tokenRefreshed(const QString &accessToken, const QString &refreshToken);
     void progressFetched(const QString &bookId, int status, const abp::BookProgress &progress);
     void audioPositionUploaded(const QString &bookId, double positionSec, double listenedSec);
     void audioPositionFailed(const QString &bookId, bool authFailed);
+    void audioPositionRefused(const QString &bookId);                       // the server refused it for good (4xx other than auth/408/429): retrying is pointless
+    void ebookProgressRefused(const QString &bookId, const QString &location);
     // op: "libraries", "items", "item", "me", "sync", "close", "bookmarks", "progress", "cover", "ebook". authFailed = HTTP 401/403.
     void requestFailed(const QString &op, const QString &error, bool authFailed);
     void finishedDelivered(const QString &itemId, bool finished);
@@ -195,13 +211,21 @@ private:
     void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true,
               int timeoutMs = 0, const Headers &hdrs = {}, bool retried = false);
     void refreshAccess(std::function<void(bool)> done);
-    void noteServerDate(const QByteArray &date);
+    void noteServerDate(const QByteArray &date, qint64 sentAtMs);
     void doSync(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
     void doClose(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
     void reopenAndRetry(const QString &playerId, bool close, double currentSec, double listenedSec);
+public:
+    // True for an id of a session this client opened (also after a reopen or a close): the server's realtime event for our own
+    // sync carries it, and must not be taken for another device (R3P-5).
+    bool ownsSession(const QString &serverSessionId) const { return !serverSessionId.isEmpty() && m_ownSessionIds.contains(serverSessionId); }
+    // Listening time that failed syncs of this session carried: handed over (and forgotten here) so it can be made durable (R3P-16).
+    double takeUnsentListened(const QString &playerId) { return m_unsentListened.take(playerId); }
+private:
     QString liveSession(const QString &playerId) const { return m_alias.value(playerId, playerId); }
     QUrl endpoint(const QString &path) const;
     void failOp(const QString &op, const Result &r);
+    static bool definiteRefusal(const Result &r);
 
     QNetworkAccessManager *m_nam;
     // After the gateway (Cloudflare Access) refused us, further requests fail at once for a while, doubling from 10 s to 5 min:
@@ -213,7 +237,10 @@ private:
     Headers m_extraHeaders;
     qint64 m_skewMs = 0;
     bool m_haveSkew = false;
+    qint64 m_skewRttMs = 0;   // round trip of the sample m_skewMs came from
+    qint64 m_skewAtMs = 0;
     bool m_refreshing = false;
+    int m_authGen = 0;   // bumped when the credentials are dropped; a refresh answer from an older generation is ignored
     bool m_refreshRefused = false;   // the last refresh was answered 401/403 (as opposed to failing for network/5xx/429 reasons)
     bool m_lastAuthFromAbs = false;
     int m_lastAuthStatus = 0;
@@ -224,6 +251,7 @@ private:
     QHash<QString, QString> m_sessionBook;   // player-visible session id -> book id
     QHash<QString, QString> m_alias;         // player-visible session id -> the id the server knows now (after a reopen)
     QSet<QString> m_reopening;
+    QSet<QString> m_ownSessionIds;           // every session id the server gave us in this run
     int m_timeoutMs = 20000;
     QHash<QString, BookProgress> m_progress;
     QHash<QString, QVector<Bookmark>> m_bookmarks;

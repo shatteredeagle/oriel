@@ -10,6 +10,10 @@ AbstractButton {
     implicitWidth: Math.max(64, contentItem.implicitWidth + 32)
     implicitHeight: 48
     checkable: false
+    // Chips are tabs or choices: a tap on the selected one must keep it selected. A plain checkable button unchecks itself
+    // and the `checked` binding does not run again, so nothing looked selected (and Accessible.checked was wrong) (R3U-21).
+    // Auto-exclusive siblings cannot be unchecked by a click; the click handler changes the model.
+    autoExclusive: true
     focusPolicy: Qt.StrongFocus
     hoverEnabled: false
     font.features: { "tnum": 1 }

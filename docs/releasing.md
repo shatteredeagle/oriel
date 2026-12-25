@@ -59,16 +59,53 @@ Documentation, tests, CI and refactoring alone do not need a release.
 
 ## Cutting a release
 
+This page is the single description of how a release is made. [ci.md](ci.md) describes what the workflows do, [build.md](build.md) how to build and package on a machine; neither is a release procedure.
+
+### Which pipeline produces which files
+
+The public release is the draft that `.github/workflows/release.yml` creates on GitHub when a tag `vX.Y.Z` is pushed to the GitHub repository. A second pipeline, `.forgejo/workflows/release.yml` on the maintainer's own Forgejo instance, runs on the same tag. Its draft is a private rehearsal and a second copy of the files; it is not what users download, and it must not be published to GitHub or attached to the public release (the file names are the same, the contents and the checksums are not).
+
+| File | GitHub release (public) | Forgejo release (private) |
+|---|---|---|
+| `oriel-X.Y.Z-x86_64.AppImage` | yes | yes, but built on a host that may have a system Qt: do not publish it (round 3 review R3B-2) |
+| `oriel-X.Y.Z-macos-arm64-unsigned.dmg` | yes, ad-hoc signed; replace it with the signed and notarized one | yes |
+| `oriel-X.Y.Z-android-arm64-<mode>.apk` and `.aab` | yes | yes |
+| Windows `...-setup.exe` and `...-portable.zip` | yes, experimental, from a job that may fail without failing the release | never: manual run only, the files stay on the machine |
+| `SHA256SUMS.txt` | yes, covers the files of the GitHub draft | yes, covers the Forgejo draft only |
+
+`<mode>` is `upload-key` when a release keystore was available to the job and `debug-signed` for a throw-away key. A `debug-signed` APK can only be installed fresh and cannot be updated by the next release; say so in the notes, and do not offer one as the first public APK ([github-settings checklist below](#github-settings-checklist)).
+
+The GitHub release has to be checked by hand after the files are on it: they are not started by CI. Download the AppImage on a clean Linux that is not the build machine, start it, and do the same for the dmg and the APK (an emulator or a phone). Windows files have never been started by anyone; mark them experimental in the notes.
+
+### Steps
+
 Work on `master` (or a release branch for a patch to an older line). The owner tags; nobody else should create the tag.
 
-1. **Changelog.** In `CHANGELOG.md` move the entries under `## [Unreleased]` into a new `## [X.Y.Z] - YYYY-MM-DD` section (Keep a Changelog headings: Added, Changed, Deprecated, Removed, Fixed, Security) and leave `[Unreleased]` empty. Write for users. `scripts/release-notes.sh X.Y.Z` must print the section; the release job uses it as the release text.
+1. **Changelog.** In `CHANGELOG.md` move the entries under `## [Unreleased]` into a new `## [X.Y.Z] - YYYY-MM-DD` section (Keep a Changelog headings: Added, Changed, Deprecated, Removed, Fixed, Security) and leave `[Unreleased]` empty: `scripts/ci/check-tag-version.sh` fails the tag when it is not. Write for users, once per heading (no "still not tagged" remarks). The section is the release text (`scripts/release-notes.sh X.Y.Z` must print it), so it also states the Qt version of each package: Linux AppImage and Android 6.12.1, Windows 6.10.3, macOS "the Qt that Homebrew has on the build day" or the exact version if it was pinned. `THIRD-PARTY-NOTICES.md` promises this.
 2. **Bump the version** in `project(oriel VERSION X.Y.Z ...)` in `CMakeLists.txt`. Nothing else holds the number (the examples in `docs/build-*.md` are samples). If this is a pre-release, add the suffix at build time as above or tag it `vX.Y.Z-beta.1`.
 3. **Check the rules.** Android versionCode: it must be greater than the last published one, which the formula guarantees when the semver increased. If the IPC protocol or a file format changed, confirm the bump level.
 4. **Test.** Configure a clean build directory with `-DORIEL_RELEASE=ON`, build, run `ctest` and `bash mockups/tests/run.sh`. `ctest -R core_version` checks that the version is valid semver and equals the CMake version.
-5. **Commit** the changelog and version bump together: `Release X.Y.Z`.
-6. **Tag** (owner): `git tag -a vX.Y.Z -m "Oriel X.Y.Z"` on that commit, then `git push origin vX.Y.Z`. `HEAD` at an exact `v*` tag makes any build from it a release build (no build id).
-7. **CI builds the artifacts.** Pushing the tag runs `.github/workflows/release.yml` (see [ci.md](ci.md)): it checks the tag against the CMake version and the changelog, builds the AppImage, an unsigned macOS dmg, the Android APK and AAB and (experimental) Windows, and opens a draft GitHub Release. Review it, replace the macOS dmg with your signed and notarized build, and publish. To build by hand instead: **Package** from the tag with the scripts in `packaging/` (they take the version from the tag or from `CMakeLists.txt`); see `docs/build-*.md`. For Android build the APK with the same checkout; the manifest takes `versionName` and `versionCode` from CMake.
-8. **Release checklist, pins.** Before tagging, look at the pinned inputs: OpenSSL for Android (`scripts/ci/build-android-openssl.sh`: still a supported branch?), linuxdeploy, its Qt plugin and the AppImage runtime (`packaging/linux/build-appimage.sh`), QtKeychain (`scripts/ci/build-qtkeychain.sh`), aqtinstall (`scripts/ci/install-qt-linux.sh`). Each is pinned by tag/commit and SHA-256 and nothing proposes updates.
+5. **Commit** the changelog and version bump together: `Release X.Y.Z`. Wait for a green `ci` and `android` run on that commit (the release job waits for them).
+6. **Tag** (owner): `git tag -a vX.Y.Z -m "Oriel X.Y.Z"` on that commit, then push it to the GitHub remote (and to the Forgejo remote if you want the rehearsal). `HEAD` at an exact `v*` tag makes any build from it a release build (no build id).
+7. **CI builds the artifacts.** The GitHub workflow checks the tag against the CMake version and the changelog, builds the files in the table above and opens a draft release with the changelog section as text. Review the draft: replace the dmg with your signed and notarized build, do the start checks above, then publish.
+8. **Pins.** Before tagging, look at the pinned inputs: OpenSSL for Android (`scripts/ci/build-android-openssl.sh`: still a supported branch?), linuxdeploy, its Qt plugin and the AppImage runtime (`packaging/linux/build-appimage.sh`), QtKeychain (`scripts/ci/build-qtkeychain.sh`), aqtinstall (`scripts/ci/install-qt-linux.sh`). Each is pinned by tag/commit and SHA-256 and nothing proposes updates.
 9. After the release, the next work goes under `[Unreleased]`. A patch release of an older line is cherry-picked onto a branch from the tag.
 
+To build by hand instead: run the scripts in `packaging/` from the tag (they take the version from the tag or from `CMakeLists.txt`; see `docs/build.md` and `docs/build-*.md`) and build the APK from the same checkout; the manifest takes `versionName` and `versionCode` from CMake.
+
 Tagging is deliberately left to the project owner. The tag `v0.2.0` has not been created: the tree is at 0.2.0 and waits for it.
+
+## GitHub settings checklist
+
+Draft only: nothing here has been applied. Do it on the new, clean public repository (the old one still serves pre-scrub commits through pull-request refs, so it must not be made public), before the first tag.
+
+- [ ] Description, website, and topics (for example `audiobookshelf`, `qt6`, `audiobooks`, `cpp`).
+- [ ] Settings, Code security: private vulnerability reporting on (then delete the reminder in `SECURITY.md` that says to turn it on), Dependabot alerts and security updates on, secret scanning and push protection on.
+- [ ] Ruleset for `master`: require pull requests or at least the status checks `linux-x64`, `linux-arm64` (not `macos`, which is skipped for pull requests that touch no native code), no force pushes, no deletion. The call is in [ci.md](ci.md).
+- [ ] Ruleset for tags `v*`: only the owner may create them, no deletion, no moving.
+- [ ] Actions: allow only the owner's and GitHub-owned actions, workflow permissions default to read, require approval for workflows from outside collaborators.
+- [ ] A GitHub environment (for example `release`) restricted to tag runs, holding the four `ORIEL_KEYSTORE_*` secrets, so pull requests and branches never see them.
+- [ ] Create the Android release keystore and add the secrets before the first tag; confirm the first APK carries the stable key (`apksigner verify --print-certs`) and write its fingerprint in the release notes.
+- [ ] Wait for one green GitHub `ci` and `android` run on the new repository before tagging; the release gate needs it.
+- [ ] Disable wiki and projects if unused.
+- [ ] Release page after the first publish: files carry the right names, `SHA256SUMS.txt` matches the downloaded files, notes state the Qt version per file.

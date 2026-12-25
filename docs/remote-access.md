@@ -6,15 +6,15 @@ Oriel can reach a server that sits behind Cloudflare in two ways. The first is t
 
 The gateway is a Cloudflare Worker you run (repository `oriel-gateway`, see its `docs/API.md`). It is the only holder of the Access token; devices hold a key and a 30 minute session.
 
-**On the device** (sign-in screen, or Settings > Remote access): enter the gateway address (the same address as your server, if the gateway serves it) and tap **Request access**. The screen shows a **code** (for example `ABCD-2F7K`), the device's **key fingerprint**, and a countdown (the code lives 10 minutes). There is no QR code or pairing link to share: the request shows up in an approver's Devices list.
+**On the device** (sign-in screen, or Settings > Remote access): enter the gateway address (the same address as your server, if the gateway serves it) and tap **Sign In**: the request starts by itself and the device signs in after it is approved. The screen shows a **code** (for example `ABCD-2F7K`), the device's **key fingerprint**, and a countdown (the code lives 10 minutes). There is no QR code or pairing link to share: the request shows up in an approver's Devices list.
 
 **The owner** compares the fingerprint with the one on the admin page, then types the code there (or on an already approved device that may approve, below). When approved, the device connects and signs in as usual. States shown: waiting, connected, denied, expired, revoked (each with a sentence and a way to ask again).
 
 **First device:** the owner runs `npm run claim` on the gateway and gets a one-time code (15 minutes). On the waiting screen, enter it under **Claim with code**: the device is approved at once and may approve later devices.
 
-**Devices** (Settings, shown only on a device that may approve): tap Approve on the request under Waiting for approval (or paste the new device's `dev_` id) and type the code on its screen, then **Approve**. The approval is signed by this device's key. A device approved this way cannot approve others. The list of devices, Deny and Revoke are owner actions on the gateway's admin page (the gateway has no device-signed list or revoke).
+**Devices** (Settings, shown only on a device that may approve): tap Approve on the request under Waiting for approval (the new device never shows its id) and type the code on its screen, then **Approve**. The approval is signed by this device's key. A device approved this way cannot approve others. The list of devices, Deny and Revoke are available here too, device-signed (see Devices below); the owner can also do them on the gateway's admin page.
 
-Revoking a device: its next session fetch answers "revoked", Oriel clears the session and shows "This device's access to the gateway was revoked"; an open websocket closed by the gateway with code 4401 does the same and is not retried.
+Revoking a device: its next session fetch answers "revoked", Oriel clears the session and shows "The gateway says this device has no access. You are still signed in and nothing is lost."; an open websocket closed by the gateway with code 4401 does the same and is not retried.
 
 ### What is stored where
 
@@ -69,7 +69,7 @@ In the Cloudflare Zero Trust dashboard:
 
 ## 2. Give it to Oriel
 
-Where: **Remote access > Advanced (legacy)** on the sign-in screen (collapsed; it opens by itself when the gateway refuses the app), and the same section in **Settings**. Desktop and phone are the same.
+Where: **Remote access > Advanced (legacy)** on the sign-in screen (collapsed; the Remote access section opens when the gateway refuses the app, and Advanced opens only when a token is already configured), and the same section in **Settings**. Desktop and phone are the same.
 
 Accepted input, in one field or two:
 
@@ -102,7 +102,7 @@ Covered, all through one choke point (`src/api/request_gate.*`):
 - desktop audio streaming: Qt Multimedia cannot send headers, so with a token set the player reads from a loopback relay (`127.0.0.1`, random port, `src/api/stream_proxy.*`) that adds them. Without a token the relay is not used;
 - Android audio streaming: ExoPlayer's HTTP data source gets the same two request properties (`UrlAuth.requestProperties`, `PlayerBridge`). Android Auto covers are read from disk, no network.
 
-The headers go only to the server's own host, the BookBridge host and the gateway host, each matched exactly (`books.example.com`, not `bridge.example.com` or `evil.com`). There is no "same domain" rule: it cannot tell `example.com` from `co.uk` or `duckdns.org`, which belong to many people. Redirects are only followed within the same host, on every request path including the loopback audio relay, and never to `*.cloudflareaccess.com`.
+The headers go only to the server's own host, the BookBridge host and the gateway host, each matched exactly (`books.example.com`, not `bridge.example.com` or `evil.com`), and on the scheme and port the address was entered with (not plain `http` or another port on the same name). There is no "same domain" rule: it cannot tell `example.com` from `co.uk` or `duckdns.org`, which belong to many people. Redirects are only followed within the same origin (scheme, host and port; `http` to `https` on the same host is the one upgrade), on every request path: the loopback audio relay, every network manager including the one QML covers use, and Android's player (`SameOriginDataSource`). They are never followed to `*.cloudflareaccess.com`. An absolute media URL in a play session is used only when it is on the server's own origin; anything else (another host, `file:`, `content:`, `udp:`) is dropped.
 
 At home your split DNS sends the name to the LAN, where the headers are ignored.
 

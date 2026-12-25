@@ -2,7 +2,7 @@
 # Windows counterpart of check-ffmpeg-license.sh: exits 1 if a staged folder bundles an FFmpeg built
 # with --enable-gpl / --enable-nonfree (or GPL-only codec DLLs). See docs/licensing.md.
 #   pwsh packaging\check-ffmpeg-license.ps1 <staging-dir>
-# UNVERIFIED on Windows: written and syntax-reviewed on Linux only.
+# Runs in the Package step of windows.yml in CI; not tried on a Windows desktop by hand.
 param([Parameter(Mandatory = $true)][string]$Dir, [switch]$RequireFfmpeg)
 $bad = $false; $found = 0
 $libs = Get-ChildItem -Recurse -File $Dir | Where-Object { $_.Name -match '^(avcodec|avformat|avutil|swresample|swscale|postproc|avfilter|avdevice)-\d+\.dll$' }

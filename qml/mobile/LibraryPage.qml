@@ -26,6 +26,11 @@ Item {
     property string viewMode: "grid"       // "grid" | "list"
     property string statusFilter: "all"    // all | progress | notstarted | finished | downloaded
     property string query: ""
+    // `query` is what the box holds; the lists filter by appliedQuery, a moment later (one walk of the library per pause, not per key).
+    property string appliedQuery: ""
+    property int queryDelay: 180
+    onQueryChanged: { if (queryDelay <= 0 || query === "") { queryTimer.stop(); appliedQuery = query } else queryTimer.restart() }
+    Timer { id: queryTimer; interval: root.queryDelay; onTriggered: root.appliedQuery = root.query }
     property bool searchOpen: false
 
     readonly property bool filtered: filterKind.length > 0
@@ -51,7 +56,7 @@ Item {
     readonly property alias groups: groupLists
 
     BookKit { id: bookKit; library: root.library; player: root.player; downloads: root.downloads; reader: root.reader; win: root.win }
-    FontMetrics { id: fm }
+    FontMetrics { id: fm; font.pointSize: Theme.basePt }       // the grid cell is sized from the scaled font (R3U-20a)
 
     // ------------------------------------------------------------ actions
     function setSort(key, descending) {
@@ -161,7 +166,7 @@ Item {
         case "unfinished": if (m.isFinished) return false; break
         case "downloaded": if (kit.dlStateOfItem(m.bookId) !== "done") return false; break
         }
-        var words = query.toLowerCase().split(/\s+/)
+        var words = appliedQuery.toLowerCase().split(/\s+/)
         var hay = (m.title + " " + m.author + " " + m.narrator + " " + m.series).toLowerCase()
         for (var i = 0; i < words.length; ++i) {
             var w = words[i]
@@ -177,15 +182,15 @@ Item {
         return true
     }
     function refreshAll() { gridModel.refresh(); listModel.refresh() }
-    onQueryChanged: refreshAll()
+    onAppliedQueryChanged: refreshAll()
     onStatusFilterChanged: refreshAll()
     Connections {
         target: root.downloads
         ignoreUnknownSignals: true
         function onRevisionChanged() { if (root.statusFilter === "downloaded") root.refreshAll() }
     }
-    FilteredModel { id: gridModel; model: root.library; predicate: root.matches; delegate: gridDelegate }
-    FilteredModel { id: listModel; model: root.library; predicate: root.matches; delegate: rowDelegate }
+    FilteredModel { id: gridModel; active: root.viewMode === "grid"; model: root.library; predicate: root.matches; delegate: gridDelegate }
+    FilteredModel { id: listModel; active: root.viewMode === "list"; model: root.library; predicate: root.matches; delegate: rowDelegate }
 
     // ------------------------------------------------------------ small parts
     component TopButton: GlyphButton {
@@ -239,11 +244,12 @@ Item {
         // top bar, 56 dp
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 56
+            Layout.preferredHeight: 56 + Theme.contentTop
             Accessible.role: Accessible.ToolBar
             Accessible.name: qsTr("Library toolbar")
             RowLayout {
                 anchors.fill: parent
+                anchors.topMargin: Theme.contentTop
                 anchors.leftMargin: root.gutter - 8; anchors.rightMargin: root.gutter - 8
                 spacing: 0
                 TopButton {
@@ -331,7 +337,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
             Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter
-            Accessible.role: Accessible.RadioButton
+            Accessible.role: Accessible.Grouping
             Accessible.name: qsTr("Browse by")
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
@@ -624,7 +630,7 @@ Item {
                     readonly property bool playing: root.player && root.player.hasBook && root.player.bookId === bookId
                     readonly property string dl: kit.dlStateOfItem(bookId)
                     width: listView.width
-                    height: 72
+                    height: Math.max(72, implicitContentHeight + 16)      // follows the system font size (R3U-20a)
                     leftPadding: root.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
                     Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
                                      .arg(kit.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + kit.formatName(hasAudio, hasEbook)
@@ -694,7 +700,7 @@ Item {
                     visible: root.section === "series"
                     library: root.library
                     kind: "series"
-                    query: root.query
+                    query: root.appliedQuery
                     onPicked: name => root.win.openGroup("series", name)
                 }
                 GroupList {
@@ -702,7 +708,7 @@ Item {
                     visible: root.section === "authors"
                     library: root.library
                     kind: "author"
-                    query: root.query
+                    query: root.appliedQuery
                     onPicked: name => root.win.openGroup("author", name)
                 }
             }
