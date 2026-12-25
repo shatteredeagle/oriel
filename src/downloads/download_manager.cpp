@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "download_manager.h"
+#include <algorithm>
 #include "api/request_gate.h"
 #include "api/safe_redirect.h"
 #include <QCryptographicHash>
@@ -227,6 +228,9 @@ void DownloadManager::load()
         }
         m_books.insert(id, b);
         m_order.append(id);
+        b->seq = m_nextSeq++;
+        if (b->state == S::Queued) m_candidates.insert(id);
+        if (b->state == S::Downloading) ++m_active;
         sizeFromDisk(*b);
         if (b->state == S::Done) {
             bool ok = !b->tracks.isEmpty();
@@ -329,6 +333,8 @@ void DownloadManager::releaseAll()
         Book *b = find(id);
         if (!b) continue;
         stopTransfer(*b);
+        if (b->state == S::Downloading) --m_active;
+        m_candidates.remove(id);
         m_books.remove(id);
         m_order.removeAll(id);
         delete b;
@@ -356,8 +362,10 @@ void DownloadManager::enqueue(const QString &id)
     b->id = id;
     b->addedAt = QDateTime::currentMSecsSinceEpoch();
     b->planPending = true;
+    b->seq = m_nextSeq++;
     m_books.insert(id, b);
     m_order.append(id);
+    m_candidates.insert(id);
     save();
     emit bookAdded(id);
     m_source->requestPlan(id);
@@ -394,7 +402,7 @@ void DownloadManager::onPlan(const DownloadPlan &plan)
         saveChaptersFile(b->id, plan.chapters);
     }
     sizeFromDisk(*b);
-    if (b->state == S::Failed) { b->state = S::Queued; b->error.clear(); }
+    if (b->state == S::Failed) { b->state = S::Queued; b->error.clear(); m_candidates.insert(b->id); }
     QDir().mkpath(bookDir(b->id));
     save();
     emit bookChanged(b->id);
@@ -439,6 +447,8 @@ void DownloadManager::cancel(const QString &id)
     Book *b = find(id);
     if (!b) return;
     stopTransfer(*b);
+    if (b->state == S::Downloading) --m_active;
+    m_candidates.remove(id);
     m_books.remove(id);
     m_order.removeAll(id);
     QDir(bookDir(id)).removeRecursively();
@@ -452,9 +462,7 @@ void DownloadManager::cancel(const QString &id)
 
 int DownloadManager::activeCount() const
 {
-    int n = 0;
-    for (const Book *b : m_books) n += b->state == S::Downloading;
-    return n;
+    return m_active;
 }
 
 void DownloadManager::setHold(bool hold)
@@ -478,11 +486,22 @@ void DownloadManager::setHold(bool hold)
 void DownloadManager::pump()
 {
     if (m_hold || !m_source->ready()) return;
-    const QStringList order = m_order;   // startBook may fail a book and re-enter pump
+    if (m_active >= m_maxConcurrent) return;      // the common case while transfers run: constant time
+    // Only the books that can be Queued are looked at (not the whole library), in enqueue order.
+    QVector<Book *> cand;
+    for (auto it = m_candidates.begin(); it != m_candidates.end();) {
+        Book *b = find(*it);
+        if (!b || b->state != S::Queued) { it = m_candidates.erase(it); continue; }
+        cand.push_back(b);
+        ++it;
+    }
+    std::sort(cand.begin(), cand.end(), [](const Book *x, const Book *y) { return x->seq < y->seq; });
+    QStringList order;                                // ids: startBook may fail or remove a book and re-enter pump
+    for (const Book *b : std::as_const(cand)) order << b->id;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     qint64 wake = 0;
     for (const QString &id : order) {
-        if (activeCount() >= m_maxConcurrent) return;
+        if (m_active >= m_maxConcurrent) return;
         Book *b = find(id);
         if (!b || b->state != S::Queued || b->planPending || b->tracks.isEmpty() || b->stalled) continue;
         if (b->notBefore > now) { wake = wake ? qMin(wake, b->notBefore) : b->notBefore; continue; }
@@ -781,6 +800,9 @@ void DownloadManager::transientFail(Book &b, const QString &why)
 
 void DownloadManager::setState(Book &b, State s, const QString &err)
 {
+    if (b.state == S::Downloading) --m_active;
+    if (s == S::Downloading) ++m_active;
+    if (s == S::Queued) m_candidates.insert(b.id);
     b.state = s;
     b.error = err;
     save();

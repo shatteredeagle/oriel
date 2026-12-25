@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QNetworkAccessManager>
+#include <QSet>
 #include <QStringList>
 #include <functional>
 
@@ -124,6 +125,7 @@ private:
         QString error;
         qint64 addedAt = 0;
         bool planPending = false;
+        quint64 seq = 0;        // enqueue order, for the scheduler
         QVector<Track> tracks;
         // runtime
         QNetworkReply *reply = nullptr;
@@ -177,6 +179,9 @@ private:
     bool m_ownNam = false;
     QHash<QString, Book *> m_books;   // pointers stay valid while transfers hold them
     QStringList m_order;
+    QSet<QString> m_candidates;       // superset of the books in state Queued: pump() scans these, not every book
+    int m_active = 0;                 // books in state Downloading (kept by setState)
+    quint64 m_nextSeq = 0;
     int m_maxConcurrent = 2;
     qint64 m_minFree = 64LL * 1024 * 1024;
     int m_stallMs = 30000;
