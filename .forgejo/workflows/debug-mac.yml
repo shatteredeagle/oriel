@@ -25,8 +25,17 @@ jobs:
           echo "--- session"; id -un; launchctl managername 2>&1 || true
           echo "--- proxy env"; env | grep -i -E "^(http|https|all|no)_proxy" | sed 's/=.*/=<set>/' || true
           echo "--- self"; ps -o pid,nice,pri,command -p $$ || true
-          echo "--- api_session with timestamps (gaps > 2 s)"
-          ./tests/api/tst_api_session -v2 2>&1 | perl -MTime::HiRes=time -ne 'BEGIN{$l=time} $n=time; print sprintf("GAP %.1fs before: %s", $n-$l, substr($_,0,200)) if $n-$l>2; $l=$n'
-          echo "--- reader_ui_page -v2 failing context"; ./tests/reader/tst_reader_ui_page -v2 2>&1 | grep -v "^QWARN" | tail -20
+          D="$PWD"
+          echo "--- G: launchctl submit (default ProcessType) api_session"
+          rm -f "$HOME/probe-g.out"; launchctl remove oriel.probe.g 2>/dev/null
+          s0=$(date +%s)
+          launchctl submit -l oriel.probe.g -o "$HOME/probe-g.out" -e "$HOME/probe-g.out" -- /usr/bin/env QT_QPA_PLATFORM=offscreen "$D/tests/api/tst_api_session"
+          for k in $(seq 1 120); do grep -q Totals "$HOME/probe-g.out" 2>/dev/null && break; sleep 1; done
+          echo "elapsed $(( $(date +%s) - s0 )) s"; grep -E "Totals|FAIL" "$HOME/probe-g.out"; launchctl remove oriel.probe.g 2>/dev/null
+          echo "--- H: launchctl submit reader_ui_page"
+          rm -f "$HOME/probe-h.out"; launchctl remove oriel.probe.h 2>/dev/null
+          launchctl submit -l oriel.probe.h -o "$HOME/probe-h.out" -e "$HOME/probe-h.out" -- /usr/bin/env QT_QPA_PLATFORM=offscreen "$D/tests/reader/tst_reader_ui_page"
+          for k in $(seq 1 120); do grep -q Totals "$HOME/probe-h.out" 2>/dev/null && break; sleep 1; done
+          grep -E "Totals|FAIL|Actual|Expected" "$HOME/probe-h.out"; launchctl remove oriel.probe.h 2>/dev/null
           echo "--- dns localhost"; ( time dscacheutil -q host -a name localhost ) 2>&1 | tail -4
           echo "--- done"
