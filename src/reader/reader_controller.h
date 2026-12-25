@@ -310,6 +310,9 @@ public:
 public slots:
     void onAudioPosition(double sec);
     void onEbookData(const QString &id, const QByteArray &epub, const QString &startCfi);
+    // Parse books on a worker thread (the app) or inline (default: tests and tools that want the result at once).
+    void setAsyncOpen(bool on) { m_asyncOpen = on; }
+    bool parsing() const { return m_parsing; }
     // Another device moved the reading position of the ebook that is open: show that place. False: not this book, not open, or already there.
     bool followRemoteCfi(const QString &id, const QString &cfi);
     void onEbookFailed(const QString &id, const QString &error);
@@ -353,6 +356,10 @@ private:
     void startProbe();
     void onWordMap(const QString &absId, const QByteArray &json);
     void onEpub(const QString &absId, const QByteArray &epub);
+    struct ParsedEpub { std::unique_ptr<EpubBook> book; QString error, sha; };
+    // Opens the EPUB (zip index, OPF, TOC, optional SHA-256) on a pool thread and calls `done` on the GUI thread; stale results are dropped.
+    void parseEpub(const QByteArray &epub, bool hash, std::function<void(ParsedEpub &)> done);
+    void commitEbook(const QString &id, ParsedEpub &p, const QString &startCfi);
     RenderOptions renderOptions() const;
     QSizeF textSize() const { return QSizeF(m_colW, m_viewport.height()); }   // one page column
     const ChapterDocument *docFor(int spine);
@@ -434,6 +441,8 @@ private:
     QString m_status, m_warning;
     qint64 m_manifestAt = 0;
     std::unique_ptr<EpubBook> m_book;
+    bool m_asyncOpen = false, m_parsing = false;
+    quint64 m_parseGen = 0;
     std::shared_ptr<WordMap> m_wordMap;
     std::unique_ptr<Alignment> m_align;
     QVector<AudioChapter> m_audioChapters;

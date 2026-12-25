@@ -136,6 +136,25 @@ private slots:
         QVERIFY(!m->resolveOffline(three).tracks[0].url.isLocalFile());
     }
 
+    // pump() works from the queued books and a running count: a long queue drains two at a time, in order, and
+    // cancelling a running book hands its slot on.
+    void longQueueDrainsInOrderAndCancelFreesASlot()
+    {
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        m->setMaxConcurrent(2);
+        QStringList ids;
+        for (int i = 0; i < 12; ++i) { ids << newBook(); m->enqueue(ids.last()); }
+        QVERIFY(waitFor([&] { return m->info(ids[0]).state == DownloadInfo::Downloading || m->info(ids[0]).state == DownloadInfo::Done; }));
+        int active = 0;
+        for (const QString &id : ids) active += m->info(id).state == DownloadInfo::Downloading;
+        QVERIFY(active <= 2);
+        for (const QString &id : ids.mid(4)) QVERIFY(m->info(id).state != DownloadInfo::Done);   // later books wait their turn
+        m->cancel(ids[1]);
+        for (const QString &id : ids) if (id != ids[1]) QVERIFY(waitState(*m, id, DownloadInfo::Done, 60000));
+        QVERIFY(!m->bookIds().contains(ids[1]));
+    }
+
     void tokenNeverPersisted()
     {
         const QString id = newBook();

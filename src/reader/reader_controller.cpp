@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "reader_controller.h"
+#include <QThreadPool>
 #include <QAbstractTextDocumentLayout>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -203,6 +204,8 @@ void ReaderController::reset()
     m_wantOpen = false;
     m_probing = false;
     m_absId.clear();
+    ++m_parseGen;                       // a book still being parsed is dropped when it arrives
+    m_parsing = false;
     m_book.reset();
     m_wordMap.reset();
     m_align.reset();
@@ -287,27 +290,55 @@ void ReaderController::openReader()
     if (!m_available || m_absId.isEmpty()) return;
     m_wantOpen = true;
     if (m_book) { finishOpen(); return; }
+    if (m_parsing) return;                   // the downloaded book is being read: it opens when that is done
     setStatus(tr("Downloading the book…"), true);
     m_client->fetchEpub(m_absId);
+}
+
+void ReaderController::parseEpub(const QByteArray &epub, bool hash, std::function<void(ParsedEpub &)> done)
+{
+    const quint64 gen = ++m_parseGen;     // a newer request, or reset(), makes this result stale
+    auto work = [epub, hash]() {
+        auto r = std::make_shared<ParsedEpub>();
+        r->book = EpubBook::open(epub, &r->error);
+        if (r->book && hash) r->sha = QString::fromLatin1(QCryptographicHash::hash(epub, QCryptographicHash::Sha256).toHex());
+        return r;
+    };
+    if (!m_asyncOpen) {
+        m_parsing = false;
+        auto r = work();
+        done(*r);
+        return;
+    }
+    m_parsing = true;
+    QThreadPool::globalInstance()->start([this, work, gen, done = std::move(done)]() mutable {
+        auto r = work();
+        // Back on the GUI thread; `this` is only touched there, and only if it is still alive (QPointer through the queued call).
+        QMetaObject::invokeMethod(this, [this, gen, r, done = std::move(done)]() mutable {
+            if (gen != m_parseGen) return;       // reset() or a newer open ran meanwhile: drop this book
+            m_parsing = false;
+            done(*r);
+        }, Qt::QueuedConnection);
+    });
 }
 
 void ReaderController::onEpub(const QString &absId, const QByteArray &epub)
 {
     if (absId != m_absId || !m_wordMap) return;
-    QString err;
-    auto book = EpubBook::open(epub, &err);
-    if (!book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(err), false); return; }
-    m_book = std::move(book);
-    // The map was built from one particular EPUB: say so when the downloaded file is another one.
-    const QString want = m_wordMap->epubSha256();
-    const QString have = QString::fromLatin1(QCryptographicHash::hash(epub, QCryptographicHash::Sha256).toHex());
-    m_warning = (!want.isEmpty() && want != have) ? tr("This ebook file differs from the one the audio alignment was made for; the text may drift from the audio.") : QString();
-    emit warningChanged();
-    m_align = std::make_unique<Alignment>(m_wordMap, m_book.get(), [this](int spine) { return docFor(spine); });
-    m_fallback = ChapterFallback(m_audioChapters, m_book.get());
-    buildToc();
-    setStatus({}, false);
-    if (m_wantOpen) finishOpen();
+    parseEpub(epub, true, [this, absId](ParsedEpub &p) {
+        if (absId != m_absId || !m_wordMap) return;
+        if (!p.book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(p.error), false); return; }
+        m_book = std::move(p.book);
+        // The map was built from one particular EPUB: say so when the downloaded file is another one.
+        const QString want = m_wordMap->epubSha256();
+        m_warning = (!want.isEmpty() && want != p.sha) ? tr("This ebook file differs from the one the audio alignment was made for; the text may drift from the audio.") : QString();
+        emit warningChanged();
+        m_align = std::make_unique<Alignment>(m_wordMap, m_book.get(), [this](int spine) { return docFor(spine); });
+        m_fallback = ChapterFallback(m_audioChapters, m_book.get());
+        buildToc();
+        setStatus({}, false);
+        if (m_wantOpen) finishOpen();
+    });
 }
 
 void ReaderController::finishOpen()
@@ -456,10 +487,14 @@ void ReaderController::openEbookItem(const QString &id, const QString &format)
 void ReaderController::onEbookData(const QString &id, const QByteArray &epub, const QString &startCfi)
 {
     if (!m_ebookOnly || id != m_ebookId) return;
-    QString err;
-    auto book = EpubBook::open(epub, &err);
-    if (!book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(err), false); return; }
-    m_book = std::move(book);
+    parseEpub(epub, false, [this, id, startCfi](ParsedEpub &p) { commitEbook(id, p, startCfi); });
+}
+
+void ReaderController::commitEbook(const QString &id, ParsedEpub &p, const QString &startCfi)
+{
+    if (!m_ebookOnly || id != m_ebookId) return;
+    if (!p.book) { m_wantOpen = false; setStatus(tr("Cannot open the book: %1").arg(p.error), false); return; }
+    m_book = std::move(p.book);
     m_startCfi = startCfi;
     m_ownCfi = startCfi;
     buildToc();

@@ -51,6 +51,8 @@ class TstEbook : public QObject {
         QVERIFY(m_r->isOpen());
     }
 private slots:
+    void asyncOpenParsesOffTheGuiThread();
+    void asyncOpenDropsAStaleBook();
     void parsesPlainCfi();
     void parsesWhatOtherAppsWrite();
     void rejectsGarbage();
@@ -355,6 +357,47 @@ void TstEbook::closingPlainReadRestoresReadAlong()
     m_r->openReader();
     m_r->closeReader();
     QVERIFY(m_r->ebookOnly());                       // the player holds item-2, so item-1 stays as it was
+}
+
+void TstEbook::asyncOpenParsesOffTheGuiThread()
+{
+    makeReader();
+    m_r->setAsyncOpen(true);
+    m_r->openEbookItem(QStringLiteral("item-1"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-1"), fixture("tiny.epub"), {});
+    QVERIFY(m_r->parsing());                         // returned at once; the book is not there yet
+    QVERIFY(!m_r->isOpen());
+    m_r->openReader();                               // asking meanwhile only records the wish
+    QTRY_VERIFY(m_r->isOpen());
+    QVERIFY(!m_r->parsing());
+    // a broken book is reported from the worker too
+    m_r->openEbookItem(QStringLiteral("item-3"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-3"), QByteArray("not an epub"), {});
+    QTRY_VERIFY(m_r->status().contains(QLatin1String("Cannot open")));
+    QVERIFY(!m_r->isOpen());
+}
+
+void TstEbook::asyncOpenDropsAStaleBook()
+{
+    makeReader();
+    m_r->setAsyncOpen(true);
+    m_r->openEbookItem(QStringLiteral("item-1"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-1"), fixture("tiny.epub"), {});
+    // the user opens another book before the first is parsed
+    m_r->openEbookItem(QStringLiteral("item-2"), QStringLiteral("epub"));
+    QVERIFY(!m_r->parsing());
+    QTest::qWait(300);                               // the first result arrives and must be ignored
+    QVERIFY(!m_r->isOpen());
+    QVERIFY(m_r->busy());                            // still waiting for item-2's download
+    m_r->onEbookData(QStringLiteral("item-2"), fixture("tiny.epub"), {});
+    QTRY_VERIFY(m_r->isOpen());
+    // closing the reader mid-parse drops the result as well
+    m_r->openEbookItem(QStringLiteral("item-4"), QStringLiteral("epub"));
+    m_r->onEbookData(QStringLiteral("item-4"), fixture("tiny.epub"), {});
+    m_r->closeReader();
+    m_r->openEbookItem(QStringLiteral("item-5"), QStringLiteral("epub"));
+    QTest::qWait(300);
+    QVERIFY(!m_r->isOpen());
 }
 
 void TstEbook::nonEpubIsExplained()
