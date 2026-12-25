@@ -85,7 +85,7 @@ void Session::onRequestFailed(const QString &op, bool authFailed)
 
 static void noteServerHost(const QString &base)
 {
-    RequestGate::instance().setServerHost(QUrl(base).host());
+    RequestGate::instance().setServerOrigin(QUrl(base));
 }
 
 void Session::setRemoteAccess(const QString &idOrToken, const QString &secret)

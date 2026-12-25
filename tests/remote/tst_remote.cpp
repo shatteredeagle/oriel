@@ -396,6 +396,32 @@ private slots:
         QVERIFY(server.count() >= 2);
     }
 
+    // R3S-11: the default endpoint is a path in a private directory, and a connection is checked for its peer's uid
+    void defaultSocketIsInAPrivateDirectoryAndPeerIsChecked()
+    {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+        const QString name = defaultSocketName();
+        QVERIFY(!name.isEmpty());
+        QVERIFY2(QDir::isAbsolutePath(name), qPrintable(name));
+        QVERIFY2(!name.startsWith(QStringLiteral("/tmp/oriel-core")), "the shared temporary directory");
+        const QFileInfo dirInfo(QFileInfo(name).absolutePath());
+        QVERIFY(dirInfo.isDir());
+        QCOMPARE(int(dirInfo.permissions() & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther)), 0);
+#endif
+        QLocalServer srv;
+        QVERIFY(srv.listen(sockName));
+        QLocalSocket cl;
+        cl.connectToServer(sockName);
+        QVERIFY(cl.waitForConnected(2000));
+        QVERIFY(srv.waitForNewConnection(2000));
+        QLocalSocket *accepted = srv.nextPendingConnection();
+        QVERIFY(accepted);
+        QVERIFY(peerIsCurrentUser(accepted));   // same account on both ends
+        QVERIFY(peerIsCurrentUser(&cl));
+        QLocalSocket closed;
+        QVERIFY(!peerIsCurrentUser(&closed));   // not connected: no descriptor, no trust
+    }
+
     void coreRestartKeepsProxiesAndResetsState()
     {
         MockAbs mock;

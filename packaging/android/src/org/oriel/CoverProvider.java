@@ -41,10 +41,6 @@ public final class CoverProvider extends ContentProvider {
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,100}");
     private static final int WIDTH = 512;
     private static final long SCALE_ABOVE_BYTES = 600 * 1024;   // a downloaded original can be several MB: scale it for Binder and the car
-    private static final String[] EXTRA_ALLOWED = {
-        "com.google.android.projection.gearhead", "com.google.android.googlequicksearchbox", "com.google.android.carassistant",
-        "com.google.android.apps.automotive.templates.host", "com.android.systemui", "com.android.bluetooth"
-    };
 
     public static String authority(Context ctx) { return ctx.getPackageName() + ".covers"; }
 
@@ -77,7 +73,7 @@ public final class CoverProvider extends ContentProvider {
         int uid = Binder.getCallingUid();
         if (uid == android.os.Process.myUid() || uid < android.os.Process.FIRST_APPLICATION_UID) return;   // this app, root, system
         if (pkg == null) throw new SecurityException("covers: unknown caller");
-        for (String p : EXTRA_ALLOWED) if (p.equals(pkg)) return;
+        if (PackageVerifier.isVerifiedAllowed(ctx, pkg)) return;   // a listed name only counts when the package is a system app or Google-signed (R3S-15)
         try {
             ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
             if ((ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) return;

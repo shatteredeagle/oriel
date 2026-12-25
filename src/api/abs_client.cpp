@@ -77,10 +77,16 @@ QUrl AbsClient::resolveMediaUrl(const QUrl &relative) const
     if (relative.isRelative() && !basePath.isEmpty() && (relPath == basePath || relPath.startsWith(basePath + QLatin1Char('/'))))
         relPath = relPath.mid(basePath.size());
     QUrl u = relative.isRelative() ? endpoint(relPath) : relative;
-    // keep the original query (if any); add the token only for our own server
+    // The server may hand out a relative path, or an absolute URL on its own origin (scheme, host and port all equal). Anything
+    // else (another host, plain http for an https server, file:, content:, udp:, data: ...) is refused: the player would open it.
+    const bool ours = u.scheme().compare(m_base.scheme(), Qt::CaseInsensitive) == 0
+        && u.host().compare(m_base.host(), Qt::CaseInsensitive) == 0
+        && u.port(m_base.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 ? 443 : 80)
+            == m_base.port(m_base.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 ? 443 : 80);
+    if (!ours) return {};
+    // keep the original query (if any); add the token
     QUrlQuery q(relative.query());
-    const bool ours = u.host().compare(m_base.host(), Qt::CaseInsensitive) == 0 && u.port(-1) == m_base.port(-1);
-    if (!m_token.isEmpty() && ours && !q.hasQueryItem("token"))
+    if (!m_token.isEmpty() && !q.hasQueryItem("token"))
         q.addQueryItem("token", m_token);
     u.setQuery(q);
     return u;
@@ -717,6 +723,7 @@ void AbsClient::fetchItemDetail(const QString &bookId)
         d.summary.coverUrl = coverUrl(d.summary.bookId);
         for (auto &t : d.tracks)
             t.url = resolveMediaUrl(t.url);
+        d.tracks.erase(std::remove_if(d.tracks.begin(), d.tracks.end(), [](const AudioTrack &t) { return t.url.isEmpty(); }), d.tracks.end());
         if (const auto it = m_progress.constFind(d.summary.bookId); it != m_progress.constEnd()) {
             d.summary.progress = it->progress;
             d.summary.isFinished = it->isFinished;
@@ -757,6 +764,9 @@ void AbsClient::startSession(const QString &bookId)
         s.coverUrl = coverUrl(s.bookId);
         for (auto &t : s.tracks)
             t.url = resolveMediaUrl(t.url);
+        s.tracks.erase(std::remove_if(s.tracks.begin(), s.tracks.end(), [](const AudioTrack &t) { return t.url.isEmpty(); }), s.tracks.end());
+        if (s.tracks.isEmpty())
+            return emit sessionFailed(bookId, QStringLiteral("Server returned no playable audio"));
         m_sessionDuration.insert(s.sessionId, s.durationSec);
         m_sessionBook.insert(s.sessionId, s.bookId);
         emit sessionStarted(s);

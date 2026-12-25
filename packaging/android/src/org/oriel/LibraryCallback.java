@@ -86,7 +86,8 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     /** Library access and custom commands: see AccessPolicy. Also used by AutoSessionCallback for the custom commands. */
     boolean allowed(MediaSession s, MediaSession.ControllerInfo c) {
         boolean companion = (s instanceof MediaLibrarySession) && ((MediaLibrarySession) s).isAutoCompanionController(c);
-        boolean ok = AccessPolicy.trusted(c.getPackageName(), appId, c.getUid() == android.os.Process.SYSTEM_UID, companion, c.isTrusted(), debuggable);
+        boolean ok = AccessPolicy.trusted(c.getPackageName(), appId, c.getUid() == android.os.Process.SYSTEM_UID, companion, c.isTrusted(), debuggable,
+            PackageVerifier.isVerifiedAllowed(ctx, c.getPackageName()));
         if (!ok) OrielLog.w(TAG, "untrusted controller " + c.getPackageName() + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
         return ok;
     }

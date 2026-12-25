@@ -383,6 +383,12 @@ void CoreClient::connectNow()
 
 void CoreClient::onConnected()
 {
+    if (!peerIsCurrentUser(&m_sock)) {   // whatever listens there is not ours (R3S-11): send nothing, do not retry
+        qWarning("remote: the core socket belongs to another user; not connecting");
+        m_incompatible = true;
+        m_sock.abort();
+        return;
+    }
     m_welcomed = false;
     m_lastRx.restart();
     sendRaw({{"t", "hello"}, {"proto", m_opts.protocol}, {"minProto", m_opts.minProtocol}, {"visible", m_visible}, {"app", "oriel-ui"}});
@@ -553,7 +559,7 @@ void CoreClient::onMessage(const QJsonObject &m)
             const CfAccess a = joined.isEmpty() ? CfAccess() : CfAccess::parse(joined, {}, &err);
             RequestGate &g = RequestGate::instance();
             if (a.joined() != g.access().joined()) g.setAccess(a);
-            g.setServerHost(QUrl(m["server"].toString()).host());
+            g.setServerOrigin(QUrl(m["server"].toString()));
             // Oriel gateway mode: the session lives in the core; the UI process needs it for covers (kept in memory only).
             g.setGatewayHost(m["gwHost"].toString());
             g.setGatewaySession(m["gwSession"].toString(), qint64(m["gwExpires"].toDouble()));
