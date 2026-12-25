@@ -179,11 +179,14 @@ ApplicationWindow {
     // ---------------------------------------------------------------- theme bindings (desktop never runs these)
     Binding { target: Theme; property: "isMobile"; value: true }
     Binding { target: Theme; property: "tapToSeek"; value: prefsObj.tapToSeek }
+    Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
+    Binding { target: Theme; property: "bannerTakesTopInset"; value: topBanner.visible }
     SeekUndo { player: win.player; notify: function (text, action, cb) { win.showSnackbar(text, action, cb) } }
     // a Binding on a singleton does not hand the old value back when it goes (tests create and destroy windows)
     Component.onDestruction: {
         Theme.isMobile = Qt.platform.os === "android" || Qt.platform.os === "ios"
         Theme.fontScale = 1.0; Theme.windowWidth = 360; Theme.schemeOverride = "system"
+        Theme.reduceMotion = false; Theme.bannerTakesTopInset = false
         Theme.safeTop = 0; Theme.safeBottom = 0; Theme.safeLeft = 0; Theme.safeRight = 0
     }
     Binding { target: Theme; property: "fontScale"; value: win.fontScale; when: win.fontScale !== 1.0 }
@@ -449,6 +452,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 spacing: 0
                 RemoteAccessBanner {
+                    id: topBanner
                     Layout.topMargin: Theme.safeTop + 4; Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter; Layout.bottomMargin: 4
                     session: win.session
                     touch: true
@@ -556,10 +560,10 @@ ApplicationWindow {
     component TabStack: StackView {
         property Component root
         Component.onCompleted: push(root, win.pageProps, StackView.Immediate)
-        pushEnter: Transition { NumberAnimation { property: "x"; from: width * 0.25; to: 0; duration: 140; easing.type: Easing.OutCubic } NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140 } }
-        pushExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 140 } }
-        popEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140 } }
-        popExit: Transition { NumberAnimation { property: "x"; from: 0; to: width * 0.25; duration: 140; easing.type: Easing.InCubic } NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 140 } }
+        pushEnter: Transition { NumberAnimation { property: "x"; from: width * 0.25; to: 0; duration: Theme.ms(140); easing.type: Easing.OutCubic } NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.ms(140) } }
+        pushExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.ms(140) } }
+        popEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.ms(140) } }
+        popExit: Transition { NumberAnimation { property: "x"; from: 0; to: width * 0.25; duration: Theme.ms(140); easing.type: Easing.InCubic } NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.ms(140) } }
     }
 
     // ---------------------------------------------------------------- page components

@@ -115,7 +115,7 @@ Rectangle {
         // the keyboard needs a moment to appear; then keep the focused field above it
         Timer { id: reveal; interval: 250; property Item target; onTriggered: if (target) flick.ensureVisible(target) }
         function reveal(item) { reveal.target = item; reveal.restart() }
-        Connections { target: root; function onKeyboardOverlapChanged() { if (root.activeFocusItem) reveal.restart() } }
+        Connections { target: root; function onKeyboardOverlapChanged() { if (root.Window.activeFocusItem) reveal.restart() } }
 
         ColumnLayout {
             id: form
@@ -211,12 +211,11 @@ Rectangle {
                 }
             }
 
-            Button {
+            PrimaryButton {
                 id: signIn
                 Layout.fillWidth: true; Layout.topMargin: 8; Layout.minimumHeight: 56
                 text: root.busy ? qsTr("Connecting…") : qsTr("Sign In")
                 highlighted: true
-                palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
                 enabled: !root.busy
                 font.weight: Font.DemiBold
                 Accessible.name: root.busy ? qsTr("Connecting") : qsTr("Sign in")

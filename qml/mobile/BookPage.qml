@@ -241,13 +241,13 @@ Item {
     Item {
         id: topBar
         width: parent.width
-        height: 56
+        height: 56 + Theme.contentTop      // draws behind the status bar on iOS
         z: 2
         Accessible.role: Accessible.ToolBar
         Accessible.name: qsTr("Title toolbar")
         GlyphButton {
             x: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Theme.contentTop / 2
             implicitWidth: 48; implicitHeight: 48; glyphSize: 22
             glyph: "down"; rotation: 90
             tip: qsTr("Back")
@@ -256,7 +256,7 @@ Item {
         MoreButton {
             objectName: "bookMore"
             x: parent.width - width - 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Theme.contentTop / 2
             visible: root.known
             tip: qsTr("More actions")
             onClicked: root.openMore()

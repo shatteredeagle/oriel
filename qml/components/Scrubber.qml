@@ -63,6 +63,8 @@ RowLayout {
         focusPolicy: Qt.StrongFocus
         Accessible.name: qsTr("Playback position")
         Accessible.description: qsTr("%1 of %2").arg(Fmt.clock(root.shown)).arg(Fmt.clock(to))
+        Accessible.onIncreaseAction: root.accessibleIncrease()
+        Accessible.onDecreaseAction: root.accessibleDecrease()
         onPressedChanged: { if (pressed) dragValue = value; else if (!root.touch) root.player.seek(dragValue) }
         // A click beside the handle must not jump (too easy to do by accident): only a grab of the handle drags, unless the
         // user turned on Settings > "Click the progress bar to seek".
@@ -186,7 +188,6 @@ RowLayout {
             horizontalAlignment: Text.AlignHCenter
             text: root.caption
             color: Theme.secondaryText
-            opacity: 0.75
             font.pointSize: Theme.smallPt
             font.capitalization: Font.AllUppercase
             font.letterSpacing: 0.6

@@ -292,6 +292,7 @@ Rectangle {
                 readonly property bool wide: root.reader !== null && root.reader.layoutMode === "spread" && root.reader.spreadMinWidth !== undefined
                                              && avail >= root.reader.spreadMinWidth
                 width: Math.max(120, Math.min(avail, wide ? 1400 : 720))
+                speakPage: true      // a desktop screen reader reads the page text too (R3U-19a)
                 animation: root.reader && root.reader.pageTurnAnimation !== undefined ? root.reader.pageTurnAnimation : "none"
             }
 

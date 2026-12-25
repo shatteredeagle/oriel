@@ -51,7 +51,7 @@ Item {
     readonly property alias groups: groupLists
 
     BookKit { id: bookKit; library: root.library; player: root.player; downloads: root.downloads; reader: root.reader; win: root.win }
-    FontMetrics { id: fm }
+    FontMetrics { id: fm; font.pointSize: Theme.basePt }       // the grid cell is sized from the scaled font (R3U-20a)
 
     // ------------------------------------------------------------ actions
     function setSort(key, descending) {
@@ -239,11 +239,12 @@ Item {
         // top bar, 56 dp
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 56
+            Layout.preferredHeight: 56 + Theme.contentTop
             Accessible.role: Accessible.ToolBar
             Accessible.name: qsTr("Library toolbar")
             RowLayout {
                 anchors.fill: parent
+                anchors.topMargin: Theme.contentTop
                 anchors.leftMargin: root.gutter - 8; anchors.rightMargin: root.gutter - 8
                 spacing: 0
                 TopButton {
@@ -331,7 +332,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
             Layout.leftMargin: root.gutter; Layout.rightMargin: root.gutter
-            Accessible.role: Accessible.RadioButton
+            Accessible.role: Accessible.Grouping
             Accessible.name: qsTr("Browse by")
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
@@ -624,7 +625,7 @@ Item {
                     readonly property bool playing: root.player && root.player.hasBook && root.player.bookId === bookId
                     readonly property string dl: kit.dlStateOfItem(bookId)
                     width: listView.width
-                    height: 72
+                    height: Math.max(72, implicitContentHeight + 16)      // follows the system font size (R3U-20a)
                     leftPadding: root.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
                     Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
                                      .arg(kit.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + kit.formatName(hasAudio, hasEbook)

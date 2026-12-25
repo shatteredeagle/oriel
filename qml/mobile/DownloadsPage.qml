@@ -199,7 +199,7 @@ Rectangle {
             width: list.width
             readonly property bool hidden: bookId === root.pendingId       // a removal waiting for Undo
             visible: !hidden
-            height: hidden ? 0 : (status === "failed" && err.length > 40 ? 96 : 76)
+            height: hidden ? 0 : Math.max(status === "failed" && err.length > 40 ? 96 : 76, implicitContentHeight + 16)   // grows with the system font size
             leftPadding: Theme.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author).arg(root.detail(status, progress, sizeBytes, err)) + (isEbook ? qsTr(", ebook") : "")
             onClicked: root.win.openDownload({ bookId: bookId, itemId: itemId, isEbook: isEbook })

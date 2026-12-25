@@ -101,7 +101,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: root.items
-            interactive: false
+            clip: true
+            interactive: contentHeight > height      // a short window scrolls the list instead of drawing it over the user name
             spacing: 1
             activeFocusOnTab: true
             currentIndex: root.indexOfKey(root.current)

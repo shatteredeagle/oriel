@@ -235,7 +235,7 @@ Rectangle {
                 font.weight: Font.DemiBold
                 background: Rectangle { radius: height / 2; color: Qt.alpha("black", 0.6) }
                 Accessible.ignored: true
-                NumberAnimation on opacity { id: fade; running: false; from: 1; to: 0; duration: 700; easing.type: Easing.InQuad }
+                NumberAnimation on opacity { id: fade; running: false; from: 1; to: 0; duration: Theme.ms(700); easing.type: Easing.InQuad }
             }
         }
     }
@@ -274,7 +274,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 objectName: "bookElapsed"
                 text: Fmt.clock(root.player.positionSec)
-                color: Theme.secondaryText; opacity: 0.8
+                color: Theme.secondaryText
                 font.pointSize: Theme.smallPt - 1
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true
@@ -286,7 +286,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 text: qsTr("Book")
-                color: Theme.secondaryText; opacity: 0.6
+                color: Theme.secondaryText
                 font.pointSize: Theme.smallPt - 1
                 font.capitalization: Font.AllUppercase
                 font.letterSpacing: 0.6
@@ -296,7 +296,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 objectName: "bookRemaining"
                 text: "-" + Fmt.clock(Math.max(0, root.player.durationSec - root.player.positionSec))
-                color: Theme.secondaryText; opacity: 0.8
+                color: Theme.secondaryText
                 font.pointSize: Theme.smallPt - 1
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true

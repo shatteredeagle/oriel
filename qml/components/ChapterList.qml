@@ -56,6 +56,10 @@ ListView {
         background: Rectangle {
             radius: 5
             color: ch.isCurrent ? Theme.highlight : ((ch.hovered || (cl.touch && ch.down)) ? Theme.hover : "transparent")
+            // the keyboard cursor (Up/Down move it, Return seeks to it): drawn while the list has focus (R3U-18c)
+            readonly property bool cursor: ch.ListView.isCurrentItem && cl.activeFocus && !cl.touch
+            border.width: cursor ? 2 : 0
+            border.color: ch.isCurrent ? Theme.highlightedText : Theme.highlight
         }
         contentItem: RowLayout {
             spacing: 10

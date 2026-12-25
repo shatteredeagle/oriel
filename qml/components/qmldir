@@ -34,3 +34,4 @@ GatewayApprovedCue 1.0 GatewayApprovedCue.qml
 UpNextPrompt 1.0 UpNextPrompt.qml
 PlaybackStatus 1.0 PlaybackStatus.qml
 OfflineNotice 1.0 OfflineNotice.qml
+PrimaryButton 1.0 PrimaryButton.qml

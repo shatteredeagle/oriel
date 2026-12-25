@@ -86,6 +86,7 @@ Rectangle {
     Dialog {
         id: removeConfirm
         objectName: "removeOneConfirm"
+        contentWidth: 320          // fixed: the wrapped label inside made implicitWidth depend on itself (binding loop)
         anchors.centerIn: parent
         modal: true
         title: qsTr("Remove this download?")
