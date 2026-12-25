@@ -25,6 +25,7 @@ Honest list as of the first integration. Verified items are in the README.
 - A stale position event after a track switch may briefly map to the new track (not reproduced).
 - The server session stays open after a book finishes until quit.
 - Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, and the session now ends in memory with "Your session expired. Sign in again." once the refresh is refused (R2-7).
+- Gateway WAF rate limiting is not installed: Cloudflare's free plan allows one rate-limit rule and it is already used by another service. The Worker's own limiter is the only throttle. `/admin/*` is blocked on the gateway host by a WAF rule (for example `gateway.example.com/admin/*`).
 
 ## Release blockers
 - The Android icon is now an adaptive icon with a themed (monochrome) layer drawn from the logo, but the logo itself is still the placeholder headphones. Bundle id `org.oriel.client` is the chosen id.
