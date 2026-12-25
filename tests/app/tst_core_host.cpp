@@ -262,20 +262,37 @@ private slots:
     {
         QFETCH(bool, failFirstItems);
         MockAbs mock;
-        if (failFirstItems) mock.failOnce.insert("/api/libraries/", 501);   // "/api/libraries" (the list) is not matched
         QDir().mkpath(dir.filePath("d"));
+        // A restart of a signed-in account, as on a phone: a data dir with no owner holds its files away from the first account
+        // that signs in (accounts/), so the record must belong to the account that is restored at the start.
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY2_WITH_TIMEOUT(core()->session()->loggedIn(), qPrintable(core()->session()->error()), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(core()->library()->totalCount() > 0, 15000);
+        stopCore();
         QFile g(LastPlayedTracker::filePath(dir.filePath("d")));
         QVERIFY(g.open(QIODevice::WriteOnly));
-        g.write(R"({"bookId":"li_fixture_threefile","title":"T","author":"A","positionSec":3,"durationSec":10,"savedAt":9000})");
+        // savedAt is newer than anything the sign-in's position sync adopts from the server into the audio-position queue
+        // (stamped with the current time): the newest record wins the park.
+        g.write(QStringLiteral(R"({"bookId":"li_fixture_threefile","title":"T","author":"A","positionSec":3,"durationSec":10,"savedAt":%1})")
+                    .arg(QDateTime::currentMSecsSinceEpoch() + 3600 * 1000).toUtf8());
         g.close();
+        mock.seen.clear();
+        if (failFirstItems) mock.failOnce.insert("/api/libraries/", 501);   // "/api/libraries" (the list) is not matched
         QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
         core()->catalog()->setRetryDelays({300});
         parkLastPlayedAfterStart();
-        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
-        QTRY_VERIFY(core()->session()->loggedIn());
-        QTRY_VERIFY2(core()->player()->hasBook(), qPrintable(core()->player()->error()));   // parked
+        QTRY_VERIFY_WITH_TIMEOUT(core()->session()->loggedIn(), 15000);   // restored from the saved session
+        QTRY_VERIFY2_WITH_TIMEOUT(core()->player()->hasBook(), qPrintable(core()->player()->error()), 15000);   // parked
+        QCOMPARE(core()->player()->bookId(), QString("li_fixture_threefile"));
         QVERIFY(!core()->player()->playing());
-        QTRY_VERIFY_WITH_TIMEOUT(core()->library()->totalCount() > 0, 5000);             // loaded (on the retry when the first failed)
+        auto itemsRequests = [&mock] {
+            int n = 0;
+            for (const SeenRequest &r : mock.seen) n += r.method == "GET" && r.path.startsWith("/api/libraries/");
+            return n;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(itemsRequests() >= (failFirstItems ? 2 : 1) && !core()->catalog()->loading(), 15000);   // loaded (on the retry when the first failed)
+        QVERIFY(core()->library()->totalCount() > 0);
         int items = 0, firstPlay = -1, firstItems = -1;
         for (int i = 0; i < mock.seen.size(); ++i) {
             const SeenRequest &r = mock.seen.at(i);
