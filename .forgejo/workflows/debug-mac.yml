@@ -26,14 +26,7 @@ jobs:
           echo "--- proxy env"; env | grep -i -E "^(http|https|all|no)_proxy" | sed 's/=.*/=<set>/' || true
           echo "--- self"; ps -o pid,nice,pri,command -p $$ || true
           echo "--- api_session with timestamps (gaps > 2 s)"
-          ./tests/api/tst_api_session -v2 2>&1 | python3 -c "
-import sys,time
-last=time.time()
-for l in sys.stdin:
-    n=time.time()
-    if n-last>2: print('GAP %.1fs before: %s' % (n-last, l.strip()[:200]))
-    last=n
-"
+          ./tests/api/tst_api_session -v2 2>&1 | perl -MTime::HiRes=time -ne 'BEGIN{$l=time} $n=time; print sprintf("GAP %.1fs before: %s", $n-$l, substr($_,0,200)) if $n-$l>2; $l=$n'
           echo "--- reader_ui_page -v2 failing context"; ./tests/reader/tst_reader_ui_page -v2 2>&1 | grep -v "^QWARN" | tail -20
           echo "--- dns localhost"; ( time dscacheutil -q host -a name localhost ) 2>&1 | tail -4
           echo "--- done"
