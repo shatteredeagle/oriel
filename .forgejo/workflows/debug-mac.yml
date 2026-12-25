@@ -25,11 +25,11 @@ jobs:
           echo "--- session"; id -un; launchctl managername 2>&1 || true
           echo "--- proxy env"; env | grep -i -E "^(http|https|all|no)_proxy" | sed 's/=.*/=<set>/' || true
           echo "--- self"; ps -o pid,nice,pri,command -p $$ || true
-          t() { ( time "$@" 2>&1 | grep -E "^(FAIL|Totals)" ) 2>&1 | grep -E "Totals|FAIL|real"; }
-          echo "--- B: taskpolicy -B -p self"; taskpolicy -B -p $$; t ./tests/api/tst_api_session
-          echo "--- C: tiers 0"; taskpolicy -t 0 -l 0 -p $$; t ./tests/api/tst_api_session
-          echo "--- D: new process with -d default -g default"; t taskpolicy -d default -g default -t 0 -l 0 ./tests/api/tst_api_session
-          echo "--- E: reader_ui_page after B/C"; t ./tests/reader/tst_reader_ui_page
-          echo "--- F: ps"; ps -o pid,nice,pri,command -p $$
+          ./tests/api/tst_api_session > "$HOME/debug-session-out.txt" 2>&1 &
+          pid=$!
+          sleep 8
+          echo "--- sample of tst_api_session at 8s"; sample $pid 3 -file "$HOME/debug-sample.txt" >/dev/null 2>&1; grep -n -E "Thread_|Call graph|QEventLoop|QNetwork|SC|CFNetwork|mDNS|getaddrinfo|keychain|Security|SecItem|poll|kevent|mach_msg|__semwait|select" "$HOME/debug-sample.txt" | head -40
+          wait $pid
+          echo "--- test output (non-PASS)"; grep -v "^PASS" "$HOME/debug-session-out.txt" | head -30
           echo "--- dns localhost"; ( time dscacheutil -q host -a name localhost ) 2>&1 | tail -4
           echo "--- done"
