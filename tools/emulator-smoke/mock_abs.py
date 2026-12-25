@@ -81,8 +81,7 @@ class H(BaseHTTPRequestHandler):
             return tok in S.access
 
     def _body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(n) if n else b""
+        raw = self._raw
         try:
             return json.loads(raw) if raw else {}
         except ValueError:
@@ -169,6 +168,10 @@ class H(BaseHTTPRequestHandler):
 
     def _handle(self, method):
         self._code = 0
+        # Always consume the request body, routed or not: HTTP/1.1 keep-alive reuses the connection, and unread bytes (the JSON
+        # of a POST /play) would be parsed as the start of the next request on it (501, and that request is lost).
+        n = int(self.headers.get("Content-Length") or 0)
+        self._raw = self.rfile.read(n) if n else b""
         try:
             self._route(method)
         except Exception as e:   # keep the mock alive, make the failure visible
