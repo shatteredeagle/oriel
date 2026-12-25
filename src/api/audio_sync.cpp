@@ -94,7 +94,8 @@ AudioPositionSync::RemoteResult AudioPositionSync::applyRemote(const QString &bo
             return out;
         }
         if (!m_store->has(bookId) && serverSec <= 1.0) { log("nothing to adopt", true); return out; }
-        m_store->adopt(bookId, serverSec, now, persist);
+        // Stamp with the server's own last-update time so "last played" ranks adopted books by recency, not by arrival order.
+        m_store->adopt(bookId, serverSec, (serverLastUpdate > 0 && serverLastUpdate <= now) ? serverLastUpdate : now, persist);
         out.action = RemoteResult::Adopted;
         out.usedSec = serverSec;
         log("adopted (no local move)");
