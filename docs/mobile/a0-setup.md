@@ -41,7 +41,7 @@ export PATH=$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH
 Q=~/Qt/6.12.1
 $Q/android_x86_64/bin/qt-cmake -S . -B /tmp/oriel-build-x86 -G Ninja \
     -DQT_HOST_PATH=$Q/gcc_64 -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT -DANDROID_NDK_ROOT=$ANDROID_NDK_ROOT \
-    -DCMAKE_BUILD_TYPE=Debug -DABP_BUILD_TESTS=OFF -DABP_ANDROID_OPENSSL_DIR=$HOME/Android/openssl3
+    -DCMAKE_BUILD_TYPE=Debug -DABP_BUILD_TESTS=OFF -DABP_ANDROID_OPENSSL_DIR=$HOME/Android/openssl-3.5
 nice -n 19 ninja -C /tmp/oriel-build-x86 -j3 apk
 # APK: /tmp/oriel-build-x86/android-build/build/outputs/apk/debug/android-build-debug.apk
 
