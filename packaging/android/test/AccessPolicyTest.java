@@ -35,7 +35,7 @@ public class AccessPolicyTest {
         check(AccessPolicy.packageVerified(true, null), "system app is verified");
         check(!AccessPolicy.packageVerified(false, java.util.Arrays.asList("00ff", null)), "unknown certificate");
         check(!AccessPolicy.packageVerified(false, null), "no certificate");
-        check(AccessPolicy.packageVerified(false, java.util.Arrays.asList("1975B2F17177BC89A5DFF31F9E64A6CAE281A53DC1D1D59B1D147FE1C82AFA00")), "known Google certificate");
+        check(AccessPolicy.packageVerified(false, java.util.Arrays.asList("FDB00C43DBDE8B51CB312AA81D3B5FA17713ADB94B28F598D77F8EB89DACEEDF")), "known Google certificate");
         check(AccessPolicy.sha256Hex(new byte[0]).equals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), "sha256Hex");
         if (fails > 0) { System.out.println(fails + " failure(s)"); System.exit(1); }
         System.out.println("AccessPolicyTest ok");

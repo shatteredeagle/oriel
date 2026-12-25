@@ -28,12 +28,15 @@ final class AccessPolicy {
         "android"                                        // the framework: media buttons
     )));
     /**
-     * SHA-256 of the signing certificate Google uses for its Android Auto and Assistant packages (the value in the AndroidX media
-     * samples' PackageValidator list). A package on ALLOWED_PACKAGES counts only when it is a system app or is signed with one of
+     * SHA-256 of the signing certificates of Google's Android Auto and Assistant packages: the release=true entries of the UAMP
+     * sample's allowed_media_browser_callers.xml (a sample's list, not a platform guarantee; its release=false developer keys are left out). A package on ALLOWED_PACKAGES counts only when it is a system app or is signed with one of
      * these: a sideloaded app that picks a free package name has neither. Lowercase hex, no colons.
      */
     static final Set<String> KNOWN_CERT_SHA256 = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-        "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00"
+        "fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf",   // Android Auto, prod release key
+        "1ca8dcc0bed3cbd872d2cb791200c0292ca9975768a82d676b8b424fb65b5295",   // Android Auto, rotated prod release key
+        "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",   // Google app, release key
+        "74b6fbf710e8d90d44d340125889b42306a62c4379d0e5a66220e3a68abf90e2"   // Google Assistant on Android Automotive OS, release key
     )));
 
     /** True when the package really is the app its name says: preinstalled (system flag) or signed by a known certificate. */
