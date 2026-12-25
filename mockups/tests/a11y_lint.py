@@ -11,8 +11,8 @@ import pathlib, re, sys
 
 root = pathlib.Path(__file__).resolve().parents[2] / "qml"
 NEEDS_NAME = {"Slider", "ComboBox", "TextField", "TextArea", "CheckBox", "Switch", "SpinBox", "ItemDelegate"}
-NEEDS_TEXT = {"Button", "ToolButton", "RoundButton", "MenuItem", "Segment"}
-pat = re.compile(r"(?<![\w.])(GlyphButton|Slider|ComboBox|TextField|TextArea|CheckBox|Switch|SpinBox|ItemDelegate|Button|ToolButton|RoundButton|MenuItem|Segment)\s*\{")
+NEEDS_TEXT = {"PrimaryButton", "Button", "ToolButton", "RoundButton", "MenuItem", "Segment"}
+pat = re.compile(r"(?<![\w.])(GlyphButton|Slider|ComboBox|TextField|TextArea|CheckBox|Switch|SpinBox|ItemDelegate|PrimaryButton|Button|ToolButton|RoundButton|MenuItem|Segment)\s*\{")
 
 def block(src, i):
     depth, j = 0, i
@@ -44,7 +44,7 @@ def own(b):
 
 bad = []
 for f in sorted(root.rglob("*.qml")):
-    if "mock" in f.parts: continue
+    if "mock" in f.parts or f.name == "PrimaryButton.qml": continue
     src = f.read_text()
     for m in pat.finditer(src):
         if re.search(r"component\s+\w+\s*:\s*$", src[:m.start()]): continue     # a definition, checked where it is used
@@ -56,6 +56,31 @@ for f in sorted(root.rglob("*.qml")):
         if kind == "GlyphButton" and "tip:" not in o: bad.append((f, line, kind))
         elif kind in NEEDS_TEXT and not (has_name or re.search(r"(^|\s)text\s*:", o) or "action:" in o): bad.append((f, line, kind))
         elif kind in NEEDS_NAME and not has_name: bad.append((f, line, kind))
+# R3U-5: a plain Button with `highlighted: true` is white on separator grey under the phone's Basic style; use PrimaryButton.
+# Desktop-only views (qml/views) run Fusion and are exempt.
+for f in sorted(root.rglob("*.qml")):
+    if "mock" in f.parts or "views" in f.parts or f.name == "PrimaryButton.qml": continue
+    src = f.read_text()
+    for m in re.finditer(r"(?<![\w.])Button\s*\{", src):
+        if re.search(r"(^|[\s;])highlighted\s*:\s*true", own(block(src, m.end() - 1))):
+            bad.append((f, src.count("\n", 0, m.start()) + 1, "Button highlighted: true (use PrimaryButton)"))
+
+# R3U-5: the phone token pairs must have >= 4.5:1 contrast in light and dark.
+def _lin(h):
+    v = int(h, 16) / 255
+    return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+def _lum(c):
+    c = c.lstrip("#"); return 0.2126 * _lin(c[0:2]) + 0.7152 * _lin(c[2:4]) + 0.0722 * _lin(c[4:6])
+def _ratio(a, b):
+    la, lb = _lum(a), _lum(b); return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+theme = (root / "components" / "Theme.qml").read_text()
+for which in ("lightTokens", "darkTokens"):
+    blk = re.search(which + r"[^(]*\(\{(.*?)\}\)", theme, re.S).group(1)
+    tok = dict(re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', blk))
+    for a, b in (("highlight", "highlightedText"), ("window", "text"), ("base", "text")):
+        r = _ratio(tok[a], tok[b])
+        if r < 4.5: bad.append((root / "components" / "Theme.qml", 0, f"{which} {a}/{b} contrast {r:.2f}:1 < 4.5"))
+
 for f, line, kind in bad:
     print(f"{f.relative_to(root.parent)}:{line}: {kind} has no accessible name")
 print(f"a11y lint: {len(bad)} problem(s)")

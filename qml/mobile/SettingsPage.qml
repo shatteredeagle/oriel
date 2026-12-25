@@ -231,7 +231,7 @@ Rectangle {
                             width: 22; height: 22; radius: 11
                             y: 5; x: sr.on ? 25 : 5
                             color: sr.on ? Theme.highlightedText : Theme.secondaryText
-                            Behavior on x { NumberAnimation { duration: 100 } }
+                            Behavior on x { NumberAnimation { duration: Theme.ms(100) } }
                         }
                     }
                 }
@@ -335,6 +335,14 @@ Rectangle {
                 note: qsTr("Off: only dragging the handle moves the position, so a stray tap cannot lose your place. A big jump always offers Undo.")
                 on: root.win.prefs.tapToSeek
                 onFlipped: v => root.win.prefs.tapToSeek = v
+            }
+            Hairline {}
+            SwitchRow {
+                objectName: "reduceMotionSwitch"
+                label: qsTr("Reduce motion")
+                note: qsTr("Turns off the app's own animations: page slides, sheet fades and the progress easing. Android's system setting is not read yet.")
+                on: root.win.prefs.reduceMotion
+                onFlipped: v => root.win.prefs.reduceMotion = v
             }
             Hairline { visible: !!root.win.cross }
             SwitchRow {

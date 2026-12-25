@@ -199,19 +199,32 @@ Rectangle {
         anchors.margins: 28
         spacing: 36
 
-        ColumnLayout {
+        // Scrolls: with an ebook, a finished flag and a download row the actions run past a short window and slid under the
+        // transport bar (R3U-17).
+        Flickable {
+            id: leftScroll
+            objectName: "nowPlayingLeftScroll"
             Layout.preferredWidth: Math.min(340, root.width * 0.34)
             Layout.maximumWidth: 340
-            Layout.alignment: Qt.AlignTop
-            spacing: 18
-            CoverImage {
-                Layout.fillWidth: true
-                Layout.preferredHeight: width
-                title: root.player.title; author: root.player.author; source: root.player.coverUrl
-                radius: 6
+            Layout.fillHeight: true
+            contentWidth: width
+            contentHeight: leftCol.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            ScrollBar.vertical: ScrollBar { }
+            ColumnLayout {
+                id: leftCol
+                width: leftScroll.width
+                spacing: 18
+                CoverImage {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: width
+                    title: root.player.title; author: root.player.author; source: root.player.coverUrl
+                    radius: 6
+                }
+                Meta { Layout.fillWidth: true }
             }
-            Meta { Layout.fillWidth: true }
-            Item { Layout.fillHeight: true }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -247,16 +260,29 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 12
-        RowLayout {
+        Flickable {
+            id: topScroll
+            objectName: "nowPlayingTopScroll"
             Layout.fillWidth: true
-            spacing: 14
-            CoverImage {
-                Layout.preferredWidth: 104; Layout.preferredHeight: 104
-                Layout.alignment: Qt.AlignTop
-                title: root.player.title; author: root.player.author; source: root.player.coverUrl
-                radius: 4
+            Layout.preferredHeight: Math.min(topRow.implicitHeight, Math.max(120, root.height * 0.5))
+            contentWidth: width
+            contentHeight: topRow.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            ScrollBar.vertical: ScrollBar { }
+            RowLayout {
+                id: topRow
+                width: topScroll.width
+                spacing: 14
+                CoverImage {
+                    Layout.preferredWidth: 104; Layout.preferredHeight: 104
+                    Layout.alignment: Qt.AlignTop
+                    title: root.player.title; author: root.player.author; source: root.player.coverUrl
+                    radius: 4
+                }
+                Meta { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop }
             }
-            Meta { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop }
         }
         // two-segment switch: Chapters | Bookmarks
         RowLayout {

@@ -29,13 +29,12 @@ BottomSheet {
             wrapMode: Text.Wrap
             color: Theme.secondaryText
         }
-        Button {
+        PrimaryButton {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             Layout.minimumHeight: Theme.touchMin
             text: root.confirmText
             highlighted: true
-            palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
             Accessible.name: root.confirmText
             onClicked: { root.confirmed(); root.close() }
         }

@@ -140,10 +140,9 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 8
                 spacing: 8
-                Button {
+                PrimaryButton {
                     objectName: "seriesStart"
                     highlighted: true
-                    palette.dark: root.compact ? Theme.highlight : root.palette.dark   // phone (Basic style): white on separator grey otherwise
                     text: root.buttonText
                     height: root.compact ? 48 : implicitHeight
                     enabled: root._summary.next !== null

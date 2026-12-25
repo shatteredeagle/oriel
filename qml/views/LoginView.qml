@@ -44,10 +44,39 @@ Rectangle {
         function onChanged() { onServerUrlChanged(); onUsernameChanged() }   // C++ Session and RemoteSession notify with changed()
     }
 
+    // While a gateway request starts or waits for the owner, the status line in "Remote access" speaks: the banner and the
+    // "needs the owner's approval" error would repeat it (three coloured boxes at once, R3U-13).
+    readonly property bool gwWaiting: ["starting", "waiting"].indexOf(gwBanner.gw.phase) >= 0 && localError.length === 0
+
+    // The form scrolls: with a request waiting it is taller than the default window (R3U-13).
+    Flickable {
+        id: scroller
+        objectName: "loginScroller"
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: Math.max(height, form.implicitHeight + 48)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        ScrollBar.vertical: ScrollBar { }
+
     ColumnLayout {
-        anchors.centerIn: parent
+        id: form
+        x: (scroller.width - width) / 2
+        y: Math.max(24, (scroller.height - implicitHeight) / 2)
         width: Math.min(460, root.width - 48)
         spacing: 16
+        // keep the field being typed in on screen
+        Connections {
+            target: root.Window.window
+            function onActiveFocusItemChanged() {
+                var it = root.Window.window.activeFocusItem
+                if (!it || !form.contains(form.mapFromItem(it, 0, 0))) return
+                var y = scroller.contentItem.mapFromItem(it, 0, 0).y
+                if (y < scroller.contentY) scroller.contentY = Math.max(0, y - 16)
+                else if (y + it.height > scroller.contentY + scroller.height) scroller.contentY = Math.min(scroller.contentHeight - scroller.height, y + it.height + 16 - scroller.height)
+            }
+        }
 
         Label {
             textFormat: Text.PlainText
@@ -115,12 +144,12 @@ Rectangle {
             onAutoSignIn: root.submit()
         }
         // not suppressed when a gateway error shows: only when the error is word for word the banner's sentence
-        RemoteAccessBanner { id: gwBanner; session: root.session; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
+        RemoteAccessBanner { id: gwBanner; session: root.session; suppress: root.shownError === gwBanner.message || root.gwWaiting; actionText: qsTr("Show"); onOpenRequested: access.open() }
 
         // Inline error: text plus a bordered box, never colour alone.
         Rectangle {
             Layout.fillWidth: true
-            visible: root.shownError.length > 0
+            visible: root.shownError.length > 0 && !root.gwWaiting
             implicitHeight: errText.implicitHeight + 16
             radius: 5
             color: Qt.alpha(Theme.error, 0.10)
@@ -152,5 +181,6 @@ Rectangle {
                 Accessible.name: qsTr("Sign in")
             }
         }
+    }
     }
 }

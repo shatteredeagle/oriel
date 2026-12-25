@@ -194,7 +194,7 @@ ColumnLayout {
                 Accessible.name: qsTr("Paste the access token from the clipboard and save it")
                 onClicked: { idField.text = ""; secretField.text = ""; idField.paste(); root.save() }
             }
-            Button {
+            PrimaryButton {
                 Layout.fillWidth: root.touch
                 text: root.configured ? qsTr("Replace token") : qsTr("Save token")
                 highlighted: true

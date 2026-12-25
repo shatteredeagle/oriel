@@ -230,7 +230,7 @@ Rectangle {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                     text: root.syncText
-                    color: root.sync && root.sync.state === "error" ? Theme.danger : Theme.secondaryText
+                    color: root.sync && root.sync.state === "error" ? Theme.error : Theme.secondaryText
                     font.pointSize: Theme.smallPt
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text

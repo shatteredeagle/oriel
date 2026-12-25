@@ -52,7 +52,7 @@ ColumnLayout {
         target: Qt.application
         function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && root.st.canRetry && root.session) root.session.gatewayRetry() }
     }
-    Button {
+    PrimaryButton {
         objectName: "gatewayTryAgain"
         visible: !!root.st.canRetry
         Layout.fillWidth: root.touch
@@ -81,7 +81,7 @@ ColumnLayout {
         EnterKey.type: Qt.EnterKeyGo
         onAccepted: root.session.gatewayRequestAccess(text)
     }
-    Button {
+    PrimaryButton {
         visible: root.canRequest
         Layout.fillWidth: root.touch
         Layout.preferredHeight: root.touch ? 48 : -1

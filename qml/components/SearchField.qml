@@ -31,6 +31,7 @@ TextField {
         onClicked: field.text = ""
         Accessible.name: qsTr("Clear search")
         Accessible.role: Accessible.Button
+        Accessible.onPressAction: field.text = ""
         Glyph { anchors.centerIn: parent; width: 11; height: 11; name: "close"; stroke: 2.4; color: Theme.secondaryText }
     }
 }

@@ -20,12 +20,11 @@ BottomSheet {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             spacing: 8
-            Button {
+            PrimaryButton {
                 objectName: "listenToggle"
                 Layout.fillWidth: true
                 Layout.minimumHeight: Theme.touchMin
                 highlighted: true
-                palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
                 text: root.tts && root.tts.speaking ? qsTr("Pause") : root.tts && root.tts.paused ? qsTr("Resume") : qsTr("Read from this page")
                 onClicked: root.tts.toggle()
                 Accessible.name: root.tts && root.tts.speaking ? qsTr("Pause reading aloud") : root.tts && root.tts.paused ? qsTr("Resume reading aloud") : qsTr("Start reading aloud from the top of this page")

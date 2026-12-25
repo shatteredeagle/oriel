@@ -22,7 +22,8 @@ QtObject {
     readonly property color sidebar: Qt.darker(window, 1.04)
     readonly property color coverEdge: Qt.alpha("black", 0.22)
     // The one semantic colour outside the palette: inline error text.
-    readonly property color error: Qt.lighter(Qt.rgba(0.78, 0.18, 0.18, 1), isDark ? 1.45 : 1.0)
+    // light: 5.2:1 on its own 10 % tint over the window colour (the old 0.78/0.18/0.18 gave 4.3:1)
+    readonly property color error: isDark ? Qt.lighter(Qt.rgba(0.78, 0.18, 0.18, 1), 1.45) : Qt.rgba(0.70, 0.13, 0.13, 1)
     readonly property bool isDark: useTokens ? schemeDark : sys.window.hslLightness < 0.5
 
     // Spacing unit and type scale (relative to the system font).
@@ -63,6 +64,10 @@ QtObject {
     // Safe-area insets (status bar, cutout, gesture bar, keyboard excluded). MobileWindow fills them from Qt's
     // SafeArea attached type; the render harness and tests can set them directly.
     property real safeTop: 0
+    // The top inset the page bars (TopBar, Library, title page) apply. The remote-access banner sits above the pages and
+    // takes the status-bar inset itself while it shows; the pages then use none (R3U-20d: it was applied twice).
+    property bool bannerTakesTopInset: false
+    readonly property real contentTop: bannerTakesTopInset ? 0 : safeTop
     property real safeBottom: 0
     property real safeLeft: 0
     property real safeRight: 0

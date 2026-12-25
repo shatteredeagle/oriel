@@ -284,7 +284,7 @@ ApplicationWindow {
     // The reader owns Space while it is reading a book aloud (ReaderListen.qml).
     // Space is play/pause on every page, including the reader. A plain ebook on the reader page owns the chapter keys (Ctrl+Left/Right, [ and ]).
     readonly property bool readerOwnsKeys: page === "reader" && reader !== null && reader.ebookOnly === true
-    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined))
+    readonly property bool spaceFree: !(activeFocusItem && (activeFocusItem.checkable !== undefined || activeFocusItem.popup !== undefined || activeFocusItem.takesSpace === true))
                                       && !(reader && reader.tts && reader.tts.active)
     // Left / Right skip on the Now Playing page; elsewhere they move through the grid and lists.
     readonly property bool arrowsSkip: page === "nowplaying"
@@ -303,7 +303,8 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+Down"]; enabled: win.loggedIn; onActivated: win.stepVolume(-1) }
     Shortcut { sequences: ["N", "Ctrl+]"]; enabled: win.live; onActivated: win.player.nextChapter() }
     Shortcut { sequences: ["P", "Ctrl+["]; enabled: win.live; onActivated: win.player.prevChapter() }
-    Shortcut { sequences: ["Ctrl+B"]; enabled: win.live && win.hasBookmarks; onActivated: win.player.addBookmark() }
+    // the reader page owns Ctrl+B (page bookmark); with both enabled the key did nothing there
+    Shortcut { sequences: ["Ctrl+B"]; enabled: win.live && win.hasBookmarks && win.page !== "reader"; onActivated: win.player.addBookmark() }
     Shortcut { sequences: ["Ctrl+T"]; enabled: win.live; onActivated: win.toggleSleep() }
     Shortcut { sequences: ["Ctrl+N"]; enabled: win.loggedIn; onActivated: win.toggleNowPlaying() }
     Shortcut { sequences: ["Ctrl+F"]; enabled: win.loggedIn && win.browsing; onActivated: search.forceActiveFocus() }
@@ -628,7 +629,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         visible: !!win.player && win.player.notice !== undefined && win.player.notice.length > 0
         anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
-        y: parent ? parent.height - height - 72 : 0
+        y: parent ? parent.height - height - 72 - (undoBar.visible ? undoBar.height + 8 : 0) : 0     // above the Undo notice, not on it
         padding: 10
         z: 100
         Label { textFormat: Text.PlainText; text: win.player && win.player.notice ? win.player.notice : ""; wrapMode: Text.Wrap; width: Math.min(implicitWidth, win.width - 80) }

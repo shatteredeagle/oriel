@@ -10,17 +10,18 @@ Item {
     property string author
     property url source
     property real radius: 3
-    // Phone only: ask the server for a cover sized to the screen (ABS: /api/items/{id}/cover?width=N; the original can be
-    // huge, or a small one gets decoded at full size anyway), rounded up to 128 px steps so a card, the mini player and
-    // Now Playing do not each fetch a different size. Desktop keeps the plain URL.
+    // Ask the server for a cover sized to what is shown (ABS: /api/items/{id}/cover?width=N; the original can be huge, or a
+    // small one gets decoded at full size anyway), rounded up to 128 px steps so a card, the mini player and Now Playing
+    // do not each fetch a different size. The decode size follows too, on the desktop as well (a 2400 px cover shown at
+    // 160 px was a 23 MB texture per tile).
     readonly property real wantPx: Math.min(1600, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio / 128) * 128)
     readonly property url requestSource: {
-        if (!Theme.isMobile || wantPx <= 0) return source
+        if (wantPx <= 0) return source
         const u = source.toString()
         if (u.indexOf("/api/items/") < 0 || u.indexOf("/cover") < 0 || /[?&]width=/.test(u)) return source
         return u + (u.indexOf("?") < 0 ? "?" : "&") + "width=" + wantPx
     }
-    readonly property int decodeWidth: (Theme.isMobile && wantPx > 0 && source.toString().indexOf("file:") === 0) ? wantPx : 0
+    readonly property int decodeWidth: wantPx > 0 ? wantPx : 0
     Accessible.role: Accessible.Graphic
     Accessible.name: qsTr("Cover of %1").arg(Fmt.cleanTitle(title))
 

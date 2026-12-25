@@ -76,7 +76,7 @@ Rectangle {
                 Accessible.name: qsTr("Dismiss the next book suggestion")
                 onClicked: root.dismissed = true
             }
-            Button {
+            PrimaryButton {
                 objectName: "upNextPlay"
                 text: qsTr("Play")
                 highlighted: true

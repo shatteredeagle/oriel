@@ -32,3 +32,4 @@ FinishedActions 1.0 FinishedActions.qml
 PlainHttpWarning 1.0 PlainHttpWarning.qml
 GatewayApprovedCue 1.0 GatewayApprovedCue.qml
 UpNextPrompt 1.0 UpNextPrompt.qml
+PrimaryButton 1.0 PrimaryButton.qml

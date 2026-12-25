@@ -111,7 +111,7 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Button {
+        PrimaryButton {
             id: approve
             Layout.fillWidth: root.touch
             Layout.preferredHeight: root.touch ? 48 : -1
