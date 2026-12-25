@@ -1,6 +1,6 @@
 # Building Oriel for iOS
 
-Verified 2026-12-20 on an Apple M4 Mac mini (Xcode 27.1, iOS 27.0 and 27.1 simulator runtimes), Qt 6.12.1. Decisions and
+Verified 2026-12-20 on an Apple M4 Mac (Xcode 27.1, iOS 27.0 and 27.1 simulator runtimes), Qt 6.12.1. Decisions and
 background: `docs/ios/PLAN.md`. Only the **simulator** was built and run; a device build needs the owner's signing (section 4).
 
 ## 1. Qt for iOS
@@ -23,7 +23,7 @@ FFmpeg (playback is AVPlayer).
     EXTRA="-DABP_DEV_TOKEN=ON" scripts/ios/build-sim.sh ~/oriel-build-ios-dev     # dev build with the smoke-test hooks
     EXTRA="-DORIEL_CARPLAY=ON" scripts/ios/build-sim.sh ~/oriel-build-ios-carplay   # compile check of the CarPlay scene
 
-Run it through `labrun macmini` from the herdr box (the Mac mini has Xcode); first build about 3 minutes, incremental about 20 s.
+Run it on a Mac with Xcode; first build about 3 minutes, incremental about 20 s.
 Defaults assume `QT_IOS_SIM=~/Qt/6.12.1-ios-sim` and `QT_HOST=~/Qt/6.12.1/macos`. Deployment target iOS 18.
 
 Under the hood: `qt-cmake -G Xcode -DQT_HOST_PATH=... -DCMAKE_OSX_SYSROOT=iphonesimulator`, then
@@ -42,7 +42,7 @@ the reader into `/tmp/oriel-shots-<name>/` together with `app.log`. The drivers 
 in `src/app/main.cpp` (compiled only with `-DABP_DEV_TOKEN=ON`) and `MobileWindow.navigate()`.
 Qt's log goes to stderr (`ABP_DEV_LOG=<file>` in dev builds); `log show` in the simulator only shows system categories.
 
-The simulator uses the Mac's network: LAN servers (for example `http://tower.lan.example.com:13378`) are reachable.
+The simulator uses the Mac's network: LAN servers (for example `http://nas.lan.example.com:13378`) are reachable.
 
 ## 4. A real iPhone (owner)
 

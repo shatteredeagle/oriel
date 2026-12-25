@@ -37,7 +37,7 @@ Count: 79 characters.
     - Switch between listening and reading and keep your place. With a book that has both, Oriel starts from wherever you stopped in the other format.
 
     PRIVATE BY DESIGN
-    - Oriel talks only to the server you enter. There are no ads, no analytics, no tracking and no account with us.
+    - Oriel talks only to the addresses you enter: your server and, if you set them up, a gateway and an ebook sync server. There are no ads, no analytics, no tracking and no account with us.
     - Your password is never stored: the sign-in token is kept in the Android Keystore.
     - Servers behind Cloudflare Access are supported with a service token.
     - If something goes wrong you can share a diagnostic log yourself; it is never sent anywhere automatically and tokens and passwords are removed from it.

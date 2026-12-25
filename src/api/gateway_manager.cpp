@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "gateway_manager.h"
-#include "qr_code.h"
 #include "request_gate.h"
 #include <QCoreApplication>
 #include <QDateTime>

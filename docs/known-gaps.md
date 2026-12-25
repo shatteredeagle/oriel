@@ -3,7 +3,7 @@
 Honest list as of the first integration. Verified items are in the README.
 
 ## Unverified
-- Windows: nothing built or run (SMTC media session, NSIS installer, build-windows.ps1). The test machine was gated off.
+- Windows: built and packaged in CI (installer and zip), but nobody has started the app on Windows by hand (SMTC media session, NSIS installer, build-windows.ps1). Whether the current tree passes all tests there is not known.
 - Real keyboard and media-key use, real screen reader, and clicking through the UI (the pages render with real data; behaviour is tested through controllers and mock UI tests).
 - Real OS keychain restore, password sign-in against a real server (only an API key was used), self-signed TLS.
 - Downloads and offline playback against the real server (mock file server only).
@@ -29,5 +29,5 @@ Honest list as of the first integration. Verified items are in the README.
 
 ## Release blockers
 - The Android icon is now an adaptive icon with a themed (monochrome) layer drawn from the logo, but the logo itself is still the placeholder headphones. Bundle id `org.oriel.client` is the chosen id.
-- Licence texts and the source offer are wired into the AppImage, dmg and Windows packages and compiled into the Android app (`docs/licensing.md`); the Windows and macOS wiring has not been run on those systems, and the Android and iOS dependency lists are only partly verified.
+- Licence texts and the source offer are wired into the AppImage, dmg and Windows packages and compiled into the Android app (`docs/licensing.md`); the Windows wiring ran only in CI and nobody has opened the packages on those systems, and the Android and iOS dependency lists are only partly verified.
 - Code signing on all platforms.

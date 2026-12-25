@@ -1,11 +1,11 @@
 # Testing debt
 
-A short, honest list of what the test suite still waits on and skips. Counted on master at `de20749`; recount with
+A short, honest list of what the test suite still waits on and skips. Counted on master at `df43502`; recount with
 `grep -rn 'QTest::qWait(\|QTest::qSleep' tests | wc -l` and `grep -rc QSKIP tests`. Round-1 review item T1 (see
 `docs/review-fable-round2-2026-12-24.md`) replaced fixed sleeps in `ui_page` and `perf` with condition waits; this file
 records what is left.
 
-## Fixed waits that remain (82 calls)
+## Fixed waits that remain (93 calls)
 
 Most are `QTest::qWait(n)` after the thing under test has already been driven. A fixed wait is the right tool when the
 test asserts that nothing happens: no condition can become true, so the test lets time pass and then checks that no

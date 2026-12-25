@@ -12,11 +12,11 @@ import os
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-SCAN = ["src", "qml", "tests", "scripts", "packaging", "CMakeLists.txt"]
-# build output, generated trees, and lanes owned by someone else (fixtures and mockups carry their own notices)
+SCAN = ["src", "qml", "tests", "scripts", "packaging", "cmake", "tools", "mockups/tests", "CMakeLists.txt"]
+# build output, generated trees (fixtures and the rendered mockup assets carry their own notices; mockups/tests is scanned)
 SKIP_DIRS = {"build", "dist", "fixtures", "mockups", ".git", "node_modules"}
-SLASH = {".cpp", ".h", ".mm", ".qml", ".js"}
-HASH = {".sh", ".ps1", ".cmake"}
+SLASH = {".cpp", ".h", ".mm", ".qml", ".js", ".java", ".kt", ".gradle", ".rc"}
+HASH = {".sh", ".ps1", ".cmake", ".py", ".nsi"}
 TAG = "SPDX-License-Identifier: MIT"
 
 

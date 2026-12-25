@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Builds the throwaway browse harness APK with javac + d8 + aapt2 + apksigner (no Gradle, framework classes only).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

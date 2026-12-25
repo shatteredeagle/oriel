@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Builds the two x86_64 debug APKs the smoke test needs: A (0.2.0, versionCode 200) and B (same sources, 0.2.1, versionCode 201).
 # Output: $ORIEL_EMU_APKS/oriel-A.apk and oriel-B.apk. Build dir and output default to ~/.cache (never /tmp).
 set -euo pipefail

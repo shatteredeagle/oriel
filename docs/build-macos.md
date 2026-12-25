@@ -24,18 +24,18 @@ Tests on macOS run on the `cocoa` platform, not `offscreen` (`tests/audio/CMakeL
 
     QT_ROOT=/opt/homebrew packaging/macos/build-dmg.sh 0.2.0     # or just run it, Homebrew is auto-detected
 
-Output: `dist/oriel-<version>-macos-<arch>.dmg` (about 57 MB, arm64). The script builds `macos-release` (deployment target 13.0), makes `oriel.icns` from `packaging/icons/oriel-1024.png` (placeholder icon), runs `macdeployqt -qmldir=qml`, deletes plugins whose frameworks Homebrew's split Qt does not provide (QtPdf image plugin, Qt Virtual Keyboard, Qt3D/Timeline quick plugins; leaving them makes macOS load a second copy of QtCore from `/opt/homebrew`), then ad-hoc signs (`codesign -s -`, needed for arm64 to run at all).
+Output: `dist/oriel-<version>-macos-<arch>.dmg` (about 57 MB, arm64). The script builds `macos-release` (deployment target 13.0, see the note on the real minimum under "What the bundle contains"), makes `oriel.icns` from `packaging/icons/oriel-1024.png` (placeholder icon), runs `macdeployqt -qmldir=qml`, deletes plugins whose frameworks Homebrew's split Qt does not provide (QtPdf image plugin, Qt Virtual Keyboard, Qt3D/Timeline quick plugins; leaving them makes macOS load a second copy of QtCore from `/opt/homebrew`), then ad-hoc signs (`codesign -s -`, needed for arm64 to run at all).
 
 The dmg is not notarized. Gatekeeper says "cannot be verified": right click, Open, or `xattr -dr com.apple.quarantine oriel.app`.
 
 ## What the bundle contains
 
-- `Info.plist` comes from `packaging/macos/Info.plist.in`. Bundle id `org.oriel.client` is the chosen id (decided 2026-12-17); if a domain is ever registered, change it (`MACOSX_BUNDLE_GUI_IDENTIFIER` in `CMakeLists.txt`, plus `kAppUserModelId` in `src/audio/platform/win/smtc.cpp` and the Linux application id) once a domain or GitHub handle is chosen. Category `public.app-category.music`, minimum macOS 13, high-DPI on.
+- `Info.plist` comes from `packaging/macos/Info.plist.in`. Bundle id `org.oriel.client` is the chosen id (decided 2026-12-17); if a domain is ever registered, change it (`MACOSX_BUNDLE_GUI_IDENTIFIER` in `CMakeLists.txt`, plus `kAppUserModelId` in `src/audio/platform/win/smtc.cpp` and the Linux application id) once a domain or GitHub handle is chosen. Category `public.app-category.music`, high-DPI on. `LSMinimumSystemVersion` and the deployment target say macOS 13, but the dmg bundles Homebrew's Qt and libraries, which are built for the macOS release they were poured on (several `minos` values of 26 or 27 were measured on the build Mac), so the real minimum is higher than 13 until the dmg is built against Qt's own macOS binaries. Check `vtool -show-build` on the bundled libraries before promising a minimum.
 - No microphone, camera or network usage strings: the app records nothing. Only `NSLocalNetworkUsageDescription` is set (macOS asks before an app talks to LAN hosts such as `http://192.0.2.10:13378`). Qt networking bypasses App Transport Security, so plain http servers need no exception.
 - Style: `main.cpp` selects `macOS` (Qt Quick Controls native style, not Fusion) on macOS. Qt prints "The current style does not support customization" for any Control with a custom `contentItem`/`background`, which proves the native style is active. Such controls (for example the library switcher Button in `Sidebar.qml`) fall back to default rendering; the UI lane should use a non-customized control or `import QtQuick.Controls.Basic` for them.
 - Media keys / Control Center / lock screen: `src/audio/platform/mac/mediasession_mac.mm` (MPNowPlayingInfoCenter + MPRemoteCommandCenter: play, pause, toggle, stop, next/previous chapter, skip +-30 s, change playback position, title = chapter, artist, album, duration, elapsed, rate, artwork loaded from the cover URL). The playback-rate command is left disabled, rate is set in the app.
 
-## Signing, hardened runtime, notarization (not done, needs an Apple Developer ID)
+## Signing, hardened runtime, notarization (not done by CI; the maintainer signs by hand)
 
 Prerequisites: Apple Developer Program membership, a "Developer ID Application" certificate in the login keychain, an app-specific password or an App Store Connect API key for `notarytool`.
 

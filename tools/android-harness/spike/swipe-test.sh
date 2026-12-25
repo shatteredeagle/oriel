@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # THROWAWAY A0 spike: swipe-away test. Usage: swipe-test.sh <adb-serial>
 # Needs ABS_TOKEN_FILE and ABS_URL and ABS_ITEM, ABS_INO in the environment. Never prints the token.
 set -u

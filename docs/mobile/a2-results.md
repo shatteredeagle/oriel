@@ -1,6 +1,6 @@
 # A2 results: headless playback service, integrated
 
-Run 2026-12-18 on Orion. The three pieces built separately (Media3 service, core host, core IPC) were built together as the real `oriel` APK (`org.oriel.client`, debug, arm64 on a Samsung S26 Ultra / Android 17, x86_64 on the `oriel_a0` emulator / Android 14) and exercised against the live Audiobookshelf 2.39.0 server with one book (Bossypants, 5.5 h, 39 chapters, one file; the server had no progress for it before, and the record was deleted again afterwards, so the library is as found). Build commands: `docs/build-android.md`.
+Run 2026-12-18 on a Linux desktop. The three pieces built separately (Media3 service, core host, core IPC) were built together as the real `oriel` APK (`org.oriel.client`, debug, arm64 on a Samsung S26 Ultra / Android 17, x86_64 on the `oriel_a0` emulator / Android 14) and exercised against the live Audiobookshelf 2.39.0 server with one book (Bossypants, 5.5 h, 39 chapters, one file; the server had no progress for it before, and the record was deleted again afterwards, so the library is as found). Build commands: `docs/build-android.md`.
 
 "Observed" means seen in a log, a `dumpsys` or a screenshot in this run. Everything else says so.
 
