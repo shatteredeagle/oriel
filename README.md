@@ -29,8 +29,10 @@ The full list of unverified behaviour and known limits is in [docs/known-gaps.md
 - Play with chapters, speed control, skip back and forward, a sleep timer and bookmarks (add, rename, delete).
 - Keyboard shortcuts for playback and navigation (listed in Settings), OS media keys and now-playing info (MPRIS on Linux, Now Playing on macOS).
 - Sync listening progress to the server every 15 seconds and on pause, seek and quit, and resume where the server says you left off.
-- Download books for offline playback. This has only been tested against a mock file server, not a real Audiobookshelf server.
-- Read along (optional): with a [BookBridge](docs/ebook-reader.md) server configured in Settings, books that have an EPUB get an in-app reader that turns the page and highlights the sentence as the audiobook plays. Native Qt rich text, no web view. Untested with real audio on a device so far.
+- Download books for offline playback. Failed downloads retry with a back-off. Not yet verified against a real Audiobookshelf server beyond the maintainer's phone.
+- Read ebooks (EPUB) in the in-app reader, with bookmarks, highlights and text-to-speech. No extra server is needed for reading. Mark a book as finished or not finished from its menu.
+- Read along (optional): with a [BookBridge](docs/ebook-reader.md) server configured in Settings, books that have an EPUB also turn the page and highlight the sentence as the audiobook plays, and Oriel can continue between listening and reading. Native Qt rich text, no web view. Untested with real audio on a device so far.
+- Connect through an Oriel gateway ([docs/remote-access.md](docs/remote-access.md)) when the server sits behind one: the owner approves the device, no gateway password is stored on it.
 - Portable mode: put a file named `oriel.portable` next to the executable and settings stay in `oriel-data/` beside it.
 
 Not in scope for now: managing the server (users, libraries, metadata editing), podcasts.
@@ -86,7 +88,8 @@ Packaging and release details: [docs/build.md](docs/build.md).
 2. The address is the one you open in a browser, for example `https://books.example.com`. The scheme is optional: an address typed without one is accepted as `https://` and the normalised address is shown back before you sign in.
 3. If the server sits behind a reverse proxy under a subpath (for example `https://example.com/audiobookshelf`), enter the full address including the subpath. Subpath handling is covered by tests against a mock server but has not been tried against a real proxied server.
 4. Plain `http://` works, for example for a server on your home network. Your password and your token then travel unencrypted, so use it only on a network you trust. Both the phone and the desktop sign-in forms show a warning under the address when it starts with `http://`.
-5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.
+5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.6. If the address belongs to a server behind an Oriel gateway ([docs/remote-access.md](docs/remote-access.md)), Sign In shows a code and the key fingerprint and waits. The server's owner approves the device once; Oriel then signs in by itself.
+7. In the library, a click selects a book on the desktop. Double-click it, press Return, or right-click and choose Listen to open it. On the phone a tap opens it. Downloads are in the Downloads page (sidebar on the desktop, tab on the phone); right-click a book (long press on the phone) and choose Download.
 
 ## Privacy
 

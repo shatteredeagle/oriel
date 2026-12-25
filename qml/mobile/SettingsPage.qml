@@ -42,13 +42,9 @@ Rectangle {
     function rateText(r) { return (Math.round(r * 100) / 100) + "×" }
     function loadNotices() {
         if (noticesText.length) return
-        var text = ""
-        try {
-            var xhr = new XMLHttpRequest()
-            xhr.open("GET", "qrc:/legal/THIRD-PARTY-NOTICES.md", false)
-            xhr.send()
-            text = xhr.responseText
-        } catch (e) { }
+        // read in C++ (AppInfo::thirdPartyNotices): Qt 6 refuses XMLHttpRequest GET on qrc: files
+        let text = ""
+        try { if (root.win.appInfo && root.win.appInfo.thirdPartyNotices) text = root.win.appInfo.thirdPartyNotices() } catch (e) { }
         noticesText = text.length ? text
             : qsTr("The third-party notices are not bundled in this build. See THIRD-PARTY-NOTICES.md in the source repository.")
     }
@@ -83,6 +79,7 @@ Rectangle {
                 root.signOutSawBusy = s.state === "syncing"
                 s.syncNow()
                 root.signOutSawBusy = root.signOutSawBusy || s.state === "syncing"
+                if (!root.signOutSawBusy && s.state === "error") { root.signOutAfterSync = false; root.signOutNote = SignOutText.failedText() }
             })
             sheet.alternate.connect(function () { root.session.logout() })
         } else {
@@ -95,7 +92,7 @@ Rectangle {
         function onChanged() {
             const s = root.win.sync
             if (s.state === "syncing") { root.signOutSawBusy = true; return }
-            if (!root.signOutSawBusy) return
+            if (!root.signOutSawBusy && s.state !== "error") return
             root.signOutAfterSync = false
             if (s.state === "synced" && s.pendingCount === 0) root.session.logout()
             else root.signOutNote = SignOutText.failedText()
@@ -372,8 +369,9 @@ Rectangle {
             Hairline {}
             Row56 {
                 label: qsTr("Cache limit")
-                value: root.win.prefs.cacheLimitMB >= 1024 ? qsTr("%1 GB").arg(root.win.prefs.cacheLimitMB / 1024) : qsTr("%1 MB").arg(root.win.prefs.cacheLimitMB)
-                note: root.downloads ? qsTr("%1 used. Covers and the audio just ahead of the playhead; downloaded books are not part of it.").arg(root.sizeText(root.downloads.cacheBytes)) : ""
+                readonly property int effectiveMB: root.downloads && root.downloads.cacheLimitMB > 0 ? root.downloads.cacheLimitMB : root.win.prefs.cacheLimitMB
+                value: effectiveMB >= 1024 ? qsTr("%1 GB").arg(effectiveMB / 1024) : qsTr("%1 MB").arg(effectiveMB)
+                note: root.downloads ? qsTr("%1 used. Cover images only; downloaded books are not part of it.").arg(root.sizeText(root.downloads.cacheBytes)) : ""
                 tappable: root.downloads !== null
                 onClicked: root.choose(qsTr("Cache limit"), root.win.prefs.cacheChoices.map(function (m) { return { text: m >= 1024 ? qsTr("%1 GB").arg(m / 1024) : qsTr("%1 MB").arg(m), value: m } }),
                                        root.win.prefs.cacheLimitMB, function (v) { root.win.prefs.cacheLimitMB = v; if (root.downloads) root.downloads.cacheLimitMB = v })
@@ -572,7 +570,7 @@ Rectangle {
                 readonly property bool available: root.win.platform !== null && root.win.platform.canShareLog === true
                 visible: available
                 label: qsTr("Share log")
-                note: qsTr("Playback and connection events of the last days, for a bug report. No passwords, tokens or server addresses.")
+                note: qsTr("Playback and connection events of the last days, for a bug report. Passwords and tokens are removed; web addresses are cut to the host name.")
                 chevron: true
                 onClicked: root.win.platform.shareLog()
             }

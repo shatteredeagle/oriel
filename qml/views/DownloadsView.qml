@@ -89,6 +89,7 @@ Rectangle {
         contentWidth: 320          // fixed: the wrapped label inside made implicitWidth depend on itself (binding loop)
         anchors.centerIn: parent
         modal: true
+        width: 400
         title: qsTr("Remove this download?")
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAccepted: if (root.downloads) root.downloads.remove(root.removeId)

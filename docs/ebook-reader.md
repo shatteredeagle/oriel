@@ -66,7 +66,7 @@ When Audiobookshelf holds an ebook next to the audio, the item can be read witho
 - **Read** in the book context menu (library grid and list), and **Read** in the metadata column of Now Playing for the loaded book. Both call `openEbookItem`, the same path as ebook-only items.
 - Plain mode never follows the audio: `onAudioPosition` is ignored without a word map, so the narrator cannot move the page, and no sentence is highlighted. Playback is not stopped or paused.
 - Only `ebookLocation` and `ebookProgress` are written. `saveEbookProgress` leaves `isFinished` alone except when the last page is reached, and never touches `currentTime`, so audio progress is not affected.
-- **Read Along** (word map, BookBridge) is a separate entry. Opening the plain reader for the book that is playing drops the Read Along state; closing the reader probes the book again, so the Read Along button returns once the map is ready. Another book starting while the plain reader is open closes it, as before.
+- **Read Along** (word map, BookBridge) is a separate entry. Opening the plain reader for the book that is playing drops the Read Along state; closing the reader probes the book again, so the Read Along button returns once the map is ready. Another book starting while the plain reader is open leaves it open (since R2-11).
 
 ## Listen to any ebook (text to speech)
 

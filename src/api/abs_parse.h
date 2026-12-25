@@ -44,6 +44,8 @@ QVector<Chapter> chapters(const QJsonArray &arr);
 QVector<Bookmark> bookmarks(const QJsonArray &arr);                  // /api/me "bookmarks", all items
 Bookmark bookmark(const QJsonObject &o);
 BookDetail itemDetail(const QJsonObject &expandedItem);
+// Audiobookshelf stores descriptions as HTML: paragraphs and line breaks become newlines, other tags go, entities are decoded.
+QString plainDescription(const QString &html);
 // Track urls stay relative to the server.
 PlaybackSession playbackSession(const QJsonObject &session);
 } // namespace parse

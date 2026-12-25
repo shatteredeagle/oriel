@@ -15,7 +15,7 @@ Honest list as of the first integration. Verified items are in the README.
 - Tooltips and dialog titles that can hold server text (book titles, series, server address) now render as plain text; the Qt style's own text elsewhere (for example text inside native Android dialogs) is not covered.
 - Offline listening is queued in `audio-positions.json` and uploaded on sign-in, every 60 s and before the book starts (positions and listening time, via `POST /api/session/local`). Not built yet: the notice shown after a real two-device conflict (data is in `AudioPositionSync::conflictResolved`) and the "signed out by the server" prompt. The refresh-token success path was only tested against the mock server (the live test server has no password login available to the tests).
 - A book downloaded but never played online starts offline as one chapter (no chapter list stored).
-- Failed downloads never retry automatically.
+- Failed downloads retry with a back-off and stall after 15 minutes until the network changes.
 - Library, Authors and Series covers load straight from the server URL (token in the URL); only MPRIS and Now Playing use the on-disk cover cache.
 - Stream URLs carry `?token=`. libav logging is lowered on Unix to keep it out of stderr; not done on Windows.
 - No opt-in for self-signed certificates. Both sign-in forms warn when the address is plain http.

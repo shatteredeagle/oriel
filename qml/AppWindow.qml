@@ -31,6 +31,12 @@ ApplicationWindow {
     property string lastPage: "library"
     property string viewMode: "grid"     // grid | list
     property string searchText: ""
+    // What the lists filter by: searchText after a short pause, so typing does not re-walk the whole library on every key.
+    // Clearing the box applies at once. searchDelay 0 (tests) applies at once too.
+    property string appliedQuery: ""
+    property int searchDelay: 180
+    onSearchTextChanged: { if (searchDelay <= 0 || searchText === "") { queryTimer.stop(); appliedQuery = searchText } else queryTimer.restart() }
+    Timer { id: queryTimer; interval: win.searchDelay; onTriggered: win.appliedQuery = win.searchText }
     property string filterKind: ""       // "" | author | series
     property string filterValue: ""
     property bool drawerOpen: false
@@ -77,8 +83,8 @@ ApplicationWindow {
     minimumWidth: 480
     minimumHeight: 420
     visible: true
-    title: restoring ? qsTr("Oriel") : !loggedIn ? qsTr("Sign In")
-         : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Library")
+    title: restoring ? qsTr("Oriel") : !loggedIn ? qsTr("Sign In – Oriel")
+         : (player && player.hasBook && player.playing ? Fmt.cleanTitle(player.title) + " – " : "") + qsTr("Oriel")
 
     Prefs { id: prefsObj }
     Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
@@ -562,7 +568,7 @@ ApplicationWindow {
                     downloads: win.downloads
                     playingId: win.player.bookId ? String(win.player.bookId) : ""
                     mode: win.viewMode
-                    query: win.searchText
+                    query: win.appliedQuery
                     kind: win.filterKind.length ? win.filterKind : (win.page === "continue" ? "continue" : "all")
                     kindValue: win.filterValue
                     sortKey: win.canSort ? win.sortKey : -1
@@ -579,14 +585,14 @@ ApplicationWindow {
                     id: authorsView
                     library: win.library
                     kind: "author"
-                    query: win.searchText
+                    query: win.appliedQuery
                     onPicked: name => win.showFiltered("author", name)
                 }
                 GroupView {
                     id: seriesView
                     library: win.library
                     kind: "series"
-                    query: win.searchText
+                    query: win.appliedQuery
                     onPicked: name => win.showFiltered("series", name)
                 }
                 DownloadsView {
@@ -603,8 +609,9 @@ ApplicationWindow {
                     onReadRequested: win.page = "reader"
                     onEbookReadRequested: id => win.readBook(id)
                     onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
+                    notify: function (t, a, cb) { undoBar.show(t, a, cb) }
                 }
-                ReaderView { id: readerView; reader: win.reader; library: win.library
+                ReaderView { id: readerView; reader: win.reader; library: win.library; notify: function (t, a, cb) { undoBar.show(t, a, cb) }
                     onMarkFinishedRequested: (id, finished, title) => win.markFinished(id, finished, title)
                     onCloseRequested: win.page = (win.reader && win.reader.ebookOnly) ? win.lastPage : "nowplaying" }
             }

@@ -167,7 +167,7 @@ QString GatewayApi::describe(const GwReply &r)
     if (e == QLatin1String("not_pending")) return QObject::tr("That request is no longer waiting.");
     if (e == QLatin1String("unknown_device")) return QObject::tr("The gateway does not know that device.");
     if (e == QLatin1String("bad_timestamp")) return QObject::tr("This device's clock is off. Fix the time and try again.");
-    if (e == QLatin1String("cannot_revoke_self")) return QObject::tr("A device cannot revoke itself. Ask the owner, or use Forget on this device.");
+    if (e == QLatin1String("cannot_revoke_self")) return QObject::tr("A device cannot revoke itself. Ask the owner, or use Disconnect this device.");
     if (e == QLatin1String("last_approver")) return QObject::tr("That is the last device allowed to approve others, so it cannot be revoked.");
     if (e == QLatin1String("not_approved")) return QObject::tr("That device is not approved (any more).");
     if (e == QLatin1String("bad_target")) return QObject::tr("That is not a valid device.");

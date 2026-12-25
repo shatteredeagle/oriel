@@ -174,7 +174,7 @@ QString AbsClient::connectionProblem(int networkError)
     case QNetworkReply::ConnectionRefusedError:
         return tr("The server refused the connection. Check the port and that Audiobookshelf is running.");
     case QNetworkReply::OperationCanceledError:
-        return tr("Request timed out");
+        return tr("The server did not answer in time. Check the connection and try again.");
     case QNetworkReply::SslHandshakeFailedError:
         return tr("The server's certificate is not trusted (self-signed or expired?)");
     case QNetworkReply::NetworkSessionFailedError:
@@ -182,7 +182,7 @@ QString AbsClient::connectionProblem(int networkError)
     case QNetworkReply::UnknownNetworkError:
         return tr("No network connection.");
     default:
-        return tr("Cannot reach server");
+        return tr("The server cannot be reached. Check the address and your connection.");
     }
 }
 
@@ -241,7 +241,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             r.doc = QJsonDocument::fromJson(data, &pe);
             // ABS answers some POSTs (sync/close) with plain "OK"; only complain if JSON was required
             if (pe.error != QJsonParseError::NoError && !data.isEmpty() && data.trimmed() != "OK")
-                r.error = tr("Unexpected response from server");
+                r.error = tr("The server sent a reply Oriel does not understand. Check that the address is an Audiobookshelf server.");
         } else if (RequestGate::instance().inspect(reply)) {
             // The gateway in front of the server refused us (docs/remote-access.md): not an Audiobookshelf sign-out, and a token
             // refresh would hit the same wall. Callers treat it like an unreachable server.
@@ -263,7 +263,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             if (text.startsWith('<') || text.startsWith('{'))
                 text.clear();   // html error pages / json blobs are not user-facing
             if (text.isEmpty())
-                text = r.status ? tr("Server returned HTTP %1").arg(r.status) : connectionProblem(reply->error());
+                text = r.status ? tr("The server answered with an error (HTTP %1). Try again in a moment.").arg(r.status) : connectionProblem(reply->error());
             r.error = scrub(text);
         }
         // An expired access token: refresh once, then repeat this request with the new one.
@@ -416,7 +416,7 @@ void AbsClient::login(const QString &username, const QString &password)
         qInfo("auth: signed in (access token: %s, refresh token: %s)", user.contains("accessToken") ? "short-lived" : "legacy",
               m_refreshToken.isEmpty() ? "none" : fromCookie ? "from the cookie" : "from the body");
         if (token.isEmpty()) {
-            emit loginFailed(tr("Server did not return a token"));
+            emit loginFailed(tr("The server did not accept the sign-in. Try again."));
             return;
         }
         m_token = token;

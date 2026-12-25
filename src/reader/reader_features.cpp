@@ -524,7 +524,11 @@ void ReaderController::goToBookmark(const QString &id)
 
 void ReaderController::removeBookmark(const QString &id)
 {
-    if (bookKey().isEmpty() || !m_annots->removeBookmark(bookKey(), id)) return;
+    if (bookKey().isEmpty()) return;
+    EbookBookmark gone;
+    for (const EbookBookmark &b : m_annots->bookmarks(bookKey())) if (b.id == id) gone = b;
+    if (!m_annots->removeBookmark(bookKey(), id)) return;
+    m_removedBookmark = gone;
     rebuildAnnotationCache();
     emit annotationsChanged();
 }
@@ -554,9 +558,24 @@ QString ReaderController::addHighlight(const QString &note)
     return id;
 }
 
+void ReaderController::restoreRemoved(const QString &id)
+{
+    if (bookKey().isEmpty() || id.isEmpty()) return;
+    if (m_removedBookmark.id == id) { m_annots->addBookmark(bookKey(), m_removedBookmark); m_removedBookmark = {}; }
+    else if (m_removedHighlight.id == id) { m_annots->addHighlight(bookKey(), m_removedHighlight); m_removedHighlight = {}; }
+    else return;
+    rebuildAnnotationCache();
+    emit annotationsChanged();
+    bump();
+}
+
 void ReaderController::removeHighlight(const QString &id)
 {
-    if (bookKey().isEmpty() || !m_annots->removeHighlight(bookKey(), id)) return;
+    if (bookKey().isEmpty()) return;
+    EbookHighlight gone;
+    for (const EbookHighlight &h : m_annots->highlights(bookKey())) if (h.id == id) gone = h;
+    if (!m_annots->removeHighlight(bookKey(), id)) return;
+    m_removedHighlight = gone;
     rebuildAnnotationCache();
     emit annotationsChanged();
     bump();

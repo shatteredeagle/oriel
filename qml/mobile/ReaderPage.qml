@@ -82,7 +82,8 @@ Item {
         })
         return s
     }
-    function openContents(tab) { return openSub(contentsC, { reader: reader, tab: tab === undefined ? 0 : tab }) }
+    function openContents(tab) { return openSub(contentsC, { reader: reader, tab: tab === undefined ? 0 : tab,
+                                     notify: win && typeof win.showSnackbar === "function" ? function (t, a, cb) { win.showSnackbar(t, a, cb) } : null }) }
     function openSettings() { return openSub(settingsC, { reader: reader, prefs: prefs }) }
     // "..." in the top bar: Mark as finished / not finished for the open book
     readonly property string ebookItem: ready && typeof reader.currentEbookId === "function" ? reader.currentEbookId() : ""

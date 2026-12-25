@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "abs_parse.h"
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <algorithm>
 
 namespace abp::parse {
@@ -109,12 +110,32 @@ QVector<Bookmark> bookmarks(const QJsonArray &arr)
     return out;
 }
 
+QString plainDescription(const QString &in)
+{
+    static const QRegularExpression tag(QStringLiteral("<[A-Za-z/!][^>]*>"));
+    if (!in.contains(tag)) return in.trimmed();
+    QString s = in;
+    static const QRegularExpression breaks(QStringLiteral("<\\s*(br|/p|/div|/h[1-6]|/li|/ul|/ol|/blockquote)\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression li(QStringLiteral("<\\s*li\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
+    s.replace(li, QStringLiteral("\u2022 "));
+    s.replace(breaks, QStringLiteral("\n"));
+    s.remove(tag);
+    s.replace(QStringLiteral("&nbsp;"), QStringLiteral(" ")).replace(QStringLiteral("&lt;"), QStringLiteral("<")).replace(QStringLiteral("&gt;"), QStringLiteral(">"))
+     .replace(QStringLiteral("&quot;"), QStringLiteral("\"")).replace(QStringLiteral("&#39;"), QStringLiteral("'")).replace(QStringLiteral("&apos;"), QStringLiteral("'"))
+     .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    s.replace(QRegularExpression(QStringLiteral("[ \\t]+\n")), QStringLiteral("\n"));
+    s.replace(QRegularExpression(QStringLiteral("\n{3,}")), QStringLiteral("\n\n"));
+    return s.trimmed();
+}
+
 BookDetail itemDetail(const QJsonObject &item)
 {
     BookDetail d;
     d.summary = bookSummary(item);
     const QJsonObject media = item.value("media").toObject();
-    d.description = media.value("metadata").toObject().value("description").toString();
+    const QJsonObject md = media.value("metadata").toObject();
+    d.description = plainDescription(md.contains("descriptionPlain") && !md.value("descriptionPlain").toString().isEmpty()
+                                         ? md.value("descriptionPlain").toString() : md.value("description").toString());
     d.chapters = chapters(media.value("chapters").toArray());
     if (media.contains("tracks")) {
         d.tracks = tracksFromArray(media.value("tracks").toArray());

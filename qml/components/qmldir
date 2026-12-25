@@ -23,6 +23,7 @@ RestoreSplash 1.0 RestoreSplash.qml
 GatewayPanel 1.0 GatewayPanel.qml
 DevicesPanel 1.0 DevicesPanel.qml
 BookMenu 1.0 BookMenu.qml
+RemoveDownloadDialog 1.0 RemoveDownloadDialog.qml
 ChapterList 1.0 ChapterList.qml
 BookmarkList 1.0 BookmarkList.qml
 ReaderStage 1.0 ReaderStage.qml

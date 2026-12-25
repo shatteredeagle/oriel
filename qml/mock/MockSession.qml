@@ -71,7 +71,7 @@ QtObject {
         gwSet({ pending: gw.pending.filter(function (p) { return p.deviceId !== id }), devicesMessage: qsTr("Request denied.") })
     }
     function gatewayRevoke(id) {
-        if (id === gw.deviceId || id === "dev_mock1") { gwSet({ devicesMessage: qsTr("A device cannot revoke itself. Ask the owner, or use Forget on this device.") }); return }
+        if (id === gw.deviceId || id === "dev_mock1") { gwSet({ devicesMessage: qsTr("A device cannot revoke itself. Ask the owner, or use Disconnect this device.") }); return }
         gwSet({ devices: gw.devices.map(function (d) { if (d.deviceId !== id) return d; var n = {}; for (var k in d) n[k] = d[k]; n.status = "revoked"; n.canApprove = false; return n }),
                 devicesMessage: qsTr("Device revoked.") })
     }

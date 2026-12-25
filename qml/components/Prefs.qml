@@ -11,7 +11,7 @@ QtObject {
     property int skipBack: 15          // seconds
     property int skipForward: 30
     property int sleepMinutes: 30      // 0 = end of chapter
-    property int cacheLimitMB: 2048
+    property int cacheLimitMB: 200     // the cover cache starts at 200 MB (CoverCache::m_max)
     property int sortKey: 0            // 0 title 1 author 2 series 3 added 4 progress 5 duration
     property bool sortDescending: false
     // phone settings (mobile/SettingsPage.qml). Stored here so the playback service can read them from the same
@@ -33,7 +33,7 @@ QtObject {
     readonly property var extraRates: [2.5, 3.0]
     readonly property var skipChoices: [10, 15, 30, 45, 60]
     readonly property var sleepChoices: [15, 30, 45, 60, 0]
-    readonly property var cacheChoices: [512, 1024, 2048, 5120, 10240]
+    readonly property var cacheChoices: [200, 512, 1024, 2048, 5120, 10240]
 
     property var _store: null
     readonly property var _keys: ["defaultRate", "skipBack", "skipForward", "sleepMinutes", "cacheLimitMB", "sortKey", "sortDescending", "headsetButtons", "pauseOnUnplug", "wifiOnly", "reduceMotion", "tapToSeek", "bookRates", "readerKeepScreenOn", "readerMargin", "readerTapForward"]

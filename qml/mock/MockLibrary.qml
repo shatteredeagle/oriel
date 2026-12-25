@@ -82,7 +82,7 @@ ListModel {
         if (r === 0) r = _title(a).localeCompare(_title(b))
         return sortDescending ? -r : r
     }
-    function rebuild() {
+    function _build() {
         var rows = []
         for (var i = 0; i < Data.books.length; ++i) {
             var b = Data.books[i]
@@ -100,8 +100,25 @@ ListModel {
             })
         }
         rows.sort(_cmp)
+        return rows
+    }
+    function rebuild() {
+        var rows = _build()
         clear()
         for (var j = 0; j < rows.length; ++j) append(rows[j])
+    }
+    // Like the real LibraryModel for a pause, a finished mark or a pulled position: the rows stay, the roles change in place
+    // (dataChanged, no reset). Falls back to a rebuild when the order or the set of rows would change (e.g. sorted by progress).
+    property int patchCount: 0
+    function patch() {
+        var rows = _build()
+        if (sortKey === 4 || rows.length !== count) { rebuild(); return }
+        for (var i = 0; i < rows.length; ++i) if (get(i).bookId !== rows[i].bookId) { rebuild(); return }
+        var fields = ["progress", "isFinished", "ebookProgress", "lastUpdate"]
+        for (var j = 0; j < rows.length; ++j)
+            for (var f = 0; f < fields.length; ++f)
+                if (get(j)[fields[f]] !== rows[j][fields[f]]) setProperty(j, fields[f], rows[j][fields[f]])
+        patchCount++
     }
     onSortKeyChanged: rebuild()
     onSortDescendingChanged: rebuild()
@@ -109,9 +126,9 @@ ListModel {
     onEbookOnlyIdsChanged: rebuild()
     onWithEbookIdsChanged: rebuild()
     onCompanionIdsChanged: rebuild()
-    onLastUpdateByIdChanged: rebuild()
-    onFinishedByIdChanged: rebuild()
-    onEbookProgressByIdChanged: rebuild()
+    onLastUpdateByIdChanged: patch()
+    onFinishedByIdChanged: patch()
+    onEbookProgressByIdChanged: patch()
     Component.onCompleted: rebuild()
 
     // Stand-in for the item-detail call (AbsClient::fetchItemDetail): description and chapters of one title.

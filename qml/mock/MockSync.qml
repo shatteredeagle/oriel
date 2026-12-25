@@ -14,6 +14,7 @@ QtObject {
     onHeldQueuesChanged: changed()
     function refreshPending() {}
     onPendingCountChanged: changed()
+    property bool refuseToStart: false      // like SyncNow::syncNow() when it cannot start ("Sign in to sync."): straight to error
     property bool autoFinish: false         // true: succeeds after a short delay (demo / render)
     readonly property bool busy: state === "syncing"
     signal changed()
@@ -23,6 +24,7 @@ QtObject {
     function syncNow() {
         if (busy) return
         calls += 1
+        if (refuseToStart) { error = "Sign in to sync."; state = "error"; return }
         error = ""
         state = "syncing"
         if (autoFinish) done.restart()

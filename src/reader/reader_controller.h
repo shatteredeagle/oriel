@@ -270,6 +270,8 @@ public:
     Q_INVOKABLE void removeBookmark(const QString &id);
     Q_INVOKABLE QString addHighlight(const QString &note = QString());   // from the selection; "" when none
     Q_INVOKABLE void removeHighlight(const QString &id);
+    // Undo of the last removeBookmark / removeHighlight with this id (the removed entry is kept until the next removal).
+    Q_INVOKABLE void restoreRemoved(const QString &id);
     Q_INVOKABLE void setHighlightNote(const QString &id, const QString &note);
     Q_INVOKABLE void goToHighlight(const QString &id);
     QString bookKey() const { return m_ebookOnly ? m_ebookId : m_absId; }
@@ -478,6 +480,8 @@ private:
     Place m_footTarget;
     bool m_footValid = false;
     std::unique_ptr<AnnotationStore> m_annots;
+    EbookBookmark m_removedBookmark;     // for restoreRemoved(); id empty when none
+    EbookHighlight m_removedHighlight;
     QVector<HlRange> m_hlRanges;
     QVector<int> m_bookmarkOffsets;      // offsets of this chapter's bookmarks
 

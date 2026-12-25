@@ -41,6 +41,18 @@ private slots:
         QVERIFY(AppInfo::copyText().contains(AppInfo::fullVersion()));
         QVERIFY(AppInfo::logHeader().startsWith(QStringLiteral("Oriel ") + AppInfo::fullVersion()));
     }
+    void noticesAreReadable()
+    {
+        // The in-app Licences view gets its text here (XMLHttpRequest cannot read qrc: in Qt 6). The resource itself is
+        // linked into the app, so the test reads the same file from the source tree.
+        const QString text = AppInfo::readNotices(QStringLiteral(ORIEL_SOURCE_DIR "/THIRD-PARTY-NOTICES.md"));
+        QVERIFY2(text.size() > 200, "THIRD-PARTY-NOTICES.md not read");
+        QVERIFY(AppInfo::readNotices(QStringLiteral(":/no/such/file")).isEmpty());
+        AppInfo info;
+        QString viaQml;
+        QMetaObject::invokeMethod(&info, "thirdPartyNotices", Q_RETURN_ARG(QString, viaQml));
+        QVERIFY(viaQml.isEmpty() || viaQml.size() > 200);   // empty only because this binary has no qrc:/legal
+    }
     void qmlPropertiesMatch()
     {
         AppInfo info;

@@ -81,10 +81,10 @@ Item {
         case "markFinished": k.toggleFinished(id, ttl); break
         case "download": dls.download(dk); sayDownloading(k, ttl, dls); break
         case "cancel": dls.cancel(dk); break
-        case "remove": dls.remove(dk); break
+        case "remove": k.confirmRemoveDownload(dls, dk, ttl); break
         case "ebookDownload": dls.download(ek); sayDownloading(k, ttl, dls); break
         case "ebookCancel": dls.cancel(ek); break
-        case "ebookRemove": dls.remove(ek); break
+        case "ebookRemove": k.confirmRemoveDownload(dls, ek, ttl); break
         case "author": k.showFiltered("author", author); break
         case "series": k.showFiltered("series", series); break
         }
