@@ -16,20 +16,25 @@ Rectangle {
     readonly property var gw: {
         try { return JSON.parse(session && session.gatewayJson ? session.gatewayJson : "{}") } catch (e) { return {} }
     }
-    readonly property string message: gw.paired
-        ? (gw.phase === "revoked" ? qsTr("This device's access to the gateway was revoked") : qsTr("The Oriel gateway refused the app"))
+    readonly property bool storeWait: gw.phase === "storeWait"   // the key store cannot be read yet: calm, nothing is lost
+    readonly property string message: storeWait ? qsTr("Waiting for the password store. Your pairing is kept; Oriel tries again by itself.") : gw.paired
+        ? (gw.phase === "revoked" ? qsTr("The gateway says this device has no access. You are still signed in and nothing is lost.") : qsTr("The Oriel gateway refused the app"))
         : (["starting", "waiting", "denied", "expired", "error"].indexOf(gw.phase) >= 0
            ? qsTr("This device is not connected to the Oriel gateway")   // no pairing yet (or forgotten): not a token problem
            : qsTr("Remote access token rejected or missing"))
-    visible: session ? ((session.remoteAccessBlocked || (!!gw.paired && gw.phase === "revoked")) && !suppress) : false
+    visible: session ? ((session.remoteAccessBlocked || storeWait || (!!gw.paired && gw.phase === "revoked")) && !suppress) : false
     Layout.fillWidth: true
     implicitHeight: row.implicitHeight + (touch ? 16 : 12)
-    color: Qt.alpha(Theme.error, 0.10)
+    color: Qt.alpha(storeWait ? Theme.highlight : Theme.error, 0.10)
     border.width: 1
-    border.color: Qt.alpha(Theme.error, 0.55)
+    border.color: Qt.alpha(storeWait ? Theme.highlight : Theme.error, 0.55)
     radius: touch ? 8 : 5
     Accessible.role: Accessible.AlertMessage
     Accessible.name: message
+    Connections {
+        target: Qt.application
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && root.gw.canRetry && root.session) root.session.gatewayRetry() }
+    }
 
     RowLayout {
         id: row
@@ -39,9 +44,16 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             text: root.message
-            color: Theme.error
+            color: root.storeWait ? Theme.text : Theme.error
             wrapMode: Text.Wrap
             Accessible.ignored: true
+        }
+        Button {
+            visible: root.storeWait || (!!root.gw.paired && root.gw.phase === "revoked")   // first ask again: the verdict may have been temporary
+            text: qsTr("Try again")
+            Layout.preferredHeight: root.touch ? 48 : -1
+            Accessible.name: qsTr("Try again: ask the gateway whether this device has access")
+            onClicked: root.session.gatewayRetry()
         }
         Button {
             text: root.actionText

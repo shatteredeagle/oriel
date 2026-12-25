@@ -13,7 +13,12 @@ class MemStore : public ITokenStore {
 public:
     QHash<QString, QString> map;
     bool failWrites = false;
-    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(map.value(a), {}); }
+    int failReads = 0;   // the next N reads fail like a locked wallet (an error, not "no entry")
+    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override
+    {
+        if (failReads > 0) { --failReads; return cb({}, "token vault JNI error"); }
+        cb(map.value(a), {});
+    }
     void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override
     {
         if (failWrites) return cb("no keychain");
@@ -33,7 +38,7 @@ private slots:
     void init()
     {
         srv = new MockAbs(this);
-        store.map.clear(); store.failWrites = false;
+        store.map.clear(); store.failWrites = false; store.failReads = 0;
         settings = new QSettings(dir.filePath("s.ini"), QSettings::IniFormat, this);
         settings->clear();
     }
@@ -120,6 +125,43 @@ private slots:
         QCOMPARE(s2.username(), QString("alice"));
         QCOMPARE(srv->count("GET", "/api/me"), 1);
         QCOMPARE(srv->last().headers.value("authorization"), QByteArray("Bearer ") + MockAbs::kToken);
+    }
+    // R2-4: an unreadable store is "cannot check yet", not "signed out": retried by itself, never the raw store error.
+    void restoreWithAnUnreadableStoreRetriesAndThenSignsIn()
+    {
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+        }
+        store.failReads = 2;   // the wallet is locked for the first two reads
+        Session s2(nullptr, nullptr, &store, settings);
+        s2.setStoreRetryBaseMs(20);
+        s2.restore();
+        QTRY_VERIFY_WITH_TIMEOUT(s2.loggedIn(), 5000);
+        QCOMPARE(s2.username(), QString("alice"));
+        QVERIFY(!store.map.isEmpty());   // nothing was deleted
+    }
+    void restoreWithAStoreThatStaysUnreadableOffersTryAgain()
+    {
+        {
+            Session s(nullptr, nullptr, &store, settings);
+            s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+            QTRY_VERIFY(s.loggedIn());
+        }
+        store.failReads = 100;
+        Session s2(nullptr, nullptr, &store, settings);
+        s2.setStoreRetryBaseMs(10);
+        s2.restore();
+        QTRY_VERIFY_WITH_TIMEOUT(!s2.busy() && s2.ready(), 5000);
+        QVERIFY(!s2.loggedIn());
+        QVERIFY(s2.error().contains("password store"));
+        QVERIFY(!s2.error().contains("JNI"));
+        QVERIFY(s2.error().contains("Try again"));
+        QVERIFY(!store.map.isEmpty());       // the stored sign-in is untouched
+        store.failReads = 0;
+        s2.restore();                         // the Try again button
+        QTRY_VERIFY(s2.loggedIn());
     }
     void restoreWithRevokedTokenSignsOut()
     {

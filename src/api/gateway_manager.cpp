@@ -22,6 +22,8 @@ GatewayManager::GatewayManager(ITokenStore *tokens, QSettings *settings, QNetwor
     m_url = m_settings->value(QStringLiteral("gateway/url")).toString();
     m_deviceId = m_settings->value(QStringLiteral("gateway/deviceId")).toString();
     m_canApprove = m_settings->value(QStringLiteral("gateway/canApprove")).toBool();
+    m_storeTimer.setSingleShot(true);
+    connect(&m_storeTimer, &QTimer::timeout, this, [this] { if (m_storeWait) loadKey(m_restoreDone); });
     m_tick.setInterval(1000);
     connect(&m_tick, &QTimer::timeout, this, [this] { if (m_pairing->state() == PairingClient::State::Waiting) emit changed(); });
     build();
@@ -56,9 +58,31 @@ void GatewayManager::restore(std::function<void()> then)
 {
     auto done = std::make_shared<std::function<void()>>(std::move(then));
     auto once = [done] { if (*done) { auto f = std::move(*done); *done = nullptr; f(); } };
-    m_identity->keys()->load([this, once](bool exists) {
-        if (!paired()) { resumePending(exists); once(); return; }
-        if (!exists) {   // paired, but the key is gone (restore on another device, keystore reset): the old approval is useless
+    m_restoreDone = once;
+    loadKey(once);
+}
+
+// Reads the key and acts on the three outcomes. Only Absent may drop a pairing: an Error means "cannot tell right now" (a locked
+// wallet, the Secret Service not up yet, a busy Keystore), so the pairing and the key stay and the read is retried with backoff
+// (and by retry(): the Try again button, the app coming to the foreground).
+void GatewayManager::loadKey(const std::function<void()> &once)
+{
+    m_identity->keys()->load([this, once](KeyLoad st, const QString &err) {
+        if (st == KeyLoad::Error) {
+            m_storeWait = true;
+            m_storeError = err;
+            scheduleStoreRetry();
+            emit changed();
+            once();   // do not hold the app back: it starts, and the gateway panel says what is going on
+            return;
+        }
+        const bool wasWaiting = m_storeWait;
+        m_storeWait = false;
+        m_storeRetries = 0;
+        m_storeError.clear();
+        const bool exists = st == KeyLoad::Present;
+        if (!paired()) { resumePending(exists); if (wasWaiting) emit changed(); once(); return; }
+        if (!exists) {   // paired, but the key is really gone (restore on another device, keystore reset): the old approval is useless
             m_keyError = tr("This device's key is gone. Request access again.");
             m_settings->remove(QStringLiteral("gateway/deviceId"));
             m_deviceId.clear();
@@ -66,18 +90,43 @@ void GatewayManager::restore(std::function<void()> then)
             once();
             return;
         }
-        const QUrl u(m_url);
-        RequestGate::instance().setGatewayHost(u.host());
-        // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
-        auto conns = std::make_shared<std::pair<QMetaObject::Connection, QMetaObject::Connection>>();
-        auto finish = [conns, once] { QObject::disconnect(conns->first); QObject::disconnect(conns->second); once(); };
-        conns->first = connect(m_session, &GatewaySession::sessionRefreshed, this, finish, Qt::SingleShotConnection);
-        conns->second = connect(m_session, &GatewaySession::changed, this, [this, finish] {
-            if (m_session->state() != GatewaySession::State::Fetching) finish();   // answered, or failed: do not hold the app back
-        });
-        QTimer::singleShot(4000, this, finish);
-        m_session->start(u, m_deviceId);
+        startSessionFor(once);
+        if (wasWaiting) emit changed();
     });
+}
+
+void GatewayManager::startSessionFor(const std::function<void()> &once)
+{
+    const QUrl u(m_url);
+    RequestGate::instance().setGatewayHost(u.host());
+    // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
+    auto conns = std::make_shared<std::pair<QMetaObject::Connection, QMetaObject::Connection>>();
+    auto finish = [conns, once] { QObject::disconnect(conns->first); QObject::disconnect(conns->second); once(); };
+    conns->first = connect(m_session, &GatewaySession::sessionRefreshed, this, finish, Qt::SingleShotConnection);
+    conns->second = connect(m_session, &GatewaySession::changed, this, [this, finish] {
+        if (m_session->state() != GatewaySession::State::Fetching) finish();   // answered, or failed: do not hold the app back
+    });
+    QTimer::singleShot(4000, this, finish);
+    m_session->start(u, m_deviceId);
+}
+
+void GatewayManager::scheduleStoreRetry()
+{
+    // 2 s, 4 s, 8 s ... capped at 60 s: a wallet the user unlocks a minute later is found without hammering the Secret Service.
+    int ms = 2000;
+    for (int i = 0; i < m_storeRetries && ms < 60000; ++i) ms *= 2;
+    ++m_storeRetries;
+    m_storeTimer.start(qMin(ms, 60000));
+}
+
+void GatewayManager::retry()
+{
+    if (m_storeWait) {
+        m_storeTimer.stop();
+        loadKey(m_restoreDone);
+        return;
+    }
+    if (paired()) m_session->retryNow();
 }
 
 // An open request survives an app restart: /pair/start answers the same key with the same code while it is pending (200, resumed).
@@ -249,7 +298,12 @@ void GatewayManager::requestAccess(const QString &gatewayUrl)
         return;
     }
     m_keyError.clear();
-    if (paired()) forget();   // a new request replaces the old pairing
+    if (m_storeWait) {   // the store cannot be read: a new key would overwrite one that is probably still there
+        m_keyError = tr("Waiting for the password store. Try again once it is available.");
+        emit changed();
+        return;
+    }
+    if (paired()) forget();   // a new request replaces the old pairing (and its key)
     if (m_identity->ready()) { startRequest(url); return; }
     m_keyBusy = true;
     emit changed();
@@ -308,6 +362,9 @@ void GatewayManager::onApproved(const QString &deviceId, bool canApprove)
 
 void GatewayManager::forget()
 {
+    m_storeTimer.stop();
+    m_storeWait = false;
+    m_storeError.clear();
     m_pairing->cancel();
     m_session->stop();
     m_settings->remove(QStringLiteral("gateway/deviceId"));
@@ -361,6 +418,7 @@ void GatewayManager::approveDevice(const QString &linkOrId, const QString &codeI
 
 QString GatewayManager::phase() const
 {
+    if (m_storeWait) return QStringLiteral("storeWait");   // paired or not: nothing is decided until the key store can be read
     if (paired()) {
         switch (m_session->state()) {
         case GatewaySession::State::Active: return QStringLiteral("approved");
@@ -403,6 +461,9 @@ QString GatewayManager::json() const
     o["claimable"] = pairingOpen;
     QString message = !m_keyError.isEmpty() ? m_keyError : m_pairing->error();
     if (paired() && !m_session->error().isEmpty()) message = m_session->error();
+    if (m_storeWait) message = tr("Waiting for the password store. Your pairing is kept; Oriel tries again by itself.");
+    o["canRetry"] = m_storeWait || (paired() && (m_session->state() == GatewaySession::State::Revoked || m_session->state() == GatewaySession::State::Offline ||
+                                                  m_session->state() == GatewaySession::State::Error));
     o["message"] = message;
     if (pairingOpen) {
         const QStringList rows = qrRows(pairingLink(m_pendingUrl, m_pairing->deviceId()));

@@ -17,7 +17,8 @@ namespace {
 struct MemStore : ITokenStore {
     QHash<QString, QString> map;
     bool failWrites = false;
-    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { cb(map.value(a), {}); }
+    bool failReads = false;   // a locked wallet / Keystore busy: read() answers an error, never "no entry"
+    void read(const QString &a, std::function<void(const QString &, const QString &)> cb) override { if (failReads) return cb({}, "wallet locked"); cb(map.value(a), {}); }
     void write(const QString &a, const QString &t, std::function<void(const QString &)> cb) override { if (failWrites) return cb("no keychain"); map.insert(a, t); cb({}); }
     void remove(const QString &a, std::function<void(const QString &)> cb) override { map.remove(a); cb({}); }
 };
@@ -57,10 +58,10 @@ private slots:
         ms.map.insert("k", DeviceIdentity::b64u(QByteArray::fromHex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")));
         SoftwareKeyStore ks(&ms, "k");
         bool loaded = false;
-        ks.load([&](bool ok) { loaded = ok; });
+        ks.load([&](KeyLoad st, const QString &) { loaded = st == KeyLoad::Present; });
         QVERIFY(loaded);
         DeviceIdentity id{std::make_unique<SoftwareKeyStore>(&ms, "k")};
-        id.keys()->load([](bool) {});
+        id.keys()->load([](KeyLoad, const QString &) {});
         QVERIFY(id.ready());
         const QJsonObject jwk = id.publicJwk();
         QCOMPARE(jwk.value("kty").toString(), QString("EC"));
@@ -95,7 +96,7 @@ private slots:
         // a second process (restart) loads the same key from the store
         DeviceIdentity again{std::make_unique<SoftwareKeyStore>(&ms)};
         bool ok = false;
-        again.keys()->load([&](bool e) { ok = e; });
+        again.keys()->load([&](KeyLoad st, const QString &) { ok = st == KeyLoad::Present; });
         QVERIFY(ok);
         QCOMPARE(again.fingerprint(), id.fingerprint());
         // removing the key leaves nothing behind
@@ -108,10 +109,33 @@ private slots:
         MemStore ms;
         ms.map.insert("oriel:gateway-key", "not a key");
         DeviceIdentity id{std::make_unique<SoftwareKeyStore>(&ms)};
-        bool ok = true;
-        id.keys()->load([&](bool e) { ok = e; });
-        QVERIFY(!ok);
+        KeyLoad st = KeyLoad::Present;
+        id.keys()->load([&](KeyLoad s, const QString &) { st = s; });
+        QCOMPARE(st, KeyLoad::Absent);
         QVERIFY(!id.signSession("d", 1).ok);
+    }
+    void identity_load_has_three_outcomes()
+    {
+        MemStore ms;
+        SoftwareKeyStore ks(&ms);
+        KeyLoad st = KeyLoad::Present;
+        QString err;
+        ks.load([&](KeyLoad s, const QString &e) { st = s; err = e; });
+        QCOMPARE(st, KeyLoad::Absent);            // nothing stored
+        ms.failReads = true;
+        ks.load([&](KeyLoad s, const QString &e) { st = s; err = e; });
+        QCOMPARE(st, KeyLoad::Error);             // the store could not be read: NOT "absent"
+        QVERIFY(!err.isEmpty());
+        ms.failReads = false;
+        bool made = false;
+        ks.generate([&](const QString &e) { made = e.isEmpty(); });
+        QVERIFY(made);
+        ks.load([&](KeyLoad s, const QString &) { st = s; });
+        QCOMPARE(st, KeyLoad::Present);
+        ms.failReads = true;
+        ks.load([&](KeyLoad s, const QString &) { st = s; });
+        QCOMPARE(st, KeyLoad::Error);
+        QVERIFY(!ks.exists());                    // and an unreadable store never leaves a half-loaded key behind
     }
 
     // ---------------------------------------------------------------- pairing
@@ -477,6 +501,55 @@ private slots:
         QTest::qWait(250);
         QCOMPARE(gw->sessionCount, n);   // and it does not keep knocking
     }
+    void session_unknown_device_with_the_gateway_header_is_revoked_and_try_again_asks_again()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        const QString dev = gw->lastDeviceId;
+        const auto saved = gw->devices.take(dev);   // swept
+        RequestGate::instance().reportGatewayRevoked();
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "revoked"; }));
+        QVERIFY(js().value("canRetry").toBool());
+        QVERIFY(js().value("message").toString().contains("no longer knows"));
+        const int n = gw->sessionCount;
+        gw->devices.insert(dev, saved);               // it was a mistake on the gateway's side: Try again recovers
+        mgr->retry();
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }));
+        QVERIFY(gw->sessionCount > n);
+        QVERIFY(mgr->paired());
+    }
+    void session_404_without_the_gateway_header_is_not_a_revocation()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        const QString dev = gw->lastDeviceId;
+        const auto saved = gw->devices.take(dev);
+        gw->sendErrorHeader = false;                  // a 404 from something that is not the gateway (or an older one)
+        RequestGate::instance().clearGatewaySession();
+        const int n = gw->sessionCount;
+        mgr->session()->retryNow();
+        QVERIFY(waitFor([&] { return gw->sessionCount > n && js().value("message").toString().contains("404"); }));
+        QVERIFY(mgr->paired());
+        QVERIFY(js().value("phase").toString() != "revoked");   // not terminal
+        QVERIFY(waitFor([&] { return gw->sessionCount > n; }));   // it keeps trying on its own (backoff), not terminal
+        gw->devices.insert(dev, saved);
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }));
+    }
+    void describe_has_a_sentence_for_every_gateway_error()
+    {
+        for (const char *code : {"pending_cap_ip", "pending_cap", "device_rate_limited", "device_revoked", "no_session", "origin_unreachable",
+                                 "upstream_error", "bad_metadata", "bad_public_key", "restore_expired", "not_revoked", "internal", "rate_limited"}) {
+            GwReply r;
+            r.error = QString::fromLatin1(code);
+            const QString s = GatewayApi::describe(r);
+            QVERIFY2(!s.contains("refused the request ("), code);   // not the generic fallback
+        }
+        GwReply cap;
+        cap.error = "pending_cap_ip";
+        QVERIFY(GatewayApi::describe(cap).contains("network"));
+    }
     void session_refusal_triggers_a_new_session_and_clears_blocked()
     {
         gw->pollsBeforeApproval = 0;
@@ -531,6 +604,71 @@ private slots:
         QVERIFY(waitFor([&] { return done; }));
         QVERIFY(!mgr->paired());
         QVERIFY(RequestGate::instance().gatewaySession().isEmpty());
+    }
+    void restore_with_an_unreadable_key_store_keeps_the_pairing_and_retries()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired() && !RequestGate::instance().gatewaySession().isEmpty(); }));
+        const QString dev = gw->lastDeviceId;
+        delete mgr;
+        RequestGate::instance().resetForTest();
+        store.failReads = true;   // the wallet is locked at start
+        mgr = new GatewayManager(&store, settings, nam, this);
+        fastTimers();
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done; }));     // the app is not held back
+        QVERIFY(mgr->paired());                      // the pairing was NOT dropped
+        QCOMPARE(settings->value("gateway/deviceId").toString(), dev);
+        QVERIFY(store.map.contains("oriel:gateway-key"));
+        QCOMPARE(js().value("phase").toString(), QString("storeWait"));
+        QVERIFY(js().value("message").toString().contains("password store"));
+        QVERIFY(js().value("canRetry").toBool());
+        QVERIFY(RequestGate::instance().gatewaySession().isEmpty());
+        // a new request must not overwrite the key that is probably still there
+        const QString before = store.map.value("oriel:gateway-key");
+        mgr->requestAccess(gw->url().toString());
+        QCOMPARE(store.map.value("oriel:gateway-key"), before);
+        QVERIFY(mgr->paired());
+        // the wallet opens: Try again reads the key and the session starts
+        store.failReads = false;
+        mgr->retry();
+        QVERIFY(waitFor([&] { return !RequestGate::instance().gatewaySession().isEmpty() && js().value("phase").toString() == "approved"; }));
+        QCOMPARE(js().value("deviceId").toString(), dev);
+    }
+    void an_unreadable_key_store_is_retried_by_itself_with_backoff()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        delete mgr;
+        RequestGate::instance().resetForTest();
+        store.failReads = true;
+        mgr = new GatewayManager(&store, settings, nam, this);
+        fastTimers();
+        mgr->restore([] {});
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "storeWait"; }));
+        store.failReads = false;   // the automatic retry (first one after 2 s) finds it
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }, 8000));
+    }
+    void unreadable_store_without_pairing_keeps_the_open_request()
+    {
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        QVERIFY(settings->contains("gateway/pending"));
+        delete mgr;
+        RequestGate::instance().resetForTest();
+        store.failReads = true;
+        mgr = new GatewayManager(&store, settings, nam, this);
+        fastTimers();
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done; }));
+        QVERIFY(settings->contains("gateway/pending"));   // not discarded because the key could not be read
+        store.failReads = false;
+        mgr->retry();
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
     }
     void forget_removes_everything()
     {

@@ -25,7 +25,7 @@ class SecureEnclaveKeyStore : public IKeyStore {
 public:
     static std::unique_ptr<IKeyStore> create();
     QString kind() const override { return QStringLiteral("secure-enclave"); }
-    void load(std::function<void(bool)> done) override;
+    void load(std::function<void(KeyLoad, const QString &)> done) override;
     bool exists() const override { return m_pub.size() == 64; }
     void generate(std::function<void(const QString &)> done) override;
     QByteArray publicKey() const override { return m_pub; }

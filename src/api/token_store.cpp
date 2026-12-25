@@ -20,8 +20,8 @@ void KeychainTokenStore::read(const QString &account, std::function<void(const Q
     connect(job, &QKeychain::Job::finished, this, [job, cb]() {
         if (job->error() == QKeychain::EntryNotFound)
             cb({}, {});
-        else if (job->error() != QKeychain::NoError)
-            cb({}, job->errorString());
+        else if (job->error() != QKeychain::NoError)   // locked or missing wallet, no Secret Service yet, access refused: an ERROR, never "no entry"
+            cb({}, job->errorString().isEmpty() ? QStringLiteral("password store unavailable") : job->errorString());
         else
             cb(job->textData(), {});
         job->deleteLater();

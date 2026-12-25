@@ -40,7 +40,9 @@ ColumnLayout {
         case "offline": return qsTr("The gateway cannot be reached right now. Trying again.")
         case "denied": return qsTr("The owner denied this request.")
         case "expired": return qsTr("The code expired before it was approved. Request access again.")
-        case "revoked": return qsTr("This device's access was revoked. Request access again.")
+        case "revoked": return st.paired ? qsTr("The gateway says this device has no access. You are still signed in and nothing is lost. Try again first; if it still says so, request access again.")
+                                         : qsTr("This device's access was revoked. Request access again.")
+        case "storeWait": return qsTr("Waiting for the password store. Your pairing is kept and nothing is lost; Oriel tries again by itself.")
         default: return st.message || ""
         }
     }
@@ -53,7 +55,28 @@ ColumnLayout {
         text: qsTr("The owner of the server approves this device once. No password or token is stored on it: only a key that never leaves the device. Use the address of your Oriel gateway.")
     }
 
+    // Foreground: a store that was locked a moment ago may be open now, a gateway that was down may be back.
+    Connections {
+        target: Qt.application
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && root.st.canRetry && root.session) root.session.gatewayRetry() }
+    }
+    Button {
+        objectName: "gatewayTryAgain"
+        visible: !!root.st.canRetry
+        Layout.fillWidth: root.touch
+        Layout.preferredHeight: root.touch ? 48 : -1
+        highlighted: true
+        text: qsTr("Try again")
+        Accessible.name: qsTr("Try again: check with the gateway or the password store now")
+        onClicked: root.session.gatewayRetry()
+    }
+
     // ------------------------------------------------------------ ask for access
+    Label {
+        visible: root.canRequest && !!root.st.paired
+        Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+        text: qsTr("Requesting access again replaces this device's key with a new one and needs the owner's approval again.")
+    }
     TextField {
         id: urlField
         visible: root.canRequest
@@ -71,8 +94,8 @@ ColumnLayout {
         Layout.fillWidth: root.touch
         Layout.preferredHeight: root.touch ? 48 : -1
         highlighted: true
-        text: qsTr("Request access")
-        Accessible.name: qsTr("Request access from the gateway")
+        text: root.st.paired ? qsTr("Request access again") : qsTr("Request access")
+        Accessible.name: root.st.paired ? qsTr("Request access again: replaces this device's key") : qsTr("Request access from the gateway")
         onClicked: root.session.gatewayRequestAccess(urlField.text)
     }
 
@@ -82,7 +105,7 @@ ColumnLayout {
         visible: root.statusText.length > 0 && root.phase !== "none"
         implicitHeight: statusLabel.implicitHeight + 16
         radius: root.touch ? 8 : 5
-        readonly property bool bad: ["denied", "expired", "revoked", "error", "offline"].indexOf(root.phase) >= 0
+        readonly property bool bad: ["denied", "expired", "revoked", "error", "offline", "storeWait"].indexOf(root.phase) >= 0
         color: Qt.alpha(bad ? Theme.error : Theme.highlight, 0.10)
         border.width: 1
         border.color: Qt.alpha(bad ? Theme.error : Theme.highlight, 0.55)

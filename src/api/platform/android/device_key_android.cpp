@@ -37,17 +37,21 @@ std::unique_ptr<IKeyStore> AndroidKeystoreKeyStore::create()
 #endif
 }
 
-void AndroidKeystoreKeyStore::load(std::function<void(bool)> done)
+// DeviceKey.publicKey answers null when there is no key, 64 bytes when there is one, and an empty array when the Keystore could not
+// be read (a transient failure): that last case is an error, never "absent".
+void AndroidKeystoreKeyStore::load(std::function<void(KeyLoad, const QString &)> done)
 {
-#ifdef Q_OS_ANDROID
     m_pub.clear();
+#ifdef Q_OS_ANDROID
     QJniObject r = QJniObject::callStaticObjectMethod(kClass, "publicKey", "(Ljava/lang/String;)[B", QJniObject::fromString(kAlias).object<jstring>());
-    if (!jniFailed()) {
-        const QByteArray b = toBytes(r);
-        if (b.size() == 64) m_pub = b;
-    }
+    if (jniFailed()) { done(KeyLoad::Error, QStringLiteral("device key JNI error")); return; }
+    if (!r.isValid()) { done(KeyLoad::Absent, {}); return; }
+    const QByteArray b = toBytes(r);
+    if (b.size() == 64) { m_pub = b; done(KeyLoad::Present, {}); return; }
+    done(KeyLoad::Error, QStringLiteral("device key not readable"));
+    return;
 #endif
-    done(exists());
+    done(KeyLoad::Absent, {});
 }
 
 void AndroidKeystoreKeyStore::generate(std::function<void(const QString &)> done)
@@ -57,7 +61,7 @@ void AndroidKeystoreKeyStore::generate(std::function<void(const QString &)> done
     if (jniFailed()) { done(QStringLiteral("device key JNI error")); return; }
     const QString err = r.isValid() ? r.toString() : QStringLiteral("device key: no answer");
     if (!err.isEmpty()) { done(err); return; }
-    load([done](bool ok) { done(ok ? QString() : QStringLiteral("device key not readable after generation")); });
+    load([done](KeyLoad st, const QString &) { done(st == KeyLoad::Present ? QString() : QStringLiteral("device key not readable after generation")); });
 #else
     done(QStringLiteral("Android Keystore not available"));
 #endif

@@ -18,11 +18,15 @@
 
 namespace abp {
 
+// What a read of the stored key found. Error is NOT Absent: the store could not be read right now (locked wallet, Secret Service
+// not up yet, Keystore busy), so the key may well exist and nothing may be deleted or regenerated because of it.
+enum class KeyLoad { Present, Absent, Error };
+
 class IKeyStore {
 public:
     virtual ~IKeyStore() = default;
     virtual QString kind() const = 0;                                   // "software" or "android-keystore"
-    virtual void load(std::function<void(bool exists)> done) = 0;      // read what is stored; done runs once
+    virtual void load(std::function<void(KeyLoad state, const QString &error)> done) = 0;   // read what is stored; done runs once (error set for KeyLoad::Error)
     virtual bool exists() const = 0;                                    // a usable key is loaded
     virtual void generate(std::function<void(const QString &error)> done) = 0;   // new key, replaces any; error "" when persisted
     virtual QByteArray publicKey() const = 0;                           // 64 bytes: X||Y, big endian ("" when none)
@@ -35,7 +39,7 @@ class SoftwareKeyStore : public IKeyStore {
 public:
     explicit SoftwareKeyStore(ITokenStore *store, QString account = QStringLiteral("oriel:gateway-key"));
     QString kind() const override { return QStringLiteral("software"); }
-    void load(std::function<void(bool)> done) override;
+    void load(std::function<void(KeyLoad, const QString &)> done) override;
     bool exists() const override { return m_priv.size() == 32; }
     void generate(std::function<void(const QString &)> done) override;
     QByteArray publicKey() const override { return m_pub; }
