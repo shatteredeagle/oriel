@@ -97,10 +97,14 @@ endif()
 if(NOT ANDROID AND ABP_BUILD_TESTS)
     find_package(Java COMPONENTS Development QUIET)
     if(Java_FOUND)
+        # Judged by the exit code and by a completion line from every suite (android_java_logic.cmake), not by one "ALL PASSED":
+        # PASS_REGULAR_EXPRESSION would make ctest ignore the exit code. The JDK is the one FindJava found, not whatever PATH had.
+        get_filename_component(_javac_dir "${Java_JAVAC_EXECUTABLE}" DIRECTORY)
         add_test(NAME tst_android_java_logic
-            COMMAND ${CMAKE_COMMAND} -E env JAVA_HOME=${Java_JAVA_HOME} PATH=$ENV{PATH}
-                    sh ${CMAKE_SOURCE_DIR}/packaging/android/test/run.sh ${CMAKE_CURRENT_BINARY_DIR}/android-java-test)
-        set_tests_properties(tst_android_java_logic PROPERTIES TIMEOUT 120 PASS_REGULAR_EXPRESSION "ALL PASSED")
+            COMMAND ${CMAKE_COMMAND} -DRUN_SH=${CMAKE_SOURCE_DIR}/packaging/android/test/run.sh
+                    -DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/android-java-test -DJAVAC_DIR=${_javac_dir}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/android_java_logic.cmake)
+        set_tests_properties(tst_android_java_logic PROPERTIES TIMEOUT 120 SKIP_REGULAR_EXPRESSION "ORIEL-SKIP")
     else()
         message(STATUS "No JDK with javac: tst_android_java_logic skipped")
     endif()

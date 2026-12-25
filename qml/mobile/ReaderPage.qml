@@ -82,7 +82,8 @@ Item {
         })
         return s
     }
-    function openContents(tab) { return openSub(contentsC, { reader: reader, tab: tab === undefined ? 0 : tab }) }
+    function openContents(tab) { return openSub(contentsC, { reader: reader, tab: tab === undefined ? 0 : tab,
+                                     notify: win && typeof win.showSnackbar === "function" ? function (t, a, cb) { win.showSnackbar(t, a, cb) } : null }) }
     function openSettings() { return openSub(settingsC, { reader: reader, prefs: prefs }) }
     // "..." in the top bar: Mark as finished / not finished for the open book
     readonly property string ebookItem: ready && typeof reader.currentEbookId === "function" ? reader.currentEbookId() : ""
@@ -186,6 +187,19 @@ Item {
             }
         }
 
+        // Screen readers: the toolbar hides itself after a few seconds and a swipe cannot turn the page, so these three
+        // invisible buttons stay in the accessibility tree (no touch handling, so they never catch a tap) (R3U-19d).
+        Column {
+            objectName: "readerA11yActions"
+            x: 0; y: parent.height - height - Theme.safeBottom
+            width: 48
+            opacity: 0
+            visible: root.ready
+            Item { objectName: "a11yShowBar"; width: 48; height: 16; Accessible.role: Accessible.Button; Accessible.name: qsTr("Show the reading toolbar"); Accessible.onPressAction: root.showChrome() }
+            Item { objectName: "a11yPrevPage"; width: 48; height: 16; Accessible.role: Accessible.Button; Accessible.name: qsTr("Previous page"); Accessible.onPressAction: root.reader.prevPage() }
+            Item { objectName: "a11yNextPage"; width: 48; height: 16; Accessible.role: Accessible.Button; Accessible.name: qsTr("Next page"); Accessible.onPressAction: root.reader.nextPage() }
+        }
+
         // the line that stays when the chrome is gone: the gap note while the audio is where the text has no words, else place
         Label {
             textFormat: Text.PlainText
@@ -269,8 +283,8 @@ Item {
             opacity: root.chromeShown ? 1 : 0
             visible: opacity > 0
             y: root.chromeShown ? 0 : -height
-            Behavior on opacity { NumberAnimation { duration: 140 } }
-            Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
+            Behavior on y { NumberAnimation { duration: Theme.ms(140); easing.type: Easing.OutCubic } }
             Accessible.role: Accessible.ToolBar
             Accessible.name: qsTr("Reader toolbar")
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(root.fg, 0.16) }
@@ -349,8 +363,8 @@ Item {
             opacity: root.chromeShown ? 1 : 0
             visible: opacity > 0
             y: root.chromeShown ? parent.height - height : parent.height
-            Behavior on opacity { NumberAnimation { duration: 140 } }
-            Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
+            Behavior on y { NumberAnimation { duration: Theme.ms(140); easing.type: Easing.OutCubic } }
 
             // Read Along: the audio, from the page. Skips and play/pause go to the player (over IPC when it is the proxy).
             Rectangle {

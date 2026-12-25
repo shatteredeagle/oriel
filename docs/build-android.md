@@ -1,6 +1,6 @@
 # Building Oriel for Android
 
-Verified 2026-12-18 on Orion (EndeavourOS, x86_64) for arm64-v8a (a Samsung S26 Ultra, Android 17) and x86_64 (emulator, Android 14). No secrets in this file. Toolchain install (Qt 6.12.1 kits, NDK r30, JDK, OpenSSL 3): `docs/mobile/a0-setup.md`.
+Verified 2026-12-18 on a Linux desktop (x86_64) for arm64-v8a (a Samsung S26 Ultra, Android 17) and x86_64 (emulator, Android 14). No secrets in this file. Toolchain install (Qt 6.12.1 kits, NDK r30, JDK, OpenSSL 3): `docs/mobile/a0-setup.md`.
 
 ## Environment
 

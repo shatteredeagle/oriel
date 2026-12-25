@@ -86,7 +86,8 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     /** Library access and custom commands: see AccessPolicy. Also used by AutoSessionCallback for the custom commands. */
     boolean allowed(MediaSession s, MediaSession.ControllerInfo c) {
         boolean companion = (s instanceof MediaLibrarySession) && ((MediaLibrarySession) s).isAutoCompanionController(c);
-        boolean ok = AccessPolicy.trusted(c.getPackageName(), appId, c.getUid() == android.os.Process.SYSTEM_UID, companion, c.isTrusted(), debuggable);
+        boolean ok = AccessPolicy.trusted(c.getPackageName(), appId, c.getUid() == android.os.Process.SYSTEM_UID, companion, c.isTrusted(), debuggable,
+            PackageVerifier.isVerifiedAllowed(ctx, c.getPackageName()));
         if (!ok) OrielLog.w(TAG, "untrusted controller " + c.getPackageName() + " uid=" + c.getUid() + " trusted=" + c.isTrusted());
         return ok;
     }
@@ -410,7 +411,22 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
 
     private boolean ensureCoreAndLoad(String bookId, boolean play) {
         CoreHost.ensureStarted(ctx);
-        if (!CoreHost.awaitReady(CORE_WAIT_MS)) return false;
+        if (!CoreHost.awaitReady(CORE_WAIT_MS)) {
+            // A slow cold start (R3P-9): do not give up after the wait. The request is made when the core reports ready; the
+            // core itself waits for the session to be restored before it asks the server. The remembered Play of NativeBridge
+            // is the fallback for a request that no longer has a listener (the process died).
+            final String id = bookId;
+            final boolean p = play;
+            CoreHost.addListener(new CoreHost.Listener() {
+                @Override public void onCoreReady() {
+                    CoreHost.removeListener(this);
+                    OrielLog.i(TAG, "core ready late: loading the requested book");
+                    CoreBridge.loadBook(id, p);
+                }
+                @Override public void onCoreFailed(String reason) { CoreHost.removeListener(this); }
+            });
+            return false;
+        }
         return CoreBridge.loadBook(bookId, play);
     }
 

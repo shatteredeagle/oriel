@@ -60,6 +60,7 @@ Rectangle {
             objectName: "upNextText"
             Layout.fillWidth: true
             text: root.text
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight
@@ -76,7 +77,7 @@ Rectangle {
                 Accessible.name: qsTr("Dismiss the next book suggestion")
                 onClicked: root.dismissed = true
             }
-            Button {
+            PrimaryButton {
                 objectName: "upNextPlay"
                 text: qsTr("Play")
                 highlighted: true

@@ -66,6 +66,7 @@ TestCase {
         verify(!p.grid.visible)
         compare(p.list.count, p.shownCount)
         // a list row is 72 dp with a 56 dp cover and a visible "more" button of 48 dp
+        tryVerify(function () { return find(p, "rowMore") !== null })
         var more = find(p, "rowMore")
         verify(more)
         compare(more.width, 48); compare(more.height, 48)
@@ -499,6 +500,10 @@ TestCase {
         compare(row.stateText, "Downloaded")
         compare(act.text, "Remove")
         mouseClick(act)
+        compare(a.downloads.stateOf(a.bid("Moby")), "done", "asks first")
+        var ok = null
+        walk(a.sheet, function (x) { if (!ok && x.Accessible && x.Accessible.name === "Remove" && x.clicked) ok = x })
+        verify(ok, "confirm sheet"); ok.clicked()
         compare(a.downloads.stateOf(a.bid("Moby")), "")
     }
 

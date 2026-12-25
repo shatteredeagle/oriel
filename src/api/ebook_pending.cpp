@@ -20,6 +20,7 @@ void EbookPendingStore::put(const EbookPosition &p)
     if (!p.valid()) return;
     EbookPosition e = p;
     e.dirty = true;
+    e.touchedAt = QDateTime::currentMSecsSinceEpoch();
     const auto old = m_all.constFind(e.id);
     if (!e.baseKnown && old != m_all.constEnd()) { e.baseCfi = old->baseCfi; e.baseKnown = old->baseKnown; }
     m_all.insert(e.id, e);
@@ -95,10 +96,11 @@ void EbookPendingStore::load()
         p.fraction = o.value("fraction").toDouble();
         p.finished = o.value("finished").toInt(-1);
         p.savedAt = static_cast<qint64>(o.value("savedAt").toDouble());
+        p.touchedAt = o.contains("touchedAt") ? static_cast<qint64>(o.value("touchedAt").toDouble()) : now;   // retention counts from the device clock (R3P-3)
         p.dirty = o.value("dirty").toBool(true);
         p.baseCfi = o.value("baseCfi").toString();
         p.baseKnown = o.value("baseKnown").toBool(false);
-        if (!p.valid() || (!p.dirty && now - p.savedAt > kKeepSyncedMs)) continue;
+        if (!p.valid() || (!p.dirty && now - p.touchedAt > kKeepSyncedMs)) continue;
         m_all.insert(p.id, p);
     }
 }
@@ -108,7 +110,7 @@ void EbookPendingStore::save() const
     QJsonArray arr;
     for (const EbookPosition &p : m_all)
         arr.append(QJsonObject{{"id", p.id}, {"cfi", p.cfi}, {"fraction", p.fraction}, {"finished", p.finished},
-                               {"savedAt", double(p.savedAt)}, {"dirty", p.dirty}, {"baseCfi", p.baseCfi}, {"baseKnown", p.baseKnown}});
+                               {"savedAt", double(p.savedAt)}, {"touchedAt", double(p.touchedAt)}, {"dirty", p.dirty}, {"baseCfi", p.baseCfi}, {"baseKnown", p.baseKnown}});
     QDir().mkpath(QFileInfo(m_file).absolutePath());
     QSaveFile f(m_file);
     if (!f.open(QIODevice::WriteOnly)) return;

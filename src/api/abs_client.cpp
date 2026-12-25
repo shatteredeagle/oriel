@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkCookie>
+#include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include "request_gate.h"
 #include <QNetworkRequest>
@@ -77,11 +78,31 @@ QUrl AbsClient::resolveMediaUrl(const QUrl &relative) const
     if (relative.isRelative() && !basePath.isEmpty() && (relPath == basePath || relPath.startsWith(basePath + QLatin1Char('/'))))
         relPath = relPath.mid(basePath.size());
     QUrl u = relative.isRelative() ? endpoint(relPath) : relative;
-    // keep the original query (if any); add the token only for our own server
+    // The server may hand out a relative path, or an absolute URL on its own origin (scheme, host and port all equal). Anything
+    // else (another host, plain http for an https server, file:, content:, udp:, data: ...) is refused: the player would open it.
+    const bool ours = u.scheme().compare(m_base.scheme(), Qt::CaseInsensitive) == 0
+        && u.host().compare(m_base.host(), Qt::CaseInsensitive) == 0
+        && u.port(m_base.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 ? 443 : 80)
+            == m_base.port(m_base.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 ? 443 : 80);
+    if (!ours) return {};
+    // keep the original query (if any); add the token
     QUrlQuery q(relative.query());
-    const bool ours = u.host().compare(m_base.host(), Qt::CaseInsensitive) == 0 && u.port(-1) == m_base.port(-1);
-    if (!m_token.isEmpty() && ours && !q.hasQueryItem("token"))
+    if (!m_token.isEmpty() && !q.hasQueryItem("token"))
         q.addQueryItem("token", m_token);
+    u.setQuery(q);
+    return u;
+}
+
+QUrl AbsClient::withCurrentToken(const QUrl &url) const
+{
+    if (m_token.isEmpty() || !url.hasQuery()) return url;
+    QUrlQuery q(url);
+    if (!q.hasQueryItem("token")) return url;
+    if (url.host().compare(m_base.host(), Qt::CaseInsensitive) != 0 || url.port(-1) != m_base.port(-1)) return url;
+    if (q.queryItemValue("token", QUrl::FullyDecoded) == m_token) return url;
+    q.removeAllQueryItems("token");
+    q.addQueryItem("token", m_token);
+    QUrl u = url;
     u.setQuery(q);
     return u;
 }
@@ -119,15 +140,28 @@ AbsClient::Headers AbsClient::parseHeaderLines(const QString &text)
     return out;
 }
 
-void AbsClient::noteServerDate(const QByteArray &date)
+// Estimate of (server clock - device clock) from one answer's Date header. The header is truncated to whole seconds, so the true
+// server time is d + [0, 1000) ms, and it was stamped somewhere between the request leaving and the answer arriving. Take the
+// middle of both intervals: d + 500 against the midpoint of the round trip. The error is then at most 500 ms + half the round trip
+// (the old "header minus now" was off by up to 1000 ms + the whole latency, always in one direction). Of several samples the one with
+// the shortest round trip is kept (refreshed every ten minutes so clock drift is followed), and a result within two seconds of
+// zero is zero: it is inside what one sample can tell apart from equal clocks, and no real conflict decision turns on it.
+void AbsClient::noteServerDate(const QByteArray &date, qint64 sentAtMs)
 {
     if (date.isEmpty()) return;
     // "Fri, 18 Dec 2026 22:14:20 GMT": Qt's RFC 2822 parser wants a numeric zone, and HTTP dates are always GMT.
     QDateTime server = QLocale::c().toDateTime(QString::fromLatin1(date).trimmed(), QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'"));
     server.setTimeZone(QTimeZone::utc());
     if (!server.isValid()) return;
-    const qint64 sample = server.toMSecsSinceEpoch() - QDateTime::currentMSecsSinceEpoch();   // latency under a second: ignored
-    m_skewMs = m_haveSkew ? (m_skewMs + sample) / 2 : sample;                                  // light smoothing
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 rtt = sentAtMs > 0 && now >= sentAtMs ? now - sentAtMs : 0;
+    const qint64 mid = sentAtMs > 0 ? sentAtMs + rtt / 2 : now;
+    const qint64 sample = server.toMSecsSinceEpoch() + 500 - mid;
+    constexpr qint64 kRefreshMs = 10 * 60 * 1000;
+    if (m_haveSkew && rtt > m_skewRttMs && now - m_skewAtMs < kRefreshMs) return;   // a worse sample than the one we hold
+    m_skewRttMs = rtt;
+    m_skewAtMs = now;
+    m_skewMs = qAbs(sample) < 2000 ? 0 : sample;
     m_haveSkew = true;
 }
 
@@ -140,7 +174,7 @@ QString AbsClient::connectionProblem(int networkError)
     case QNetworkReply::ConnectionRefusedError:
         return tr("The server refused the connection. Check the port and that Audiobookshelf is running.");
     case QNetworkReply::OperationCanceledError:
-        return tr("Request timed out");
+        return tr("The server did not answer in time. Check the connection and try again.");
     case QNetworkReply::SslHandshakeFailedError:
         return tr("The server's certificate is not trusted (self-signed or expired?)");
     case QNetworkReply::NetworkSessionFailedError:
@@ -148,7 +182,7 @@ QString AbsClient::connectionProblem(int networkError)
     case QNetworkReply::UnknownNetworkError:
         return tr("No network connection.");
     default:
-        return tr("Cannot reach server");
+        return tr("The server cannot be reached. Check the address and your connection.");
     }
 }
 
@@ -183,6 +217,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         payload = QJsonDocument(*body).toJson(QJsonDocument::Compact);
     }
+    const qint64 sentAtMs = QDateTime::currentMSecsSinceEpoch();
     QNetworkReply *reply = verb == "POST"  ? m_nam->post(req, payload)
                          : verb == "GET"   ? m_nam->get(req)
                                            : m_nam->sendCustomRequest(req, verb, payload);
@@ -193,7 +228,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
     connect(reply, &QNetworkReply::finished, this, [=]() {
         --m_inflight;
         reply->deleteLater();
-        noteServerDate(reply->rawHeader("Date"));
+        noteServerDate(reply->rawHeader("Date"), sentAtMs);
         Result r;
         r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();
@@ -206,7 +241,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             r.doc = QJsonDocument::fromJson(data, &pe);
             // ABS answers some POSTs (sync/close) with plain "OK"; only complain if JSON was required
             if (pe.error != QJsonParseError::NoError && !data.isEmpty() && data.trimmed() != "OK")
-                r.error = tr("Unexpected response from server");
+                r.error = tr("The server sent a reply Oriel does not understand. Check that the address is an Audiobookshelf server.");
         } else if (RequestGate::instance().inspect(reply)) {
             // The gateway in front of the server refused us (docs/remote-access.md): not an Audiobookshelf sign-out, and a token
             // refresh would hit the same wall. Callers treat it like an unreachable server.
@@ -228,7 +263,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
             if (text.startsWith('<') || text.startsWith('{'))
                 text.clear();   // html error pages / json blobs are not user-facing
             if (text.isEmpty())
-                text = r.status ? tr("Server returned HTTP %1").arg(r.status) : connectionProblem(reply->error());
+                text = r.status ? tr("The server answered with an error (HTTP %1). Try again in a moment.").arg(r.status) : connectionProblem(reply->error());
             r.error = scrub(text);
         }
         // An expired access token: refresh once, then repeat this request with the new one.
@@ -261,12 +296,21 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
     if (m_refreshing) return;
     m_refreshing = true;
     const QString used = m_refreshToken;
+    const int gen = m_authGen;
     qInfo("auth: refreshing the access token");
     // The token goes both ways Audiobookshelf reads it: the x-refresh-token header (direct connections) and the refresh_token cookie
     // (the Oriel gateway forwards Cookie but drops unknown headers such as x-refresh-token).
     const Headers hdrs{{"x-refresh-token", used.toUtf8()}, {"Cookie", "refresh_token=" + used.toUtf8()}};
-    send("POST", "/auth/refresh", nullptr, [this, used](const Result &r) {
+    send("POST", "/auth/refresh", nullptr, [this, used, gen](const Result &r) {
         m_refreshing = false;
+        if (gen != m_authGen) {   // signed out (or in again) while the call was out: this answer belongs to a dead session
+            qInfo("auth: a refresh answered after the credentials were dropped: ignored");
+            m_refreshRefused = false;
+            const auto stale = m_refreshWaiters;
+            m_refreshWaiters.clear();
+            for (const auto &w : stale) w(false);
+            return;
+        }
         m_refreshRefused = r.authFailed;
         const QJsonObject user = r.doc.object().value("user").toObject();
         QString access = user.value("accessToken").toString();
@@ -294,6 +338,23 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
     }, false, true, 0, hdrs, true);
 }
 
+void AbsClient::serverLogout()
+{
+    if (m_refreshToken.isEmpty() || m_base.isEmpty()) return;
+    const QByteArray rt = m_refreshToken.toUtf8();
+    const Headers hdrs{{"x-refresh-token", rt}, {"Cookie", "refresh_token=" + rt}};
+    const QJsonObject body{{"refreshToken", m_refreshToken}};
+    // `retried` set: a 401 here must not start a refresh. The answer is not needed; the sign-out does not wait for it.
+    send("POST", "/logout", &body, [](const Result &) {}, true, false, 10000, hdrs, true);
+}
+
+void AbsClient::clearCookies()
+{
+    QNetworkCookieJar *jar = m_nam->cookieJar();
+    if (!jar) return;
+    for (const QNetworkCookie &c : jar->cookiesForUrl(m_base)) jar->deleteCookie(c);
+}
+
 void AbsClient::flushPending(int timeoutMs)
 {
     QElapsedTimer t;
@@ -303,7 +364,7 @@ void AbsClient::flushPending(int timeoutMs)
         loop.processEvents(QEventLoop::AllEvents, 50);
 }
 
-bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool throughGateway)
+bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool /*throughGateway*/)
 {
     if (status != 401 && status != 403) return false;
     bool challenge = false;
@@ -312,7 +373,7 @@ bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByte
         if (n == "x-powered-by" && h.second.contains("Express")) return true;
         if (n == "www-authenticate") challenge = true;
     }
-    if (throughGateway) return true;
+    // Through the Worker the header test above never fires (it strips X-Powered-By); a 403, or a 401 with any other body, may be Cloudflare's.
     return status == 401 && !challenge && body.trimmed() == "Unauthorized";
 }
 
@@ -361,7 +422,7 @@ void AbsClient::login(const QString &username, const QString &password)
         qInfo("auth: signed in (access token: %s, refresh token: %s)", user.contains("accessToken") ? "short-lived" : "legacy",
               m_refreshToken.isEmpty() ? "none" : fromCookie ? "from the cookie" : "from the body");
         if (token.isEmpty()) {
-            emit loginFailed(tr("Server did not return a token"));
+            emit loginFailed(tr("The server did not accept the sign-in. Try again."));
             return;
         }
         m_token = token;
@@ -726,6 +787,7 @@ void AbsClient::fetchItemDetail(const QString &bookId)
         d.summary.coverUrl = coverUrl(d.summary.bookId);
         for (auto &t : d.tracks)
             t.url = resolveMediaUrl(t.url);
+        d.tracks.erase(std::remove_if(d.tracks.begin(), d.tracks.end(), [](const AudioTrack &t) { return t.url.isEmpty(); }), d.tracks.end());
         if (const auto it = m_progress.constFind(d.summary.bookId); it != m_progress.constEnd()) {
             d.summary.progress = it->progress;
             d.summary.isFinished = it->isFinished;
@@ -768,8 +830,12 @@ void AbsClient::startSessionWithin(const QString &bookId, int timeoutMs)
         s.coverUrl = coverUrl(s.bookId);
         for (auto &t : s.tracks)
             t.url = resolveMediaUrl(t.url);
+        s.tracks.erase(std::remove_if(s.tracks.begin(), s.tracks.end(), [](const AudioTrack &t) { return t.url.isEmpty(); }), s.tracks.end());
+        if (s.tracks.isEmpty())
+            return emit sessionFailed(bookId, QStringLiteral("Server returned no playable audio"));
         m_sessionDuration.insert(s.sessionId, s.durationSec);
         m_sessionBook.insert(s.sessionId, s.bookId);
+        m_ownSessionIds.insert(s.sessionId);
         emit sessionStarted(s);
     }, true, true, timeoutMs);
 }
@@ -789,7 +855,7 @@ void AbsClient::reopenAndRetry(const QString &playerId, bool close, double curre
     const QString book = m_sessionBook.value(playerId);
     if (book.isEmpty() || m_reopening.contains(playerId)) {   // unknown book, or a reopen is already under way: keep the time
         m_unsentListened[playerId] += listenedSec;
-        if (!close) emit sessionSyncFailed(playerId, false);
+        emit sessionSyncFailed(playerId, false);
         emit requestFailed(close ? "close" : "sync", QStringLiteral("The server no longer has this session"), false);
         return;
     }
@@ -800,10 +866,11 @@ void AbsClient::reopenAndRetry(const QString &playerId, bool close, double curre
         const PlaybackSession s = r.error.isEmpty() ? parse::playbackSession(r.doc.object()) : PlaybackSession();
         if (s.sessionId.isEmpty()) {
             m_unsentListened[playerId] += listenedSec;
-            if (!close) emit sessionSyncFailed(playerId, r.authFailed);
+            emit sessionSyncFailed(playerId, r.authFailed);
             return failOp(close ? "close" : "sync", r);
         }
         m_alias.insert(playerId, s.sessionId);
+        m_ownSessionIds.insert(s.sessionId);
         m_sessionDuration.insert(s.sessionId, m_sessionDuration.value(playerId, s.durationSec));
         emit sessionReopened(playerId, s.sessionId);
         if (close) doClose(playerId, currentSec, listenedSec, false);
@@ -834,7 +901,7 @@ void AbsClient::doSync(const QString &playerId, double currentSec, double listen
             emit sessionSyncFailed(playerId, r.authFailed);
             return failOp("sync", r);
         }
-        emit sessionSynced(playerId);
+        emit sessionSynced(playerId, currentSec);
     });
 }
 
@@ -851,7 +918,7 @@ void AbsClient::doClose(const QString &playerId, double currentSec, double liste
             return failOp("close", r);
         }
         m_sessionDuration.remove(sessionId); m_sessionBook.remove(playerId); m_alias.remove(playerId);
-        emit sessionClosed(playerId);
+        emit sessionClosed(playerId, currentSec);
     });
 }
 

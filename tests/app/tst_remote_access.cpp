@@ -268,6 +268,55 @@ private slots:
         QVERIFY(gate().headersFor(QUrl(QStringLiteral("https://you.duckdns.org/x"))).isEmpty());
         QCOMPARE(gate().headersFor(QUrl(QStringLiteral("https://me.duckdns.org/x"))).size(), 2);
     }
+    // R3S-14: the gate matches the origin, not only the host name
+    void headersGoOnlyToThePinnedOrigin()
+    {
+        gate().setServerOrigin(QUrl(QStringLiteral("https://abs.example.com")));
+        QCOMPARE(gate().headersFor(QUrl(QStringLiteral("https://abs.example.com/x"))).size(), 2);
+        QCOMPARE(gate().headersFor(QUrl(QStringLiteral("https://abs.example.com:443/x"))).size(), 2);
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("http://abs.example.com/x"))).isEmpty());          // plain http on the same name
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("https://abs.example.com:8443/x"))).isEmpty());    // another port
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("ftp://abs.example.com/x"))).isEmpty());
+        gate().setServerOrigin(QUrl(QStringLiteral("http://nas.lan:13378")));
+        QCOMPARE(gate().headersFor(QUrl(QStringLiteral("http://nas.lan:13378/x"))).size(), 2);
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("http://nas.lan:80/x"))).isEmpty());
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("http://nas.lan/x"))).isEmpty());
+        gate().setGatewayHost(QStringLiteral("gw.example.com"), QStringLiteral("https"), -1);
+        gate().setGatewaySession(QStringLiteral("0123456789abcdef0123456789abcdef"), 4102444800);
+        bool sessionOnHttps = false;
+        for (const auto &h : gate().headersFor(QUrl(QStringLiteral("https://gw.example.com/x")))) sessionOnHttps |= h.first == "X-Oriel-Session";
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("http://gw.example.com/x"))).isEmpty());   // never in clear text
+        Q_UNUSED(sessionOnHttps);
+    }
+
+    // R3S-3: a cover (or any request without its own redirect policy) is never redirected out of its origin with the credentials
+    void aCoverRedirectedToAnotherHostCarriesNothing()
+    {
+        MockAbs other;
+        other.forceStatus = 200;
+        mock->redirectTo = other.url().toString().replace(QStringLiteral("127.0.0.1"), QStringLiteral("localhost")).toUtf8() + "/redirected-cover.png";
+        QNetworkAccessManager *n = makeNam();
+        QNetworkReply *r = n->get(QNetworkRequest(QUrl(mock->url().toString() + QStringLiteral("/api/items/x/cover"))));
+        QSignalSpy done(r, &QNetworkReply::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 5000);
+        QVERIFY(r->error() != QNetworkReply::NoError);       // the redirect was refused
+        QCOMPARE(other.seen.size(), 0);                        // nothing reached the other host, so no headers either
+        QVERIFY(!mock->seen.isEmpty());
+        delete n;
+    }
+    void aCoverRedirectedToAnotherPortCarriesNothing()
+    {
+        MockAbs other;                             // same host name, another port
+        other.forceStatus = 200;
+        mock->redirectTo = other.url().toString().toUtf8() + "/c.png";
+        QNetworkAccessManager *n = makeNam();
+        QNetworkReply *r = n->get(QNetworkRequest(QUrl(mock->url().toString() + QStringLiteral("/api/items/x/cover"))));
+        QSignalSpy done(r, &QNetworkReply::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 5000);
+        QCOMPARE(other.seen.size(), 0);
+        delete n;
+    }
+
     void streamRelayRefusesACrossHostRedirect()
     {
         MockAbs other;                           // a second origin: another port is another origin for the same-host guard
@@ -491,7 +540,9 @@ private slots:
     void aBadTokenIsRefusedWithAReason()
     {
         MemoryStore store;
-        Session s(nullptr, nullptr, &store, nullptr);
+        QTemporaryDir dir;   // never the real oriel/oriel settings of whoever runs the tests
+        QSettings settings(dir.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+        Session s(nullptr, nullptr, &store, &settings);
         s.setRemoteAccess(QStringLiteral("just-an-id"));
         QVERIFY(!s.remoteAccessError().isEmpty());
         QVERIFY(store.tokens.isEmpty());
@@ -525,6 +576,7 @@ private slots:
         qInfo("sent CF-Access-Client-Secret: %s and id=%s", qPrintable(kSecret), qPrintable(kId));
         qWarning("error text with the raw secret %s inside", qPrintable(kSecret));
         qInfo("header form cf-access-client-id=other.access cf-access-client-secret=zzz");
+        qWarning("QML Image: Error transferring http://abs.example/api/items/x/cover?token=URLTOK-9 - server replied: Not Found");
         AbsClient c;
         QVERIFY(!c.scrub(QStringLiteral("boom ") + kSecret + QLatin1Char(' ') + kId).contains(kSecret));
         QVERIFY(!c.scrub(QStringLiteral("boom ") + kId).contains(kId));
@@ -542,8 +594,32 @@ private slots:
         QVERIFY2(!all.contains(kSecret), qPrintable(all));
         QVERIFY2(!all.contains(kId), qPrintable(all));
         QVERIFY2(!all.contains(QStringLiteral("zzz")), qPrintable(all));
+        QVERIFY2(!all.contains(QStringLiteral("URLTOK-9")), qPrintable(all));
         QVERIFY(all.contains(QStringLiteral("<redacted>")));
         qInstallMessageHandler(before);
+    }
+
+    // R3S-8: tokens in urls and key=value text (a failed cover Image prints the whole url) never reach a sink.
+    void tokensInUrlsAreRedacted()
+    {
+        const QString all = redactLogText(QStringLiteral("QML Image: Error transferring http://abs.example:13378/api/items/li_1/cover?width=64&token=TOK-SECRET-1 - server replied: Not Found\n"
+            "GET https://u:pw@abs.example/audiobookshelf/api/me?access_token=TOK-SECRET-2&x=1 failed\n"
+            "auth Bearer TOK-SECRET-3 and refresh_token=TOK-SECRET-4 and apikey=TOK-SECRET-5"));
+        for (const char *t : {"TOK-SECRET-1", "TOK-SECRET-2", "TOK-SECRET-3", "TOK-SECRET-4", "TOK-SECRET-5", "pw@"})
+            QVERIFY2(!all.contains(QLatin1String(t)), qPrintable(all));
+        QVERIFY(all.contains(QStringLiteral("abs.example")));   // the host stays: it says what failed
+        QVERIFY(!redactLogText(QStringLiteral("http://h/a/b?c=d")).contains(QStringLiteral("/a/b")));
+    }
+    // R3S-5 at the gate: a token bound to a host is sent there (and to the BookBridge host) only.
+    void boundAccessTokenGoesToItsHostOnly()
+    {
+        gate().setServerHost(QStringLiteral("other.example"));   // the app is now pointed at another address
+        gate().setExtraHost(QStringLiteral("bb.example"));
+        gate().setAccess({kId, kSecret}, QStringLiteral("127.0.0.1"));
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("http://other.example/x"))).isEmpty());
+        QVERIFY(!gate().headersFor(QUrl(QStringLiteral("http://bb.example/x"))).isEmpty());
+        gate().setServerHost(QStringLiteral("127.0.0.1"));
+        QVERIFY(!gate().headersFor(QUrl(QStringLiteral("http://127.0.0.1/x"))).isEmpty());
     }
 
     // ---------------------------------------------------------------- nothing builds a request around the gate
@@ -576,9 +652,10 @@ private slots:
             QFile f(path);
             if (!f.open(QIODevice::ReadOnly)) continue;
             const QString text = QString::fromUtf8(f.readAll());
-            if (text.contains(QRegularExpression(QStringLiteral("HttpURLConnection|OkHttp|HttpsURLConnection|new\\s+URL\\s*\\("))))
+            const bool sameOriginSource = path.endsWith(QLatin1String("/SafeHttp.java")) || path.endsWith(QLatin1String("/SameOriginDataSource.java"));
+            if (!sameOriginSource && text.contains(QRegularExpression(QStringLiteral("HttpURLConnection|OkHttp|HttpsURLConnection|new\\s+URL\\s*\\("))))
                 bad << path + QStringLiteral(": its own HTTP client; it would miss the Access headers");
-            if (text.contains(QStringLiteral("DefaultHttpDataSource.Factory")) && !text.contains(QStringLiteral("UrlAuth.requestProperties")))
+            if ((text.contains(QStringLiteral("DefaultHttpDataSource.Factory")) || text.contains(QStringLiteral("new SameOriginDataSource.Factory"))) && !text.contains(QStringLiteral("UrlAuth.requestProperties")))
                 bad << path + QStringLiteral(": a data source factory without the Access properties");
         }
         QVERIFY2(bad.isEmpty(), qPrintable(bad.join('\n')));

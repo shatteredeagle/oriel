@@ -23,6 +23,7 @@ RestoreSplash 1.0 RestoreSplash.qml
 GatewayPanel 1.0 GatewayPanel.qml
 DevicesPanel 1.0 DevicesPanel.qml
 BookMenu 1.0 BookMenu.qml
+RemoveDownloadDialog 1.0 RemoveDownloadDialog.qml
 ChapterList 1.0 ChapterList.qml
 BookmarkList 1.0 BookmarkList.qml
 ReaderStage 1.0 ReaderStage.qml
@@ -32,3 +33,6 @@ FinishedActions 1.0 FinishedActions.qml
 PlainHttpWarning 1.0 PlainHttpWarning.qml
 GatewayApprovedCue 1.0 GatewayApprovedCue.qml
 UpNextPrompt 1.0 UpNextPrompt.qml
+PlaybackStatus 1.0 PlaybackStatus.qml
+OfflineNotice 1.0 OfflineNotice.qml
+PrimaryButton 1.0 PrimaryButton.qml

@@ -27,6 +27,7 @@ QtObject {
     property int timeoutMs: 8000            // how long Listen waits for the conversion before it just plays
 
     readonly property bool active: !!cross && cross.enabled !== false && !!reader && !!player && !!library
+    property string lastLoadId: ""          // the last book a load was asked for (Try again after a failed load); the shells' own loads set it too
     property int _seq: 0
     property var _reqs: ({})                // tag -> request
     property var _waiters: []               // {id, cb, until}: waiting for a book to finish loading
@@ -59,6 +60,7 @@ QtObject {
     // playAfterAdopt: the user asked to PLAY (a transport button), so the book plays from the converted position; Listen, Resume and a
     // tile only park it there (the user sees where it landed first).
     function listen(id, autoplay, rate, playAfterAdopt) {
+        lastLoadId = id
         var req = { kind: "listen", id: id, autoplay: autoplay !== false, rate: rate || 0, loadStarted: false, done: false, deadline: Date.now() + timeoutMs,
                     playAfter: playAfterAdopt === true }
         if (_loaded(id) && player.playing) return                 // it is playing: nothing to resume, never move it
@@ -85,6 +87,7 @@ QtObject {
         var id = req.id
         if (!_loaded(id) && !req.loadStarted) {
             // not autoplay: a plain loadBook from a UI makes the core play the title once loaded, so park it
+            lastLoadId = id
             if (!req.autoplay && typeof player.loadBookParked === "function") player.loadBookParked(id)
             else player.loadBook(id)
             if (req.rate > 0) player.setRate(req.rate)
@@ -96,6 +99,7 @@ QtObject {
     }
     function _ensureParked(req) {
         if (_loaded(req.id) || req.loadStarted) return
+        lastLoadId = req.id
         if (typeof player.loadBookParked === "function") player.loadBookParked(req.id)
         else player.loadBook(req.id)
         if (req.rate > 0) player.setRate(req.rate)

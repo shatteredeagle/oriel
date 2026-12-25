@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "request_gate.h"
+#include "safe_redirect.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -68,38 +69,77 @@ void RequestGate::resetForTest()
     {
         QMutexLocker l(&m_mu);
         m_access = {};
+        m_accessHost.clear();
         m_serverHost.clear();
         m_extraHost.clear();
         m_gatewayHost.clear();
+        m_serverPin = m_extraPin = m_gatewayPin = {};
         m_gwSession.clear();
         m_gwExpires = 0;
     }
     setBlocked(false);
 }
 
-void RequestGate::setAccess(const CfAccess &a)
+void RequestGate::setAccess(const CfAccess &a, const QString &host)
 {
     {
         QMutexLocker l(&m_mu);
         m_access = a;
+        m_accessHost = a.valid() ? host.toLower() : QString();
     }
     setBlocked(false);
     emit accessChanged();
 }
 
+QString RequestGate::accessHost() const { QMutexLocker l(&m_mu); return m_accessHost; }
 CfAccess RequestGate::access() const { QMutexLocker l(&m_mu); return m_access; }
 bool RequestGate::hasAccess() const { QMutexLocker l(&m_mu); return m_access.valid(); }
 
-void RequestGate::setServerHost(const QString &host) { QMutexLocker l(&m_mu); m_serverHost = host.toLower(); }
-void RequestGate::setExtraHost(const QString &host) { QMutexLocker l(&m_mu); m_extraHost = host.toLower(); }
+void RequestGate::setServerHost(const QString &host, const QString &scheme, int port)
+{
+    QMutexLocker l(&m_mu);
+    m_serverHost = host.toLower();
+    m_serverPin = {scheme.toLower(), port};
+}
+void RequestGate::setExtraHost(const QString &host, const QString &scheme, int port)
+{
+    QMutexLocker l(&m_mu);
+    m_extraHost = host.toLower();
+    m_extraPin = {scheme.toLower(), port};
+}
 
-void RequestGate::setGatewayHost(const QString &host)
+// True when `url` is the pinned origin. No pin: only the scheme must be http(s). An http origin may be upgraded to https on its port.
+bool RequestGate::pinOk(const OriginPin &pin, const QUrl &url)
+{
+    QString us = url.scheme().toLower();
+    if (us == QLatin1String("ws")) us = QStringLiteral("http");          // the realtime handshake: same origin rules as the page it upgrades
+    else if (us == QLatin1String("wss")) us = QStringLiteral("https");
+    if (us != QLatin1String("http") && us != QLatin1String("https")) return false;
+    if (pin.scheme.isEmpty()) return true;
+    const auto eff = [](const QString &scheme, int port) { return port > 0 ? port : (scheme == QLatin1String("https") ? 443 : 80); };
+    if (us == pin.scheme) return eff(us, url.port(-1)) == eff(pin.scheme, pin.port);
+    return pin.scheme == QLatin1String("http") && us == QLatin1String("https") && url.port(-1) == (pin.port > 0 && pin.port != 80 ? pin.port : -1);
+}
+
+bool RequestGate::allowsUrl(const QUrl &url) const
+{
+    const QString host = url.host().toLower();
+    if (host.isEmpty()) return false;
+    QMutexLocker l(&m_mu);
+    if (host == m_serverHost && pinOk(m_serverPin, url)) return true;
+    if (host == m_extraHost && pinOk(m_extraPin, url)) return true;
+    return !m_gatewayHost.isEmpty() && host == m_gatewayHost && pinOk(m_gatewayPin, url);
+}
+
+void RequestGate::setGatewayHost(const QString &host, const QString &scheme, int port)
 {
     {
         QMutexLocker l(&m_mu);
         const QString h = host.toLower();
-        if (h == m_gatewayHost) return;
+        const OriginPin pin{scheme.toLower(), port};
+        if (h == m_gatewayHost) { m_gatewayPin = pin; return; }
         m_gatewayHost = h;
+        m_gatewayPin = pin;
         if (h.isEmpty()) { m_gwSession.clear(); m_gwExpires = 0; }
     }
     emit gatewayChanged();
@@ -147,15 +187,17 @@ bool RequestGate::allows(const QString &hostIn) const
 
 RequestGate::Headers RequestGate::headersFor(const QUrl &url) const
 {
-    if (!allows(url.host())) return {};
+    if (!allowsUrl(url)) return {};
     QMutexLocker l(&m_mu);
     Headers h;
-    if (m_access.valid()) {
+    // A token bound to a host goes there and to the BookBridge host the user tied to it, never to another address the app is pointed at.
+    const QString host = url.host().toLower();
+    if (m_access.valid() && (m_accessHost.isEmpty() || host == m_accessHost || (!m_extraHost.isEmpty() && host == m_extraHost))) {
         h.append({"CF-Access-Client-Id", m_access.id.toLatin1()});
         h.append({"CF-Access-Client-Secret", m_access.secret.toLatin1()});
     }
     // The session goes to the gateway's own host only (not to the BookBridge host or a sibling subdomain).
-    if (!m_gwSession.isEmpty() && url.host().toLower() == m_gatewayHost) h.append({QByteArray(kSessionHeader), m_gwSession.toLatin1()});
+    if (!m_gwSession.isEmpty() && url.host().toLower() == m_gatewayHost && pinOk(m_gatewayPin, url)) h.append({QByteArray(kSessionHeader), m_gwSession.toLatin1()});
     return h;
 }
 
@@ -251,6 +293,10 @@ QNetworkReply *GatedNam::createRequest(Operation op, const QNetworkRequest &orig
     if (orig.attribute(RequestGate::kControlRequest).toBool()) return QNetworkAccessManager::createRequest(op, orig, body);
     QNetworkRequest req(orig);
     RequestGate::instance().apply(req);
+    // Whoever makes the request (QML covers included), a redirect may not leave the origin: Qt would copy our headers to the new host.
+    // Callers that chose a policy themselves (the C++ ones call guardRedirects) keep it.
+    const bool ownPolicy = orig.attribute(QNetworkRequest::RedirectPolicyAttribute).isValid();
+    if (!ownPolicy) prepareRedirects(req);
     QNetworkReply *reply = QNetworkAccessManager::createRequest(op, req, body);
     if (!reply) return reply;
     // A redirect to an Access login page is the gateway saying "no token": remember it, never follow it.
@@ -260,6 +306,7 @@ QNetworkReply *GatedNam::createRequest(Operation op, const QNetworkRequest &orig
             reply->abort();
         }
     });
+    if (!ownPolicy) guardRedirects(reply);   // after the Access check above, so a redirect to a login page is still recognised
     connect(reply, &QNetworkReply::finished, reply, [reply] { RequestGate::instance().inspect(reply); });
     return reply;
 }
@@ -267,12 +314,29 @@ QNetworkReply *GatedNam::createRequest(Operation op, const QNetworkRequest &orig
 // ---- log redaction ------------------------------------------------------------------------------------------------
 
 static QtMessageHandler g_prevHandler = nullptr;
-static void redactingHandler(QtMsgType t, const QMessageLogContext &c, const QString &msg)
+
+QString redactLogText(QString m)
 {
-    QString m = RequestGate::instance().scrub(msg);
+    m = RequestGate::instance().scrub(m);
     // Header values that slipped into a message, whatever the secret is.
     static const QRegularExpression re(QStringLiteral("(?i)((?:cf-access-client-(?:id|secret)|x-oriel-session|oriel_session)\\s*[:=]\\s*)[^\\s,;&\"']+"));
     m.replace(re, QStringLiteral("\\1<redacted>"));
+    // Audiobookshelf tokens in query strings and key=value text (Qt prints the whole url when an image or request fails).
+    static const QRegularExpression tok(QStringLiteral("(?i)((?:access_?|refresh_?|api_?)?(?:token|key)|password|secret)(\\s*=\\s*)[^&\\s,;\"'<>)]+"));
+    m.replace(tok, QStringLiteral("\\1\\2<redacted>"));
+    static const QRegularExpression bearer(QStringLiteral("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+"));
+    m.replace(bearer, QStringLiteral("\\1<redacted>"));
+    static const QRegularExpression userinfo(QStringLiteral("(?i)(https?://)[^/\\s:@]+(?::[^/\\s@]*)?@"));
+    m.replace(userinfo, QStringLiteral("\\1<cred>@"));
+    // A url keeps scheme, host and port only: paths and queries carry ids, tokens and file names.
+    static const QRegularExpression path(QStringLiteral("(?i)(https?://[^/\\s?#'\"<>)]+)[/?#][^\\s'\"<>)]*"));
+    m.replace(path, QStringLiteral("\\1/<path>"));
+    return m;
+}
+
+static void redactingHandler(QtMsgType t, const QMessageLogContext &c, const QString &msg)
+{
+    const QString m = redactLogText(msg);
     if (g_prevHandler) g_prevHandler(t, c, m);
 }
 

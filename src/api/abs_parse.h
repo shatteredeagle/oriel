@@ -19,6 +19,7 @@ struct BookProgress {
     double ebookProgress = 0; // 0..1
     QString ebookLocation;    // EPUB CFI, e.g. "epubcfi(/6/14!/4/2/4/1:17)"
     qint64 lastUpdate = 0;    // server clock, ms since epoch; 0 = unknown
+    QString sessionId;        // realtime event only: the playback session that caused the update (empty: unknown, or not from a session)
 };
 
 struct Bookmark {
@@ -44,6 +45,8 @@ QVector<Chapter> chapters(const QJsonArray &arr);
 QVector<Bookmark> bookmarks(const QJsonArray &arr);                  // /api/me "bookmarks", all items
 Bookmark bookmark(const QJsonObject &o);
 BookDetail itemDetail(const QJsonObject &expandedItem);
+// Audiobookshelf stores descriptions as HTML: paragraphs and line breaks become newlines, other tags go, entities are decoded.
+QString plainDescription(const QString &html);
 // Track urls stay relative to the server.
 PlaybackSession playbackSession(const QJsonObject &session);
 } // namespace parse

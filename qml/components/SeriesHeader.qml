@@ -55,6 +55,8 @@ Rectangle {
         delegate: Item {}
         items.onChanged: root.rebuild()
     }
+    // A pause, a finished mark or a pulled position changes roles without a reset: keep the banner (count, bar, Continue target) current
+    Connections { target: root.library; ignoreUnknownSignals: true; function onDataChanged() { Qt.callLater(root.rebuild) } }
 
     RowLayout {
         id: body
@@ -140,11 +142,10 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 8
                 spacing: 8
-                Button {
+                PrimaryButton {
                     objectName: "seriesStart"
                     highlighted: true
-                    palette.dark: root.compact ? Theme.highlight : root.palette.dark   // phone (Basic style): white on separator grey otherwise
-                    text: root.buttonText
+                    text: root.buttonText // plain-ok: app-owned label
                     height: root.compact ? 48 : implicitHeight
                     enabled: root._summary.next !== null
                     Accessible.name: root._summary.next ? qsTr("%1: %2").arg(root.buttonText).arg(Fmt.cleanTitle(root._summary.next.title)) : root.buttonText

@@ -1,6 +1,6 @@
 # Android toolchain setup (A0, reproducible)
 
-Written 2026-12-18 on Orion (EndeavourOS, x86_64, 16 cores). No secrets in this file. Versions are what was actually installed and used.
+Written 2026-12-18 on a Linux desktop (x86_64, 16 cores). No secrets in this file. Versions are what was actually installed and used.
 
 | Piece | Version | Where |
 |---|---|---|

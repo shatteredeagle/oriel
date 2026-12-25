@@ -13,10 +13,12 @@ Item {
     implicitHeight: coverSize
     implicitWidth: 240
     activeFocusOnTab: true
+    readonly property bool takesSpace: true      // Space presses this element (activated), not play/pause (AppWindow.spaceFree)
     Accessible.role: Accessible.Button
     Accessible.name: qsTr("Now playing: %1 by %2. Open Now Playing.").arg(Fmt.cleanTitle(player.title)).arg(player.author)
     Keys.onReturnPressed: activated()
     Keys.onSpacePressed: activated()
+    Accessible.onPressAction: activated()
 
     RowLayout {
         anchors.fill: parent

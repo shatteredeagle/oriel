@@ -228,6 +228,73 @@ private slots:
         QTRY_VERIFY(core()->player()->playing());
     }
 
+    // R3P-1: "play this book" from the car must reach the output as setSource, play (never play, setSource, play).
+    void playThisBookHandsTheOutputSetSourceThenPlay()
+    {
+        MockAbs mock;
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        out->trace.clear();
+        QVERIFY(loadBook("li_fixture_threefile", true));
+        QTRY_VERIFY(core()->player()->playing());
+        QTRY_VERIFY(out->playing);
+        QCOMPARE(out->trace, (QStringList{QStringLiteral("setSource"), QStringLiteral("play")}));
+    }
+
+    // R3P-1: a superseded one-shot must not fire when its book loads later for another reason.
+    void aSupersededPlayRequestDoesNotFire()
+    {
+        MockAbs mock;
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        QVERIFY(loadBook("li_fixture_threefile", true));
+        QVERIFY(loadBook("li_fixture_threefile", false));   // newest request wins: a plain park
+        QTRY_VERIFY(core()->player()->hasBook());
+        QTest::qWait(100);
+        QVERIFY(!core()->player()->playing());
+    }
+
+    // R3P-9: a request that comes before the session is restored waits for it instead of failing at an empty address.
+    void aRequestBeforeTheSessionIsReadyWaitsForIt()
+    {
+        MockAbs mock;
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        if (core()->session()->ready()) core()->session()->logout();   // nothing restored in this test: make it the not-yet-ready case below
+        // A fresh core with no saved sign-in settles at once; log in, then start another core to model a late restore.
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        stopCore();
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        QVERIFY(loadBook("li_fixture_threefile", true));              // possibly before restore() has finished
+        QTRY_VERIFY2(core()->player()->playing(), qPrintable(core()->player()->error()));
+        QVERIFY(core()->player()->error().isEmpty());
+    }
+
+    // R3P-2: after the access token rotated, the next file handed to the output carries the current token, and a paused book
+    // is handed to the output again with it.
+    void aRefreshedTokenReachesTheOutput()
+    {
+        MockAbs mock;
+        mock.loginReturnsTokens = true;
+        mock.refreshTokenValue = "R1";
+        QCOMPARE(startCoreWith(dir.filePath("d"), parts()), 0);
+        core()->session()->login(mock.url().toString(), "alice", QString::fromLatin1(MockAbs::kPassword));
+        QTRY_VERIFY(core()->session()->loggedIn());
+        QVERIFY(loadBook("li_fixture_threefile", false));
+        QTRY_VERIFY2(core()->player()->hasBook(), qPrintable(core()->player()->error()));
+        QVERIFY(!out->sources.isEmpty());
+        QVERIFY(out->sources.last().first.toString().contains(QString::fromLatin1(MockAbs::kToken)));
+        const int before = out->sources.size();
+        bool refreshed = false;
+        core()->client()->refreshAccessToken([&](bool ok) { refreshed = ok; });
+        QTRY_VERIFY(refreshed);
+        QTRY_VERIFY(out->sources.size() > before);                           // the paused book was handed over again
+        QVERIFY(out->sources.last().first.toString().contains(QStringLiteral("token=ACCESS-2")));
+        QVERIFY(!out->sources.last().first.toString().contains(QString::fromLatin1(MockAbs::kToken)));
+    }
+
     void lastPlayedFallsBackToTheAudioPositionQueue()
     {
         QDir().mkpath(dir.filePath("d/downloads"));

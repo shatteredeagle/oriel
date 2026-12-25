@@ -82,6 +82,8 @@ private slots:
     void cleanupTestCase() { delete m_srv; }
     void hiddenUntilConfigured();
     void credentialsGoToTheKeychainNotTheSettings();
+    void bookBridgeLoginDoesNotPassToAnotherAccount();
+    void bookBridgeLoginFromBeforeAccountsIsAdopted();
     void probeFindsBookAndMap();
     void probeUnknownBook();
     void followTurnsPagesAndMarksSentence();
@@ -132,6 +134,38 @@ void TstController::credentialsGoToTheKeychainNotTheSettings()
     QVERIFY(!again.configured());
     QVERIFY(m_store.data.isEmpty());
     QVERIFY(m_settings->value(QStringLiteral("bookbridge/url")).toString().isEmpty());
+}
+
+// R3S-13: the BookBridge login belongs to the account that saved it.
+void TstController::bookBridgeLoginDoesNotPassToAnotherAccount()
+{
+    makeReader(false);
+    m_r->setAccount(QStringLiteral("alice@https://abs.example"));
+    m_r->saveServer(m_srv->base().toString(), QStringLiteral("alice"), QStringLiteral("pw"));
+    QVERIFY(m_r->configured());
+    QCOMPARE(m_settings->value(QStringLiteral("bookbridge/account")).toString(), QStringLiteral("alice@https://abs.example"));
+    m_r->setAccount(QStringLiteral("alice@https://abs.example"));   // the same account signing in again keeps it
+    QVERIFY(m_r->configured());
+    // another account (a new controller on the same settings, as after a restart and a different sign-in) does not inherit it
+    ReaderController::Options o;
+    o.settings = m_settings.get();
+    o.tokenStore = &m_store;
+    o.cacheDir = m_dir.filePath(QStringLiteral("cache"));
+    ReaderController next(o);
+    QVERIFY(next.configured());
+    next.setAccount(QStringLiteral("bob@https://abs.example"));
+    QVERIFY(!next.configured());
+    QVERIFY(m_store.data.isEmpty());
+    QVERIFY(m_settings->value(QStringLiteral("bookbridge/url")).toString().isEmpty());
+}
+// A login saved before accounts were recorded is adopted by the first account that signs in.
+void TstController::bookBridgeLoginFromBeforeAccountsIsAdopted()
+{
+    makeReader();                                  // saved with no account known
+    QVERIFY(m_settings->value(QStringLiteral("bookbridge/account")).toString().isEmpty());
+    m_r->setAccount(QStringLiteral("alice@https://abs.example"));
+    QVERIFY(m_r->configured());
+    QCOMPARE(m_settings->value(QStringLiteral("bookbridge/account")).toString(), QStringLiteral("alice@https://abs.example"));
 }
 
 void TstController::probeFindsBookAndMap()

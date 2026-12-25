@@ -65,7 +65,8 @@ Item {
             Layout.fillHeight: true
             currentIndex: root.tab
             ChapterList { id: chapters; objectName: "chapterList"; player: root.player; touch: true }
-            BookmarkList { id: bookmarks; player: root.player; touch: true }
+            BookmarkList { id: bookmarks; player: root.player; touch: true
+                          notify: root.win && typeof root.win.showSnackbar === "function" ? function (t, a, cb) { root.win.showSnackbar(t, a, cb) } : null }
         }
     }
 }

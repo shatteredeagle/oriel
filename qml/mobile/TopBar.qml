@@ -19,13 +19,13 @@ Rectangle {
     default property alias trailing: trailingRow.data
     signal backClicked()
     color: Theme.window
-    implicitHeight: Theme.topBarHeight + Theme.safeTop
+    implicitHeight: Theme.topBarHeight + Theme.contentTop
     Accessible.role: Accessible.ToolBar
     Accessible.name: title.length ? title : qsTr("Toolbar")
 
     RowLayout {
         anchors.fill: parent
-        anchors.topMargin: Theme.safeTop
+        anchors.topMargin: Theme.contentTop
         anchors.leftMargin: root.showBack ? 4 : Theme.gutter
         anchors.rightMargin: 4
         spacing: 4

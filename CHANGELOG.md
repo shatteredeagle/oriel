@@ -6,16 +6,15 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
-- Settings shows how many changes are held for other accounts on this device ("3 changes are waiting for alice@server"), on the phone and the desktop and in the remote replica. A human label is stored next to each held queue; queues held by older builds say "another account".
-- Tooltips (icon buttons with a book title), the sign-out dialog title, sheet and top-bar titles, the series confirmation and sheet messages are rendered as plain text, so a title that looks like markup is shown literally.
+## [0.2.0] - 2026-12-25
 
-## [0.2.0] - 2026-12-20
+The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds and packages in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
 
-The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
+Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: Linux AppImage and Android use Qt 6.12.1, the Windows installer and zip use Qt 6.10.3, and the macOS dmg carries the Qt that Homebrew had on the build day.
 
-### Review fixes after the first 0.2.0 build (0.2.0 is still not tagged)
+### Review fixes after the first 0.2.0 build
 
-Fixes from the two review rounds of 2026-12-24 (`docs/review-fable-2026-12-24.md`, `docs/review-fable-round2-2026-12-24.md`), by area.
+Fixes from the review rounds of 2026-12-24 and 2026-12-25, by area.
 
 **Accounts and storage**
 
@@ -49,6 +48,32 @@ Fixes from the two review rounds of 2026-12-24 (`docs/review-fable-2026-12-24.md
 - The "Finished" notice on Now Playing no longer covers the Finished tile, so a second tap no longer lands on the notice's Undo and flips the mark back.
 - The pairing link in the gateway panel has a Copy button. The pairing QR code is removed.
 
+**Sessions, accounts and downloads (round 2)**
+
+- Sign-in survives a restart on Android 9 to 12: a call that only exists on Android 13 made the token vault fail there, so no sign-in lasted.
+- Sign-in survives a restart behind a gateway (the refresh token travels in a cookie), and a rotated access token reaches the audio stream, downloads and the Android notification. When the server refuses the refresh, the app says "Your session expired. Sign in again." and signs out in memory.
+- First sign-in at a gateway that is not paired starts the pairing by itself and signs in once it is approved.
+- A key-store error (a locked or broken keychain) no longer drops the pairing, and a 404 from the gateway is not taken for a revoked device. The sign-in screen offers Try again.
+- Downloads, last-played times, annotations and offline positions belong to one account, like the other stores, and are put back when that account signs in again. Removing a download asks for confirmation.
+- A failed first library fetch is retried instead of leaving the library empty until the next restart.
+- Phone and desktop show a restoring splash instead of the sign-in form, and the phone offers Continue offline after 5 seconds.
+- When a book ends and the next one in its series is known, Now Playing offers "Up next in <series>: <title>" with Play and Dismiss.
+- The sleep timer keeps its deadline across pauses and sleep, counts the time you actually listened, and re-anchors on a chapter end. Adopted server positions carry the server's last-update time, so "last played" order is right after a restore.
+- The EPUB reader finishes a book only when you page to the end, stays open when the player changes book, caps the depth and entry count of files it reads, and parses a book off the interface thread so a large EPUB no longer freezes the window. BookBridge addresses default to https and its answers are size-capped.
+- On Android, log lines and shared logs have addresses and tokens removed, the notification permission is asked at first use, and several calls that need a newer Android than 9 are guarded.
+
+**Held changes and text safety (round 2)**
+
+- Settings shows how many changes are held for other accounts on this device ("3 changes are waiting for alice@server"), on the phone and the desktop and in the remote replica. A human label is stored next to each held queue; queues held by older builds say "another account".
+- Tooltips (icon buttons with a book title), the sign-out dialog title, sheet and top-bar titles, the series confirmation and sheet messages are rendered as plain text, so a title that looks like markup is shown literally.
+
+**Build, tests and release (round 3)**
+
+- The release guard refuses a tag while `[Unreleased]` still holds entries, so notes cannot be left out of a release.
+- Third-party notices and the privacy policy now describe the gateway and BookBridge, the Qt version per package is stated in the release notes, and the unused QR code library is gone.
+- Fixed a use-after-free in a test fixture that made the downloads test fail now and then.
+- Minimum Qt and CMake versions in the documentation now match what the code builds with.
+
 **Speed**
 
 - Pulling the library no longer scans the whole book list once per progress row, and the cross-format history file is written once per pull. The library listing is requested with `minified=1`.
@@ -60,16 +85,16 @@ Fixes from the two review rounds of 2026-12-24 (`docs/review-fable-2026-12-24.md
 - The Android harness projects moved to `tools/android-harness`; unused `withSessionQuery` and `fetch(bool)` were removed.
 - Licence texts for the Android dependencies, Apache-2.0 and micro-ecc; README, known gaps and SECURITY refreshed.
 
-### Added after the first 0.2.0 build (0.2.0 is still not tagged)
+### Added after the first 0.2.0 build
 
 - Mark as finished / Mark as not finished (the web app's "mark as read"), for audiobooks and ebooks, on the desktop and the phone: the book's context menu (right click, a "..." on hover or focus on tiles and rows, long press and the overflow on the phone), the book page, Now Playing (a Finished tile on the phone, a button on the desktop), the reader's menu, and "Mark series as finished / not finished" on the series banner (asks first and names the book count). Every mark shows a notice with Undo; finished titles carry a check badge on their tile; the phone library has a "Not finished" chip next to "Finished". The change shows at once and is queued on disk (`finished-marks.json`), so a mark made offline goes to the server when the network is back. A queued or just-sent mark wins over older server rows (a socket echo, a catch-up pull or a library refresh cannot flip it back), and the position queue no longer uploads an older position over it. "Not finished" keeps the position (an Undo restores exactly what the mark replaced; a book that ended starts again from 0). Merged audiobook + ebook titles mark both items. See docs/sync.md, "Marking a book finished".
 - Series page header: opening a series now shows a banner above the books (cover fan, series name, authors, book count, total listening time, ebooks, "3 of 8 finished" with a progress bar, a Start series / Continue button and a volume-order switch). It scrolls with the grid or list, on the desktop and the phone (`qml/components/SeriesHeader.qml`). Unnumbered volumes now sort after the numbered ones.
 - An audiobook and an ebook of the same series volume (same author, series and number) now show as one title even when their titles differ (`mergeEditions`, third matching pass).
-### Added
+### Added (Android release readiness)
 
 - Android release readiness (milestone A7): an adaptive launcher icon with a monochrome layer for Android 13 themed icons, a headphones status-bar and car attribution icon, release signing from `~/.oriel/keystore.properties` or `ORIEL_KEYSTORE_*` (nothing secret in the tree), `scripts/build-android-release.sh` for the release APK and the AAB, R8 rules for the Media3 service (opt-in), and the Play listing, privacy policy, Data safety, content rating, Android for Cars and closed-test material in `docs/play/`.
 
-### Fixed
+### Fixed (phone and Android)
 - The progress bar no longer jumps when you click or tap beside the handle (an easy accident that lost your place): only dragging the handle seeks. Settings > "Click the progress bar to seek" turns the old behaviour back on.
 - Any seek of more than 90 seconds shows "Jumped from 1:02:10" with Undo for about 9 seconds (desktop and phone).
 - Continue Listening and the sidebar count now update the moment a book is marked finished (they used to refresh only after switching views).
@@ -89,11 +114,11 @@ Fixes from the two review rounds of 2026-12-24 (`docs/review-fable-2026-12-24.md
 - Phone Home: an empty "Continue" shelf (a blank strip with a second heading) showed above the "Nothing in progress" block.
 - Phone series page: the banner's top (title, cover fan) sat above the viewport once its summary had filled in.
 - Android: "Pause when headphones are unplugged" now does what the setting says. The player used to pause on unplug whatever the setting was; the core now switches Media3's noisy-audio handling with it (wired, Bluetooth and USB audio).
-### Added
+### Added (phone sync)
 
 - **Sync now on the phone.** Pull down on Home or Library, the Sync now button on Home, and a Sync now row in Settings run one pass in the core: library, your progress and anything still waiting to be sent. The notice shows the result, with Retry after an error.
 
-### Changed
+### Changed (phone sync)
 
 - **Play continues from where you stopped reading.** Pressing Play on a book that is already open (transport bar, mini player, Now Playing, reader controls) now starts from the ebook position when you read more recently than you listened, with an Undo notice. The notification, headset, Bluetooth and Android Auto Play buttons do the same silently when the app can convert the position, and write it to the log.
 
@@ -108,7 +133,7 @@ Highlights:
 - **Persistent logging.** An Android diagnostics log (7 days) that Settings, About can share, with the app version in its first line.
 - **Versioning.** The version shown in Settings, About ("Oriel 0.2.0", build id on a second line, tap to copy), in the log header and in the Android `versionName` / `versionCode`, all from one number in `CMakeLists.txt`.
 
-### Added
+### Added (since 0.1.0)
 
 - Semantic versioning (`docs/releasing.md`): `project(oriel VERSION ...)` in `CMakeLists.txt` is the single source; the app shows it in Settings, About (build id and git hash on dev builds, plain version on release builds), in the log header and in the Android `versionName`; `versionCode` is `major*10000 + minor*100 + patch`; pre-release versions such as `0.3.0-beta.1` work end to end (`-DORIEL_PRERELEASE=beta.1` or `-DABP_VERSION=...`). The Windows executable carries a version resource.
 - Desktop reader: layout modes and full keyboard control (`docs/reader-modes.md`). The display options (Aa) now offer Page (as before), Two pages (side by side, one page again when the window is narrow) and Scroll (the chapter as one scrolling column with a scroll bar; saved location, bookmarks, search, selection, highlights and audio follow all work in it), and a page-turn animation (None, Slide, Fade). Keys: Space and Shift+Space, Up and Down, Home and End (chapter), Ctrl+Home and Ctrl+End (book), Ctrl+Left and Ctrl+Right or `[` and `]` (chapters), and `?` or F1 for the list; the keys stay quiet while a text field has focus or a popup is open. In Read Along, Space keeps play and pause.
@@ -153,10 +178,10 @@ Highlights:
 - Library kind switch (All / Audiobooks / Ebooks) in the toolbar when the library holds both kinds, and an ebook badge on grid covers for items that have an ebook.
 - Reader features (EPUB, with or without audio): search in the book (`Ctrl+F`; case-insensitive over every chapter, scanned in short slices so the window never freezes; a results list with chapter and snippet, matches marked on the page, `F3` / `Shift+F3` or the arrows for next and previous); text selection (mouse drag, double click for a word, triple click for a sentence, long press on touch) with `Ctrl+C` and a small Copy / Highlight / Add note bar; links inside the book (jump with a Back button and `Alt+Left`; short non-heading targets such as footnotes open in a popup, with Go to note) and external `http(s)` links that open in the browser only after a confirmation; bookmarks (toolbar button, `Ctrl+B`) and highlights with optional notes, stored locally in `reader/annotations.json` in the app data directory as EPUB CFIs plus a layout-independent offset, so they survive font and window changes. Listed under Contents, in the Bookmarks and Highlights tabs. See `docs/ebook-reader.md`.
 - Portable mode (`oriel.portable`), light and dark themes following the system.
-- Packaging scripts for AppImage, dmg and Windows installer/zip (only the macOS dmg script has been run).
+- Packaging scripts for AppImage, dmg and Windows installer/zip (the macOS dmg script has been run by hand; the Windows installer and zip are built in CI but have not been started on a clean Windows).
 - Test suites for the EPUB reader (zip and deflate, layout and pagination, sentence splitting, word-map alignment, BookBridge client, reader controller), the API client, models, session, player, audio output, MPRIS, macOS media session, downloads and an end-to-end flow, all against fixtures and mock servers.
 
-### Changed
+### Changed (since 0.1.0)
 
 - Phone: tapping a tile on Home (Continue, Downloaded) no longer starts the book. It loads the title paused at its saved position and opens the full-screen Now Playing (`win.openBookPlayer`); ebook-only titles still open their page. Cards are announced as "Open ...".
 - Phone Now Playing: new **Read** tile (fifth in the action row) whenever the loaded title has an ebook; it opens the reader at the reading position without following the audio (the wide Read Along button stays for titles with a word map). Tile captions shrink to fit instead of clipping.
@@ -167,11 +192,11 @@ Highlights:
 - The offline listening position is no longer kept in the settings file; it lives in the position queue (an older saved value is still read once).
 - The toolbar All / Audiobooks / Ebooks switch is gone (replaced by merged entries and `format:` search tokens). The menu entry "Play" is now "Listen".
 
-### Fixed
+### Fixed (since 0.1.0)
 
 - Phone: the snackbar is now drawn above the full-screen reader and the sheets (Now Playing included); it used to be hidden behind them, so a message shown while one of them was open was never seen.
 - Android: playback that sat in "playing" with a frozen clock, deaf to play and pause (found in a car on wireless Android Auto). The Media3 service, and with it the ExoPlayer, is destroyed a while after a pause, but the C++ core lives on and still believes its audio source is loaded; the next play from the car or the notification went to an empty new player. `PlayerBridge` now remembers the source and position across the service's life and puts it back on a new player (and tells the core when there is truly nothing to play). The service also goes foreground before queued commands run, so the audio focus request is made by a foreground app (Android 17 audio hardening ignores focus requests from background apps), and stays foreground for 10 minutes after a pause so Samsung's freezer does not freeze the core process before the head unit resumes. The UI now pings the core and reconnects (and restarts the core service) when it stays silent for 15 s instead of waiting for ever. The car browse root is allowed for every Android Auto / system caller and logged with its latency.
 
 ### Known limits
 
-See [docs/known-gaps.md](docs/known-gaps.md): password sign-in, real keychain restore, downloads and self-signed TLS are unverified against a real server; offline listening position is not uploaded; no signing or notarization; placeholder icon.
+See [docs/known-gaps.md](docs/known-gaps.md): password sign-in, real keychain restore, downloads and self-signed TLS are unverified against a real server; no signing or notarization on any platform; the logo is a placeholder.

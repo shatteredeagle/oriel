@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "api/request_gate.h"
 #include "api/safe_redirect.h"
+#include <QPointer>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -429,7 +430,8 @@ void DownloadManager::resume(const QString &id)
 {
     Book *b = find(id);
     if (!b || (b->state != S::Paused && b->state != S::Failed)) return;
-    b->retriedFull = false; b->replanned = false; b->authRetried = false;
+    b->retriedFull = false; b->replanned = false;
+    b->authRetried = false;
     b->notBefore = 0; b->stalled = false; b->retries = 0; b->firstFailAt = 0;
     if (b->tracks.isEmpty()) {
         b->planPending = true;
@@ -727,11 +729,18 @@ void DownloadManager::onFinished(Book &b)
             b.coverTried = true; QFile::remove(coverPart); next(b); return;   // a missing cover is not fatal
         }
         if (transient) { transientFail(b, errText); return; }
-        if (status == 401 && !b.authRetried) {
-            // The access token expired under a running transfer: have it refreshed and try this book again once.
+        if ((status == 401 || status == 403) && m_authRetry && !b.authRetried && b.cur != -2) {
+            // R3P-2: the token the file was asked with may simply have expired: refresh once, then ask again.
             b.authRetried = true;
-            emit authRejected();
-            transientFail(b, QStringLiteral("Signing in again"));
+            const QString id = b.id;
+            QPointer<DownloadManager> self(this);
+            m_authRetry([self, id](bool ok) {
+                if (!self) return;
+                Book *bb = self->find(id);
+                if (!bb || bb->state != S::Downloading) return;   // paused, cancelled or removed while the refresh ran
+                if (ok) self->next(*bb);
+                else self->fail(*bb, QStringLiteral("Not authorised (HTTP 401)"));
+            });
             return;
         }
         if (status >= 400) {
@@ -790,7 +799,8 @@ void DownloadManager::finishTrack(Book &b)
     }
     t.complete = true;
     t.doneBytes = QFileInfo(fin).size();
-    b.retriedFull = false; b.replanned = false; b.authRetried = false;
+    b.retriedFull = false; b.replanned = false;
+    b.authRetried = false;
     save();
     emitProgress(b, true);
     next(b);

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 ; Per-user installer: no admin rights, installs to %LOCALAPPDATA%\Programs\oriel.
 ; makensis /DVERSION=0.2.0 /DSRCDIR=<deployed folder> /DOUTFILE=<setup.exe> [/DLICENSEFILE=<text shown on the licence page>] installer.nsi
 !include "MUI2.nsh"

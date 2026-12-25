@@ -29,7 +29,12 @@ Item {
         return ""
     }
     function seq(m) { var i = Fmt.seriesIndex(m.series); return i.length ? parseFloat(i) : 1e9 }
+    // Authors and Series are rebuilt from the whole library; do that only while the list is on screen, and once when it appears.
+    property bool _dirty: false
+    onVisibleChanged: if (visible && _dirty) rebuild()
     function rebuild() {
+        if (!visible) { _dirty = true; return }
+        _dirty = false
         var map = {}, i, n = reader.items.count
         for (i = 0; i < n; ++i) {
             var m = reader.items.get(i).model
@@ -69,6 +74,8 @@ Item {
         delegate: Item {}
         items.onChanged: root.rebuild()
     }
+    // pause, finished mark or pulled position: roles change without a reset (finished counts)
+    Connections { target: root.library; ignoreUnknownSignals: true; function onDataChanged() { Qt.callLater(root.rebuild) } }
 
     ListView {
         id: view
@@ -145,9 +152,12 @@ Item {
     EmptyState {
         anchors.fill: parent
         visible: root.rows.length === 0
+        readonly property bool loadingFirst: !!root.library && root.library.loading === true && (root.library.count === undefined || root.library.count === 0)
         heading: root.query.length ? qsTr("No results for “%1”").arg(root.query)
+               : loadingFirst ? qsTr("Loading your library")
                : root.kind === "author" ? qsTr("No authors yet") : qsTr("No series yet")
-        body: root.kind === "author" ? qsTr("Authors appear once books are in your library.")
+        body: loadingFirst ? qsTr("This takes a moment the first time.")
+            : root.kind === "author" ? qsTr("Authors appear once books are in your library.")
                                      : qsTr("Books that belong to a series are grouped here.")
     }
 }

@@ -30,6 +30,10 @@ public:
     static QString displayName();
     static QString copyText();
     static QString logHeader();
+    // The bundled third-party notices (qrc:/legal/THIRD-PARTY-NOTICES.md), read here because Qt 6 blocks XMLHttpRequest GET
+    // on local and qrc files. Empty when the resource is not in this build. `path` is for tests.
+    Q_INVOKABLE QString thirdPartyNotices() const { return readNotices(); }
+    static QString readNotices(const QString &path = QStringLiteral(":/legal/THIRD-PARTY-NOTICES.md"));
 };
 
 } // namespace abp

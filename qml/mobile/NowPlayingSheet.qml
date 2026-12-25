@@ -109,11 +109,11 @@ Rectangle {
         if (dragY > dragThreshold) closeRequested()
         dragY = 0
     }
-    // the speed remembered for a book applies when it is loaded
+    // the speed remembered for a book applies when it is loaded (inside the shell the window does it, whatever is open: R3U-30)
     Connections {
         target: root.player
         function onBookIdChanged() {
-            if (root.player.bookId && root.p.rateFor(root.player.bookId) !== root.player.rate)
+            if (!root.hasWin && root.player.bookId && root.p.rateFor(root.player.bookId) !== root.player.rate)
                 root.player.setRate(root.p.rateFor(root.player.bookId))
         }
     }
@@ -235,7 +235,7 @@ Rectangle {
                 font.weight: Font.DemiBold
                 background: Rectangle { radius: height / 2; color: Qt.alpha("black", 0.6) }
                 Accessible.ignored: true
-                NumberAnimation on opacity { id: fade; running: false; from: 1; to: 0; duration: 700; easing.type: Easing.InQuad }
+                NumberAnimation on opacity { id: fade; running: false; from: 1; to: 0; duration: Theme.ms(700); easing.type: Easing.InQuad }
             }
         }
     }
@@ -274,7 +274,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 objectName: "bookElapsed"
                 text: Fmt.clock(root.player.positionSec)
-                color: Theme.secondaryText; opacity: 0.8
+                color: Theme.secondaryText
                 font.pointSize: Theme.smallPt - 1
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true
@@ -286,7 +286,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 text: qsTr("Book")
-                color: Theme.secondaryText; opacity: 0.6
+                color: Theme.secondaryText
                 font.pointSize: Theme.smallPt - 1
                 font.capitalization: Font.AllUppercase
                 font.letterSpacing: 0.6
@@ -296,7 +296,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 objectName: "bookRemaining"
                 text: "-" + Fmt.clock(Math.max(0, root.player.durationSec - root.player.positionSec))
-                color: Theme.secondaryText; opacity: 0.8
+                color: Theme.secondaryText
                 font.pointSize: Theme.smallPt - 1
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true
@@ -592,7 +592,7 @@ Rectangle {
         Label { textFormat: Text.PlainText; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } text: localSnack.text; color: Theme.base }
         Button {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            flat: true; text: localSnack.action; hoverEnabled: false
+            flat: true; text: localSnack.action; hoverEnabled: false // plain-ok: app-owned action label
             palette.buttonText: Qt.lighter(Theme.highlight, 1.6)
             onClicked: { localSnack.visible = false; if (localSnack.cb) localSnack.cb() }
         }

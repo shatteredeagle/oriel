@@ -357,7 +357,7 @@ private slots:
         QTRY_VERIFY(p->hasBook());
         QVERIFY(out->url.isLocalFile());
         QCOMPARE(p->chapters()->rowCount(), 3);
-        QCOMPARE(p->positionSec(), 0.0);
+        QCOMPARE(p->positionSec(), 300.0);   // where the online session was closed (the close is written to the queue first, R3P-7)
         QVERIFY(p->error().isEmpty());
         p->seek(5000);
         QCOMPARE(p->chapterIndex(), 2);

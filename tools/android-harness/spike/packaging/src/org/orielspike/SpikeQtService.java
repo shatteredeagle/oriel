@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // THROWAWAY A0 spike: QtService.onCreate() blocks the Java main thread until Qt's main() returns (ANR after 20 s,
 // and every other Java component in the process freezes). Experiment: run the blocking super.onCreate() off the
 // main thread so a Media3 service can share the process.

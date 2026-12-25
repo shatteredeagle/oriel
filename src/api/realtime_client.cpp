@@ -197,6 +197,7 @@ void RealtimeClient::onEvent(const QString &payload)
         bp.ebookProgress = std::clamp(d.value("ebookProgress").toDouble(), 0.0, 1.0);
         bp.ebookLocation = d.value("ebookLocation").toString();
         bp.lastUpdate = static_cast<qint64>(d.value("lastUpdate").toDouble());
+        bp.sessionId = body.value("sessionId").toString();
         QString device = body.value("deviceDescription").toString();
         if (device.contains(QLatin1String("null"))) device.clear();   // the server prints "null null / null" for a client that sent no device info
         emit progressUpdated(bookId, bp, device);

@@ -88,6 +88,11 @@ Relay *relay()
     return r;
 }
 
+void replayPendingPlay()
+{
+    QJniObject::callStaticMethod<void>("org/oriel/NativeBridge", "replayPendingPlay", "()V");
+}
+
 void attachContext()
 {
     const QJniObject ctx = QNativeInterface::QAndroidApplication::context();

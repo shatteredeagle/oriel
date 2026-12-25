@@ -63,6 +63,8 @@ public:
     bool behindWorker = false;
     bool rotateRefresh = false;                 // each successful refresh issues a new refresh token (REFRESH-<n>)
     int refreshes = 0;
+    int logouts = 0;                            // POST /logout calls, with what they carried
+    QByteArray logoutRefresh, logoutBody;
     QSet<QByteArray> deadSessions;              // sync/close of these ids answers 404
     bool uniqueSessionIds = false;              // each /play answers a new session id (ses_1, ses_2, ...)
     int plays = 0;
@@ -212,6 +214,12 @@ private:
             }
             if (absCookieSemantics) return send(s, 401, QJsonDocument(QJsonObject{{"error", "Invalid refresh token"}}).toJson());
             return send(s, 401, "Invalid refresh token", "text/plain");
+        }
+        if (path == "/logout" && r.method == "POST") {
+            ++logouts;
+            logoutRefresh = r.headers.value("x-refresh-token");
+            logoutBody = r.body;
+            return send(s, 200, "OK", "text/plain");
         }
         if (r.headers.value("authorization") != QByteArray("Bearer ") + validToken)
             return send(s, 401, "Unauthorized", "text/plain");

@@ -14,7 +14,7 @@ Alpha. Nothing has been released yet; the version in the tree is 0.2.0 (not yet 
 |---|---|
 | Linux | Builds, passes its test suite, and has been run against a real server (API-key sign-in). |
 | macOS (Apple Silicon) | Builds and passes its test suite; a dmg can be produced and starts. Media keys and Control Center have not been tried by hand. |
-| Windows | Builds in CI (a build that is reported but not blocking) and a zip and installer are produced; two or more tests still fail there and nobody has run the app on a Windows machine by hand. Treat it as experimental. |
+| Windows | Builds in CI (a build that is reported but not blocking) and a zip and installer are produced; whether the current tree passes all tests there has not been checked, and nobody has run the app on a Windows machine by hand. Treat it as experimental. |
 | Android | Phone and tablet app with a headless Media3 playback service, offline downloads and Android Auto; runs on the maintainer's phone and in an emulator. Not on Google Play yet (see [docs/play/](docs/play/)). |
 | iOS | Builds for the simulator only; not usable yet. The licensing question for the App Store is open ([docs/licensing.md](docs/licensing.md)). |
 
@@ -29,8 +29,10 @@ The full list of unverified behaviour and known limits is in [docs/known-gaps.md
 - Play with chapters, speed control, skip back and forward, a sleep timer and bookmarks (add, rename, delete).
 - Keyboard shortcuts for playback and navigation (listed in Settings), OS media keys and now-playing info (MPRIS on Linux, Now Playing on macOS).
 - Sync listening progress to the server every 15 seconds and on pause, seek and quit, and resume where the server says you left off.
-- Download books for offline playback. This has only been tested against a mock file server, not a real Audiobookshelf server.
-- Read along (optional): with a [BookBridge](docs/ebook-reader.md) server configured in Settings, books that have an EPUB get an in-app reader that turns the page and highlights the sentence as the audiobook plays. Native Qt rich text, no web view. Untested with real audio on a device so far.
+- Download books for offline playback. Failed downloads retry with a back-off. Not yet verified against a real Audiobookshelf server beyond the maintainer's phone.
+- Read ebooks (EPUB) in the in-app reader, with bookmarks, highlights and text-to-speech. No extra server is needed for reading. Mark a book as finished or not finished from its menu.
+- Read along (optional): with a [BookBridge](docs/ebook-reader.md) server configured in Settings, books that have an EPUB also turn the page and highlight the sentence as the audiobook plays, and Oriel can continue between listening and reading. Native Qt rich text, no web view. Untested with real audio on a device so far.
+- Connect through an Oriel gateway ([docs/remote-access.md](docs/remote-access.md)) when the server sits behind one: the owner approves the device, no gateway password is stored on it.
 - Portable mode: put a file named `oriel.portable` next to the executable and settings stay in `oriel-data/` beside it.
 
 Not in scope for now: managing the server (users, libraries, metadata editing), podcasts.
@@ -39,7 +41,7 @@ Things that have not been verified against a real server: password sign-in (only
 
 ## Screenshots
 
-TODO: add screenshots here once the re-rendered images in `mockups/` are final. Candidates, by file name (these are renders from mock data, not a real library):
+Renders from mock data (not a real library); see the files in `mockups/`:
 
 - `mockups/library-grid-light.png`, `mockups/library-grid-dark.png`
 - `mockups/library-list-light.png`
@@ -52,13 +54,13 @@ TODO: add screenshots here once the re-rendered images in `mockups/` are final. 
 
 ## Install
 
-There are no releases yet. When there are, they will be on the GitHub releases page: an AppImage for Linux, a dmg for macOS (Apple Silicon only), an installer plus a portable zip for Windows, and an APK for Android. The CI builds are unsigned or test-signed (see Status). macOS: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine oriel.app`. Windows: SmartScreen, More info, Run anyway.
+There are no releases yet. When there are, they will be on the GitHub releases page: an AppImage for Linux, a dmg for macOS (Apple Silicon only), and an APK for Android. The Windows installer and portable zip are attached to a release only when the experimental Windows job of that release worked; the release notes say so. [docs/releasing.md](docs/releasing.md) lists which files each release has. The CI builds are unsigned or test-signed (see Status). macOS: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine oriel.app`. Windows: SmartScreen, More info, Run anyway.
 
 Until then, build from source.
 
 ## Build from source
 
-Requirements for every platform: Qt 6.5 or newer (Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, plus Test for the tests), CMake 3.21+, Ninja, a C++17 compiler and [QtKeychain](https://github.com/frankosterfeld/qtkeychain) built for Qt 6.
+Requirements for every platform: Qt 6.10 or newer (the tested versions are 6.10.3 and 6.12.1; Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, WebSockets, TextToSpeech, plus Test for the tests), CMake 3.21 or newer, Ninja, a C++17 compiler and [QtKeychain](https://github.com/frankosterfeld/qtkeychain) built for Qt 6.
 
 Linux (Arch: `qt6-base qt6-declarative qt6-multimedia qtkeychain-qt6 cmake ninja`; Debian and Ubuntu package names vary by release, look for the Qt 6 build of qtkeychain, for example `qt6keychain-dev`):
 
@@ -76,7 +78,7 @@ macOS (Homebrew):
 
 `ffmpeg` is only needed by the audio tests. The macOS tests need a logged-in desktop session. See [docs/build-macos.md](docs/build-macos.md) for the dmg script and what was verified.
 
-Windows: untested. [docs/build-windows.md](docs/build-windows.md) describes what the script expects (Qt MSVC kit, Visual Studio Build Tools, QtKeychain, optionally NSIS). Expect to fix things.
+Windows: built and packaged in CI, never run by hand. [docs/build-windows.md](docs/build-windows.md) describes what the script expects (Qt MSVC kit, Visual Studio Build Tools, QtKeychain, optionally NSIS). Expect to fix things.
 
 Packaging and release details: [docs/build.md](docs/build.md).
 
@@ -86,7 +88,8 @@ Packaging and release details: [docs/build.md](docs/build.md).
 2. The address is the one you open in a browser, for example `https://books.example.com`. The scheme is optional: an address typed without one is accepted as `https://` and the normalised address is shown back before you sign in.
 3. If the server sits behind a reverse proxy under a subpath (for example `https://example.com/audiobookshelf`), enter the full address including the subpath. Subpath handling is covered by tests against a mock server but has not been tried against a real proxied server.
 4. Plain `http://` works, for example for a server on your home network. Your password and your token then travel unencrypted, so use it only on a network you trust. Both the phone and the desktop sign-in forms show a warning under the address when it starts with `http://`.
-5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.
+5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.6. If the address belongs to a server behind an Oriel gateway ([docs/remote-access.md](docs/remote-access.md)), Sign In shows a code and the key fingerprint and waits. The server's owner approves the device once; Oriel then signs in by itself.
+7. In the library, a click selects a book on the desktop. Double-click it, press Return, or right-click and choose Listen to open it. On the phone a tap opens it. Downloads are in the Downloads page (sidebar on the desktop, tab on the phone); right-click a book (long press on the phone) and choose Download.
 
 ## Privacy
 

@@ -18,7 +18,12 @@ Rectangle {
     property string localError: ""
     readonly property string shownError: localError.length ? localError : (session ? session.error : "")
     readonly property bool plainHttp: httpWarn.plainHttp
-    readonly property bool busy: session ? session.busy : false
+    // The restore splash gave up (escape or ceiling) while the saved sign-in is still being read: the session is busy, but the form
+    // must work, or the escape leads nowhere. Once the user presses Sign In the busy state is theirs again (R3U-9).
+    property bool restoreGaveUp: false
+    property bool submitted: false
+    readonly property bool busy: session ? (session.busy && (!restoreGaveUp || submitted)) : false
+    Connections { target: root.session; ignoreUnknownSignals: true; function onBusyChanged() { if (!root.session.busy) root.submitted = false } }
 
     // How much of this page the on-screen keyboard covers (screen coordinates on both sides, so it is also right when
     // the system already resized the window). Test hook: tests set keyboardRectOverride ({y, height}) and imVisibleOverride.
@@ -45,6 +50,7 @@ Rectangle {
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
         if (!access.commitIfFilled()) { access.open(); return }   // a token typed in the Remote access section is saved first
         releaseInput()
+        submitted = true
         session.login(url, userField.text.trim(), passField.text)
         // Session normalises the address (adds https://, drops a trailing slash); show what it kept
         if (session.serverUrl.length) urlField.text = session.serverUrl
@@ -109,7 +115,7 @@ Rectangle {
         // the keyboard needs a moment to appear; then keep the focused field above it
         Timer { id: reveal; interval: 250; property Item target; onTriggered: if (target) flick.ensureVisible(target) }
         function reveal(item) { reveal.target = item; reveal.restart() }
-        Connections { target: root; function onKeyboardOverlapChanged() { if (root.activeFocusItem) reveal.restart() } }
+        Connections { target: root; function onKeyboardOverlapChanged() { if (root.Window.activeFocusItem) reveal.restart() } }
 
         ColumnLayout {
             id: form
@@ -205,12 +211,11 @@ Rectangle {
                 }
             }
 
-            Button {
+            PrimaryButton {
                 id: signIn
                 Layout.fillWidth: true; Layout.topMargin: 8; Layout.minimumHeight: 56
                 text: root.busy ? qsTr("Connecting…") : qsTr("Sign In")
                 highlighted: true
-                palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
                 enabled: !root.busy
                 font.weight: Font.DemiBold
                 Accessible.name: root.busy ? qsTr("Connecting") : qsTr("Sign in")

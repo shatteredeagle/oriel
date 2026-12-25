@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Oriel Android emulator smoke test. See README.md.
 #   run.sh [--api N] [--no-build] [--keep-emulator] [--reuse-emulator]   (reuse: use an already running emulator-5554, uninstalling the app first)
 #   --api N (or ORIEL_EMU_API=N): run on Android API N (default 34; 28 is minSdk). Uses AVD oriel_smoke_apiN (created on first use, the

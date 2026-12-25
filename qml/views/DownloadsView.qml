@@ -35,12 +35,12 @@ Rectangle {
         removeId = bookId; removeTitle = Fmt.cleanTitle(title)
         removeConfirm.open()
     }
-    function detail(st, progress, size) {
+    function detail(st, progress, size, err) {
         switch (st) {
         case "done": return qsTr("Downloaded · %1").arg(sizeText(size))
         case "downloading": return qsTr("Downloading · %1% of %2").arg(Math.round(progress * 100)).arg(sizeText(size))
-        case "queued": return qsTr("Waiting · %1").arg(sizeText(size))
-        case "failed": return qsTr("Download failed")
+        case "queued": return err ? err : qsTr("Waiting · %1").arg(sizeText(size))
+        case "failed": return err ? qsTr("Download failed: %1").arg(err) : qsTr("Download failed")
         }
         return ""
     }
@@ -86,8 +86,10 @@ Rectangle {
     Dialog {
         id: removeConfirm
         objectName: "removeOneConfirm"
+        contentWidth: 320          // fixed: the wrapped label inside made implicitWidth depend on itself (binding loop)
         anchors.centerIn: parent
         modal: true
+        width: 400
         title: qsTr("Remove this download?")
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAccepted: if (root.downloads) root.downloads.remove(root.removeId)
@@ -127,12 +129,18 @@ Rectangle {
             required property string itemId
             required property bool isEbook
             readonly property bool busy: status === "downloading" || status === "queued"
+            // the core's reason for a failed or backing-off row ("Not enough storage: ...", "Connection lost, retrying ...") (R3U-27)
+            readonly property string err: {
+                if (root.downloads) root.downloads.revision
+                var m = status === "failed" || status === "queued" ? (root.downloads && root.downloads.model && root.downloads.model.get ? root.downloads.model.get(index) : null) : null
+                return m && m.error ? String(m.error) : ""
+            }
             readonly property bool sel: ListView.isCurrentItem && list.activeFocus
             width: list.width
             height: 64
             leftPadding: 16; rightPadding: 12
             topPadding: 0; bottomPadding: 0
-            Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author).arg(root.detail(status, progress, sizeBytes)) + (isEbook ? qsTr(", ebook") : "")
+            Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author).arg(root.detail(status, progress, sizeBytes, err)) + (isEbook ? qsTr(", ebook") : "")
             onClicked: { list.currentIndex = index; list.forceActiveFocus() }
             onDoubleClicked: if (status === "done") root.open(row)
             background: Rectangle {
@@ -180,7 +188,7 @@ Rectangle {
                         Label {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            text: root.detail(row.status, row.progress, row.sizeBytes)
+                            text: root.detail(row.status, row.progress, row.sizeBytes, row.err)
                             elide: Text.ElideRight
                             color: row.status === "failed" && !row.sel ? Theme.error : parent.parent.parent.fg2
                             font.pointSize: Theme.smallPt

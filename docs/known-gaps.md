@@ -3,7 +3,7 @@
 Honest list as of the first integration. Verified items are in the README.
 
 ## Unverified
-- Windows: nothing built or run (SMTC media session, NSIS installer, build-windows.ps1). The test machine was gated off.
+- Windows: built and packaged in CI (installer and zip), but nobody has started the app on Windows by hand (SMTC media session, NSIS installer, build-windows.ps1). Whether the current tree passes all tests there is not known.
 - Real keyboard and media-key use, real screen reader, and clicking through the UI (the pages render with real data; behaviour is tested through controllers and mock UI tests).
 - Real OS keychain restore, password sign-in against a real server (only an API key was used), self-signed TLS.
 - Downloads and offline playback against the real server (mock file server only).
@@ -15,7 +15,7 @@ Honest list as of the first integration. Verified items are in the README.
 - Tooltips and dialog titles that can hold server text (book titles, series, server address) now render as plain text; the Qt style's own text elsewhere (for example text inside native Android dialogs) is not covered.
 - Offline listening is queued in `audio-positions.json` and uploaded on sign-in, every 60 s and before the book starts (positions and listening time, via `POST /api/session/local`). Not built yet: the notice shown after a real two-device conflict (data is in `AudioPositionSync::conflictResolved`) and the "signed out by the server" prompt. The refresh-token success path was only tested against the mock server (the live test server has no password login available to the tests).
 - A book downloaded but never played online starts offline as one chapter (no chapter list stored).
-- Failed downloads never retry automatically.
+- Failed downloads retry with a back-off and stall after 15 minutes until the network changes.
 - Library, Authors and Series covers load straight from the server URL (token in the URL); only MPRIS and Now Playing use the on-disk cover cache.
 - Stream URLs carry `?token=`. libav logging is lowered on Unix to keep it out of stderr; not done on Windows.
 - No opt-in for self-signed certificates. Both sign-in forms warn when the address is plain http.
@@ -29,5 +29,5 @@ Honest list as of the first integration. Verified items are in the README.
 
 ## Release blockers
 - The Android icon is now an adaptive icon with a themed (monochrome) layer drawn from the logo, but the logo itself is still the placeholder headphones. Bundle id `org.oriel.client` is the chosen id.
-- Licence texts and the source offer are wired into the AppImage, dmg and Windows packages and compiled into the Android app (`docs/licensing.md`); the Windows and macOS wiring has not been run on those systems, and the Android and iOS dependency lists are only partly verified.
+- Licence texts and the source offer are wired into the AppImage, dmg and Windows packages and compiled into the Android app (`docs/licensing.md`); the Windows wiring ran only in CI and nobody has opened the packages on those systems, and the Android and iOS dependency lists are only partly verified.
 - Code signing on all platforms.

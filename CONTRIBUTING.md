@@ -4,7 +4,7 @@ Thanks for helping. Oriel is a small alpha project, so the process is light. By 
 
 ## Build
 
-You need Qt 6.5+, CMake 3.21+, Ninja, a C++17 compiler and QtKeychain for Qt 6. Per-platform steps are in the [README](README.md) and in [docs/build.md](docs/build.md), [docs/build-macos.md](docs/build-macos.md), [docs/build-windows.md](docs/build-windows.md).
+You need Qt 6.10 or newer (the tested versions are 6.10.3 and 6.12.1), CMake 3.21 or newer, Ninja, a C++17 compiler and QtKeychain for Qt 6. Per-platform steps are in the [README](README.md) and in [docs/build.md](docs/build.md), [docs/build-macos.md](docs/build-macos.md), [docs/build-windows.md](docs/build-windows.md).
 
     cmake --preset dev
     cmake --build --preset dev
@@ -16,13 +16,13 @@ The `dev` preset is a Debug build with tests. Other presets: `ci` (Release with 
 
     ctest --preset dev
 
-The suites are QtTest programs registered with ctest: `api_*` (client, models, session, against a mock server), `tst_player` and `tst_qtoutput` and `tst_mpris` (audio), `downloads_*`, `qa_*`, and `e2e`. The preset runs them with `QT_QPA_PLATFORM=offscreen`; on macOS the audio tests use `cocoa` and need a logged-in desktop session. Some audio tests generate fixtures with `ffmpeg` and `ffprobe`, which must be on `PATH`. None of this needs an Audiobookshelf server.
+The suites are QtTest programs registered with ctest (about 55 entries; `ctest -N` lists them): `api_*` (client, models, session, gateway, against a mock server), `reader_*` (EPUB reader), `core_*` (the core process, headless and its host), `remote_contract` (the UI and core IPC), `tst_player` and `tst_qtoutput` and `tst_mpris` (audio), `downloads_*`, `qa_*`, and `e2e`. The preset runs them with `QT_QPA_PLATFORM=offscreen`; on macOS the audio tests use `cocoa` and need a logged-in desktop session. Some audio tests generate fixtures with `ffmpeg` and `ffprobe`, which must be on `PATH`. None of this needs an Audiobookshelf server.
 
 UI tests that run on mock data: `mockups/tests/run.sh` (needs `qmltestrunner`).
 
 ### Live tests (optional, throwaway servers only)
 
-Two tests are skipped unless environment variables are set:
+Nine live tests (the API, downloads, audio, ebook, sync and gateway ones; `docs/testing.md` lists them) are skipped unless environment variables are set. The two used most:
 
 - `ABP_LIVE_URL`: server address.
 - `ABP_LIVE_TOKEN_FILE`: path to a file containing only an API token. It is read into memory and never printed.
@@ -51,7 +51,7 @@ OS media keys and now-playing integration are one small interface. See the heade
 3. Return the new class from `createPlatformMediaSession()` in `mediasession_factory.cpp`.
 4. Add a test next to `tests/audio/tst_mpris.cpp` or `tst_macmediasession.mm`. `MediaSessionBridge` already wires any implementation to the `PlayerController`.
 
-The Linux (MPRIS), macOS and Windows (SMTC) sessions are the examples. Windows has never been built.
+The Linux (MPRIS), macOS and Windows (SMTC) sessions are the examples. The Windows build is compiled and packaged in CI but has never been run by hand.
 
 ## What a good pull request looks like
 
@@ -59,7 +59,7 @@ The Linux (MPRIS), macOS and Windows (SMTC) sessions are the examples. Windows h
 - It builds and `ctest --preset dev` passes. Add or update a test for behaviour you change. Bug fixes should come with a test that fails without the fix.
 - It says which platform you tested on. Do not claim a platform you did not run. If you could not test something, say so.
 - UI changes include a screenshot in light and dark if you can.
-- No new network endpoints, no telemetry, no new dependencies without discussion. Oriel talks only to the user's own server. A new dependency must have a licence compatible with MIT distribution and must be added to `THIRD-PARTY-NOTICES.md`.
+- No new network endpoints, no telemetry, no new dependencies without discussion. Oriel talks only to addresses the user enters: their Audiobookshelf server and, if the user sets them up, a gateway and a BookBridge server (see the Privacy section of the README). A new dependency must have a licence compatible with MIT distribution and must be added to `THIRD-PARTY-NOTICES.md`.
 - Small, readable diffs. No unrelated reformatting.
 - User-facing changes get a line under Unreleased in [CHANGELOG.md](CHANGELOG.md).
 

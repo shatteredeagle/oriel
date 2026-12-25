@@ -396,6 +396,32 @@ private slots:
         QVERIFY(server.count() >= 2);
     }
 
+    // R3S-11: the default endpoint is a path in a private directory, and a connection is checked for its peer's uid
+    void defaultSocketIsInAPrivateDirectoryAndPeerIsChecked()
+    {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+        const QString name = defaultSocketName();
+        QVERIFY(!name.isEmpty());
+        QVERIFY2(QDir::isAbsolutePath(name), qPrintable(name));
+        QVERIFY2(!name.startsWith(QStringLiteral("/tmp/oriel-core")), "the shared temporary directory");
+        const QFileInfo dirInfo(QFileInfo(name).absolutePath());
+        QVERIFY(dirInfo.isDir());
+        QCOMPARE(int(dirInfo.permissions() & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther)), 0);
+#endif
+        QLocalServer srv;
+        QVERIFY(srv.listen(sockName));
+        QLocalSocket cl;
+        cl.connectToServer(sockName);
+        QVERIFY(cl.waitForConnected(2000));
+        QVERIFY(srv.waitForNewConnection(2000));
+        QLocalSocket *accepted = srv.nextPendingConnection();
+        QVERIFY(accepted);
+        QVERIFY(peerIsCurrentUser(accepted));   // same account on both ends
+        QVERIFY(peerIsCurrentUser(&cl));
+        QLocalSocket closed;
+        QVERIFY(!peerIsCurrentUser(&closed));   // not connected: no descriptor, no trust
+    }
+
     void coreRestartKeepsProxiesAndResetsState()
     {
         MockAbs mock;
@@ -690,17 +716,27 @@ private slots:
         core->setBooks(all);
         QTRY_COMPARE(rep->totalCount(), core->totalCount());
         const auto stamp = [&](LibraryModel *m) { return m->data(m->index(m->indexOfBook(id)), LibraryModel::LastUpdateRole).toLongLong(); };
-        QVERIFY(m_hasBook(core, id));
+        // Diagnostics for the one flake that could not be reproduced (40 runs at load ~60): when a wait runs out, say what the
+        // two models, the player and the library looked like at that moment, so the next failure explains itself.
+        const auto diag = [&](const char *where) {
+            return QStringLiteral("%1: core has book %2 (count %3), replica has book %4 (count %5), stamp core %6 / replica %7, "
+                                             "player hasBook %8 playing %9 error '%10', ui connected %11, books reloaded since start: %12")
+                                  .arg(QLatin1String(where)).arg(core->indexOfBook(id) >= 0).arg(core->totalCount()).arg(rep->indexOfBook(id) >= 0)
+                                  .arg(rep->totalCount()).arg(core->indexOfBook(id) >= 0 ? stamp(core) : -1)
+                                  .arg(rep->indexOfBook(id) >= 0 ? stamp(rep) : -1).arg(host->core->player()->hasBook()).arg(host->core->player()->playing())
+                                  .arg(host->core->player()->error()).arg(ui->isConnected()).arg(core->totalCount() != all.size()).toLocal8Bit();
+        };
+        QVERIFY2(m_hasBook(core, id), diag("added book is gone from the core's library").constData());
         const qint64 before = stamp(core);
         QCOMPARE(stamp(rep), before);
         QSignalSpy resets(rep, &QAbstractItemModel::modelReset);
         ui->player()->loadBook(id);
-        QTRY_VERIFY2(host->core->player()->hasBook(), qPrintable(host->core->player()->error()));
+        QTRY_VERIFY2(host->core->player()->hasBook(), diag("core never loaded the book").constData());
         host->core->player()->play();
-        QTRY_VERIFY(host->core->player()->playing());
+        QTRY_VERIFY2(host->core->player()->playing(), diag("core never started playing").constData());
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        QTRY_VERIFY(stamp(core) >= now - 5000);
-        QTRY_COMPARE(stamp(rep), stamp(core));
+        QTRY_VERIFY2(stamp(core) >= now - 5000, diag("core did not stamp lastUpdate when listening started").constData());
+        QTRY_VERIFY2(stamp(rep) == stamp(core), diag("replica did not receive the new stamp").constData());
         host->core->player()->seek(60);
         host->core->player()->pause();
         QTRY_VERIFY(core->data(core->index(core->indexOfBook(id)), LibraryModel::ProgressRole).toDouble() > 0);

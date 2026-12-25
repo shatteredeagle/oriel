@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dom.h"
 #include <QXmlStreamReader>
+#include <cstring>
 
 namespace abp {
 
@@ -49,7 +50,10 @@ QByteArray fixEntities(const QByteArray &in)
     out.reserve(in.size());
     for (int i = 0; i < in.size(); ++i) {
         if (in[i] == '&') {
-            int semi = in.indexOf(';', i);
+            // Look for the ';' within the next 10 bytes only: scanning to the end of the document for every '&' was quadratic.
+            const qsizetype maxLen = qMin<qsizetype>(11, in.size() - i);
+            const char *hit = static_cast<const char *>(memchr(in.constData() + i, ';', size_t(maxLen)));
+            const int semi = hit ? int(hit - in.constData()) : -1;
             if (semi > i + 1 && semi - i <= 10) {
                 const QByteArray name = in.mid(i + 1, semi - i - 1);
                 static const QList<QByteArray> xml = {"amp", "lt", "gt", "quot", "apos"};

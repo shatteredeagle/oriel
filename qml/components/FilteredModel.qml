@@ -12,7 +12,14 @@ DelegateModel {
     groups: [ DelegateModelGroup { id: shown; name: "shown"; includeByDefault: false } ]
     filterOnGroup: "shown"
 
+    // A model nobody looks at (the grid while the list is shown) does not walk the library on every keystroke: it marks itself
+    // stale and catches up when it becomes active.
+    property bool active: true
+    property bool _stale: false
+    onActiveChanged: if (active && _stale) refresh()
     function refresh() {
+        if (!active) { _stale = true; return }
+        _stale = false
         var n = items.count
         for (var i = 0; i < n; ++i)
             items.get(i).inShown = predicate(items.get(i).model)

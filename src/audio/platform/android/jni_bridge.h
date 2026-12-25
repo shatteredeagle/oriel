@@ -34,6 +34,9 @@ Relay *relay();
 // of the source it was playing; reports of an older one are dropped.
 void setSourceGeneration(int gen);
 
+// Delivers a Play that Java kept while the core booted. Call after the receiver of Relay::command is connected.
+void replayPendingPlay();
+
 // Hand the Android Context to PlayerBridge (it needs it to start the playback service). Idempotent.
 void attachContext();
 

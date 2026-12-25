@@ -14,7 +14,6 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -60,7 +59,7 @@ public final class PlayerBridge {
     }
 
     private final ExoPlayer player;
-    private final DefaultHttpDataSource.Factory http;
+    private final SameOriginDataSource.Factory http;
     private boolean lastBuffering;
     private final StallDetector stall = new StallDetector(STALL_BEATS);
     private long underruns, underrunTotalMs;
@@ -87,30 +86,70 @@ public final class PlayerBridge {
     private static volatile String gatewaySession = "";
     public static void setGatewaySession(String token) {
         gatewaySession = token == null ? "" : token;
-        post(new Cmd() { public void run(PlayerBridge b) { b.refreshHttpProperties(); } });
+        // A setting (R3P-13): a renewal every ~25 min must not start the foreground service for a parked book. A service
+        // created later reads the value in item().
+        postSetting(NOOP, new Cmd() { public void run(PlayerBridge b) { b.refreshHttpProperties(); } });
     }
+
+    // The access token the core holds now (R3P-2). It wins over the token cut out of a url: a book's urls were made with the
+    // token of the time the book was loaded, which may have expired. Blank: use the url's token. Never logged.
+    private static volatile String bearer = "";
+    public static void setBearer(String token) {
+        bearer = token == null ? "" : token;
+        postSetting(NOOP, new Cmd() { public void run(PlayerBridge b) { b.refreshHttpProperties(); } });
+    }
+    private static final Runnable NOOP = new Runnable() { public void run() { } };
 
     /** Gives the bridge a Context to start the playback service with. */
     public static void attach(Context ctx) { appContext = ctx.getApplicationContext(); OrielLog.init(appContext); }
 
-    /** The source generation the position and finish reports now belong to (set when a setSource runs; see NativeBridge.position). */
+    /** The source generation the position and finish reports now belong to (set when a setSource is applied; see NativeBridge.position). */
     static volatile int reportGen;
-    public static void setSource(final String url, final long startMs, final int gen) { post(new Cmd() { public void run(PlayerBridge b) { reportGen = gen; b.doSetSource(url, startMs); } }); }
-    public static void preload(final String url) { post(new Cmd() { public void run(PlayerBridge b) { b.doPreload(url); } }); }
+    /**
+     * The source is remembered at once (newest wins, never expired) and applied when the service runs; with no service it
+     * starts nothing: a parked book at every core start must not raise a foreground service and a notification (R3P-8). The first
+     * Play starts the service and create() restores the remembered source and position.
+     */
+    public static void setSource(final String url, final long startMs, final int gen) {
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                reportGen = gen;
+                if (instance != null) { instance.doSetSource(url, startMs); return; }
+                lastSourceUrl = url;
+                lastPosMs = Math.max(0, startMs);
+            }
+        });
+    }
+    /** The next file is only worth reading while a player exists; with no service it is dropped. */
+    public static void preload(final String url) {
+        MAIN.post(new Runnable() { @Override public void run() { if (instance != null) instance.doPreload(url); } });
+    }
     public static void play() { post(new Cmd() { public void run(PlayerBridge b) { b.doPlay(); } }, true, false); }
     public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { OrielLog.i(TAG, "pause requested by the core"); b.player.setPlayWhenReady(false); } }, false, true); }
-    public static void seek(final long ms) { post(new Cmd() { public void run(PlayerBridge b) { b.player.seekTo(Math.max(0, ms)); b.reportPosition(); } }); }
+    public static void seek(final long ms) {
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                if (instance != null) { instance.player.seekTo(Math.max(0, ms)); instance.reportPosition(); return; }
+                if (lastSourceUrl != null) lastPosMs = Math.max(0, ms);   // parked: the position the service will restore
+            }
+        });
+    }
     public static void setRate(final float rate) { postSetting(new Runnable() { public void run() { pendingRate = rate; } }, new Cmd() { public void run(PlayerBridge b) { b.player.setPlaybackParameters(new PlaybackParameters(rate, 1f)); } }); }
     /** The "pause when headphones are unplugged" setting (ACTION_AUDIO_BECOMING_NOISY: wired, Bluetooth, USB audio). Media3
      *  registers the receiver while the player plays; the flag is applied now, or when the player is created. */
     public static void setPauseOnUnplug(final boolean on) {
         if (!UnplugSetting.set(on)) return;
         OrielLog.i(TAG, "pause on unplug " + on);
-        post(new Cmd() { public void run(PlayerBridge b) { b.player.setHandleAudioBecomingNoisy(on); } });
+        // A setting (R3P-13): UnplugSetting already holds the value for a service created later; starts nothing.
+        postSetting(NOOP, new Cmd() { public void run(PlayerBridge b) { b.player.setHandleAudioBecomingNoisy(on); } });
     }
     public static void setVolume(final float v) { postSetting(new Runnable() { public void run() { pendingVolume = v; } }, new Cmd() { public void run(PlayerBridge b) { b.applyUserVolume(v); } }); }
     public static void setMuted(final boolean m) { postSetting(new Runnable() { public void run() { pendingMuted = m; } }, new Cmd() { public void run(PlayerBridge b) { b.applyMuted(m); } }); }
-    public static void stop() { post(new Cmd() { public void run(PlayerBridge b) { lastSourceUrl = null; OrielLog.i(TAG, "stop requested by the core"); b.player.stop(); b.player.clearMediaItems(); } }, false, true); }
+    public static void stop() {
+        // The remembered source goes whether or not the service runs, else the next service start fetches the previous book (R3P-8).
+        MAIN.post(new Runnable() { @Override public void run() { lastSourceUrl = null; lastPosMs = 0; } });
+        post(new Cmd() { public void run(PlayerBridge b) { lastSourceUrl = null; OrielLog.i(TAG, "stop requested by the core"); b.player.stop(); b.player.clearMediaItems(); } }, false, true);
+    }
 
     /** 250 ms position reports while a UI client is visible, 1 s otherwise. */
     public static void setUiVisible(final boolean visible) { MAIN.post(new Runnable() { public void run() { uiVisible = visible; } }); }
@@ -189,9 +228,8 @@ public final class PlayerBridge {
     }
 
     private PlayerBridge(Context ctx) {
-        http = new DefaultHttpDataSource.Factory()
-            .setUserAgent("Oriel")
-            .setAllowCrossProtocolRedirects(true);
+        // Not DefaultHttpDataSource (R3S-2): it follows a redirect to any host and re-sends the token headers there.
+        http = new SameOriginDataSource.Factory();
         player = new ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx, http)))
             .setAudioAttributes(new AudioAttributes.Builder()
@@ -289,14 +327,15 @@ public final class PlayerBridge {
     private String lastBearer;
     /** The gateway session rolled (every ~30 min): later requests (a seek, a re-open) of the current stream carry the new one. */
     private void refreshHttpProperties() {
+        if (lastBearer != null && !bearer.isEmpty()) lastBearer = bearer;
         if (http != null) http.setDefaultRequestProperties(UrlAuth.requestProperties(lastBearer, accessId, accessSecret, gatewaySession));
     }
 
     private MediaItem item(String url) {
         String[] parts = UrlAuth.split(url);
         // One factory serves every stream of this server, so the properties are replaced as a whole each time.
-        lastBearer = parts[1];
-        http.setDefaultRequestProperties(UrlAuth.requestProperties(parts[1], accessId, accessSecret, gatewaySession));
+        lastBearer = bearer.isEmpty() ? parts[1] : bearer;
+        http.setDefaultRequestProperties(UrlAuth.requestProperties(lastBearer, accessId, accessSecret, gatewaySession));
         return new MediaItem.Builder().setMediaId(parts[0]).setUri(Uri.parse(parts[0])).build();
     }
 

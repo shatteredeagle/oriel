@@ -1,19 +1,72 @@
 // SPDX-License-Identifier: MIT
 #include "protocol.h"
 #include <QJsonDocument>
+#include <QDir>
+#include <QFile>
+#include <QLocalSocket>
+#include <QStandardPaths>
 #include <QUrlQuery>
 #ifdef Q_OS_UNIX
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 #endif
 
 namespace abp::remote {
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+// A directory only this user can enter, so no other account can create the socket's name first (R3S-11): the runtime directory
+// (XDG_RUNTIME_DIR, 0700 and per user), else a per-uid directory under the temporary one. Created 0700 and checked: owned by us, not a link,
+// no group or other access. Empty when it cannot be made safe; the caller then has no endpoint and fails closed.
+static QString privateSocketDir()
+{
+    QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (base.isEmpty()) base = QDir::tempPath() + QStringLiteral("/oriel-%1").arg(int(::getuid()));
+    const QString dir = base + QStringLiteral("/oriel");
+    ::mkdir(QFile::encodeName(base).constData(), 0700);   // an existing one is checked below
+    ::mkdir(QFile::encodeName(dir).constData(), 0700);
+    for (const QString &d : {base, dir}) {
+        struct stat st;
+        if (::lstat(QFile::encodeName(d).constData(), &st) != 0) return {};
+        if (!S_ISDIR(st.st_mode) || st.st_uid != ::getuid() || (st.st_mode & 077) != 0) return {};
+    }
+    return dir;
+}
+#endif
+
 QString defaultSocketName()
 {
-#ifdef Q_OS_UNIX
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+    const QString dir = privateSocketDir();
+    return dir.isEmpty() ? QString() : dir + QStringLiteral("/core-%1").arg(int(::getuid()));
+#elif defined(Q_OS_UNIX)
     return QStringLiteral("oriel-core-%1").arg(int(::getuid()));
 #else
     return QStringLiteral("oriel-core-%1").arg(qEnvironmentVariable("USERNAME"));
+#endif
+}
+
+bool peerIsCurrentUser(QLocalSocket *s)
+{
+#ifdef Q_OS_UNIX
+    if (!s) return false;
+    const int fd = int(s->socketDescriptor());
+    if (fd < 0) return false;
+    uid_t uid = uid_t(-1);
+#if defined(Q_OS_LINUX) || defined(Q_OS_ANDROID)
+    struct ucred cred;
+    socklen_t len = sizeof cred;
+    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) return false;
+    uid = cred.uid;
+#else
+    gid_t gid;
+    if (::getpeereid(fd, &uid, &gid) != 0) return false;
+#endif
+    return uid == ::getuid();
+#else
+    Q_UNUSED(s);
+    return true;   // Windows: the pipe is created with owner-only access
 #endif
 }
 

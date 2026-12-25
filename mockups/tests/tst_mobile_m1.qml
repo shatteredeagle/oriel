@@ -602,9 +602,9 @@ TestCase {
         var notes = []
         walk(st, function (x) { if (x.objectName === "heldQueueNote") notes.push(x) })
         compare(notes.length, 2)
-        compare(notes[0].text, "3 change(s) are waiting for <b>al</b>@x.org.")
+        compare(notes[0].text, "3 changes are waiting for <b>al</b>@x.org.")
         compare(notes[0].textFormat, Text.PlainText)
-        compare(notes[1].text, "1 change(s) are waiting for another account.")
+        compare(notes[1].text, "1 change is waiting for another account.")
     }
     function test_sign_out_clean_queue_keeps_the_plain_text() {
         var a = app()

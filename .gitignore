@@ -21,6 +21,11 @@ local.properties
 .env.*
 !.env.example
 *.token
+*.mobileprovision
+*.p8
+*.cer
+google-services.json
+GoogleService-Info.plist
 *token-file*
 
 # Tool and agent state, local logs

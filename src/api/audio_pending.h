@@ -15,7 +15,8 @@ struct AudioPosition {
     QString id;                    // library item id
     double positionSec = 0;
     double durationSec = 0;
-    qint64 savedAt = 0;            // device clock, ms since epoch
+    qint64 savedAt = 0;            // recency of the position (the server's own last-update time for an adopted one), for "last played"
+    qint64 touchedAt = 0;          // device clock: when this entry was last adopted, recorded or confirmed; the 90 day retention counts from here
     double baseSec = 0;            // what the server held when we last agreed with it
     bool baseKnown = false;
     bool dirty = false;            // positionSec not yet accepted by the server
@@ -68,6 +69,10 @@ public:
     void markUploaded(const QString &id, double positionSec, double listenedSec);
     // The server holds `sec` and it is the truth (we took it, or both agree).
     void adopt(const QString &id, double sec, qint64 nowMs, bool persist = true);
+    // Like adopt, but with the recency stamp apart from the device clock `nowMs` (R3P-3: a server time must not drive the retention).
+    void adopt(const QString &id, double sec, qint64 recencyMs, qint64 nowMs, bool persist);
+    // The server accepted `sec` for a sync that was sent earlier. A newer unsynced local move stays; only the baseline follows.
+    void acknowledge(const QString &id, double sec, qint64 nowMs);
     // The last position the server is known to hold: the entry's baseline, else what was seen this run. False: never seen.
     bool knownServerValue(const QString &id, double *sec) const;
     void flush() { if (m_dirtyFile) save(); }   // after a batch of adopt(..., false)

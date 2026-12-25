@@ -108,6 +108,8 @@ public:
 
     // --- single writer (see the top of this file) ---
     bool isWriter() const { return m_writer; }
+    // Stale time of the writer lock in ms (0: never stale because it is old); -1 when no lock is held. Read by the C2 test.
+    int writerLockStaleTimeMs() const;
     // The token a UI client may use: the core's own while it is the writer, else empty. The UI never refreshes it.
     QString authToken() const { return m_writer ? m_client->token() : QString(); }
     // True when `what` may be written by this core; a read-only core logs once per call site and returns false.
@@ -196,6 +198,8 @@ private:
     QHash<QString, qint64> m_finInflight;     // item id -> setAt of the mark being sent
     QSet<QString> m_finResend;                // items whose send was asked for (network regained, sign-in, timer) while one was in flight
     bool m_reapplying = false;
+    bool m_moveFailed = false;      // a file or folder move of the account change did not work (R3P-19)
+    bool m_inApplyRemote = false;   // applyRemoteProgress is running (its own follow step handles the player)
     CrossFormatService *m_cross = nullptr;
     SyncNow *m_syncNow = nullptr;
     quint64 m_resumeGen = 0;                  // bumps when the book changes or playback stops: a late conversion answer is dropped

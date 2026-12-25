@@ -15,6 +15,7 @@ TestCase {
     Component { id: hostC; M2Host {} }
     Component { id: homeC; HomePage {} }
     Component { id: deskC; MockMain {} }
+    Component { id: menuC; BookMenu {} }
 
     function walk(item, fn) { fn(item); for (var i = 0; i < item.children.length; ++i) walk(item.children[i], fn) }
     function find(root, objectName) { var out = null; walk(root, function (it) { if (!out && it.objectName === objectName) out = it }); return out }
@@ -129,6 +130,19 @@ TestCase {
         tp.release(0, cell, 30, 30); tp.commit()
         tryVerify(function () { return m.opened || m.visible })
         compare(m.book.bookId, cell.bookId)
+        m.close()
+    }
+    // R3S-4: an <img> in a server author/series name used to crash Qt in positionInlineImages when the menu was built.
+    function test_markup_in_author_and_series_is_plain_text() {
+        var m = createTemporaryObject(menuC, tc)
+        verify(m)
+        m.book = { bookId: "x", title: "T", author: "Eve <img src='x.png'>", series: "Saga <img src='y.png'> #1", ebookItemId: "" }
+        m.popup()
+        wait(100)
+        var shown = []
+        walk(m.contentItem, function (it) { if (it.textFormat !== undefined && /<img/.test(it.text || "")) shown.push(it) })
+        verify(shown.length >= 2, "the author and series rows are shown")
+        for (var i = 0; i < shown.length; ++i) compare(shown[i].textFormat, Text.PlainText)
         m.close()
     }
 }

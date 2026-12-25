@@ -134,7 +134,7 @@ Item {
         if (!downloads || !key) return null
         var r = downloads.revision
         var n = dlReader.items.count
-        for (var i = 0; i < n; ++i) { var m = dlReader.items.get(i).model; if (m.bookId === key) return { progress: m.progress, sizeBytes: m.sizeBytes } }
+        for (var i = 0; i < n; ++i) { var m = dlReader.items.get(i).model; if (m.bookId === key) return { progress: m.progress, sizeBytes: m.sizeBytes, error: m.error ? String(m.error) : "" } }
         return null
     }
     function sizeText(bytes) {
@@ -193,9 +193,11 @@ Item {
         property string key
         readonly property string state: { root.downloads && root.downloads.revision; return root.downloads && key ? root.downloads.stateOf(key) : "" }
         readonly property var info: root.dlRow(key)
-        readonly property string stateText: state === "done" ? qsTr("Downloaded") : state === "queued" ? qsTr("Queued")
+        readonly property string stateText: state === "done" ? qsTr("Downloaded")
+            : state === "queued" ? (root.downloads && root.downloads.waitingForWifi === true ? qsTr("Waiting for Wi-Fi")
+                                    : info && info.error ? info.error : qsTr("Queued"))
             : state === "downloading" ? qsTr("%1%").arg(Math.round((info ? info.progress : 0) * 100))
-            : state === "failed" ? qsTr("Failed") : qsTr("Not downloaded")
+            : state === "failed" ? (info && info.error ? qsTr("Failed: %1").arg(info.error) : qsTr("Failed")) : qsTr("Not downloaded")
         readonly property string actionText: state === "done" ? qsTr("Remove") : state === "queued" || state === "downloading" ? qsTr("Cancel")
             : state === "failed" ? qsTr("Retry") : qsTr("Download")
         spacing: 8
@@ -226,7 +228,7 @@ Item {
             text: dr.actionText
             Layout.preferredWidth: 112
             onClicked: {
-                if (dr.state === "done") root.downloads.remove(dr.key)
+                if (dr.state === "done") root.kit.confirmRemoveDownload(root.downloads, dr.key, root.known ? root.row.title : "")
                 else if (dr.state === "queued" || dr.state === "downloading") root.downloads.cancel(dr.key)
                 else root.downloads.download(dr.key)
             }
@@ -239,13 +241,13 @@ Item {
     Item {
         id: topBar
         width: parent.width
-        height: 56
+        height: 56 + Theme.contentTop      // draws behind the status bar on iOS
         z: 2
         Accessible.role: Accessible.ToolBar
         Accessible.name: qsTr("Title toolbar")
         GlyphButton {
             x: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Theme.contentTop / 2
             implicitWidth: 48; implicitHeight: 48; glyphSize: 22
             glyph: "down"; rotation: 90
             tip: qsTr("Back")
@@ -254,7 +256,7 @@ Item {
         MoreButton {
             objectName: "bookMore"
             x: parent.width - width - 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Theme.contentTop / 2
             visible: root.known
             tip: qsTr("More actions")
             onClicked: root.openMore()

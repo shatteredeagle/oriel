@@ -148,6 +148,31 @@ TestCase {
         verify(dlgFind(a, "signOutStatus").text.indexOf("Could not sync everything") >= 0)
     }
 
+    // R3U-7: Cancel while "Sync now, then sign out" runs must really cancel
+    function test_signout_cancel_during_sync_does_not_sign_out() {
+        var a = openSignOut(desk(), 3)
+        dlgFind(a, "signOutSyncFirst").clicked()
+        compare(a.sync.state, "syncing")
+        var cancel = walk(a.Overlay.overlay, function (it) { return it.text === "Cancel" && it.visible && it.DialogButtonBox !== undefined && it.DialogButtonBox.buttonRole === DialogButtonBox.RejectRole })
+        verify(cancel, "Cancel button")
+        compare(cancel.enabled, true)
+        cancel.clicked()
+        tryVerify(function () { return dlgFind(a, "signOutBody") === null || !dlgFind(a, "signOutBody").visible })
+        a.sync.finish(true)
+        wait(50)
+        compare(a.session.loggedIn, true, "the sync finished after Cancel: still signed in")
+    }
+    // R3U-7: when syncNow() cannot start the buttons come back and the failure is shown
+    function test_signout_sync_that_cannot_start_does_not_lock_the_dialog() {
+        var a = openSignOut(desk(), 3)
+        a.sync.refuseToStart = true
+        dlgFind(a, "signOutSyncFirst").clicked()
+        compare(dlgFind(a, "signOutSyncFirst").enabled, true)
+        compare(dlgFind(a, "signOutNow").enabled, true)
+        compare(dlgFind(a, "signOutStatus").visible, true)
+        compare(a.session.loggedIn, true)
+    }
+
     function test_shortcut_is_listed() {
         var a = desk(); settings(a)
         verify(walk(a.contentItem, function (it) { return it.Accessible && it.Accessible.name && it.Accessible.name.indexOf("Sync now") === 0 && it.Accessible.name.indexOf("Ctrl+R") > 0 }) !== null)
