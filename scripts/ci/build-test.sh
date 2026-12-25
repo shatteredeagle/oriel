@@ -17,7 +17,7 @@ os="$(uname -s)"
 jobs="${CI_JOBS:-4}"
 lowprio=(env)   # `env cmd` is a no-op prefix; an empty array would break `set -u` on the stock macOS bash 3.2
 if [ "$os" = Darwin ]; then
-  # The macOS runner is a dedicated builder: no extra nice. NOTE: if its launchd agent has ProcessType=Background, macOS
+  # The macOS runner is a dedicated builder: no extra nice. NOTE: if its launchd agent has ProcessType=Background or Standard (it needs Interactive), macOS
   # throttles every child (timers late, I/O slow) and timing-sensitive tests fail (docs/ci.md, "macOS runner QoS").
   : "${CI_NICE:=0}"
 fi
