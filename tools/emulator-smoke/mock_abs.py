@@ -46,6 +46,7 @@ class State:
             return json.load(f)
 
 S = None
+ABP_AUDIO = None
 
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -94,6 +95,29 @@ class H(BaseHTTPRequestHandler):
             S.refresh.add(r)
         return a, r
 
+    def _audio(self):
+        """Serve --audio FILE as every session track, with Range support (AVPlayer needs it)."""
+        with open(ABP_AUDIO, "rb") as f:
+            data = f.read()
+        rng = self.headers.get("Range", "")
+        total = len(data)
+        if rng.startswith("bytes="):
+            a, _, b = rng[6:].partition("-")
+            start = int(a) if a else 0
+            end = min(int(b), total - 1) if b else total - 1
+            body = data[start:end + 1]
+            self.send_response(206)
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, total))
+        else:
+            body = data
+            self.send_response(200)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        self._code = 206 if rng else 200
+
     def _route(self, method):
         u = urlparse(self.path)
         p = u.path
@@ -141,6 +165,8 @@ class H(BaseHTTPRequestHandler):
             user.update({"accessToken": a, "refreshToken": r})
             user.pop("token", None)
             return self._send(200, {"user": user})
+        if p.startswith("/public/session/") and "/track/" in p and ABP_AUDIO:
+            return self._audio()
         if not p.startswith("/api/"):
             return self._send(404, "Not Found", "text/plain")
         if not self._authed():
@@ -201,7 +227,10 @@ def main():
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--seed-token", default="SEED.access.token")
     ap.add_argument("--fixtures", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "fixtures"))
+    ap.add_argument("--audio", default=None, help="serve this audio file for /public/session/*/track/*")
     a = ap.parse_args()
+    global ABP_AUDIO
+    ABP_AUDIO = a.audio
     S = State(a.seed_token, a.fixtures)
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), H)
     srv.daemon_threads = True

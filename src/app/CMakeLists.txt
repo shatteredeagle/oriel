@@ -20,6 +20,10 @@ add_library(oriel_core STATIC
 # the version comes from the top-level project() (cmake/OrielVersion.cmake); a source property so a version change rebuilds one file
 set_source_files_properties(app_info.cpp PROPERTIES COMPILE_DEFINITIONS
     "ABP_VERSION=\"${ORIEL_VERSION}\";ABP_BUILD_ID=\"${ORIEL_BUILD_ID}\"")
+# Development only: oriel_core.cpp carries the ABP_DEV_FIRE_MEDIA_RESET_MS hook (iOS), so it needs the same switch as main.cpp.
+if(ABP_DEV_TOKEN)
+    set_property(SOURCE oriel_core.cpp APPEND PROPERTY COMPILE_DEFINITIONS ABP_DEV_TOKEN=1)
+endif()
 if(ANDROID)
     target_sources(oriel_core PRIVATE android/network_monitor_android.cpp)
 endif()

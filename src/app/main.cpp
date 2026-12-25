@@ -156,7 +156,7 @@ void devAutoplay(abp::AppContext &ctx, QGuiApplication &app)
         QObject::connect(t, &QTimer::timeout, &app, [&ctx, t, n, secs, seek, &app] {
             auto *p = ctx.player();
             ++*n;
-            std::fprintf(stderr, "DEV t=%d hasBook=%d playing=%d buffering=%d pos=%.1f chapter=%d/%d \"%s\" err=%s\n", *n, p->hasBook(),
+            std::fprintf(stderr, "DEV t=%d rate=%.2f vol=%.2f hasBook=%d playing=%d buffering=%d pos=%.1f chapter=%d/%d \"%s\" err=%s\n", *n, p->rate(), p->volume(), p->hasBook(),
                   p->playing(), p->buffering(), p->positionSec(), p->chapterIndex() + 1, p->chapterCount(),
                   qPrintable(p->chapterTitle()), qPrintable(p->error()));
             if (!qEnvironmentVariableIsEmpty("ABP_DEV_BOOKMARK") && p->bookmarks()) {   // add, rename, remove one bookmark
@@ -168,6 +168,8 @@ void devAutoplay(abp::AppContext &ctx, QGuiApplication &app)
                 if (*n == 9 && bm->rowCount()) p->removeBookmark(0);
                 if (*n == 11) std::fprintf(stderr, "DEV bookmarks after remove=%d\n", int(bm->rowCount()));
             }
+            if (*n == 12 && !qEnvironmentVariableIsEmpty("ABP_DEV_RATE")) p->setRate(qEnvironmentVariable("ABP_DEV_RATE").toDouble());
+            if (*n == 12 && !qEnvironmentVariableIsEmpty("ABP_DEV_VOLUME")) p->setVolume(qEnvironmentVariable("ABP_DEV_VOLUME").toDouble());
             if (*n == 3 && seek >= 0 && p->hasBook()) { std::fprintf(stderr, "DEV seek to %.1f\n", seek); p->seek(seek); }
             if (*n >= secs) {
                 t->stop();

@@ -368,6 +368,8 @@ void AvPlayerAudioOutput::rebuildPlayers()
     Impl::Slot &s = d->act();
     d->load(s, url, at);
     s.wantPlay = play;
+    qInfo("avplayer: rebuilt players, resume at %lld ms, play=%d rate=%.2f volume=%.2f muted=%d", (long long)at, int(play), d->rate,
+          d->volume, int(d->muted));
     emit bufferingChanged(true);
 }
 
