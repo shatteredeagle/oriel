@@ -14,7 +14,6 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -60,7 +59,7 @@ public final class PlayerBridge {
     }
 
     private final ExoPlayer player;
-    private final DefaultHttpDataSource.Factory http;
+    private final SameOriginDataSource.Factory http;
     private boolean lastBuffering;
     private final StallDetector stall = new StallDetector(STALL_BEATS);
     private long underruns, underrunTotalMs;
@@ -187,9 +186,8 @@ public final class PlayerBridge {
     }
 
     private PlayerBridge(Context ctx) {
-        http = new DefaultHttpDataSource.Factory()
-            .setUserAgent("Oriel")
-            .setAllowCrossProtocolRedirects(true);
+        // Not DefaultHttpDataSource (R3S-2): it follows a redirect to any host and re-sends the token headers there.
+        http = new SameOriginDataSource.Factory();
         player = new ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx, http)))
             .setAudioAttributes(new AudioAttributes.Builder()

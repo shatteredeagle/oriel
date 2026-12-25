@@ -46,7 +46,7 @@ void GatewaySession::start(const QUrl &gateway, const QString &deviceId)
     m_failures = 0;
     m_inflight = false;
     m_lastFetchMs = 0;
-    RequestGate::instance().setGatewayHost(gateway.host());
+    RequestGate::instance().setGatewayHost(gateway.host(), gateway.scheme(), gateway.port(-1));
     fetch();
 }
 

@@ -98,7 +98,7 @@ void GatewayManager::loadKey(const std::function<void()> &once)
 void GatewayManager::startSessionFor(const std::function<void()> &once)
 {
     const QUrl u(m_url);
-    RequestGate::instance().setGatewayHost(u.host());
+    RequestGate::instance().setGatewayHost(u.host(), u.scheme(), u.port(-1));
     // both connections only exist to release the app once; drop them when that happened (restore() must not leave a listener behind)
     struct Conns { QMetaObject::Connection first, second; bool logged = false; };
     auto conns = std::make_shared<Conns>();

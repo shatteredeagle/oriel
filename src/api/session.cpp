@@ -85,7 +85,7 @@ void Session::onRequestFailed(const QString &op, bool authFailed)
 
 static void noteServerHost(const QString &base)
 {
-    RequestGate::instance().setServerHost(QUrl(base).host());
+    RequestGate::instance().setServerOrigin(QUrl(base));
 }
 
 static QString hostOf(const QString &base) { return QUrl(base).host().toLower(); }

@@ -143,6 +143,25 @@ private slots:
         QVERIFY2(!u.toString().contains("token=T"), "token appended to a URL on another host");
     }
 
+    // R3S-14: an absolute media URL is accepted only on the server's own origin (scheme, host and port)
+    void mediaUrlMustBeOnTheServersOrigin()
+    {
+        AbsClient c;
+        c.setServerUrl(QUrl("https://h:8443/abs"));
+        c.setToken("T");
+        QCOMPARE(c.resolveMediaUrl(QUrl("https://h:8443/abs/api/items/i/file/1")).toString(), QString("https://h:8443/abs/api/items/i/file/1?token=T"));
+        QVERIFY(c.resolveMediaUrl(QUrl("http://h:8443/abs/api/items/i/file/1")).isEmpty());       // plain http for an https server
+        QVERIFY(c.resolveMediaUrl(QUrl("https://h/abs/api/items/i/file/1")).isEmpty());           // another port
+        QVERIFY(c.resolveMediaUrl(QUrl("https://other:8443/a.mp3")).isEmpty());                   // another host
+        QVERIFY(c.resolveMediaUrl(QUrl("file:///etc/passwd")).isEmpty());
+        QVERIFY(c.resolveMediaUrl(QUrl("content://media/external/audio/1")).isEmpty());
+        QVERIFY(c.resolveMediaUrl(QUrl("udp://10.0.0.1:9999")).isEmpty());
+        QVERIFY(c.resolveMediaUrl(QUrl("data:audio/mpeg;base64,AAAA")).isEmpty());
+        AbsClient d;
+        d.setServerUrl(QUrl("https://h"));
+        QVERIFY(!d.resolveMediaUrl(QUrl("https://h:443/a.mp3")).isEmpty());                       // default port spelled out is the same origin
+    }
+
     // BUG (correctness, high): the final close (position + listened time) is posted while the app quits.
     // Emulates main(): shutdown() fires the request, the event loop ends, objects are destroyed.
     void closeSurvivesImmediateQuit()

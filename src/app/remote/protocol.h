@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+class QLocalSocket;
 #include <QUrl>
 
 namespace abp::remote {
@@ -20,7 +21,11 @@ constexpr int kMaxFrameBytes = 64 * 1024 * 1024;
 constexpr int kHotIntervalMs = 250;      // positionSec (and the downloads progress) are pushed at 4 Hz at most, only while visible
 
 // Default endpoint name: `oriel-core-<uid>` on a desktop, the same in the app-private directory on Android.
+// On a Unix desktop it is an absolute path in a 0700 directory of this user (the runtime dir), never the shared /tmp (R3S-11); empty when no
+// safe directory can be had.
 QString defaultSocketName();
+// True when the other end of a connected local socket runs as this user (SO_PEERCRED / getpeereid). Checked by the core on accept and by the UI on connect.
+bool peerIsCurrentUser(QLocalSocket *s);
 
 // Frames: 4 byte big-endian payload length, then compact UTF-8 JSON (one object per frame).
 QByteArray encodeFrame(const QJsonObject &msg);
