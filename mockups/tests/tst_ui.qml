@@ -1665,7 +1665,7 @@ TestCase {
         // revoked while connected: the banner says so
         s.gwSet({ phase: "revoked" })
         var banner = findByPredicate(a.contentItem, function (x) { return x.openRequested !== undefined && x.actionText === "Open Settings" })
-        verify(banner); compare(banner.visible, true); compare(banner.message, "This device's access to the gateway was revoked")
+        verify(banner); compare(banner.visible, true); compare(banner.message, "The gateway says this device has no access. You are still signed in and nothing is lost.")
         // disconnect clears it; the legacy token section is still there under Advanced
         s.gatewayForget()
         compare(panel.phase, "none")
