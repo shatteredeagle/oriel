@@ -525,12 +525,12 @@ private slots:
         const auto saved = gw->devices.take(dev);
         gw->sendErrorHeader = false;                  // a 404 from something that is not the gateway (or an older one)
         RequestGate::instance().clearGatewaySession();
-        const int n = gw->sessionCount;
+        const int n = gw->count("/session");
         mgr->session()->retryNow();
-        QVERIFY(waitFor([&] { return gw->sessionCount > n && js().value("message").toString().contains("404"); }));
+        QVERIFY(waitFor([&] { return gw->count("/session") > n && js().value("message").toString().contains("404"); }));
         QVERIFY(mgr->paired());
         QVERIFY(js().value("phase").toString() != "revoked");   // not terminal
-        QVERIFY(waitFor([&] { return gw->sessionCount > n; }));   // it keeps trying on its own (backoff), not terminal
+        QVERIFY(waitFor([&] { return gw->count("/session") > n + 1; }));   // it keeps trying on its own (backoff), not terminal
         gw->devices.insert(dev, saved);
         QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }));
     }
