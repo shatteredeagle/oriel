@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Release APK + AAB into dist/, named for the signing mode. Wraps scripts/build-android-release.sh.
+#   scripts/ci/android-release.sh <version> [build-dir]
+# Signing: the upload key from ~/.oriel/keystore.properties (or $ORIEL_KEYSTORE_PROPERTIES / ORIEL_KEYSTORE_* variables,
+# docs/play/signing.md) when it exists on this host, otherwise a throw-away key (ORIEL_DEBUG_SIGN_AAB=1) and file names
+# ending in -debug-signed. The key and its passwords are never printed or copied.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+version="${1:?usage: android-release.sh <version> [build-dir]}"; version="${version#v}"
+build="${2:-build/android-release}"
+props="${ORIEL_KEYSTORE_PROPERTIES:-$HOME/.oriel/keystore.properties}"
+if [ -f "$props" ] || [ -n "${ORIEL_KEYSTORE_FILE:-}" ]; then
+  mode=upload-key
+  # the properties file names the keystore; check that it exists without reading the secrets
+  if [ -f "$props" ]; then
+    ks="$(sed -n 's/^storeFile=//p' "$props" | head -1)"
+    [ -f "${ks/#\~/$HOME}" ] || { echo "keystore.properties points at a missing storeFile" >&2; exit 1; }
+  fi
+else
+  mode=debug-signed
+  export ORIEL_DEBUG_SIGN_AAB=1
+  echo "NOTICE: no upload keystore on this host: APK and AAB are signed with a throw-away key (not for Play)."
+fi
+echo "signing mode: $mode"
+JOBS="${JOBS:-4}" scripts/build-android-release.sh "$build" >/dev/null
+out="$build/android-build/build/outputs"
+mkdir -p dist
+apk="$(find "$out/apk/release" -name '*.apk' | head -1)"
+cp "$apk" "dist/oriel-$version-android-arm64-$mode.apk"
+cp "$out/bundle/release/android-build-release.aab" "dist/oriel-$version-android-$mode.aab"
+ls -l dist
