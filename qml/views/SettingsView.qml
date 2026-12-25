@@ -151,6 +151,8 @@ Rectangle {
                 modal: true
                 readonly property int pending: root.sync ? root.sync.pendingCount : 0
                 title: qsTr("Sign out of %1?").arg(root.session.serverUrl.replace(/^https?:\/\//, ""))
+                // the server address is typed by the user or handed over by a link: show it as plain text
+                header: Label { text: signOut.title; textFormat: Text.PlainText; elide: Text.ElideRight; padding: 12; font.bold: true; font.pointSize: Theme.basePt * 1.1; visible: text.length > 0 }
                 // Same words as the phone sheet. With changes still waiting, the default action syncs first.
                 footer: DialogButtonBox {
                     Button {
@@ -233,6 +235,18 @@ Rectangle {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                     FontMetrics { id: fontMetrics; font: syncLabel.font }
+                }
+                Repeater {
+                    model: root.sync && root.sync.heldQueues ? root.sync.heldQueues : []
+                    delegate: Label {
+                        objectName: "heldQueueNote"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        color: Theme.secondaryText
+                        font.pointSize: Theme.smallPt
+                        text: SignOutText.heldText(modelData)
+                    }
                 }
                 Note { text: qsTr("Refreshes the library from the server, pulls your progress and sends any waiting here. Ctrl+R (Cmd+R on macOS) or F5 does the same from anywhere.") }
             }

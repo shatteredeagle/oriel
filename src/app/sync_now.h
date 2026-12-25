@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 
 namespace abp {
 
@@ -21,6 +22,9 @@ class SyncNow : public QObject {
     // Things kept on this device that the server has not accepted: audio positions, "mark as finished" choices and ebook
     // positions. Sign-out asks it. The stores have no change signal, so it is re-counted on state changes and every 3 s.
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY changed)
+    // Queues held for the OTHER accounts on this device (accounts/<tag>/): a list of {label, count}, only entries with count > 0.
+    // The label is "user@server", or empty when the account was held by an older build (the UI then says "another account").
+    Q_PROPERTY(QVariantList heldQueues READ heldQueues NOTIFY changed)
 public:
     explicit SyncNow(OrielCore *core);
     QString state() const { return m_state; }
@@ -28,6 +32,7 @@ public:
     qint64 lastSyncedMs() const { return m_last; }
     QString error() const { return m_error; }
     int pendingCount() const { return m_pendingCount; }
+    QVariantList heldQueues() const { return m_held; }
     Q_INVOKABLE void refreshPending();   // re-count now (emits changed when the number moved)
     // Starts a pass; ignored while one runs.
     Q_INVOKABLE void syncNow();
@@ -43,6 +48,7 @@ private:
     QString m_error;
     qint64 m_last = 0;
     int m_pendingCount = 0;
+    QVariantList m_held;
     QTimer m_pendingTimer;
     bool m_libDone = false, m_pullDone = false, m_pullFailed = false;
     QSet<QString> m_upWaiting;

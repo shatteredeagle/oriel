@@ -6,6 +6,9 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+- Settings shows how many changes are held for other accounts on this device ("3 changes are waiting for alice@server"), on the phone and the desktop and in the remote replica. A human label is stored next to each held queue; queues held by older builds say "another account".
+- Tooltips (icon buttons with a book title), the sign-out dialog title, sheet and top-bar titles, the series confirmation and sheet messages are rendered as plain text, so a title that looks like markup is shown literally.
+
 ## [0.2.0] - 2026-12-20
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.

@@ -26,6 +26,7 @@ BottomSheet {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             text: root.message
+            textFormat: Text.PlainText   // can carry a link or a server-supplied name
             wrapMode: Text.Wrap
             color: Theme.secondaryText
         }

@@ -99,6 +99,7 @@ Item {
                 anchors.leftMargin: Theme.gutter; anchors.rightMargin: Theme.gutter
                 y: 22
                 text: root.title
+                textFormat: Text.PlainText
                 font.pointSize: Theme.basePt * 1.15
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
