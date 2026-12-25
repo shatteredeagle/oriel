@@ -592,7 +592,7 @@ Rectangle {
         Label { textFormat: Text.PlainText; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } text: localSnack.text; color: Theme.base }
         Button {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            flat: true; text: localSnack.action; hoverEnabled: false
+            flat: true; text: localSnack.action; hoverEnabled: false // plain-ok: app-owned action label
             palette.buttonText: Qt.lighter(Theme.highlight, 1.6)
             onClicked: { localSnack.visible = false; if (localSnack.cb) localSnack.cb() }
         }

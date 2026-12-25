@@ -100,12 +100,14 @@ Menu {
         visible: menu.authorNames.length > 0
         height: visible ? implicitHeight : 0
         text: qsTr("Show Books by %1").arg(menu.authorNames[0])
+        contentItem: Label { textFormat: Text.PlainText; text: parent.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: parent.palette.windowText; opacity: parent.enabled ? 1 : 0.5 }
         onTriggered: menu.showFiltered("author", menu.authorNames[0])
     }
     MenuItem {
         visible: menu.seriesLabel.length > 0
         height: visible ? implicitHeight : 0
         text: qsTr("Show Series “%1”").arg(menu.seriesLabel)
+        contentItem: Label { textFormat: Text.PlainText; text: parent.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: parent.palette.windowText; opacity: parent.enabled ? 1 : 0.5 }
         onTriggered: menu.showFiltered("series", menu.seriesLabel)
     }
 }

@@ -5,6 +5,7 @@
 # - shell syntax of every tracked *.sh
 # - workflow YAML parses (both .forgejo/ and .github/)
 # - a11y lint of the QML (mockups/tests/a11y_lint.py)
+# - plain-text lint of the QML: server/book text never rendered as markup (mockups/tests/plaintext_lint.py)
 # - SPDX header report (report only: it lists files that lack one, it does not fail)
 # - CHANGELOG section for the CMake version (report only; scripts/ci/check-tag-version.sh enforces it at tag time)
 set -euo pipefail
@@ -36,6 +37,7 @@ PY
 
 echo "== a11y lint"
 python3 mockups/tests/a11y_lint.py || fail=1
+python3 mockups/tests/plaintext_lint.py || fail=1
 
 echo "== SPDX headers (report only)"
 python3 scripts/add-spdx-headers.py | tail -n 5 || true

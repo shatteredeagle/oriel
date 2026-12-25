@@ -159,7 +159,7 @@ Rectangle {
                         objectName: "signOutSyncFirst"
                         visible: signOut.pending > 0
                         enabled: !root.signOutAfterSync
-                        text: SignOutText.syncAndSignOutText()
+                        text: SignOutText.syncAndSignOutText() // plain-ok: app-owned string
                         highlighted: true
                         DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                         onClicked: root.signOutWhenSynced()

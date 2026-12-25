@@ -95,7 +95,7 @@ Item {
                 wrapMode: Text.Wrap
             }
             Button {
-                text: qsTr("Reset to %1").arg(root.rateText(root.defaultRate))
+                text: qsTr("Reset to %1").arg(root.rateText(root.defaultRate)) // plain-ok: formatted number
                 flat: true
                 Layout.preferredHeight: 48
                 hoverEnabled: false

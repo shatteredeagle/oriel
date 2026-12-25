@@ -89,6 +89,7 @@ void StyleSheet::add(const QString &cssIn)
         for (QString sel : m.captured(1).split(QLatin1Char(','))) {
             sel = sel.trimmed().toLower();
             if (sel.isEmpty() || sel.contains(QLatin1Char(' ')) || sel.contains(QLatin1Char('>')) || sel.contains(QLatin1Char(':')) || sel.contains(QLatin1Char('['))) continue;
+            if (m_rules.size() >= kMaxRules) return;
             Rule r;
             int dot = sel.indexOf(QLatin1Char('.'));
             r.tag = dot < 0 ? sel : sel.left(dot);

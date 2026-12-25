@@ -86,6 +86,7 @@ Rectangle {
                         required property string id
                         required property string name
                         text: name
+                        contentItem: Label { textFormat: Text.PlainText; text: parent.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: parent.palette.windowText; opacity: parent.enabled ? 1 : 0.5 }
                         checkable: true
                         autoExclusive: true
                         checked: id === root.currentLibraryId

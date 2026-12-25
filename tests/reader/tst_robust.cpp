@@ -7,6 +7,9 @@
 #include "epub_maker.h"
 #include "mock_bb.h"
 #include "zip_reader.h"
+#include <QBuffer>
+#include <QElapsedTimer>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -67,6 +70,21 @@ QByteArray bookWithChapter(const QByteArray &chapter, bool deflate)
     return makeZip({{QStringLiteral("META-INF/container.xml"), kContainer}, {QStringLiteral("c.opf"), kOpf}, {QStringLiteral("c0.xhtml"), chapter, deflate}});
 }
 
+QByteArray bookWithFiles(const QByteArray &chapter, const QList<Entry> &extra)
+{
+    QList<Entry> files = {{QStringLiteral("META-INF/container.xml"), kContainer}, {QStringLiteral("c.opf"), kOpf}, {QStringLiteral("c0.xhtml"), chapter}};
+    files += extra;
+    return makeZip(files);
+}
+
+std::unique_ptr<ChapterDocument> buildFirst(const QByteArray &epub)
+{
+    QString err;
+    auto book = EpubBook::open(epub, &err);
+    if (!book) { qWarning("open failed: %s", qPrintable(err)); return nullptr; }
+    return ChapterDocument::build(*book, 0, RenderOptions());
+}
+
 int depthOf(const DomNode *n)
 {
     int best = 0;
@@ -102,6 +120,14 @@ class TstRobust : public QObject {
 private slots:
     void deepNestingIsCapped();
     void deepNestingBookStillOpens();
+    void entityFixUpIsLinear();
+    void tooManyNodesGetsTheNotice();
+    void tooMuchTextGetsTheNotice();
+    void oversizedSourceGetsTheNotice();
+    void normalChapterIsNotTooLarge();
+    void imagePixelsAreBudgeted();
+    void oneStyleSheetIsParsedOncePerChapter();
+    void ruleCountIsCapped();
     void oversizedTextEntryIsRefused();
     void bombWithLyingHeaderIsRefused();
     void normalDeflatedBookReads();
@@ -129,6 +155,114 @@ void TstRobust::deepNestingBookStillOpens()
     auto doc = ChapterDocument::build(*book, 0, RenderOptions());
     QVERIFY(doc);
     QVERIFY(doc->plainText().contains(QLatin1String("before")));
+}
+
+// R3S-6 (c): every '&' used to search to the end of the document for its ';'.
+void TstRobust::entityFixUpIsLinear()
+{
+    QElapsedTimer t;
+    t.start();
+    auto dom = parseXml(chapterXhtml("<p>" + QByteArray(800 * 1024, '&') + "</p>"));
+    const qint64 big = t.elapsed();
+    QVERIFY2(big < 1500, qPrintable(QStringLiteral("800 KB of '&' took %1 ms").arg(big)));   // quadratic was 3.9 s
+    // known and unknown entities still resolve
+    auto d2 = parseXml(chapterXhtml("<p>a&nbsp;b&bogus;c&amp;d</p>"));
+    QVERIFY(d2);
+}
+
+void TstRobust::tooManyNodesGetsTheNotice()
+{
+    QByteArray body;
+    for (int i = 0; i < kMaxChapterNodes + 10; ++i) body += "<p>x</p>";
+    auto doc = buildFirst(bookWithChapter(chapterXhtml(body), true));
+    QVERIFY(doc);
+    QVERIFY(doc->tooLarge());
+    QVERIFY(doc->plainText().contains(QLatin1String("too large")));
+    QVERIFY(doc->plainText().size() < 100);
+}
+
+void TstRobust::tooMuchTextGetsTheNotice()
+{
+    const QByteArray body = "<p>" + QByteArray(int(kMaxChapterChars) + 1000, 'a') + "</p>";
+    auto doc = buildFirst(bookWithChapter(chapterXhtml(body), true));
+    QVERIFY(doc);
+    QVERIFY(doc->tooLarge());
+    QVERIFY(doc->plainText().size() < 100);
+}
+
+void TstRobust::oversizedSourceGetsTheNotice()
+{
+    const QByteArray body = "<p>" + QByteArray(int(kMaxChapterSourceBytes) + 10, ' ') + "x</p>";
+    auto doc = buildFirst(bookWithChapter(chapterXhtml(body), true));
+    QVERIFY(doc);
+    QVERIFY(doc->tooLarge());
+}
+
+void TstRobust::normalChapterIsNotTooLarge()
+{
+    QByteArray body;
+    for (int i = 0; i < 2000; ++i) body += "<p>An ordinary paragraph of a real book.</p>";
+    auto doc = buildFirst(bookWithChapter(chapterXhtml(body), false));
+    QVERIFY(doc);
+    QVERIFY(!doc->tooLarge());
+    QVERIFY(doc->plainText().contains(QLatin1String("ordinary paragraph")));
+}
+
+// R3S-6 (a): 60 images of 2000 x 2000 took 964 MB. The stored pixels are budgeted, and each image is kept at screen size.
+void TstRobust::imagePixelsAreBudgeted()
+{
+    QImage src(2000, 2000, QImage::Format_RGB32);
+    src.fill(Qt::darkGreen);
+    QByteArray png;
+    { QBuffer b(&png); b.open(QIODevice::WriteOnly); src.save(&b, "PNG"); }
+    QByteArray body;
+    QList<Entry> extra;
+    for (int i = 0; i < 60; ++i) {
+        body += "<p><img src=\"i" + QByteArray::number(i) + ".png\"/></p>";
+        extra.append({QStringLiteral("i%1.png").arg(i), png});
+    }
+    auto doc = buildFirst(bookWithFiles(chapterXhtml(body), extra));
+    QVERIFY(doc);
+    QVERIFY(!doc->tooLarge());
+    qint64 pixels = 0;
+    int kept = 0;
+    for (int i = 0; i < 60; ++i) {
+        const QImage im = doc->document()->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("epub:///i%1.png").arg(i))).value<QImage>();
+        if (im.isNull()) continue;
+        ++kept;
+        pixels += qint64(im.width()) * im.height();
+        QVERIFY2(qint64(im.width()) * im.height() < 4LL * 1000 * 1000, "an image is kept at screen size, not 2000 x 2000");
+    }
+    QVERIFY(kept > 0);
+    QVERIFY(pixels <= kMaxChapterImagePixels);
+}
+
+// R3S-6 (b): 20 links to one 1.2 MB sheet were read and parsed 20 times.
+void TstRobust::oneStyleSheetIsParsedOncePerChapter()
+{
+    QByteArray css;
+    while (css.size() < 1200 * 1024) css += "p.c" + QByteArray::number(css.size()) + " { margin-top: 1em }\n";
+    QByteArray head;
+    for (int i = 0; i < 20; ++i) head += "<link rel=\"stylesheet\" href=\"s.css\"/>";
+    const QByteArray ch = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>" + head + "</head><body><p>hi</p></body></html>";
+    QElapsedTimer t;
+    t.start();
+    auto doc = buildFirst(bookWithFiles(ch, {{QStringLiteral("s.css"), css}}));
+    const qint64 ms = t.elapsed();
+    QVERIFY(doc);
+    QVERIFY(doc->plainText().contains(QLatin1String("hi")));
+    QVERIFY2(ms < 3000, qPrintable(QStringLiteral("took %1 ms").arg(ms)));   // was 5.8 s and 645 MB
+}
+
+void TstRobust::ruleCountIsCapped()
+{
+    QString css;
+    for (int i = 0; i < StyleSheet::kMaxRules + 5000; ++i) css += QStringLiteral("p.c%1 { margin-top: 1em }\n").arg(i);
+    StyleSheet sheet;
+    sheet.add(css);
+    // the last rules were dropped, the first still match
+    QVERIFY(sheet.match(QStringLiteral("p"), {QStringLiteral("c0")}).marginTopEm > 0);
+    QVERIFY(!(sheet.match(QStringLiteral("p"), {QStringLiteral("c%1").arg(StyleSheet::kMaxRules + 100)}).marginTopEm > 0));
 }
 
 void TstRobust::oversizedTextEntryIsRefused()

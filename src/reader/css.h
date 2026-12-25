@@ -21,6 +21,8 @@ struct CssStyle {
 class StyleSheet {
 public:
     void add(const QString &css);
+    // A book can bring any number of sheets; past this many rules the rest are ignored.
+    static constexpr int kMaxRules = 20000;
     CssStyle match(const QString &tag, const QStringList &classes) const;
     static CssStyle parseDeclarations(const QString &decls);
 private:

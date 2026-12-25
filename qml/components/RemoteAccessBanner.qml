@@ -57,7 +57,7 @@ Rectangle {
             onClicked: root.session.gatewayRetry()
         }
         Button {
-            text: root.actionText
+            text: root.actionText // plain-ok: app-owned action label
             Layout.preferredHeight: root.touch ? 48 : -1
             Accessible.name: root.actionText
             onClicked: root.openRequested()
