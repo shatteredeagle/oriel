@@ -58,7 +58,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Build, ctest, QML suites, a11y lint (system Qt 6.12, Debug, Ninja)
         working-directory: src
-        run: scripts/ci/build-test.sh build/ci
+        run: scripts/ci/logged.sh build-test scripts/ci/build-test.sh build/ci
 
   android:
     name: android
@@ -78,7 +78,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Java unit tests and arm64 debug APK
         working-directory: src
-        run: scripts/ci/android-check.sh build/android
+        run: scripts/ci/logged.sh android-check scripts/ci/android-check.sh build/android
 
   macos:
     name: macos
@@ -100,4 +100,4 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Build, ctest, QML suites (Homebrew Qt)
         working-directory: src
-        run: scripts/ci/build-test.sh build/ci
+        run: scripts/ci/logged.sh build-test scripts/ci/build-test.sh build/ci

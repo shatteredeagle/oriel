@@ -34,6 +34,7 @@ fi
 export QMLTESTRUNNER
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 
+export CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1   # cache hits across the per-run workspace directories
 launcher=()
 if command -v ccache >/dev/null; then
   launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)

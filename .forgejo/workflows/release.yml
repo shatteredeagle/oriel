@@ -100,7 +100,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Build, ctest, QML suites
         working-directory: src
-        run: scripts/ci/build-test.sh build/ci
+        run: scripts/ci/logged.sh build-test scripts/ci/build-test.sh build/ci
 
   draft:
     name: draft release
