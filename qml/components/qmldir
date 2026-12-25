@@ -31,3 +31,4 @@ SeriesHeader 1.0 SeriesHeader.qml
 FinishedActions 1.0 FinishedActions.qml
 PlainHttpWarning 1.0 PlainHttpWarning.qml
 GatewayApprovedCue 1.0 GatewayApprovedCue.qml
+UpNextPrompt 1.0 UpNextPrompt.qml

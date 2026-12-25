@@ -26,6 +26,7 @@ QtObject {
     property bool muted: false
     property bool playing: false
     property bool buffering: false
+    property bool finished: false          // true from the end of the book until the next load, seek or play (like the real player)
     property string notice: ""
     property int sleepRemainingSec: 0
     // settings the real core applies (headset buttons, unplug, default speed); the mock only keeps them
@@ -45,6 +46,7 @@ QtObject {
         var i = library.indexOfBook(id)
         if (i < 0) return
         var b = library.get(i)
+        finished = false
         bookId = id; title = b.title; author = b.author; narrator = b.narrator
         coverUrl = b.coverUrl; durationSec = b.durationSec
         buildChapters(b.durationSec, b.title)
@@ -91,13 +93,13 @@ QtObject {
         if (_sleepAtChapterEnd) sleepRemainingSec = Math.max(1, Math.round((c.endSec - positionSec) / rate))
     }
     function togglePlay() { playing ? pause() : play() }
-    function play() { if (hasBook) playing = true }
+    function play() { if (hasBook) { finished = false; playing = true } }
     function pause() { playing = false }
     signal seeked(real sec)
     signal positionChanged()                  // the real player's name for it (SeekUndo listens to this)
     onPositionSecChanged: positionChanged()
     function _jump(sec) { positionSec = Math.max(0, Math.min(durationSec, sec)); updateChapter() }
-    function seek(sec) { _jump(sec); seeked(positionSec) }
+    function seek(sec) { finished = false; _jump(sec); seeked(positionSec) }
     function skip(sec) { seek(positionSec + sec) }
     function setRate(r) { rate = r }
     function setVolume(v) {
@@ -133,7 +135,7 @@ QtObject {
         onTriggered: {
             p.positionSec = Math.min(p.durationSec, p.positionSec + 0.25 * p.rate)
             p.updateChapter()
-            if (p.positionSec >= p.durationSec) p.pause()
+            if (p.positionSec >= p.durationSec) { p.pause(); p.finished = true }
         }
     }
     property Timer sleepTick: Timer {

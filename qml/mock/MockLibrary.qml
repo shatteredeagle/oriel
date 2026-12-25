@@ -26,6 +26,21 @@ ListModel {
         for (var k in companionIds) if (companionIds[k] === id) return k
         return ""
     }
+    // Stand-in for LibraryModel::nextInSeries: the next book with audio by series sequence, as { bookId, title, series }, or {}
+    function nextInSeries(itemId) {
+        var cur = indexOfBook(entryOf(itemId))
+        if (cur < 0) return ({})
+        var name = Fmt.seriesName(get(cur).series)
+        if (!name.length) return ({})
+        var seq = _seq(get(cur)), best = null, bestSeq = 1e9
+        for (var i = 0; i < count; ++i) {
+            var b = get(i)
+            if (i === cur || Fmt.seriesName(b.series) !== name || isEbookOnly(b.bookId)) continue
+            var q = _seq(b)
+            if (q > seq && q < bestSeq) { best = b; bestSeq = q }
+        }
+        return best ? { bookId: best.bookId, title: best.title, series: name } : ({})
+    }
     function titleOf(id) { var i = indexOfBook(entryOf(id)); return i >= 0 ? get(i).title : "" }
     function isFinishedBook(id) { var i = indexOfBook(entryOf(id)); return i >= 0 && get(i).isFinished }
     // Stand-in for LibraryModel::markFinished: the entry changes at once; finishing sets progress to 1, "not finished" keeps the position
