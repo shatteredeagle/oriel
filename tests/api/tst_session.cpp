@@ -246,6 +246,61 @@ private slots:
         s.restore();
         QVERIFY(!s.loggedIn() && !s.busy());
     }
+    // R2-7: a 401 that survives the refresh, while running, ends the session in memory only.
+    void expiredWhileRunningSignsOutAndKeepsTheForm()
+    {
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        Session s(nullptr, nullptr, &store, settings);
+        s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        QSignalSpy expired(&s, &Session::sessionExpired);
+        srv->validToken = "REVOKED-ELSEWHERE";
+        srv->refreshTokenValue = "OTHER";               // the refresh token is refused too
+        s.client()->fetchMe();
+        QTRY_VERIFY(!s.loggedIn());
+        QCOMPARE(expired.count(), 1);
+        QCOMPARE(s.error(), QStringLiteral("Your session expired. Sign in again."));
+        QVERIFY(!s.error().contains(QStringLiteral("proxy")));
+        QVERIFY(!s.client()->hasToken());
+        QCOMPARE(s.username(), QStringLiteral("alice"));                           // prefilled
+        QCOMPARE(settings->value("server/username").toString(), QStringLiteral("alice"));
+        QCOMPARE(settings->value("server/url").toString(), srv->url().toString());
+        QVERIFY(store.map.isEmpty());                                              // the dead credentials only
+    }
+    void expiredLegacyTokenWithoutRefreshAlsoSignsOut()
+    {
+        Session s(nullptr, nullptr, &store, settings);
+        s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        srv->validToken = "NEW";
+        s.client()->fetchMe();
+        QTRY_VERIFY(!s.loggedIn());
+    }
+    void notAbsOrTransientFailuresDoNotSignOut()
+    {
+        srv->loginReturnsTokens = true;
+        srv->refreshTokenValue = "REFRESH-1";
+        Session s(nullptr, nullptr, &store, settings);
+        s.login(srv->url().toString(), "alice", MockAbs::kPassword);
+        QTRY_VERIFY(s.loggedIn());
+        QSignalSpy expired(&s, &Session::sessionExpired);
+        QSignalSpy failed(s.client(), &AbsClient::requestFailed);
+        srv->forceStatus = 403;                          // one resource refused: not an expiry
+        s.client()->fetchMe();
+        QTRY_COMPARE(failed.count(), 1);
+        srv->forceStatus = 401; srv->expressHeader = false;   // a proxy's 401
+        s.client()->fetchMe();
+        QTRY_COMPARE(failed.count(), 2);
+        srv->forceStatus = 0; srv->expressHeader = true;
+        srv->validToken = "ROTATED"; srv->refreshStatus = 503;   // refresh could not be completed
+        s.client()->fetchMe();
+        QTRY_COMPARE(failed.count(), 3);
+        QVERIFY(s.loggedIn());
+        QCOMPARE(expired.count(), 0);
+        QVERIFY(s.client()->hasToken());
+        QCOMPARE(store.map.size(), 2);
+    }
     void logoutClearsEverything()
     {
         Session s(nullptr, nullptr, &store, settings);

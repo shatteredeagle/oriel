@@ -5,6 +5,7 @@
 // (with the ?token=) never leaves the process. Android plays through ExoPlayer, whose data source adds the headers itself.
 #pragma once
 #include <QHash>
+#include <functional>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QStringList>
@@ -21,6 +22,10 @@ public:
     quint16 port() const { return m_server.serverPort(); }
     // The loopback URL for a real one (stable for the same url). Empty url when the proxy is not listening.
     QUrl wrap(const QUrl &real);
+    // The current access token. Audiobookshelf's short-lived tokens rotate while the app runs, but the wrapped URLs keep the
+    // token they were made with: each relayed request swaps in the provider's value (only when the URL carries ?token=).
+    void setTokenProvider(std::function<QString()> p) { m_tokenProvider = std::move(p); }
+    QUrl withCurrentToken(const QUrl &real) const;
     int connections() const { return m_connections; }
     // True when `u` should go through the relay: a credential is set and the url's host is one the gate sends it to.
     static bool needed(const QUrl &u);
@@ -33,6 +38,7 @@ private:
     QNetworkAccessManager *m_nam;
     QHash<QString, QUrl> m_urls;
     QStringList m_order;
+    std::function<QString()> m_tokenProvider;
     int m_connections = 0;
 };
 

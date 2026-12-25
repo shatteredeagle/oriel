@@ -47,6 +47,9 @@ public:
     // True when the last failure signalled by requestFailed(authFailed = true) came from Audiobookshelf itself (Express server),
     // not from a proxy, WAF or captive portal in front of it. Session uses it to decide whether a stored token may be deleted.
     bool lastAuthFailureFromAbs() const { return m_lastAuthFromAbs; }
+    // The failure behind requestFailed(authFailed) is Audiobookshelf's own HTTP 401 and the refresh (if any) was refused or absent:
+    // the session is really over. A 403 (no permission for one resource), a proxy/WAF answer or a gateway refusal is not.
+    bool isAbsAuthFailure() const { return m_lastAuthFromAbs && m_lastAuthStatus == 401; }
     bool hasToken() const { return !m_token.isEmpty(); }
     QString token() const { return m_token; }   // for the download source; never log it
     // Short-lived access tokens (Audiobookshelf 2.26+): with a refresh token a 401 is answered by POST /auth/refresh and
@@ -201,6 +204,7 @@ private:
     bool m_refreshing = false;
     bool m_refreshRefused = false;   // the last refresh was answered 401/403 (as opposed to failing for network/5xx/429 reasons)
     bool m_lastAuthFromAbs = false;
+    int m_lastAuthStatus = 0;
     QString m_deviceId = QStringLiteral("oriel"), m_deviceName = QStringLiteral("oriel"), m_clientVersion = QStringLiteral("0.1");
     QJsonObject deviceInfo() const;
     QJsonObject playBody() const;

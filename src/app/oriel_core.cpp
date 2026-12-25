@@ -121,6 +121,11 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     } else {
         m_itemSource = new AbsItemSource(makeNam(this), this);
         m_source = m_itemSource;
+        // The access token rotates while the core runs (hours, days): downloads must send the new one.
+        connect(m_client, &AbsClient::tokenRefreshed, m_itemSource, [this](const QString &access, const QString &) {
+            qInfo("auth: download source updated with the refreshed token");
+            m_itemSource->setToken(access);
+        });
     }
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
     if (o.minFreeBytes > 0) m_dlManager->setMinFreeBytes(o.minFreeBytes);
@@ -144,6 +149,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         // ATS: AVPlayer refuses cleartext http (iOS 27 ignores even the plist exceptions), so http streams, and any stream that needs the
         // Cloudflare token, go through the loopback relay (127.0.0.1 is covered by NSAllowsLocalNetworking).
         m_streamProxy = new StreamProxy(this, makeNam(this));
+        m_streamProxy->setTokenProvider([this] { return m_client->token(); });
         av->setUrlRewriter([this](const QUrl &u) {
             if (u.scheme() != QLatin1String("http") && !StreamProxy::needed(u)) return u;
             if (!m_streamProxy->start()) return u;
@@ -160,6 +166,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     if (auto *qo = dynamic_cast<QtAudioOutput *>(out)) {
         // Qt Multimedia cannot send request headers: with a Cloudflare Access token the player reads through a loopback relay.
         m_streamProxy = new StreamProxy(this, makeNam(this));
+        m_streamProxy->setTokenProvider([this] { return m_client->token(); });
         qo->setUrlRewriter([this](const QUrl &u) {
             if (!StreamProxy::needed(u) || !m_streamProxy->start()) return u;
             const QUrl w = m_streamProxy->wrap(u);
@@ -170,7 +177,14 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
 #ifdef Q_OS_ANDROID
     if (auto *m3 = dynamic_cast<android::Media3AudioOutput *>(out))
     {
-        m3->setHeaderProvider([](const QUrl &u) { return RequestGate::instance().headersFor(u); });
+        // The stream URLs carry the access token they were made with; once it rotates, the Bearer header (which the server reads first) wins.
+        m3->setHeaderProvider([this](const QUrl &u) {
+            auto h = RequestGate::instance().headersFor(u);
+            const QUrl base = m_client->serverUrl();
+            if (m_client->hasToken() && u.host().compare(base.host(), Qt::CaseInsensitive) == 0 && u.port(-1) == base.port(-1))
+                h.append({QByteArrayLiteral("Authorization"), "Bearer " + m_client->token().toUtf8()});
+            return h;
+        });
         // The gateway session rolls every ~30 minutes: the data source must get the new one (a seek or re-open uses it).
         connect(&RequestGate::instance(), &RequestGate::gatewayChanged, m3, [m3] { m3->refreshHeaders(); });
     }
@@ -215,6 +229,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         if (b) qInfo("remote access: the gateway refused the request, treating the server as offline");
         else noteNetworkRegained();
     });
+    connect(m_session, &Session::sessionExpired, m_player, &PlayerController::pause);   // keep the position; the queue syncs after the next sign-in
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
     connect(m_player, &PlayerController::bookIdChanged, this, [this] { ++m_resumeGen; m_resumePending = false; });   // a late conversion answer is for another book
 

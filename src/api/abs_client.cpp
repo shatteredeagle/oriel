@@ -259,8 +259,10 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
             m_token = access;
             const QString rt = user.value("refreshToken").toString();
             if (!rt.isEmpty()) m_refreshToken = rt;
+            qInfo("auth: access token refreshed, every holder of a copy is told");
             emit tokenRefreshed(m_token, m_refreshToken);
-        } else if (r.authFailed && m_refreshToken == used) {
+        } else if (r.authFailed && r.fromAbs && m_refreshToken == used) {   // a proxy's 401 says nothing about the refresh token
+            qInfo("auth: refresh token refused (HTTP %d), the session is over", r.status);
             m_refreshToken.clear();   // revoked or expired for good: do not keep retrying
         }
         const auto waiters = m_refreshWaiters;
@@ -281,6 +283,7 @@ void AbsClient::flushPending(int timeoutMs)
 void AbsClient::failOp(const QString &op, const Result &r)
 {
     m_lastAuthFromAbs = r.authFailed && r.fromAbs;
+    m_lastAuthStatus = r.authFailed ? r.status : 0;
     emit requestFailed(op, r.error, r.authFailed);
 }
 
