@@ -12,6 +12,7 @@ jobs:
           exec > "$HOME/debug-mac.log" 2>&1
           set +e +o pipefail
           export PATH="/opt/homebrew/bin:$PATH"
+          rm -rf "$HOME/oriel-debug-build"
           rm -rf src && mkdir src && cd src
           git init -q .
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
