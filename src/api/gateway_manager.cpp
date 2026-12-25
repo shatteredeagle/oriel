@@ -267,6 +267,14 @@ void GatewayManager::requestAccess(const QString &gatewayUrl)
     });
 }
 
+void GatewayManager::requestAccessFromRefusal(const QString &gatewayUrl)
+{
+    using S = PairingClient::State;
+    const S st = m_pairing->state();
+    if (paired() || m_keyBusy || st == S::Starting || st == S::Waiting || st == S::Approved) return;
+    requestAccess(gatewayUrl);
+}
+
 // A name the owner can recognise on the admin page. Android reports the host name "localhost", so use the phone model there.
 QString GatewayManager::deviceLabel()
 {

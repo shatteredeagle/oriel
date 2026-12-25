@@ -177,7 +177,11 @@ Rectangle {
             }
 
             RemoteAccessForm { id: access; Layout.fillWidth: true; session: root.session; collapsible: true; touch: true; serverText: root.serverText }
-            GatewayApprovedCue { session: root.session; touch: true }
+            GatewayApprovedCue {
+                session: root.session; touch: true
+                fieldsFilled: urlField.text.trim().length > 0 && userField.text.trim().length > 0 && passField.text.length > 0
+                onAutoSignIn: root.submit()
+            }
             RemoteAccessBanner { id: gwBanner; session: root.session; touch: true; suppress: root.shownError === gwBanner.message; actionText: qsTr("Show"); onOpenRequested: access.open() }
 
             // Inline error: text plus a bordered box, never colour alone.

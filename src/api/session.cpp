@@ -57,6 +57,8 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
     connect(m_gateway, &GatewayManager::changed, this, &Session::gatewayChanged);
     connect(&RequestGate::instance(), &RequestGate::accessChanged, this, &Session::accessChanged);
     connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, &Session::accessChanged);
+    // The first Sign In at an Oriel gateway address (never paired): the Worker's own refusal names the gateway, so ask for access at once.
+    connect(&RequestGate::instance(), &RequestGate::gatewayDetected, this, [this](const QString &origin) { m_gateway->requestAccessFromRefusal(origin); });
 }
 
 // One handler for an auth failure while the app runs (the restore path has its own, keyed to the 'me' probe). By the time

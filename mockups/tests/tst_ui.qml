@@ -1466,16 +1466,34 @@ TestCase {
         verify(s.busy)
         tryVerify(function () { return !s.busy }, 3000)
         // the gateway banner is not hidden by the unpaired-gateway error; the cue says what to do after approval
-        var cue = findByPredicate(l, function (x) { return x.message !== undefined && x.message.indexOf("Press Sign In") >= 0 })
+        var cue = findByPredicate(l, function (x) { return x.fieldsFilled !== undefined && x.autoSignIn !== undefined })
         verify(cue); compare(cue.visible, false)
         s.loggedIn = false
+        // fields empty: the cue tells the user to press Sign In and nothing is sent
+        l.passText = ""
+        compare(cue.fieldsFilled, false)
+        s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
+        compare(cue.visible, true)
+        verify(cue.message.indexOf("Press Sign In") >= 0)
+        wait(50); compare(s.busy, false, "empty fields: no automatic sign-in")
+        s.gatewayForget()
+        // fields filled: approval signs in by itself, no second tap
+        l.serverText = "abs.example.com"; l.userText = "reader"; l.passText = "x"
+        compare(cue.fieldsFilled, true)
+        s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
+        verify(cue.message.indexOf("Signing you in") >= 0)
+        tryVerify(function () { return s.busy }, 1000, "signed in automatically")
+        tryVerify(function () { return !s.busy }, 3000)
+        s.loggedIn = false
+        s.gatewayForget()
+        l.passText = ""
         s.gatewayRequestAccess("https://oriel.example.com"); s.gatewayDecide("approved")
         compare(cue.visible, true)
         var banner = findByPredicate(l, function (x) { return x.suppress !== undefined && x.openRequested !== undefined })
         verify(banner)
         s.remoteAccessBlocked = true
         s.gatewayForget()
-        s.error = "This server is behind an Oriel gateway. Request access below, then sign in."
+        s.error = "This server needs the owner's approval before you can sign in."
         compare(banner.suppress, false, "not suppressed by a gateway error")
         s.error = ""; s.remoteAccessBlocked = false
     }
