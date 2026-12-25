@@ -161,8 +161,14 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, S.load("play-session.json"))
         if len(parts) >= 3 and parts[1] in ("session", "me") and method in ("POST", "PATCH", "DELETE"):
             return self._send(200, {"success": True})
+        if len(parts) == 5 and parts[1] == "items" and parts[3] == "file" and method == "GET":
+            # an audio file for the download scenario: 256 KB of silence-ish bytes (the downloader does not decode it)
+            return self._send(200, bytes(262144), "audio/mpeg")
         if len(parts) == 3 and parts[1] == "items":
-            return self._send(200, S.load("item-expanded.json"))
+            # no "tracks" here: the download planner prefers them but they carry no file id (only audioFiles do)
+            item = S.load("item-expanded.json")
+            item.get("media", {}).pop("tracks", None)
+            return self._send(200, item)
         if len(parts) >= 3 and parts[1] == "me" and parts[2] == "progress":
             return self._send(404, {"error": "no progress"})
         return self._send(404, {"error": "not mocked"})

@@ -6,6 +6,11 @@ Runs Oriel in a headless Android emulator against a mock Audiobookshelf server. 
     tools/emulator-smoke/run.sh --no-build      # APKs already in ~/.cache/oriel-emu/apks
     tools/emulator-smoke/run.sh --reuse-emulator  # use an emulator-5554 that is already running (faster loops; leaves it running)
 
+    tools/emulator-smoke/run.sh --api 28        # minSdk: Android 9 (AVD oriel_smoke_api28, image and AVD are created on first use)
+    ORIEL_EMU_PORT=5560 MOCK_PORT=8187 tools/emulator-smoke/run.sh ...   # beside another emulator / mock (default 5554 / 8099)
+
+`--api N` (or `ORIEL_EMU_API=N`) picks the Android release; the x86_64 APKs are the same for every API. Build with `JOBS=6 tools/emulator-smoke/build-apks.sh` (set `ORIEL_EMU_BUILD`/`ORIEL_EMU_APKS` to keep a private build dir and APK dir).
+
 Output: `~/.cache/oriel-emu/out/<timestamp>/` with `summary.txt`, `run.log`, a screenshot per step (`s3-after-update.png` ...), mock request logs and the app's own log files. Exit code 0 means every check passed.
 
 ## Needs
@@ -26,6 +31,8 @@ Everything the script does to a device goes through `adb -s emulator-5554`. It r
 4. Offline: stop the mock, relaunch, the cached library still opens and the user is still signed in.
 5. Sign out via Settings: the sign-in form appears with no password or token on screen or in the app's ini/prefs files, and it stays signed out after a restart.
 6. Typed sign-in (so the app holds a refresh token), then the mock expires every access token, then `install -r` B: the app must refresh (`POST /auth/refresh`) and load the library without asking to sign in again.
+
+7. Services (R2-6, meaningful on API 28): reinstall B and seed a sign-in; `am start-foreground-service` the PlaybackService (must reach `startForeground`), send `KEYCODE_MEDIA_PLAY_PAUSE`, then `dev-cmd dl <bookId>` for a book whose three mock audio files download. After each step: no `FATAL EXCEPTION` / `NoSuchMethodError` in logcat and the `:core` process keeps its pid; the DownloadService must show up in `dumpsys activity services`.
 
 ## Mock server
 
