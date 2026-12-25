@@ -1,6 +1,62 @@
 # Continuous integration and releases
 
-GitHub Actions, in `.github/workflows/`. The repo is private, so minutes are billed: Linux 1x, Windows 2x, macOS 10x. No secret is stored in the tree.
+**Forgejo is the primary CI.** The workflows in `.forgejo/workflows/` run on the owner's self-hosted Forgejo (`jesse/oriel`, private) on the lab machines. The GitHub workflows in `.github/workflows/` are kept as they are but are secondary: GitHub Actions is blocked by billing on the private repo, so they do not run. Forgejo ignores `.github/workflows/` as soon as `.forgejo/workflows/` exists. The GitHub section below is the reference for what they do and what they cost if billing returns. No secret is stored in the tree.
+
+## Forgejo workflows
+
+Runners are user-level with the **host executor**: no docker and no node, so there are no `uses:` actions and no artifact upload. Checkout is plain git with the job token, and every step calls a script in `scripts/ci/` (so the YAML stays thin and any step can be run by hand). Nothing needs a secret or a repository variable.
+
+| Label | Machine | Used for |
+|---|---|---|
+| `orion` | Arch desktop (also the owner's desktop): system Qt 6.12, Qt 6.12.1 Android kits in `~/Qt`, JDK 21, Android SDK/NDK. Runner capacity 2. | verify, linux, android, AppImage, signed Android |
+| `macmini` | Apple M4 mini, Xcode, Homebrew Qt and qtkeychain. launchd runner. | macOS build and test, dmg |
+| `venus` | Windows PC, family machine behind a gate. | Windows, manual runs only |
+
+Builds on `orion` run under `nice -n 19` (and `ionice -c3`) with `-j4`.
+
+### `ci.yml` (push to `master`, pull requests, manual)
+
+| Job | Runs on | What it does |
+|---|---|---|
+| `verify` | orion | `scripts/ci/verify.sh`: shell syntax of every tracked `*.sh`, workflow YAML parses, a11y lint, an SPDX header report and a CHANGELOG report (the two reports never fail). |
+| `linux` | orion | `scripts/ci/build-test.sh`: CMake + Ninja Debug with tests against the system Qt (6.12), `ctest -j2` (isolated XDG dirs), then `mockups/tests/run.sh` (a11y lint and one `qmltestrunner` per suite with its own `XDG_CONFIG_HOME`), all offscreen with the software scene graph. |
+| `android` | orion | `scripts/ci/android-check.sh`: the Java unit tests (`packaging/android/test/run.sh`) and an arm64 debug APK build. Nothing is uploaded; the job checks that it builds. |
+| `macos` | macmini | The same `build-test.sh` with Homebrew Qt (`ctest --repeat until-pass:3`, see Known flakes). Skipped on pushes to branches other than `master`; it runs on `master`, on pull requests and on a manual run. |
+
+`concurrency` (group `oriel-ci-<ref>`) cancels a run that a newer push to the same ref supersedes. Branch pushes do not start `ci`; open a pull request or use Actions, `ci`, Run workflow on the branch.
+
+**No linux-arm64 job.** GitHub ran an arm64 Linux build on `ubuntu-24.04-arm`; no Forgejo runner has that architecture, so it is dropped on Forgejo.
+
+### `release.yml` (tags `v*`, manual dry run)
+
+1. `verify tag`: `scripts/ci/check-tag-version.sh`: the tag is `vX.Y.Z[-pre]`, X.Y.Z equals `project(oriel VERSION ...)`, and `CHANGELOG.md` has a `## X.Y.Z` section (the release fails otherwise, so write the notes in the version bump commit).
+2. `test gate`: `scripts/ci/build-test.sh` on orion. Nothing is built or published if it fails.
+3. `draft release` (tag pushes only): a **draft** Forgejo release "Oriel X.Y.Z" with the CHANGELOG section as notes (a tag with a suffix is a pre-release). Created with `github.token`, no extra secret.
+4. In parallel, each uploading its files straight to the draft: `linux appimage` (orion, `packaging/linux/build-appimage.sh`), `android apk and aab` (orion, `scripts/ci/android-release.sh`), `macos dmg` (macmini, `packaging/macos/build-dmg.sh`, ad-hoc signed, file name ends `-unsigned.dmg`).
+5. `checksums`: `SHA256SUMS.txt` over every uploaded asset. The owner reviews the draft and publishes it ([releasing.md](releasing.md)).
+
+Android signing is decided on the host: when `~/.oriel/keystore.properties` exists on orion (see [play/signing.md](play/signing.md)) the APK and AAB are signed with the upload key and named `...-upload-key...`; otherwise they get a throw-away key and `...-debug-signed...` names (not for Play) and the job log says so. The keystore is read from the host by Gradle and is never copied, printed or uploaded.
+
+**Windows** is never part of a tag run. Manual run only: Actions, `release`, Run workflow, tick `windows`. It runs on `venus`, which is the family PC: start it only while `labrun hosts` shows `venus ... gate=OK` and with the owner's go. It builds the installer and portable zip and prints their checksums (the files stay in `dist/` on the machine). The Windows packaging script has never been verified ([build-windows.md](build-windows.md)). Optional repository variable `WINDOWS_QT_ROOT` points at the Qt kit.
+
+**Dry run:** Actions, `release`, Run workflow, keep `dry_run` ticked (optionally set `tag`). It runs the whole pipeline except the release and uploads: the files stay in `dist/` of each job workspace and their SHA-256 sums are printed in the log.
+
+Forgejo job logs are not reachable through the API. When a job fails, reproduce it by hand the way it runs: a fresh `git clone` of the branch on the machine (`labrun macmini -- ...` for the Mac) and the same `scripts/ci/...` command.
+
+### Running the steps by hand
+
+    scripts/ci/verify.sh
+    scripts/ci/build-test.sh build/ci          # Linux or macOS, nice -n 19, -j4 (CI_JOBS, CI_NICE=0 to change)
+    scripts/ci/android-check.sh build/android  # Java tests and the debug APK
+    scripts/ci/android-release.sh 0.2.0        # release APK/AAB into dist/
+    scripts/ci/check-tag-version.sh v0.2.0
+    scripts/release-notes.sh 0.2.0
+
+Known gaps on Forgejo: no arm64 Linux, no macOS smoke test (`SKIP_SMOKE=1`, it needs a window server), no notarization, no branch protection configured.
+
+# GitHub Actions (secondary, billing-blocked)
+
+What follows describes `.github/workflows/`, which is kept for the day GitHub billing works again. The numbers in it were measured on GitHub-hosted runners.
 
 ## Workflows
 

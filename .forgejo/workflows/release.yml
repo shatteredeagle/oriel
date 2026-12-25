@@ -1,0 +1,316 @@
+# Oriel release on Forgejo: tag vX.Y.Z -> DRAFT release "Oriel X.Y.Z" with notes from the `## X.Y.Z` section of CHANGELOG.md
+# and these assets (the owner reviews the draft and publishes it, as docs/releasing.md describes):
+#   oriel-X.Y.Z-x86_64.AppImage                       orion
+#   oriel-X.Y.Z-macos-arm64-unsigned.dmg              macmini (ad-hoc signed, not notarized)
+#   oriel-X.Y.Z-android-arm64-<mode>.apk / .aab       orion; <mode> is upload-key when ~/.oriel/keystore.properties exists on
+#                                                     the host, otherwise debug-signed (throw-away key, not for Play)
+#   SHA256SUMS.txt
+#   Windows (setup.exe and portable zip, venus): ONLY from a manual run with `windows` ticked, never on a tag push.
+#
+# Host executor, no docker, no node: no `uses:` actions, no artifact upload. Each build job therefore uploads its files
+# straight to the draft release (created first, after the test gate), and `finish` adds SHA256SUMS.txt.
+# No secrets or variables are needed: the release uses the job token (github.token).
+#
+# Manual run (Actions > release > Run workflow): `dry_run` (default on) builds everything and creates no release; the files stay in
+# dist/ in the job workspace and their checksums are printed in the log. `tag` pretends a tag (default v<CMake version>).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build only, create no release'
+        type: boolean
+        default: true
+      tag:
+        description: 'Tag to pretend for a dry run (default: v<CMake version>)'
+        type: string
+        default: ''
+      windows:
+        description: 'Also build Windows on venus (only while labrun hosts says gate=OK; needs the owner go)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: oriel-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORGEJO_URL: ${{ github.server_url }}
+  FORGEJO_REPO: ${{ github.repository }}
+
+jobs:
+  verify:
+    name: verify tag
+    runs-on: orion
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      real: ${{ steps.v.outputs.real }}
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Tag, version and CHANGELOG notes
+        id: v
+        working-directory: src
+        run: |
+          set -euo pipefail
+          real=false
+          if [ "${{ github.event_name }}" = push ]; then
+            tag="${{ github.ref_name }}"; real=true
+          else
+            tag="${{ inputs.tag }}"
+            [ -n "$tag" ] || tag="v$(sed -n 's/^project(oriel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+            if [ "${{ inputs.dry_run }}" != true ]; then
+              echo "a manual run can only be a dry run: tag and push vX.Y.Z to release" >&2; exit 1
+            fi
+          fi
+          version="$(scripts/ci/check-tag-version.sh "$tag")"   # tag shape, CMake version and CHANGELOG section
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "real=$real" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag ($version), real=$real"
+
+  test:
+    name: test gate
+    needs: verify
+    runs-on: orion
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Build, ctest, QML suites
+        working-directory: src
+        run: scripts/ci/build-test.sh build/ci
+
+  draft:
+    name: draft release
+    needs: [verify, test]
+    if: ${{ needs.verify.outputs.real == 'true' }}
+    runs-on: orion
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Create the draft release from CHANGELOG
+        working-directory: src
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.verify.outputs.tag }}"; version="${{ needs.verify.outputs.version }}"
+          scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+          cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          ---
+          Unsigned builds: the macOS dmg is only ad-hoc signed (not notarized; right-click, Open the first time). Android files named `debug-signed` use a throw-away key and are for sideloading only, not for Play. There is no Windows build in this release unless a Windows file is listed.
+          EOF
+          pre=false; case "$tag" in *-*) pre=true;; esac
+          scripts/ci/forgejo-release.sh create "$tag" "Oriel $version" "$RUNNER_TEMP/notes.md" "$pre" true
+          rm -f "$RUNNER_TEMP/notes.md"
+
+  appimage:
+    name: linux appimage
+    needs: [verify, test, draft]
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    runs-on: orion
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Build AppImage
+        working-directory: src
+        env:
+          JOBS: '4'
+        run: packaging/linux/build-appimage.sh "${{ needs.verify.outputs.version }}"
+      - name: Checksum and upload
+        working-directory: src
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum dist/*.AppImage
+          if [ "${{ needs.verify.outputs.real }}" = true ]; then
+            scripts/ci/forgejo-release.sh upload "${{ needs.verify.outputs.tag }}" dist/*.AppImage
+          fi
+
+  android:
+    name: android apk and aab
+    needs: [verify, test, draft]
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    runs-on: orion
+    timeout-minutes: 90
+    env:
+      JAVA_HOME: /home/jesse/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Java unit tests
+        working-directory: src
+        run: |
+          set -euo pipefail
+          export ANDROID_JAR="$(ls -d "$HOME"/Android/Sdk/platforms/android-*/android.jar | sort -V | tail -1)"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sh packaging/android/test/run.sh
+      - name: Build release APK and AAB (signing mode is decided on the host, see scripts/ci/android-release.sh)
+        working-directory: src
+        env:
+          JOBS: '4'
+        run: scripts/ci/android-release.sh "${{ needs.verify.outputs.version }}" build/android-release
+      - name: Checksum and upload
+        working-directory: src
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum dist/*.apk dist/*.aab
+          if [ "${{ needs.verify.outputs.real }}" = true ]; then
+            scripts/ci/forgejo-release.sh upload "${{ needs.verify.outputs.tag }}" dist/*.apk dist/*.aab
+          fi
+
+  macos:
+    name: macos dmg (unsigned)
+    needs: [verify, test, draft]
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    runs-on: macmini
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Build dmg (ad-hoc signed only, NOT notarized)
+        working-directory: src
+        env:
+          QT_ROOT: /opt/homebrew
+          SKIP_SMOKE: '1'
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          packaging/macos/build-dmg.sh "${{ needs.verify.outputs.version }}"
+          cd dist
+          for f in *.dmg; do mv "$f" "${f%.dmg}-unsigned.dmg"; done
+          ls -la
+      - name: Checksum and upload
+        working-directory: src
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          shasum -a 256 dist/*.dmg
+          if [ "${{ needs.verify.outputs.real }}" = true ]; then
+            scripts/ci/forgejo-release.sh upload "${{ needs.verify.outputs.tag }}" dist/*.dmg
+          fi
+
+  # Manual only. Venus is the family gaming PC: start this only while `labrun hosts` shows venus gate=OK and the owner said go.
+  # It never runs on a tag push. The Windows packaging script has never been verified (docs/build-windows.md).
+  windows:
+    name: windows installer and zip (manual, experimental)
+    needs: [verify, test]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows && needs.test.result == 'success' }}
+    runs-on: venus
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Recurse -Force src -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory src | Out-Null
+          Set-Location src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c "http.extraheader=Authorization: token $env:TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Build installer and portable zip (Qt kit from repo variable WINDOWS_QT_ROOT, if set)
+        shell: pwsh
+        working-directory: src
+        env:
+          QT_ROOT: ${{ vars.WINDOWS_QT_ROOT }}
+        run: |
+          pwsh -File packaging/windows/build-windows.ps1 -Version "${{ needs.verify.outputs.version }}"
+          Get-FileHash dist/* -Algorithm SHA256
+
+  finish:
+    name: checksums
+    needs: [verify, appimage, android, macos]
+    if: ${{ !cancelled() && needs.verify.outputs.real == 'true' && needs.appimage.result == 'success' && needs.android.result == 'success' && needs.macos.result == 'success' }}
+    runs-on: orion
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: SHA256SUMS.txt over the uploaded assets
+        working-directory: src
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.verify.outputs.tag }}"
+          work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+          scripts/ci/forgejo-release.sh assets "$tag" | grep -v '^SHA256SUMS.txt ' \
+            | while read -r name url; do
+                curl -fsSL -H "Authorization: token $RELEASE_TOKEN" -o "$work/$name" "$url"
+              done
+          (cd "$work" && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          scripts/ci/forgejo-release.sh upload "$tag" "$work/SHA256SUMS.txt"
