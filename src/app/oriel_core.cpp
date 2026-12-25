@@ -218,6 +218,16 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         // The audio daemon restarted: every AVPlayer is dead. Rebuild them at the same position (the app keeps the state).
         if (auto *av = dynamic_cast<AvPlayerAudioOutput *>(out)) connect(&as, &AudioSessionIos::mediaServicesReset, av, &AvPlayerAudioOutput::rebuildPlayers);
         qInfo("audio session: %s", qPrintable(as.describe()));
+#ifdef ABP_DEV_TOKEN
+        // DEBUG BUILDS ONLY: ABP_DEV_FIRE_MEDIA_RESET_MS=<ms> fires the media-services-reset path (rebuildPlayers) every <ms> ms,
+        // so the rebuild can be checked in the simulator, which cannot kill the audio daemon.
+        if (const int ms = qEnvironmentVariableIntValue("ABP_DEV_FIRE_MEDIA_RESET_MS"); ms > 0) {
+            auto *t = new QTimer(m_player);
+            t->setInterval(ms);
+            connect(t, &QTimer::timeout, &as, [&as] { qInfo("dev: firing mediaServicesReset"); emit as.mediaServicesReset(); });
+            t->start();
+        }
+#endif
     }
 #endif
 #ifdef Q_OS_ANDROID
