@@ -282,7 +282,7 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
             if (!rt.isEmpty()) m_refreshToken = rt;
             qInfo("auth: refresh ok (new refresh token: %s)", src);
             emit tokenRefreshed(m_token, m_refreshToken);
-        } else if (r.authFailed && m_refreshToken == used) {
+        } else if (r.authFailed && r.fromAbs && m_refreshToken == used) {   // a proxy's 401 says nothing about the refresh token
             qInfo("auth: refresh refused (HTTP %d): the refresh token is no longer valid", r.status);
             m_refreshToken.clear();   // revoked or expired for good: do not keep retrying
         } else {
@@ -329,6 +329,7 @@ QString AbsClient::refreshCookieIn(const QList<QPair<QByteArray, QByteArray>> &h
 void AbsClient::failOp(const QString &op, const Result &r)
 {
     m_lastAuthFromAbs = r.authFailed && r.fromAbs;
+    m_lastAuthStatus = r.authFailed ? r.status : 0;
     emit requestFailed(op, r.error, r.authFailed);
 }
 

@@ -52,10 +52,32 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
         m_store->write(acct, access, [](const QString &) {});
         if (!refresh.isEmpty()) m_store->write(acct + QStringLiteral("#refresh"), refresh, [](const QString &) {});
     });
+    connect(m_client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &, bool authFailed) { onRequestFailed(op, authFailed); });
     m_gateway = new GatewayManager(m_store, m_settings, makeNam(this), this);
     connect(m_gateway, &GatewayManager::changed, this, &Session::gatewayChanged);
     connect(&RequestGate::instance(), &RequestGate::accessChanged, this, &Session::accessChanged);
     connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, &Session::accessChanged);
+}
+
+// One handler for an auth failure while the app runs (the restore path has its own, keyed to the 'me' probe). By the time
+// requestFailed(authFailed) arrives the client has already tried POST /auth/refresh, so this means the refresh was refused or
+// there was none. Only Audiobookshelf's own 401 ends the session; the queue, downloads and settings stay where they are.
+void Session::onRequestFailed(const QString &op, bool authFailed)
+{
+    if (!authFailed || !m_loggedIn) return;
+    if (!m_client->isAbsAuthFailure()) {
+        qInfo("auth: %s refused, but not by Audiobookshelf's own 401 (proxy, gateway or a 403): staying signed in", qPrintable(op));
+        return;
+    }
+    qInfo("auth: %s got a 401 after the refresh was refused: session expired, signing out in memory", qPrintable(op));
+    emit sessionExpired();
+    ++m_gen;
+    const QString acct = account(m_serverUrl, m_username);
+    m_client->setToken({});
+    m_client->setRefreshToken({});
+    m_store->remove(acct, [](const QString &) {});   // the dead credentials only; server/username stay for the prefilled form
+    m_store->remove(acct + QStringLiteral("#refresh"), [](const QString &) {});
+    set(false, false, tr("Your session expired. Sign in again."));
 }
 
 static void noteServerHost(const QString &base)

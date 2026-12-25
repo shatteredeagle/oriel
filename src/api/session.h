@@ -64,9 +64,13 @@ signals:
     void changed();
     void accessChanged();
     void gatewayChanged();
+    // The running session ended on Audiobookshelf's say-so (revoked token, refresh refused). Emitted before the state changes so the
+    // player can pause with the queue and stored data intact.
+    void sessionExpired();
     void loggingOut();   // emitted just before the token is dropped
 
 private:
+    void onRequestFailed(const QString &op, bool authFailed);
     void set(bool loggedIn, bool busy, const QString &error);
     void loadAccess(std::function<void()> then);
     void restoreWithAccess();

@@ -24,7 +24,7 @@ Honest list as of the first integration. Verified items are in the README.
 - SortSeries ignores the series filter when ordering inside a filtered multi-series book.
 - A stale position event after a track switch may briefly map to the new track (not reproduced).
 - The server session stays open after a book finishes until quit.
-- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, but the user is not told yet (sign-in expiry while running is not surfaced). A refresh that fails for network, 5xx or 429 reasons no longer signs you out.
+- Sync failures: unsent listened time is now carried into the next sync (AbsClient), but an expired session (404) is reopened automatically; a revoked token (401) keeps playback and the queue working, and the session now ends in memory with "Your session expired. Sign in again." once the refresh is refused (R2-7).
 
 ## Release blockers
 - The Android icon is now an adaptive icon with a themed (monochrome) layer drawn from the logo, but the logo itself is still the placeholder headphones. Bundle id `org.oriel.client` is the chosen id.
