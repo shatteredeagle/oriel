@@ -24,6 +24,8 @@ jobs:
           echo "--- proxy env"; env | grep -i -E "^(http|https|all|no)_proxy" | sed 's/=.*/=<set>/' || true
           echo "--- self"; ps -o pid,nice,pri,command -p $$ || true
           echo "--- reader_ui_page"; ( time ./tests/reader/tst_reader_ui_page 2>&1 | grep -E "FAIL|Actual|Expected|Totals" ) 2>&1 | tail
-          echo "--- api_session"; ( time ./tests/api/tst_api_session -v2 2>&1 | grep -E "^(FAIL|Totals|QWARN)" | head -20 ) 2>&1 | tail -30
+          echo "--- reader_ui_page with UTF-8 locale"; ( time LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ./tests/reader/tst_reader_ui_page 2>&1 | grep -E "FAIL|Actual|Expected|Totals" ) 2>&1 | tail
+          echo "--- api_session"; ( time ./tests/api/tst_api_session 2>&1 | grep -E "^(FAIL|Totals)" | head -20 ) 2>&1 | tail -30
+          echo "--- api_session UTF-8"; ( time LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ./tests/api/tst_api_session 2>&1 | grep -E "^(FAIL|Totals)" | head -20 ) 2>&1 | tail -30
           echo "--- dns localhost"; ( time dscacheutil -q host -a name localhost ) 2>&1 | tail -4
           echo "--- done"
