@@ -525,6 +525,7 @@ private slots:
         qInfo("sent CF-Access-Client-Secret: %s and id=%s", qPrintable(kSecret), qPrintable(kId));
         qWarning("error text with the raw secret %s inside", qPrintable(kSecret));
         qInfo("header form cf-access-client-id=other.access cf-access-client-secret=zzz");
+        qWarning("QML Image: Error transferring http://abs.example/api/items/x/cover?token=URLTOK-9 - server replied: Not Found");
         AbsClient c;
         QVERIFY(!c.scrub(QStringLiteral("boom ") + kSecret + QLatin1Char(' ') + kId).contains(kSecret));
         QVERIFY(!c.scrub(QStringLiteral("boom ") + kId).contains(kId));
@@ -542,8 +543,32 @@ private slots:
         QVERIFY2(!all.contains(kSecret), qPrintable(all));
         QVERIFY2(!all.contains(kId), qPrintable(all));
         QVERIFY2(!all.contains(QStringLiteral("zzz")), qPrintable(all));
+        QVERIFY2(!all.contains(QStringLiteral("URLTOK-9")), qPrintable(all));
         QVERIFY(all.contains(QStringLiteral("<redacted>")));
         qInstallMessageHandler(before);
+    }
+
+    // R3S-8: tokens in urls and key=value text (a failed cover Image prints the whole url) never reach a sink.
+    void tokensInUrlsAreRedacted()
+    {
+        const QString all = redactLogText(QStringLiteral("QML Image: Error transferring http://abs.example:13378/api/items/li_1/cover?width=64&token=TOK-SECRET-1 - server replied: Not Found\n"
+            "GET https://u:pw@abs.example/audiobookshelf/api/me?access_token=TOK-SECRET-2&x=1 failed\n"
+            "auth Bearer TOK-SECRET-3 and refresh_token=TOK-SECRET-4 and apikey=TOK-SECRET-5"));
+        for (const char *t : {"TOK-SECRET-1", "TOK-SECRET-2", "TOK-SECRET-3", "TOK-SECRET-4", "TOK-SECRET-5", "pw@"})
+            QVERIFY2(!all.contains(QLatin1String(t)), qPrintable(all));
+        QVERIFY(all.contains(QStringLiteral("abs.example")));   // the host stays: it says what failed
+        QVERIFY(!redactLogText(QStringLiteral("http://h/a/b?c=d")).contains(QStringLiteral("/a/b")));
+    }
+    // R3S-5 at the gate: a token bound to a host is sent there (and to the BookBridge host) only.
+    void boundAccessTokenGoesToItsHostOnly()
+    {
+        gate().setServerHost(QStringLiteral("other.example"));   // the app is now pointed at another address
+        gate().setExtraHost(QStringLiteral("bb.example"));
+        gate().setAccess({kId, kSecret}, QStringLiteral("127.0.0.1"));
+        QVERIFY(gate().headersFor(QUrl(QStringLiteral("http://other.example/x"))).isEmpty());
+        QVERIFY(!gate().headersFor(QUrl(QStringLiteral("http://bb.example/x"))).isEmpty());
+        gate().setServerHost(QStringLiteral("127.0.0.1"));
+        QVERIFY(!gate().headersFor(QUrl(QStringLiteral("http://127.0.0.1/x"))).isEmpty());
     }
 
     // ---------------------------------------------------------------- nothing builds a request around the gate

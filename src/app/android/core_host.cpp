@@ -49,8 +49,9 @@ void logi(const QString &) {}
 #ifdef Q_OS_ANDROID
 namespace {
 QtMessageHandler g_prevHandler = nullptr;
-void persistentHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+void persistentHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &rawMsg)
 {
+    const QString msg = abp::redactLogText(rawMsg);      // before any sink, whatever the handler order
     if (g_prevHandler) g_prevHandler(type, ctx, msg);   // logcat as before
     static thread_local bool inHandler = false;           // JNI itself may log
     if (inHandler || type == QtDebugMsg) return;

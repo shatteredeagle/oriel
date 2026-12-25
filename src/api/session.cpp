@@ -88,6 +88,19 @@ static void noteServerHost(const QString &base)
     RequestGate::instance().setServerHost(QUrl(base).host());
 }
 
+static QString hostOf(const QString &base) { return QUrl(base).host().toLower(); }
+
+// The service token belongs to one host (R3S-5). It is kept in the gate with that host and in the settings (the host is not secret).
+void Session::bindAccessTo(const QString &host)
+{
+    const CfAccess a = RequestGate::instance().access();
+    if (!a.valid()) return;
+    RequestGate::instance().setAccess(a, host);
+    if (host.isEmpty()) m_settings->remove(QStringLiteral("access/host"));
+    else m_settings->setValue(QStringLiteral("access/host"), host);
+    m_settings->sync();
+}
+
 void Session::setRemoteAccess(const QString &idOrToken, const QString &secret)
 {
     QString err;
@@ -98,7 +111,11 @@ void Session::setRemoteAccess(const QString &idOrToken, const QString &secret)
         return;
     }
     m_accessError.clear();
-    RequestGate::instance().setAccess(a);   // in use at once (this emits accessChanged)
+    // Bound to the address in use now; entered before any address is known, it binds to the first one signed in to. Until that
+    // sign-in succeeds a different address typed on the form takes it over (the user just entered it for that server).
+    m_accessFresh = true;
+    RequestGate::instance().setAccess(a, hostOf(m_serverUrl));   // in use at once (this emits accessChanged)
+    bindAccessTo(hostOf(m_serverUrl));
     m_store->write(accessAccount(), a.joined(), [this](const QString &e) {
         if (e.isEmpty()) return;
         m_accessError = tr("Saved for this run, but the password store is unavailable, so you will need to enter it again next time.");
@@ -110,6 +127,8 @@ void Session::clearRemoteAccess()
 {
     m_accessError.clear();
     RequestGate::instance().setAccess({});
+    m_settings->remove(QStringLiteral("access/host"));
+    m_accessFresh = false;
     m_store->remove(accessAccount(), [](const QString &) {});
 }
 
@@ -120,7 +139,14 @@ void Session::loadAccess(std::function<void()> then)
     m_store->read(accessAccount(), [this, then](const QString &v, const QString &) {
         if (!v.isEmpty() && !RequestGate::instance().hasAccess()) {
             const CfAccess a = CfAccess::parse(v);
-            if (a.valid()) RequestGate::instance().setAccess(a);
+            // A token saved before it was bound to a host (older versions) is taken as the saved server's; one bound to another
+            // server than the saved sign-in is left in the store and not used.
+            const QString bound = m_settings->value(QStringLiteral("access/host")).toString().toLower();
+            const QString saved = hostOf(m_settings->value(QStringLiteral("server/url")).toString());
+            if (a.valid() && (bound.isEmpty() || saved.isEmpty() || bound == saved)) {
+                RequestGate::instance().setAccess(a, bound.isEmpty() ? saved : bound);
+                if (bound.isEmpty() && !saved.isEmpty()) bindAccessTo(saved);
+            }
         }
         then();
     });
@@ -143,10 +169,23 @@ void Session::login(const QString &url, const QString &user, const QString &pass
         return;
     }
     const int gen = ++m_gen;
+    const bool otherAccount = account(base, user.trimmed()) != account(m_serverUrl, m_username);
     m_serverUrl = base;
     noteServerHost(base);
     m_username = user.trimmed();
     m_client->setToken({});
+    m_client->setRefreshToken({});   // nothing of the previous account is used or refreshed for this one
+    if (otherAccount) m_client->clearCookies();
+    if (RequestGate::instance().hasAccess()) {
+        const QString host = hostOf(base);
+        const QString bound = RequestGate::instance().accessHost();
+        if (m_accessFresh || bound.isEmpty()) {
+            bindAccessTo(host);
+        } else if (bound != host) {
+            m_accessError = tr("The saved remote-access token belongs to %1 and is not sent to %2. Add the token for this server to use it here.").arg(bound, host);
+            emit accessChanged();
+        }
+    }
     m_client->setServerUrl(QUrl(base));
     set(false, true, {});
 
@@ -162,6 +201,7 @@ void Session::login(const QString &url, const QString &user, const QString &pass
         if (gen != m_gen)
             return;
         m_username = name;
+        m_accessFresh = false;
         m_settings->setValue("server/url", m_serverUrl);
         m_settings->setValue("server/username", m_username);
         m_settings->sync();
@@ -183,10 +223,12 @@ void Session::logout()
     emit loggingOut();   // listeners (the player) close their server session while the token is still valid
     ++m_gen;
     const QString acct = account(m_serverUrl, m_username);
+    if (m_loggedIn) m_client->serverLogout();   // the refresh token must not stay valid on the server (best effort, sent before it is dropped)
     m_client->setToken({});
     m_settings->remove("server/username");   // keep the URL to prefill the login form
     m_settings->sync();
     m_client->setRefreshToken({});
+    m_client->clearCookies();   // the refresh_token cookie of this account must not ride along with the next one's requests
     m_store->remove(acct, [](const QString &) {});
     m_store->remove(acct + QStringLiteral("#refresh"), [](const QString &) {});
     m_username.clear();
@@ -253,10 +295,11 @@ void Session::restoreWithAccess()
             ctx->deleteLater();
             if (gen != m_gen)
                 return;
-            if (authFailed && !m_client->lastAuthFailureFromAbs()) {
-                qInfo("session: restore: refused, but not by Audiobookshelf: signed out for this run, the stored token is kept");
-                // A 401/403 that does not come from Audiobookshelf (reverse proxy, WAF, captive portal): sign out for this run only.
-                // The stored token stays so the next start can try again once the network path works.
+            // Only Audiobookshelf's own 401 (after the refresh, if there was one, was refused) ends the stored sign-in. Any other
+            // refusal (a 403, a Cloudflare block or challenge page on the gateway hostname, a proxy, a captive portal) says nothing
+            // about the credentials: "cannot check now", they stay for the next start (R3S-7).
+            if (authFailed && !m_client->isAbsAuthFailure()) {
+                qInfo("session: restore: refused, but not by an Audiobookshelf 401: signed out for this run, the stored token is kept");
                 m_client->setToken({});
                 m_client->setRefreshToken({});
                 set(false, false, tr("The server address answered 'not authorised', but not Audiobookshelf itself (a proxy or sign-in page?). Check the connection and try again."));

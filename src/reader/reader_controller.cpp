@@ -114,6 +114,20 @@ void ReaderController::loadServerSettings()
     });
 }
 
+void ReaderController::setAccount(const QString &accountTag)
+{
+    if (accountTag.isEmpty() || accountTag == m_account) return;
+    m_account = accountTag;
+    if (m_url.isEmpty() && m_user.isEmpty()) return;
+    const QString owner = m_settings->value(QStringLiteral("bookbridge/account")).toString();
+    if (owner.isEmpty()) {
+        m_settings->setValue(QStringLiteral("bookbridge/account"), m_account);   // saved before accounts were recorded: the first one signing in owns it
+    } else if (owner != m_account) {
+        qInfo("reader: the BookBridge login belongs to another account: cleared");
+        clearServer();
+    }
+}
+
 void ReaderController::applyConfig(const QString &password)
 {
     m_client->configure(QUrl(m_url), m_user, password);
@@ -131,6 +145,7 @@ void ReaderController::saveServer(const QString &url, const QString &user, const
     m_user = name;
     m_settings->setValue(QStringLiteral("bookbridge/url"), m_url);
     m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
+    if (!m_account.isEmpty()) m_settings->setValue(QStringLiteral("bookbridge/account"), m_account);
     m_connection.clear();
     emit connectionStatusChanged();
     const QString account = QString::fromLatin1(kAccountPrefix) + name;
@@ -147,6 +162,7 @@ void ReaderController::clearServer()
     if (!m_user.isEmpty()) m_store->remove(QString::fromLatin1(kAccountPrefix) + m_user, [](const QString &) {});
     m_settings->remove(QStringLiteral("bookbridge/url"));
     m_settings->remove(QStringLiteral("bookbridge/user"));
+    m_settings->remove(QStringLiteral("bookbridge/account"));
     m_url.clear();
     m_user.clear();
     m_connection.clear();

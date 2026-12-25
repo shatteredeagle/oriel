@@ -125,6 +125,10 @@ public:
     QString connectionStatus() const { return m_connection; }
     Q_INVOKABLE void saveServer(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void clearServer();
+    // The Audiobookshelf account ("user@server") that is signed in. The BookBridge login belongs to the account that saved it: when
+    // another account signs in, it is cleared instead of being used for the new one (R3S-13). A login saved before accounts were
+    // recorded is adopted by the first account that signs in.
+    void setAccount(const QString &accountTag);
     Q_INVOKABLE void testConnection();
     BookBridgeClient *client() const { return m_client; }
 
@@ -418,6 +422,7 @@ private:
     ITokenStore *m_store;
     BookBridgeClient *m_client;
     QString m_url, m_user, m_connection;
+    QString m_account;   // the signed-in account that owns the BookBridge login
 
     QString m_absId, m_testing;
     QString m_playerBook;                   // what the player has loaded, kept while a plain ebook is open

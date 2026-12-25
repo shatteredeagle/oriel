@@ -49,7 +49,10 @@ public:
     static QString blockedMessage();
     Q_PROPERTY(bool gatewayUnpaired READ gatewayUnpaired NOTIFY gatewayChanged)
 
-    void setAccess(const CfAccess &a);    // also clears the blocked state
+    // `host` binds the token to one host (R3S-5): the headers go there (and to the BookBridge host) and nowhere else, so a sign-in at another
+    // address cannot hand it the id and secret. Empty = not bound yet (tests, a token entered before any server address is known).
+    void setAccess(const CfAccess &a, const QString &host = {});    // also clears the blocked state
+    QString accessHost() const;
     CfAccess access() const;
     bool hasAccess() const;
     // Hosts that receive the headers: exactly the server's, the ebook sync server's and the gateway's. Never a sibling subdomain.
@@ -111,6 +114,7 @@ private:
     void noteGatewayFromRefusal(int status, const QByteArray &code, const QUrl &url);
     mutable QMutex m_mu;
     CfAccess m_access;
+    QString m_accessHost;
     QString m_serverHost, m_extraHost, m_gatewayHost, m_gwSession;
     qint64 m_gwExpires = 0;
     bool m_blocked = false;
@@ -130,5 +134,8 @@ inline QNetworkAccessManager *makeNam(QObject *parent = nullptr) { return new Ga
 
 // Chains a log handler that removes the Access secret and id from every message (a safety net: callers must not log them).
 void installRedactingLogHandler();
+// The redaction the handler applies, for sinks that are not reached through it (the Android persistent log): Access id/secret, gateway
+// session, `token=`-style parameters, Bearer values, user:pass@, and every url cut to scheme://host/<path>.
+QString redactLogText(QString text);
 
 } // namespace abp

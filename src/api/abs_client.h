@@ -35,7 +35,14 @@ public:
     // "https://host[:port][/prefix]". A missing scheme is treated as https.
     void setServerUrl(const QUrl &url);
     QUrl serverUrl() const { return m_base; }
-    void setToken(const QString &token) { m_token = token; }
+    // Dropping the access or refresh token (sign-out, a new sign-in) also invalidates a refresh that is still in flight: its answer is
+    // discarded instead of putting the old account's tokens back (R3S-12).
+    void setToken(const QString &token) { if (token.isEmpty()) ++m_authGen; m_token = token; }
+    // Tells the server to end this session (POST /logout with the refresh token, ABS 2.26+), best effort and without waiting. Call it
+    // while the tokens are still held; a client with no refresh token sends nothing.
+    void serverLogout();
+    // Forgets every cookie the network manager holds (the refresh_token cookie of the previous account).
+    void clearCookies();
     // Identity sent in deviceInfo of play/sync requests: a random per-install id (Session persists it), the app version, a device name.
     void setDeviceInfo(const QString &id, const QString &name, const QString &version)
     {
@@ -50,7 +57,9 @@ public:
     // Whether a 401/403 that RequestGate did not take for a gateway refusal was written by Audiobookshelf. Any of:
     //  - X-Powered-By: Express (ABS's own server, when nothing in between removed it);
     //  - the request went through the Oriel gateway Worker (`throughGateway`): the Worker strips X-Powered-By, and every error it
-    //    makes itself carries X-Oriel-Gateway-Error (RequestGate catches those first), so a 401 it passes on came from the origin;
+    //    makes itself carries X-Oriel-Gateway-Error (RequestGate catches those first). A refusal without that header may still be
+    //    Cloudflare's own (a WAF rule, a country block, a challenge page: R3S-7), so only a 401 with Audiobookshelf's bare
+    //    "Unauthorized" body counts, which the Worker passes through;
     //  - the body is passport's bare "Unauthorized" with no WWW-Authenticate challenge (what ABS's JWT check answers; a Basic-auth
     //    proxy sends a challenge, an HTML sign-in page is not that text).
     static bool isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool throughGateway);
@@ -64,7 +73,7 @@ public:
     QString token() const { return m_token; }   // for the download source; never log it
     // Short-lived access tokens (Audiobookshelf 2.26+): with a refresh token a 401 is answered by POST /auth/refresh and
     // one retry. Empty (a legacy long-lived token, an API key): a 401 goes straight to requestFailed.
-    void setRefreshToken(const QString &t) { m_refreshToken = t; }
+    void setRefreshToken(const QString &t) { if (t.isEmpty()) ++m_authGen; m_refreshToken = t; }
     QString refreshToken() const { return m_refreshToken; }   // never log it
     // Extra request headers (a gateway such as Cloudflare Access needs them): applied to every HTTP request this client
     // makes, the websocket handshake included. Empty by default. Values may be secrets: never logged.
@@ -214,6 +223,7 @@ private:
     qint64 m_skewMs = 0;
     bool m_haveSkew = false;
     bool m_refreshing = false;
+    int m_authGen = 0;   // bumped when the credentials are dropped; a refresh answer from an older generation is ignored
     bool m_refreshRefused = false;   // the last refresh was answered 401/403 (as opposed to failing for network/5xx/429 reasons)
     bool m_lastAuthFromAbs = false;
     int m_lastAuthStatus = 0;

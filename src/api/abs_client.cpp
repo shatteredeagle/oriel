@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkCookie>
+#include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include "request_gate.h"
 #include <QNetworkRequest>
@@ -261,12 +262,21 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
     if (m_refreshing) return;
     m_refreshing = true;
     const QString used = m_refreshToken;
+    const int gen = m_authGen;
     qInfo("auth: refreshing the access token");
     // The token goes both ways Audiobookshelf reads it: the x-refresh-token header (direct connections) and the refresh_token cookie
     // (the Oriel gateway forwards Cookie but drops unknown headers such as x-refresh-token).
     const Headers hdrs{{"x-refresh-token", used.toUtf8()}, {"Cookie", "refresh_token=" + used.toUtf8()}};
-    send("POST", "/auth/refresh", nullptr, [this, used](const Result &r) {
+    send("POST", "/auth/refresh", nullptr, [this, used, gen](const Result &r) {
         m_refreshing = false;
+        if (gen != m_authGen) {   // signed out (or in again) while the call was out: this answer belongs to a dead session
+            qInfo("auth: a refresh answered after the credentials were dropped: ignored");
+            m_refreshRefused = false;
+            const auto stale = m_refreshWaiters;
+            m_refreshWaiters.clear();
+            for (const auto &w : stale) w(false);
+            return;
+        }
         m_refreshRefused = r.authFailed;
         const QJsonObject user = r.doc.object().value("user").toObject();
         QString access = user.value("accessToken").toString();
@@ -294,6 +304,23 @@ void AbsClient::refreshAccess(std::function<void(bool)> done)
     }, false, true, 0, hdrs, true);
 }
 
+void AbsClient::serverLogout()
+{
+    if (m_refreshToken.isEmpty() || m_base.isEmpty()) return;
+    const QByteArray rt = m_refreshToken.toUtf8();
+    const Headers hdrs{{"x-refresh-token", rt}, {"Cookie", "refresh_token=" + rt}};
+    const QJsonObject body{{"refreshToken", m_refreshToken}};
+    // `retried` set: a 401 here must not start a refresh. The answer is not needed; the sign-out does not wait for it.
+    send("POST", "/logout", &body, [](const Result &) {}, true, false, 10000, hdrs, true);
+}
+
+void AbsClient::clearCookies()
+{
+    QNetworkCookieJar *jar = m_nam->cookieJar();
+    if (!jar) return;
+    for (const QNetworkCookie &c : jar->cookiesForUrl(m_base)) jar->deleteCookie(c);
+}
+
 void AbsClient::flushPending(int timeoutMs)
 {
     QElapsedTimer t;
@@ -303,7 +330,7 @@ void AbsClient::flushPending(int timeoutMs)
         loop.processEvents(QEventLoop::AllEvents, 50);
 }
 
-bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool throughGateway)
+bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, bool /*throughGateway*/)
 {
     if (status != 401 && status != 403) return false;
     bool challenge = false;
@@ -312,7 +339,7 @@ bool AbsClient::isAbsAuthFailure(int status, const QList<QPair<QByteArray, QByte
         if (n == "x-powered-by" && h.second.contains("Express")) return true;
         if (n == "www-authenticate") challenge = true;
     }
-    if (throughGateway) return true;
+    // Through the Worker the header test above never fires (it strips X-Powered-By); a 403, or a 401 with any other body, may be Cloudflare's.
     return status == 401 && !challenge && body.trimmed() == "Unauthorized";
 }
 
