@@ -25,11 +25,15 @@ jobs:
           echo "--- session"; id -un; launchctl managername 2>&1 || true
           echo "--- proxy env"; env | grep -i -E "^(http|https|all|no)_proxy" | sed 's/=.*/=<set>/' || true
           echo "--- self"; ps -o pid,nice,pri,command -p $$ || true
-          ./tests/api/tst_api_session > "$HOME/debug-session-out.txt" 2>&1 &
-          pid=$!
-          sleep 8
-          echo "--- sample of tst_api_session at 8s"; sample $pid 3 -file "$HOME/debug-sample.txt" >/dev/null 2>&1; grep -n -E "Thread_|Call graph|QEventLoop|QNetwork|SC|CFNetwork|mDNS|getaddrinfo|keychain|Security|SecItem|poll|kevent|mach_msg|__semwait|select" "$HOME/debug-sample.txt" | head -40
-          wait $pid
-          echo "--- test output (non-PASS)"; grep -v "^PASS" "$HOME/debug-session-out.txt" | head -30
+          echo "--- api_session with timestamps (gaps > 2 s)"
+          ./tests/api/tst_api_session -v2 2>&1 | python3 -c "
+import sys,time
+last=time.time()
+for l in sys.stdin:
+    n=time.time()
+    if n-last>2: print('GAP %.1fs before: %s' % (n-last, l.strip()[:200]))
+    last=n
+"
+          echo "--- reader_ui_page -v2 failing context"; ./tests/reader/tst_reader_ui_page -v2 2>&1 | grep -v "^QWARN" | tail -20
           echo "--- dns localhost"; ( time dscacheutil -q host -a name localhost ) 2>&1 | tail -4
           echo "--- done"
