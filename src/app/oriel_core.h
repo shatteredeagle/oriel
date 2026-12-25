@@ -198,6 +198,8 @@ private:
     QHash<QString, qint64> m_finInflight;     // item id -> setAt of the mark being sent
     QSet<QString> m_finResend;                // items whose send was asked for (network regained, sign-in, timer) while one was in flight
     bool m_reapplying = false;
+    bool m_moveFailed = false;      // a file or folder move of the account change did not work (R3P-19)
+    bool m_inApplyRemote = false;   // applyRemoteProgress is running (its own follow step handles the player)
     CrossFormatService *m_cross = nullptr;
     SyncNow *m_syncNow = nullptr;
     quint64 m_resumeGen = 0;                  // bumps when the book changes or playback stops: a late conversion answer is dropped

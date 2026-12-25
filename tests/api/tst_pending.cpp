@@ -2,7 +2,9 @@
 // The on-disk store of ebook reading positions (offline reading) and the choice of where to open.
 #include "ebook_pending.h"
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -66,9 +68,31 @@ private slots:
             s.markSynced("old", "epubcfi(/6/4!/1:1)");
             s.put({"dirtyold", "epubcfi(/6/4!/1:1)", 0.1, -1, now - 200LL * 24 * 3600 * 1000, true});
         }
+        {   // the retention counts from the device clock (touchedAt): age the entries on disk the way 200 idle days would
+            QFile f(file());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonArray arr = root.value("positions").toArray();
+            for (int i = 0; i < arr.size(); ++i) { QJsonObject o = arr.at(i).toObject(); o.insert("touchedAt", double(now - 200LL * 24 * 3600 * 1000)); arr[i] = o; }
+            root.insert("positions", arr);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(root).toJson());
+        }
         EbookPendingStore s(file());
         QVERIFY(!s.get("old").valid());
         QVERIFY(s.get("dirtyold").valid());                              // unsent positions are never forgotten
+    }
+    void anOldSavedAtDoesNotAgeAnAdoptedEntry()   // R3P-3: savedAt can be the server's time
+    {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        {
+            EbookPendingStore s(file());
+            s.put({"adopted", "epubcfi(/6/4!/1:1)", 0.1, -1, now - 200LL * 24 * 3600 * 1000, true});
+            s.markSynced("adopted", "epubcfi(/6/4!/1:1)");
+        }
+        EbookPendingStore s(file());
+        QVERIFY(s.get("adopted").valid());
     }
     void startLocationChoices()
     {

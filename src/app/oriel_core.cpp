@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <QTimer>
+#include <QScopedValueRollback>
 
 namespace abp {
 
@@ -52,14 +53,30 @@ QString tagOf(const QString &key)
 bool moveFile(const QString &from, const QString &to)
 {
     QDir().mkpath(QFileInfo(to).path());
+    // Never deletes something that was not moved away first (R3P-19): a failed stash must not let the restore wipe the old
+    // account's data, and a failed move is reported to the caller.
     if (QFileInfo(from).isDir()) {   // the downloaded books: one rename, never a copy of gigabytes
-        if (QFileInfo::exists(to)) QDir(to).removeRecursively();
+        if (QFileInfo::exists(to)) {
+            if (!QFileInfo(to).isDir() || !QDir(to).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) return false;
+            if (!QDir().rmdir(to)) return false;   // an empty directory only
+        }
         return QDir().rename(from, to);
     }
-    QFile::remove(to);
-    if (QFile::rename(from, to)) return true;
-    if (QFile::copy(from, to)) { QFile::remove(from); return true; }   // another volume
-    return false;
+    const QString backup = to + QStringLiteral(".prev");
+    const bool hadDest = QFileInfo::exists(to);
+    if (hadDest) {
+        QFile::remove(backup);
+        if (!QFile::rename(to, backup)) return false;
+    }
+    bool ok = QFile::rename(from, to);
+    if (!ok && QFile::copy(from, to)) {   // another volume
+        ok = QFileInfo(to).size() == QFileInfo(from).size();
+        if (ok) QFile::remove(from); else QFile::remove(to);
+    }
+    if (hadDest) {
+        if (ok) QFile::remove(backup); else QFile::rename(backup, to);
+    }
+    return ok;
 }
 }
 
@@ -278,6 +295,12 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
             m_pulling = false;
             if (m_pullAgain) { m_pullAgain = false; catchUp("socket"); }
         });
+        // The queue's own fetch decided for the server (R3P-4): a loaded, paused book follows, like for a pull or a socket event.
+        // applyRemoteProgress does that itself (with the device's name in the notice), so it is skipped while it runs.
+        connect(m_audioSync, &AudioPositionSync::positionAdopted, this, [this](const QString &id, double sec) {
+            if (m_inApplyRemote || !m_player->hasBook() || m_player->bookId() != id || m_player->playing()) return;
+            if (m_player->followRemotePosition(sec)) qInfo("sync: queue book=%s loaded and paused here, moved to %.1f", qPrintable(id), sec);
+        });
         connect(m_audioSync, &AudioPositionSync::conflictResolved, this, [this](const QString &, bool localWon, double usedSec, double otherSec, qint64, bool significant) {
             if (!significant) return;
             auto hms = [](double s) { const int t = int(s); return QStringLiteral("%1:%2:%3").arg(t / 3600).arg(t / 60 % 60, 2, 10, QLatin1Char('0')).arg(t % 60, 2, 10, QLatin1Char('0')); };
@@ -287,6 +310,10 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         if (o.realtime) {
             m_realtime = new RealtimeClient(m_client, this);
             connect(m_realtime, &RealtimeClient::progressUpdated, this, [this](const QString &id, const BookProgress &bp, const QString &device) {
+                if (m_client->ownsSession(bp.sessionId)) {   // the server's echo of our own sync (R3P-5): never another device
+                    m_client->noteRemoteProgress(id, bp);
+                    return;
+                }
                 applyRemoteProgress(id, bp, "socket", device);
             });
             connect(m_realtime, &RealtimeClient::progressListUpdated, this, [this](const QHash<QString, BookProgress> &all) { onPulled(all, "socket", true); });
@@ -400,7 +427,8 @@ bool OrielCore::stashActive(const QString &tag, const QString &label)
     for (const auto &f : accountFiles()) {
         const QString src = QDir(f.first).filePath(f.second);
         if (!QFileInfo::exists(src)) continue;
-        any |= moveFile(src, QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second)));
+        if (moveFile(src, QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second)))) any = true;
+        else { m_moveFailed = true; qWarning("accounts: could not hold %s", qPrintable(src)); }
     }
     holdOfflinePositions(tag, true);
     if (any && !label.isEmpty()) {   // a human name for the held queue (Settings: "n changes are waiting for ...")
@@ -415,7 +443,9 @@ bool OrielCore::restoreStash(const QString &tag)
     bool any = false;
     for (const auto &f : accountFiles()) {
         const QString src = QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second));
-        if (QFileInfo::exists(src)) any |= moveFile(src, QDir(f.first).filePath(f.second));
+        if (!QFileInfo::exists(src)) continue;
+        if (moveFile(src, QDir(f.first).filePath(f.second))) any = true;
+        else { m_moveFailed = true; qWarning("accounts: could not bring back %s", qPrintable(src)); }
     }
     holdOfflinePositions(tag, false);
     return any;
@@ -507,12 +537,26 @@ void OrielCore::bindAccount(const QString &key)
     // Nothing of the old account may keep running: the player (its last position goes to the old queue), the transfers (they
     // carry the old token), then the caches.
     if (m_player && m_player->hasBook()) m_player->stop();
+    if (m_backend) m_backend->forgetLive();   // a late answer of the old account's session must not reach the next account's stores
     if (m_itemSource) m_itemSource->setToken({});
     if (m_dlManager) m_dlManager->releaseAll();
     m_catalog->resetForAccountChange();    // stops the catalog's own save timer first
     const QString from = m_owner;
     writeTransition(from, key, "stash");
+    m_moveFailed = false;
     stashActive(tagOf(from), from);             // held for that account; files that had no owner go to "_unowned"
+    if (m_moveFailed) {
+        // Part of the old account's files could not be put aside (on Windows a file that is still open). Nothing is deleted: what
+        // moved goes back, the old account keeps its files and the new one is signed out again.
+        qWarning("accounts: the account change failed, staying with the old files and signing out");
+        m_moveFailed = false;
+        restoreStash(tagOf(from));
+        finishTransition();   // m_owner is still the old account
+        m_moveFailed = false;
+        if (m_player) m_player->postNotice(tr("Could not switch accounts: files of the previous account are in use. Signed out; try again."));
+        if (!key.isEmpty() && m_session) QTimer::singleShot(0, m_session, [this] { m_session->logout(); });
+        return;
+    }
     writeTransition(from, key, "restore");
     reloadStores();                        // empty now: nothing of the old account can be sent
     m_covers->clear();
@@ -644,6 +688,9 @@ void OrielCore::onFinishedRequested(const QString &bookId, bool finished, const 
     m.ebookFraction = m.ebookId.isEmpty() ? -1 : plan.value(QStringLiteral("ebookFraction"), -1).toDouble();
     m.setAt = now;
     if (!m.valid()) return;
+    // The loaded book is closed first (R3P-10): its session would otherwise report the old position after the mark and the server
+    // would take the book as unfinished again. The close goes out before the mark, and the mark's position replaces what it queued.
+    if (finished && m_player->hasBook() && !m.audioId.isEmpty() && m_player->bookId() == m.audioId) m_player->stop();
     m_marks->put(m);
     qInfo("sync: mark book=%s %s (queued)", qPrintable(bookId), finished ? "finished" : "not finished");
     // The queue of positions must not undo it: a position we still owe the server, or a reading position that carries its own
@@ -886,6 +933,7 @@ void OrielCore::setExtraHeaders(const QString &lines)
 void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, const char *source, const QString &device, bool batch)
 {
     if (!m_writer || id.isEmpty()) return;
+    QScopedValueRollback<bool> inApply(m_inApplyRemote, true);
     if (m_marks && m_marks->guarding(id, QDateTime::currentMSecsSinceEpoch()).valid()) {
         // The user marked this book (not) finished and the server may not have it yet (or only just): its row is older than that choice.
         qInfo("sync: %s book=%s ignored, a finished mark is guarding it", source, qPrintable(id));
