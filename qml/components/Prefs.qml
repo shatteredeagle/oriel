@@ -71,8 +71,11 @@ QtObject {
             var t = typeof prefs[_keys[i]]
             prefs[_keys[i]] = t === "number" ? Number(v) : t === "boolean" ? (v === true || v === "true") : v
         }
-        for (var j = 0; j < _keys.length; ++j) prefs[_keys[j] + "Changed"].connect(save)
+        for (var j = 0; j < _keys.length; ++j) prefs[_keys[j] + "Changed"].connect(_saver(_keys[j]))
     }
+    // Only the key that changed is written: several Prefs objects may sit over the same store (the phone has one per window plus
+    // stand-alone ones in tests), and a whole-group save from one of them would put its older copy of every other key back.
+    function _saver(key) { return function () { if (_store) _store.setValue(key, prefs[key]) } }
     function save() {
         if (!_store) return
         for (var i = 0; i < _keys.length; ++i) _store.setValue(_keys[i], prefs[_keys[i]])

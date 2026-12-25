@@ -134,7 +134,7 @@ Item {
         if (!downloads || !key) return null
         var r = downloads.revision
         var n = dlReader.items.count
-        for (var i = 0; i < n; ++i) { var m = dlReader.items.get(i).model; if (m.bookId === key) return { progress: m.progress, sizeBytes: m.sizeBytes } }
+        for (var i = 0; i < n; ++i) { var m = dlReader.items.get(i).model; if (m.bookId === key) return { progress: m.progress, sizeBytes: m.sizeBytes, error: m.error ? String(m.error) : "" } }
         return null
     }
     function sizeText(bytes) {
@@ -193,9 +193,11 @@ Item {
         property string key
         readonly property string state: { root.downloads && root.downloads.revision; return root.downloads && key ? root.downloads.stateOf(key) : "" }
         readonly property var info: root.dlRow(key)
-        readonly property string stateText: state === "done" ? qsTr("Downloaded") : state === "queued" ? qsTr("Queued")
+        readonly property string stateText: state === "done" ? qsTr("Downloaded")
+            : state === "queued" ? (root.downloads && root.downloads.waitingForWifi === true ? qsTr("Waiting for Wi-Fi")
+                                    : info && info.error ? info.error : qsTr("Queued"))
             : state === "downloading" ? qsTr("%1%").arg(Math.round((info ? info.progress : 0) * 100))
-            : state === "failed" ? qsTr("Failed") : qsTr("Not downloaded")
+            : state === "failed" ? (info && info.error ? qsTr("Failed: %1").arg(info.error) : qsTr("Failed")) : qsTr("Not downloaded")
         readonly property string actionText: state === "done" ? qsTr("Remove") : state === "queued" || state === "downloading" ? qsTr("Cancel")
             : state === "failed" ? qsTr("Retry") : qsTr("Download")
         spacing: 8

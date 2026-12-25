@@ -36,7 +36,7 @@ QtObject {
         var b = library.get(li)
         var row = { bookId: id, title: b.title, author: b.author, coverUrl: b.coverUrl.toString(),
                     sizeBytes: isEbook ? 1800000 : Math.round(b.durationSec * 16000), progress: 0, status: "queued",
-                    itemId: itemId, isEbook: isEbook }
+                    itemId: itemId, isEbook: isEbook, error: "" }
         if (i >= 0) model.set(i, row); else model.append(row)
         revision++
     }

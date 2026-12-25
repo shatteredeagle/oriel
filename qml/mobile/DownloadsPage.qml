@@ -202,7 +202,7 @@ Rectangle {
             height: hidden ? 0 : (status === "failed" && err.length > 40 ? 96 : 76)
             leftPadding: Theme.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author).arg(root.detail(status, progress, sizeBytes, err)) + (isEbook ? qsTr(", ebook") : "")
-            onClicked: root.win.openBook(bookId)
+            onClicked: root.win.openDownload({ bookId: bookId, itemId: itemId, isEbook: isEbook })
             swipe.onCompleted: { swipe.close(); root.removeWithUndo(bookId, title) }
             swipe.right: Rectangle {      // revealed while swiping left
                 width: row.width; height: row.height

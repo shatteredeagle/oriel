@@ -14,6 +14,12 @@ Rectangle {
     property alias userText: userField.text
     property alias passText: passField.text
     property string localError: ""
+    // The restore splash gave up (escape or ceiling) while the saved sign-in is still being read: the session is busy, but the form
+    // must work, or the escape leads nowhere. Once the user presses Sign In the busy state is theirs again (R3U-9).
+    property bool restoreGaveUp: false
+    property bool submitted: false
+    readonly property bool busy: session ? (session.busy && (!restoreGaveUp || submitted)) : false
+    Connections { target: root.session; ignoreUnknownSignals: true; function onBusyChanged() { if (!root.session.busy) root.submitted = false } }
     readonly property string shownError: localError.length ? localError : (session ? session.error : "")
 
     function submit() {
@@ -23,6 +29,7 @@ Rectangle {
         if (!userField.text.trim().length) { localError = qsTr("Enter your username."); userField.forceActiveFocus(); return }
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
         if (!access.commitIfFilled()) { access.open(); return }   // a token typed in the Remote access section is saved first
+        submitted = true
         session.login(url, userField.text.trim(), passField.text)
         // Session normalises the address (adds https://, drops a trailing slash); show what it kept
         if (session.serverUrl.length) urlField.text = session.serverUrl
@@ -79,7 +86,7 @@ Rectangle {
                 Layout.fillWidth: true
                 placeholderText: "https://books.example.com"
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-                enabled: !root.session.busy
+                enabled: !root.busy
                 selectByMouse: true
                 Accessible.name: qsTr("Server address")
                 onAccepted: userField.forceActiveFocus()
@@ -89,7 +96,7 @@ Rectangle {
                 id: userField
                 Layout.fillWidth: true
                 placeholderText: parent.columns === 1 ? qsTr("Username") : ""
-                enabled: !root.session.busy
+                enabled: !root.busy
                 selectByMouse: true
                 inputMethodHints: Qt.ImhNoAutoUppercase
                 Accessible.name: qsTr("Username")
@@ -101,7 +108,7 @@ Rectangle {
                 Layout.fillWidth: true
                 placeholderText: parent.columns === 1 ? qsTr("Password") : ""
                 echoMode: TextInput.Password
-                enabled: !root.session.busy
+                enabled: !root.busy
                 Accessible.name: qsTr("Password")
                 onAccepted: root.submit()
             }
@@ -141,13 +148,13 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            BusyIndicator { running: root.session.busy; visible: running; implicitWidth: 22; implicitHeight: 22 }
-            Label { textFormat: Text.PlainText; visible: root.session.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
+            BusyIndicator { running: root.busy; visible: running; implicitWidth: 22; implicitHeight: 22 }
+            Label { textFormat: Text.PlainText; visible: root.busy; text: qsTr("Connecting\u2026"); color: Theme.secondaryText }
             Item { Layout.fillWidth: true }
             Button {
                 text: qsTr("Sign In")
                 highlighted: true
-                enabled: !root.session.busy
+                enabled: !root.busy
                 onClicked: root.submit()
                 Accessible.name: qsTr("Sign in")
             }

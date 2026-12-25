@@ -54,13 +54,16 @@ RowLayout {
         Layout.fillWidth: true
         from: root.lo
         to: root.hi
-        value: root.player ? root.player.positionSec : 0
+        // follows the player, except while the handle is held: a position update must not pull it back mid-drag (R3U-16)
+        Binding { target: slider; property: "value"; value: root.player ? root.player.positionSec : 0; when: !slider.pressed; restoreMode: Binding.RestoreNone }
+        property real dragValue: 0
+        onMoved: dragValue = value
         enabled: root.player && root.player.hasBook
         stepSize: 30
         focusPolicy: Qt.StrongFocus
         Accessible.name: qsTr("Playback position")
         Accessible.description: qsTr("%1 of %2").arg(Fmt.clock(root.shown)).arg(Fmt.clock(to))
-        onPressedChanged: if (!pressed && !root.touch) root.player.seek(value)
+        onPressedChanged: { if (pressed) dragValue = value; else if (!root.touch) root.player.seek(dragValue) }
         // A click beside the handle must not jump (too easy to do by accident): only a grab of the handle drags, unless the
         // user turned on Settings > "Click the progress bar to seek".
         MouseArea {
@@ -96,7 +99,10 @@ RowLayout {
             width: parent.width; height: 48
             from: root.lo
             to: root.hi
-            value: root.player ? root.player.positionSec : 0
+            // follows the player, except while the handle is held: a position update must not pull it back mid-drag (R3U-16)
+            Binding { target: tslider; property: "value"; value: root.player ? root.player.positionSec : 0; when: !tslider.pressed; restoreMode: Binding.RestoreNone }
+            property real dragValue: 0
+            onMoved: dragValue = value
             enabled: root.player && root.player.hasBook
             stepSize: 0
             leftPadding: 12; rightPadding: 12     // the thumb may overhang the ends by its radius
@@ -106,7 +112,7 @@ RowLayout {
             Accessible.description: qsTr("%1 of %2").arg(Fmt.clock(root.elapsed)).arg(Fmt.clock(root.hi - root.lo))
             Accessible.onIncreaseAction: root.accessibleIncrease()
             Accessible.onDecreaseAction: root.accessibleDecrease()
-            onPressedChanged: if (!pressed && root.touch) root.player.seek(value)
+            onPressedChanged: { if (pressed) dragValue = value; else if (root.touch) root.player.seek(dragValue) }
             MouseArea {
                 objectName: "seekGuard"
                 z: 10
