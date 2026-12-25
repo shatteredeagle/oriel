@@ -33,7 +33,7 @@ BottomSheet {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             Layout.minimumHeight: Theme.touchMin
-            text: root.confirmText
+            text: root.confirmText // plain-ok: app-owned label
             highlighted: true
             palette.dark: Theme.highlight     // Basic fills a highlighted button with palette.dark (separator grey here): white on grey
             Accessible.name: root.confirmText
@@ -45,7 +45,7 @@ BottomSheet {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             Layout.minimumHeight: Theme.touchMin
-            text: root.alternateText
+            text: root.alternateText // plain-ok: app-owned label
             Accessible.name: root.alternateText
             onClicked: { root.alternate(); root.close() }
         }
@@ -53,7 +53,7 @@ BottomSheet {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
             Layout.minimumHeight: Theme.touchMin
-            text: root.cancelText
+            text: root.cancelText // plain-ok: app-owned label
             flat: true
             Accessible.name: root.cancelText
             onClicked: root.close()

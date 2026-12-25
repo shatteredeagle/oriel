@@ -533,6 +533,7 @@ Rectangle {
                         height: 34
                         leftPadding: 10 + 14 * Math.min(2, modelData.level)
                         text: modelData.title
+                        contentItem: Label { textFormat: Text.PlainText; text: row.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font: row.font; color: row.palette.windowText }
                         font.bold: current
                         highlighted: current
                         Accessible.name: qsTr("Go to %1").arg(modelData.title)
@@ -887,7 +888,7 @@ Rectangle {
                     Button {
                         required property var modelData
                         Layout.fillWidth: true
-                        text: modelData.n
+                        text: modelData.n // plain-ok: integer
                         checkable: true
                         ButtonGroup.group: themeGroup
                         checked: root.reader && root.reader.theme === modelData.k
@@ -913,7 +914,7 @@ Rectangle {
                         required property var modelData
                         objectName: "mode_" + modelData.k
                         Layout.fillWidth: true
-                        text: modelData.n
+                        text: modelData.n // plain-ok: integer
                         checkable: true
                         ButtonGroup.group: modeGroup
                         checked: root.reader && root.reader.layoutMode === modelData.k
@@ -959,7 +960,7 @@ Rectangle {
                         required property var modelData
                         objectName: "anim_" + modelData.k
                         Layout.fillWidth: true
-                        text: modelData.n
+                        text: modelData.n // plain-ok: integer
                         checkable: true
                         ButtonGroup.group: animGroup
                         checked: root.reader && root.reader.pageTurnAnimation === modelData.k

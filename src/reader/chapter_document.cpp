@@ -2,7 +2,10 @@
 #include "chapter_document.h"
 #include <QAbstractTextDocumentLayout>
 #include <QFontMetricsF>
+#include <QBuffer>
+#include <QCoreApplication>
 #include <QImage>
+#include <QImageReader>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextImageFormat>
@@ -25,10 +28,15 @@ public:
         double leftEm = 0;
     };
 
+    // True when a budget was hit and the chapter must be replaced by the "too large" notice.
+    bool overBudget() const { return m_over; }
+
     void run()
     {
         const QString path = m_book.spine()[m_spine].path;
-        auto dom = parseXml(m_book.readText(path));
+        const QByteArray src = m_book.readText(path);
+        if (src.size() > kMaxChapterSourceBytes) { m_over = true; return; }
+        auto dom = parseXml(src);
         if (!dom) return;
         // Style sheets: <link rel=stylesheet> and <style>, in document order.
         collectCss(dom.get(), path);
@@ -51,11 +59,18 @@ private:
             if (c->isText) continue;
             if (c->name == QLatin1String("link") && c->attr(QStringLiteral("rel")).toLower().contains(QLatin1String("stylesheet"))) {
                 const QString p = EpubBook::resolvePath(docPath, c->attr(QStringLiteral("href")));
-                m_sheet.add(QString::fromUtf8(m_book.readText(p)));
+                if (m_loadedSheets.contains(p)) continue;            // each sheet is read and parsed once per chapter
+                m_loadedSheets.insert(p);
+                if (m_styleBytes >= kMaxChapterStyleBytes) continue;
+                const QByteArray css = m_book.readText(p);
+                m_styleBytes += css.size();
+                if (m_styleBytes > kMaxChapterStyleBytes) continue;
+                m_sheet.add(QString::fromUtf8(css));
             } else if (c->name == QLatin1String("style")) {
                 QString s;
                 for (const auto &t : c->children) if (t->isText) s += t->text;
-                m_sheet.add(s);
+                m_styleBytes += s.size();
+                if (m_styleBytes <= kMaxChapterStyleBytes) m_sheet.add(s);
             } else {
                 collectCss(c.get(), docPath);
             }
@@ -73,6 +88,7 @@ private:
     {
         int ei = 0;
         for (const auto &c : el->children) {
+            if (m_over) return;
             if (c->isText) {
                 m_path.push_back(2 * ei + 1);
                 emitText(c->text, f, true);
@@ -95,6 +111,8 @@ private:
 
     void walkElement(const DomNode *el, const Fmt &parent)
     {
+        if (m_over) return;
+        if (++m_nodes > kMaxChapterNodes) { m_over = true; return; }
         const QString &n = el->name;
         if (n == QLatin1String("head") || n == QLatin1String("script") || n == QLatin1String("style") || n == QLatin1String("title")) return;
         const QString id = el->attr(QStringLiteral("id"));
@@ -236,6 +254,9 @@ private:
 
     void emitText(const QString &raw, const Fmt &f, bool mapped)
     {
+        if (m_over) return;
+        m_chars += raw.size();
+        if (m_chars > kMaxChapterChars) { m_over = true; return; }
         QString run;
         QVector<int> rel(raw.size() + 1);
         bool prev = m_inBlock ? m_prevSpace : true;
@@ -287,14 +308,40 @@ private:
         if (href.isEmpty()) href = el->attr(QStringLiteral("href"));
         if (href.isEmpty()) return;
         const QString p = EpubBook::resolvePath(m_basePath, href);
-        QImage img = QImage::fromData(m_book.read(p));
-        if (img.isNull()) return;
-        double w = img.width(), h = img.height();
-        const double maxW = qMax(40.0, m_opt.viewport.width()), maxH = qMax(40.0, m_opt.viewport.height() * 0.85);
-        const double k = qMin(1.0, qMin(maxW / w, maxH / h));
-        w *= k; h *= k;
         const QUrl key(QStringLiteral("epub:///") + p);
-        m_out.m_doc->addResource(QTextDocument::ImageResource, key, img);
+        double w, h;
+        if (m_skippedImages.contains(p)) return;
+        auto seen = m_images.constFind(p);
+        if (seen != m_images.constEnd()) {                      // the same picture again: reuse the stored copy
+            w = seen->width(); h = seen->height();
+        } else {
+            const QByteArray bytes = m_book.read(p);
+            // Only the formats a book needs reach an image plugin; the header gives the size before anything is decoded.
+            static const QSet<QByteArray> allowed = {"png", "jpeg", "jpg", "gif", "webp", "bmp"};
+            QBuffer buf;
+            buf.setData(bytes);
+            buf.open(QIODevice::ReadOnly);
+            if (!allowed.contains(QImageReader::imageFormat(&buf).toLower())) { m_skippedImages.insert(p); return; }
+            buf.seek(0);
+            QImageReader rd(&buf);
+            const QSize sz = rd.size();
+            if (!sz.isValid() || sz.width() <= 0 || sz.height() <= 0 || qint64(sz.width()) * sz.height() > kMaxImageSourcePixels) { m_skippedImages.insert(p); return; }
+            w = sz.width(); h = sz.height();
+            const double maxW = qMax(40.0, m_opt.viewport.width()), maxH = qMax(40.0, m_opt.viewport.height() * 0.85);
+            const double k = qMin(1.0, qMin(maxW / w, maxH / h));
+            w *= k; h *= k;
+            // Keep at most twice the displayed size (a 2x screen): a 2000 x 2000 scan costs one screenful, not 16 MB.
+            const double keep = qMin(1.0, 2.0 * k);
+            const QSize stored(qMax(1, qRound(sz.width() * keep)), qMax(1, qRound(sz.height() * keep)));
+            if (m_imagePixels + qint64(stored.width()) * stored.height() > kMaxChapterImagePixels) { m_skippedImages.insert(p); return; }   // over budget: left out
+            if (keep < 1.0) rd.setScaledSize(stored);
+            QImage img = rd.read();
+            if (img.isNull()) { m_skippedImages.insert(p); return; }
+            if (img.size() != stored && keep < 1.0) img = img.scaled(stored, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            m_imagePixels += qint64(img.width()) * img.height();
+            m_images.insert(p, QSizeF(w, h));
+            m_out.m_doc->addResource(QTextDocument::ImageResource, key, img);
+        }
         QTextImageFormat imf;
         imf.setName(key.toString());
         imf.setWidth(w);
@@ -319,6 +366,11 @@ private:
     StyleSheet m_sheet;
     QVector<int> m_path;
     QString m_basePath;
+    QSet<QString> m_loadedSheets, m_skippedImages;
+    QHash<QString, QSizeF> m_images;      // path -> display size of an image already stored
+    qint64 m_styleBytes = 0, m_chars = 0, m_imagePixels = 0;
+    int m_nodes = 0;
+    bool m_over = false;
     bool m_inBlock = false, m_prevSpace = true, m_havePending = false;
     Fmt m_pendingFmt;
     CssStyle m_pendingCss;
@@ -341,7 +393,19 @@ std::unique_ptr<ChapterDocument> ChapterDocument::build(const EpubBook &book, in
         to.setTextDirection(Qt::RightToLeft);
         cd->m_doc->setDefaultTextOption(to);
     }
-    if (spineIndex >= 0 && spineIndex < book.spine().size()) ChapterBuilder(book, spineIndex, opts, *cd).run();
+    if (spineIndex >= 0 && spineIndex < book.spine().size()) {
+        ChapterBuilder b(book, spineIndex, opts, *cd);
+        b.run();
+        if (b.overBudget()) {
+            // Over a budget: drop everything built so far and show a one-line notice instead.
+            cd->m_doc->clear();
+            cd->m_doc->setDefaultFont(opts.font);
+            cd->m_textMaps.clear(); cd->m_anchors.clear(); cd->m_links.clear(); cd->m_headingBlocks.clear();
+            cd->m_tooLarge = true;
+            QTextCursor c(cd->m_doc.get());
+            c.insertText(QCoreApplication::translate("ChapterDocument", "This chapter is too large to display."));
+        }
+    }
     cd->m_plain = cd->m_doc->toPlainText();
     return cd;
 }

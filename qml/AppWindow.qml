@@ -151,7 +151,7 @@ ApplicationWindow {
             Button {
                 objectName: "undoButton"
                 visible: undoBar.action.length > 0
-                text: undoBar.action
+                text: undoBar.action // plain-ok: app-owned action label
                 flat: true
                 onClicked: { var cb = undoBar.callback; undoBar.dismiss(); if (cb) cb() }
             }
