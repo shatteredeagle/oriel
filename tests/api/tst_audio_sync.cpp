@@ -250,6 +250,20 @@ private slots:
         QCOMPARE(srv->count("PATCH", "/api/me/progress/"), 0);
         QCOMPARE(sync.store()->get(kBook).positionSec, 900.0);
     }
+    void equalClocksEstimateZeroSkew()
+    {
+        // The Date header has whole-second resolution and arrives after the latency: with equal clocks the estimate is within about
+        // a second of zero (not systematically below it), and anything that small is reported as zero.
+        for (int i = 0; i < 12; ++i) {
+            AbsClient fresh;
+            fresh.setServerUrl(srv->url());
+            QSignalSpy pinged(&fresh, &AbsClient::pingFinished);
+            fresh.ping();
+            QVERIFY(pinged.wait());
+            QCOMPARE(fresh.skewMs(), qint64(0));
+            QTest::qWait(97);   // walks the wall clock across the second boundary over the loop
+        }
+    }
     void bothMovedWithSkewedServerClock_data()
     {
         QTest::addColumn<qint64>("skew");
@@ -261,8 +275,8 @@ private slots:
         QFETCH(qint64, skew);
         srv->clockSkewMs = skew;
         const qint64 t = nowMs();
-        // another device wrote 2 s BEFORE we saved (real time); stamped with the server's skewed clock
-        serverRow(900, t - 2000 + skew);
+        // another device wrote 6 s BEFORE we saved (real time); stamped with the server's skewed clock
+        serverRow(900, t - 6000 + skew);
         AudioPositionSync sync(c, file());
         QSignalSpy pinged(c, &AbsClient::pingFinished);
         c->ping();                                          // learns the skew from the Date header

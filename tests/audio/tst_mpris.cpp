@@ -2,6 +2,7 @@
 // MPRIS2 over the real session bus (skips without one). Drives the service as a
 // D-Bus client the way playerctl / the desktop shell would.
 #include "fakes.h"
+#include "mediafixture.h"
 #include "platform/mediasessionbridge.h"
 #include "platform/mpris.h"
 #include "playercontroller.h"
@@ -46,7 +47,7 @@ class TstMpris : public QObject {
 private slots:
     void initTestCase()
     {
-        if (!QDBusConnection::sessionBus().isConnected()) QSKIP("no D-Bus session bus");
+        if (!QDBusConnection::sessionBus().isConnected()) { abptest::g_wholeBinarySkipped = true; QSKIP("no D-Bus session bus"); }
         be = new FakeBackend(this);
         out = new FakeOutput(this);
         for (int i = 0; i < 2; ++i) out->durations[QUrl(QStringLiteral("http://x/%1").arg(i))] = 600000;
@@ -171,5 +172,10 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstMpris)
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    TstMpris tc;
+    return abptest::runSkipAware(&tc, argc, argv);
+}
 #include "tst_mpris.moc"

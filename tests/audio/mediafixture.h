@@ -4,10 +4,20 @@
 #include <QDir>
 #include <QProcess>
 #include <QString>
+#include <QtTest>
 #include <QUrl>
 #include <QVector>
 
 namespace abptest {
+
+// A test binary whose initTestCase skipped everything (no ffmpeg, no audio device, no session bus) must not show as "Passed":
+// it sets this flag and the main below exits 77, which ctest reports as "Skipped" (SKIP_RETURN_CODE 77 in tests/audio/CMakeLists.txt).
+inline bool g_wholeBinarySkipped = false;
+inline int runSkipAware(QObject *test, int argc, char **argv)
+{
+    const int rc = QTest::qExec(test, argc, argv);
+    return rc == 0 && g_wholeBinarySkipped ? 77 : rc;
+}
 
 struct MediaFile {
     QString path;

@@ -19,7 +19,7 @@ function(abp_audio_test name)
         ABP_TEST_MEDIA_DIR="${CMAKE_CURRENT_BINARY_DIR}/media")
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${ABP_AUDIO_TEST_ENV}" TIMEOUT 90)
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${ABP_AUDIO_TEST_ENV}" TIMEOUT 90 SKIP_RETURN_CODE 77)
 endfunction()
 
 abp_audio_test(tst_player)

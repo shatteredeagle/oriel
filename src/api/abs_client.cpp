@@ -119,15 +119,28 @@ AbsClient::Headers AbsClient::parseHeaderLines(const QString &text)
     return out;
 }
 
-void AbsClient::noteServerDate(const QByteArray &date)
+// Estimate of (server clock - device clock) from one answer's Date header. The header is truncated to whole seconds, so the true
+// server time is d + [0, 1000) ms, and it was stamped somewhere between the request leaving and the answer arriving. Take the
+// middle of both intervals: d + 500 against the midpoint of the round trip. The error is then at most 500 ms + half the round trip
+// (the old "header minus now" was off by up to 1000 ms + the whole latency, always in one direction). Of several samples the one with
+// the shortest round trip is kept (refreshed every ten minutes so clock drift is followed), and a result within two seconds of
+// zero is zero: it is inside what one sample can tell apart from equal clocks, and no real conflict decision turns on it.
+void AbsClient::noteServerDate(const QByteArray &date, qint64 sentAtMs)
 {
     if (date.isEmpty()) return;
     // "Fri, 18 Dec 2026 22:14:20 GMT": Qt's RFC 2822 parser wants a numeric zone, and HTTP dates are always GMT.
     QDateTime server = QLocale::c().toDateTime(QString::fromLatin1(date).trimmed(), QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'"));
     server.setTimeZone(QTimeZone::utc());
     if (!server.isValid()) return;
-    const qint64 sample = server.toMSecsSinceEpoch() - QDateTime::currentMSecsSinceEpoch();   // latency under a second: ignored
-    m_skewMs = m_haveSkew ? (m_skewMs + sample) / 2 : sample;                                  // light smoothing
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 rtt = sentAtMs > 0 && now >= sentAtMs ? now - sentAtMs : 0;
+    const qint64 mid = sentAtMs > 0 ? sentAtMs + rtt / 2 : now;
+    const qint64 sample = server.toMSecsSinceEpoch() + 500 - mid;
+    constexpr qint64 kRefreshMs = 10 * 60 * 1000;
+    if (m_haveSkew && rtt > m_skewRttMs && now - m_skewAtMs < kRefreshMs) return;   // a worse sample than the one we hold
+    m_skewRttMs = rtt;
+    m_skewAtMs = now;
+    m_skewMs = qAbs(sample) < 2000 ? 0 : sample;
     m_haveSkew = true;
 }
 
@@ -183,6 +196,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         payload = QJsonDocument(*body).toJson(QJsonDocument::Compact);
     }
+    const qint64 sentAtMs = QDateTime::currentMSecsSinceEpoch();
     QNetworkReply *reply = verb == "POST"  ? m_nam->post(req, payload)
                          : verb == "GET"   ? m_nam->get(req)
                                            : m_nam->sendCustomRequest(req, verb, payload);
@@ -193,7 +207,7 @@ void AbsClient::send(const QByteArray &verb, const QString &path, const QJsonObj
     connect(reply, &QNetworkReply::finished, this, [=]() {
         --m_inflight;
         reply->deleteLater();
-        noteServerDate(reply->rawHeader("Date"));
+        noteServerDate(reply->rawHeader("Date"), sentAtMs);
         Result r;
         r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();

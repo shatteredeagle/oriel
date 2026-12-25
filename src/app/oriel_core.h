@@ -108,6 +108,8 @@ public:
 
     // --- single writer (see the top of this file) ---
     bool isWriter() const { return m_writer; }
+    // Stale time of the writer lock in ms (0: never stale because it is old); -1 when no lock is held. Read by the C2 test.
+    int writerLockStaleTimeMs() const;
     // The token a UI client may use: the core's own while it is the writer, else empty. The UI never refreshes it.
     QString authToken() const { return m_writer ? m_client->token() : QString(); }
     // True when `what` may be written by this core; a read-only core logs once per call site and returns false.

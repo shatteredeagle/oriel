@@ -15,3 +15,6 @@ endforeach()
 # The gateway test verifies signatures with micro-ecc itself (an independent check of the client signing format).
 target_include_directories(tst_api_gateway PRIVATE ${CMAKE_SOURCE_DIR}/third_party/micro-ecc)
 target_compile_definitions(tst_api_gateway PRIVATE uECC_SUPPORTS_secp160r1=0 uECC_SUPPORTS_secp192r1=0 uECC_SUPPORTS_secp224r1=0 uECC_SUPPORTS_secp256k1=0 uECC_ASM=0 uECC_SUPPORT_COMPRESSED_POINT=0)
+
+# A live test that ran nothing because its ABP_* variables are not set shows as Skipped in ctest, not Passed.
+set_tests_properties(api_live api_audio_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP *:[^\n]*set ABP_")
