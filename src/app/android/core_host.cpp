@@ -194,6 +194,9 @@ LastPlayedInfo lastPlayed()
 bool loadBook(const QString &bookId, bool thenPlay)
 {
     if (!g_host || bookId.isEmpty()) return false;
+    static QPointer<QObject> oneShot;   // the newest request wins, a plain load included
+    if (oneShot) oneShot->deleteLater();
+    oneShot = nullptr;
     PlayerController *p = g_host->core->player();
     // The same book is already loaded (a car or the Assistant asks for what was just stopped or parked): loading it again
     // emits no hasBookChanged, so the one-shot below would never fire. Play it where it stands.
@@ -201,16 +204,38 @@ bool loadBook(const QString &bookId, bool thenPlay)
         if (thenPlay) g_host->core->playWithContinuity();   // where you stopped reading, when that is newer (docs/sync.md)
         return true;
     }
+    // R3P-9: a request that arrives before the session is restored (gateway mode first waits for its own session) would hit an
+    // empty server address and fail in milliseconds. Hold it until the session has settled, then run it as if it had just come.
+    if (!g_host->core->session()->ready()) {
+        static QPointer<QObject> waiting;
+        if (waiting) waiting->deleteLater();   // the newest request wins
+        Session *s = g_host->core->session();
+        auto *ctx = new QObject(s);
+        waiting = ctx;
+        QObject::connect(s, &Session::changed, ctx, [s, ctx, bookId, thenPlay] {
+            if (!s->ready()) return;
+            ctx->deleteLater();
+            if (s->loggedIn()) QTimer::singleShot(0, s, [bookId, thenPlay] { loadBook(bookId, thenPlay); });
+        });
+        QTimer::singleShot(60000, ctx, [ctx] { ctx->deleteLater(); });
+        return true;
+    }
     if (thenPlay) {
-        // One shot: play when this book has loaded (a failed load simply never fires).
+        // One shot: play when this book has loaded (a failed load simply never fires). A newer request replaces an older one
+        // and it expires after 60 s, so a superseded request cannot start playback when the book is loaded later for another reason.
         auto *ctx = new QObject(p);
+        oneShot = ctx;
         OrielCore *core = g_host->core.get();
         QObject::connect(p, &PlayerController::hasBookChanged, ctx, [p, ctx, bookId, core] {
             if (!p->hasBook() || p->bookId() != bookId) return;
             ctx->deleteLater();
-            core->playWithContinuity();
+            // hasBookChanged is emitted inside onSessionStarted, before the first file reaches the output: playing from in here
+            // sent "play, setSource, play" (the Android bridge answered "nothing to play" to the first). Let the load finish
+            // first, as CoreServer::playWhenLoaded does (R3P-1).
+            QTimer::singleShot(0, p, [p, bookId, core] { if (p->hasBook() && p->bookId() == bookId) core->playWithContinuity(); });
         });
         QObject::connect(p, &PlayerController::errorChanged, ctx, [p, ctx] { if (!p->error().isEmpty()) ctx->deleteLater(); });
+        QTimer::singleShot(60000, ctx, [ctx] { ctx->deleteLater(); });
     }
     p->loadBook(bookId);
     return true;

@@ -30,6 +30,9 @@ signals:
 // and tells Java the native side is ready. Never nullptr, never deleted.
 Relay *relay();
 
+// Delivers a Play that Java kept while the core booted. Call after the receiver of Relay::command is connected.
+void replayPendingPlay();
+
 // Hand the Android Context to PlayerBridge (it needs it to start the playback service). Idempotent.
 void attachContext();
 
