@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Checks a populated AppDir (and, with a third argument, the packed AppImage) before it is released:
-#   1. every libQt6*.so in AppDir/usr/lib is byte-identical to the one in the Qt kit (linuxdeploy resolves libraries through
+#   1. every libQt6*.so in AppDir/usr/lib is identical (apart from its run path) to the one in the Qt kit (linuxdeploy resolves libraries through
 #      ldd and keeps the first copy it finds, so a distribution Qt on the build host would silently replace the official one),
 #   2. no bundled ELF file needs a glibc symbol version above the target (default 2.34, the oldest the official Qt 6.12 needs),
 #   3. the AppImage starts under QT_QPA_PLATFORM=offscreen, stays up for a few seconds and logs its own version header.
@@ -20,7 +20,13 @@ for f in "$appdir"/usr/lib/libQt6*.so*; do
   [[ -e "$f" ]] || continue
   name="$(basename "$f")"; n=$((n+1))
   if [[ ! -e "$qt/lib/$name" ]]; then echo "FAIL: $name is bundled but is not in the Qt kit $qt/lib"; fail=1
-  elif ! cmp -s "$f" "$qt/lib/$name"; then echo "FAIL: $name differs from the Qt kit copy (a host Qt was bundled)"; fail=1; fi
+  elif ! cmp -s "$f" "$qt/lib/$name"; then
+    # linuxdeploy rewrites the run path of the libraries it deploys; that alone is not a different library
+    cmpdir="$(mktemp -d)"; cp -L "$f" "$cmpdir/a"; cp -L "$qt/lib/$name" "$cmpdir/b"
+    patchelf --remove-rpath "$cmpdir/a" "$cmpdir/b" 2>/dev/null
+    cmp -s "$cmpdir/a" "$cmpdir/b" || { echo "FAIL: $name differs from the Qt kit copy (a host Qt was bundled)"; fail=1; }
+    rm -rf "$cmpdir"
+  fi
 done
 [[ $n -gt 0 ]] || { echo "FAIL: no libQt6*.so in $appdir/usr/lib"; fail=1; }
 echo "check-appimage: $n Qt libraries compared with $qt/lib"
@@ -49,7 +55,7 @@ if [[ -n "$image" ]]; then
   if grep -qE 'error while loading shared libraries|version `GLIBC|version `GLIBCXX|cannot open shared object|failed to load|no type named|Cannot load library' "$log"; then
     echo "FAIL: the start-up log reports a loader or QML error:"; grep -E 'error while loading|GLIBC|cannot open shared|failed to load|no type named|Cannot load' "$log" | head -5; fail=1
   fi
-  if [[ -n "$version" ]] && ! grep -q "Oriel $version" "$log"; then echo "FAIL: log header 'Oriel $version' not found"; fail=1; fi
+  if [[ -n "$version" ]] && ! grep -q "Oriel $version (Qt" "$log"; then echo "FAIL: log header 'Oriel $version' not found"; fail=1; fi
   echo "check-appimage: start-up log (first lines):"; head -5 "$log"
 fi
 [[ $fail -eq 0 ]] && echo "check-appimage: OK" || { echo "check-appimage: FAILED"; exit 1; }

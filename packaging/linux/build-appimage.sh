@@ -45,6 +45,7 @@ export QMAKE="${QMAKE:-$(command -v qmake6 || command -v qmake)}"
 export APPIMAGE_EXTRACT_AND_RUN=1     # no FUSE needed on build hosts
 export QML_SOURCES_PATHS="$root/qml"
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
+export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so"   # headless platform: the start-up check (and users on a server) run with QT_QPA_PLATFORM=offscreen
 export EXTRA_QT_PLUGINS="multimedia"  # FFmpeg/GStreamer backend plugins for audio
 # Read-aloud engine plugins (speechd/flite), only when the build found Qt TextToSpeech (ABP_TTS, optional).
 if ldd "$root/build/release/oriel" 2>/dev/null | grep -q libQt6TextToSpeech; then EXTRA_QT_PLUGINS="$EXTRA_QT_PLUGINS;texttospeech"; fi
@@ -73,11 +74,42 @@ mkdir -p dist; rm -f dist/*.AppImage
     -i "$root/packaging/icons/oriel.svg" )
 patchelf --set-rpath '$ORIGIN/../lib' "$root/build/AppDir/usr/bin/oriel"   # no build-machine path in the shipped binary
 REQUIRE_FFMPEG="${REQUIRE_FFMPEG:-1}" "$root/packaging/check-ffmpeg-license.sh" "$root/build/AppDir"
+# This host is newer than the oldest system we support (glibc 2.34), and linuxdeploy bundles the host's own libraries that
+# the official Qt needs (glib, libva, PulseAudio, xcb helpers ...), built for the host's glibc. Take out every bundled
+# library that did not come from the Qt kit (or QtKeychain) and needs a newer glibc than the ceiling, and whatever links
+# against a removed one: the user's system provides them (they are core desktop libraries), the packed copies would refuse
+# to load on anything older than this host. A container with the oldest supported distribution would avoid this step.
+ceiling="${MAX_GLIBC:-2.34}"
+keepdirs=("$qt_kit/lib"); for d in "${prefixes[@]}"; do [[ -n "$d" && "$d" != / ]] && keepdirs+=("$d/lib" "$d/lib64"); done
+removed=()
+while :; do
+  changed=0
+  for f in "$root"/build/AppDir/usr/lib/*.so*; do
+    [[ -f "$f" ]] || continue
+    name="$(basename "$f")"
+    from_kit=0; for d in "${keepdirs[@]}"; do [[ -e "$d/$name" ]] && from_kit=1; done
+    [[ $from_kit == 1 ]] && continue
+    drop=0
+    v="$(objdump -T "$f" 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1 || true)"
+    if [[ -n "$v" && "$(printf '%s\n%s\n' "$ceiling" "$v" | sort -V | tail -1)" != "$ceiling" ]]; then drop=1
+    else
+      for dep in $(readelf -d "$f" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+        for r in "${removed[@]:-}"; do [[ "$dep" == "$r" ]] && drop=1; done
+      done
+    fi
+    if [[ $drop == 1 ]]; then rm -f "$f"; removed+=("$name"); changed=1; fi
+  done
+  [[ $changed == 0 ]] && break
+done
+find "$root/build/AppDir/usr/lib" -xtype l -delete
+echo "left to the system (need glibc > $ceiling or depend on such a library): ${removed[*]:-none}"
 "$root/packaging/linux/check-appimage.sh" "$root/build/AppDir" "$qt_kit"   # official Qt only, glibc ceiling
 for f in LICENSE THIRD-PARTY-NOTICES.md LICENSES; do
   [[ -e "$root/build/AppDir/usr/share/doc/oriel/$f" ]] || { echo "ERROR: $f missing from AppDir/usr/share/doc/oriel" >&2; exit 1; }
 done
-( cd dist && "$ld" --appdir "$root/build/AppDir" --output appimage )
+# the packing call deploys dependencies again; keep the libraries removed above out
+excl=(); for r in "${removed[@]:-}"; do [[ -n "$r" ]] && excl+=(--exclude-library "$r"); done
+( cd dist && "$ld" --appdir "$root/build/AppDir" "${excl[@]}" --output appimage )
 mv dist/*.AppImage "dist/oriel-$version-x86_64.AppImage"
 "$root/packaging/linux/check-appimage.sh" "$root/build/AppDir" "$qt_kit" "dist/oriel-$version-x86_64.AppImage" "$version"   # starts offscreen
 ls -la dist
