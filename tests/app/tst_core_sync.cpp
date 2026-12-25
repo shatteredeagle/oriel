@@ -533,6 +533,26 @@ private slots:
         QVERIFY(QFileInfo(catalog).exists());                         // bob's own catalog, written after his refresh
     }
 
+    void heldQueuesOfOtherAccountsAreCountedAndLabelled()
+    {
+        queueSomethingOffline();
+        signOutAndInAs("bob");
+        core->syncNow()->refreshPending();
+        const QVariantList held = core->syncNow()->heldQueues();
+        QCOMPARE(held.size(), 1);
+        QVERIFY(held[0].toMap().value("label").toString().startsWith("alice@"));
+        QCOMPARE(held[0].toMap().value("count").toInt(), 3);          // a position, a finished mark and an ebook position
+        // an older build left no label: the UI says "another account"
+        const QDir acc(QDir(dir.filePath("data")).filePath("accounts"));
+        for (const QString &d : acc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) QFile::remove(acc.filePath(d + "/label.txt"));
+        core->syncNow()->refreshPending();
+        QCOMPARE(core->syncNow()->heldQueues().size(), 1);
+        QVERIFY(core->syncNow()->heldQueues()[0].toMap().value("label").toString().isEmpty());
+        signOutAndInAs("alice");                                      // alice is back: nothing is held for her any more
+        core->syncNow()->refreshPending();
+        QVERIFY(core->syncNow()->heldQueues().isEmpty());
+    }
+
     void theSameAccountSigningBackInGetsItsQueueSent()
     {
         queueSomethingOffline();

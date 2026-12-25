@@ -19,6 +19,8 @@ ToolButton {
     focusPolicy: Qt.StrongFocus
     Accessible.name: tip
     Accessible.role: Accessible.Button
+    // The tip can hold a book title from the server: plain text, never rich text.
+    ToolTip.toolTip.contentItem: Label { text: control.ToolTip.text; textFormat: Text.PlainText; font: control.ToolTip.toolTip.font; color: control.ToolTip.toolTip.palette.toolTipText }
     ToolTip.visible: hovered && tip.length > 0 && !touch
     ToolTip.delay: 600
     ToolTip.text: tip

@@ -274,6 +274,19 @@ Rectangle {
                 enabled: !root.win.syncing
                 onClicked: root.win.syncNow()
             }
+            // Changes held for other accounts on this phone (they go out when that account signs in again).
+            Repeater {
+                model: root.win.sync && root.win.sync.heldQueues ? root.win.sync.heldQueues : []
+                delegate: Label {
+                    objectName: "heldQueueNote"
+                    Layout.fillWidth: true
+                    leftPadding: Theme.gutter; rightPadding: Theme.gutter
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    color: Theme.secondaryText
+                    text: SignOutText.heldText(modelData)
+                }
+            }
 
             // -------------------------------------------------------------- playback
             Section { text: qsTr("Playback") }

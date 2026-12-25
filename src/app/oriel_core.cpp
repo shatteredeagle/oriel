@@ -318,13 +318,17 @@ QList<QPair<QString, QString>> OrielCore::accountFiles() const
 }
 
 // Moves the files in place to accounts/<tag>/. True when something moved.
-bool OrielCore::stashActive(const QString &tag)
+bool OrielCore::stashActive(const QString &tag, const QString &label)
 {
     bool any = false;
     for (const auto &f : accountFiles()) {
         const QString src = QDir(f.first).filePath(f.second);
         if (!QFile::exists(src)) continue;
         any |= moveFile(src, QDir(f.first).filePath(QStringLiteral("accounts/%1/%2").arg(tag, f.second)));
+    }
+    if (any && !label.isEmpty()) {   // a human name for the held queue (Settings: "n changes are waiting for ...")
+        QFile lf(QDir(m_dlRoot).filePath(QStringLiteral("accounts/%1/label.txt").arg(tag)));
+        if (lf.open(QIODevice::WriteOnly | QIODevice::Truncate)) lf.write(label.toUtf8());
     }
     return any;
 }
@@ -362,7 +366,7 @@ void OrielCore::reconcileOwnerAtStart(const QString &initialKey)
         if (!initialKey.isEmpty()) m_owner = initialKey;            // legacy files (or none): the signed-in account owns them
         else if (haveFiles) stashActive(tagOf({}));                  // nobody signed in: held, never restored
     } else if (m_owner != initialKey) {
-        stashActive(tagOf(m_owner));                                 // a different account (or none) is signing in: hold these
+        stashActive(tagOf(m_owner), m_owner);                         // a different account (or none) is signing in: hold these
         m_owner = initialKey;
         if (!initialKey.isEmpty()) restoreStash(tagOf(initialKey));   // its held queue comes back
     }
@@ -376,7 +380,7 @@ void OrielCore::bindAccount(const QString &key)
     if (!m_writer || key == m_owner) return;
     qInfo("accounts: the stores change owner (%s -> %s)", m_owner.isEmpty() ? "none" : "account", key.isEmpty() ? "none" : "account");
     m_catalog->resetForAccountChange();    // stops the catalog's own save timer first
-    stashActive(tagOf(m_owner));          // held for that account; files that had no owner go to "_unowned"
+    stashActive(tagOf(m_owner), m_owner); // held for that account; files that had no owner go to "_unowned"
     reloadStores();                        // empty now: nothing of the old account can be sent
     m_covers->clear();
     m_owner = key;

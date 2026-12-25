@@ -110,6 +110,7 @@ ApplicationWindow {
                 id: confirmText
                 objectName: "seriesConfirmText"
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText   // the series name comes from the server
                 text: finishedObj.seriesConfirm(seriesConfirm.seriesName, seriesConfirm.ids, seriesConfirm.wanted)
             }
         }

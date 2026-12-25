@@ -101,6 +101,7 @@ public:
     SyncNow *syncNow() const { return m_syncNow; }   // user-triggered library + progress sync (docs/sync.md)
     QSettings *settings() const { return m_settings; }
     QString dataDir() const { return m_dataDir; }
+    QString downloadsRoot() const { return m_dlRoot; }   // accounts/<tag>/ of the other accounts live under it
     QString catalogPath() const;
     QString snapshotPath() const;
     QString accountOwner() const { return m_owner; }   // "user@server" the stores belong to, "" when none
@@ -153,7 +154,7 @@ private:
     // uploaded for anyone else, and the same account signing in again gets them back.
     void bindAccount(const QString &key);
     void reconcileOwnerAtStart(const QString &initialKey);
-    bool stashActive(const QString &tag);
+    bool stashActive(const QString &tag, const QString &label = {});
     bool restoreStash(const QString &tag);
     void reloadStores();
     QList<QPair<QString, QString>> accountFiles() const;   // (directory, file name) of every per-account file

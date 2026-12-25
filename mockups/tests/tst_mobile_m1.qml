@@ -589,6 +589,23 @@ TestCase {
         wait(300)
         return a.sheetHost.entries[0]
     }
+    // R2-22: changes held for another account are named in Settings, only when there are any
+    function test_settings_names_held_queues_of_other_accounts() {
+        var a = app()
+        a.sync.heldQueues = []
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        wait(100)
+        verify(!find(st, function (x) { return x.objectName === "heldQueueNote" }))
+        a.sync.heldQueues = [{ label: "<b>al</b>@x.org", count: 3 }, { label: "", count: 1 }]
+        wait(100)
+        var notes = []
+        walk(st, function (x) { if (x.objectName === "heldQueueNote") notes.push(x) })
+        compare(notes.length, 2)
+        compare(notes[0].text, "3 change(s) are waiting for <b>al</b>@x.org.")
+        compare(notes[0].textFormat, Text.PlainText)
+        compare(notes[1].text, "1 change(s) are waiting for another account.")
+    }
     function test_sign_out_clean_queue_keeps_the_plain_text() {
         var a = app()
         a.sync.pendingCount = 0
