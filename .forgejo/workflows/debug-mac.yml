@@ -1,0 +1,20 @@
+name: debug-mac
+on:
+  workflow_dispatch:
+jobs:
+  d:
+    runs-on: macmini
+    steps:
+      - name: probe
+        run: |
+          exec > "$HOME/debug-mac.log" 2>&1
+          d=$(ls -dt ~/.cache/act/*/hostexecutor/src/build/ci | head -1)
+          echo "build dir: $d"
+          cd "$d"
+          export QT_QPA_PLATFORM=offscreen
+          echo "--- whoami/session"; id -un; launchctl managername 2>&1 || true
+          echo "--- proxy env"; env | grep -i -E "^(http|https|all|no)_proxy" | sed 's/=.*/=<set>/' || true
+          echo "--- time api_session"; ( time ./tests/api/tst_api_session -v2 2>&1 | grep -E "^(PASS|FAIL|Totals|QWARN)" | head -20 ) 2>&1 | tail -30
+          echo "--- time reader_ui_page"; ( time ./tests/reader/tst_reader_ui_page 2>&1 | grep -E "FAIL|Actual|Expected|Totals" ) 2>&1 | tail
+          echo "--- taskpolicy of self"; ps -o pid,nice,pri,command -p $$ || true
+          echo "--- who is slow: dns"; ( time dscacheutil -q host -a name localhost ) 2>&1 | tail -4
