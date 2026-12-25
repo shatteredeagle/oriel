@@ -86,7 +86,7 @@ Do not list `macos` as required: it is skipped on pull requests that touch no na
 
 ## Known flakes and gaps
 
-- macOS `ctest` runs with `--repeat until-pass:3`. On the hosted runner `downloads_manager` (`cancelDeletesEverything`, SIGSEGV, address 0x2bc894) and `remote_contract` (`listeningMovesLastUpdate`, a book not yet present) each failed once and passed on retry; neither reproduces on the dev Mac mini (8 of 8 clean). A retry shows as `Test Passed` after a `Failed` line in the log: if it starts needing the third attempt, look at it.
+- macOS `ctest` retries only `remote_contract` (`--repeat until-pass:3`): `listeningMovesLastUpdate` failed once on the hosted runner (a book not yet present) and is not understood. A retry shows as `Test Passed` after a `Failed` line in the log: if it starts needing the third attempt, look at it. `downloads_manager` no longer retries: its intermittent SIGABRT/SIGSEGV was the test fixture `MockHttp` freeing its connection table before its child sockets (heap use-after-free in `~MockHttp`), fixed in `tests/downloads/mock_http.h` and covered by `mockServerTeardownWithLiveConnections`.
 - `tests/remote` `positionIsPushedOnlyWhileVisible` compared a throttled push for exact equality; it now allows one throttle window of lag.
 - `release.yml` also runs (as a dry run, no release) on a pull request that changes it or `scripts/ci/`, so a change to the release path is tested before a tag needs it. The macOS smoke test (`packaging/macos/smoke-test.sh`, needs a window server) is skipped there (`SKIP_SMOKE=1`); run `packaging/macos/build-dmg.sh` locally before a real release.
 - Aqtinstall cannot install Qt 6.11+ for Windows yet, so Windows is on Qt 6.10.3 ([build-windows.md](build-windows.md)).

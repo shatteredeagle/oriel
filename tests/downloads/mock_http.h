@@ -39,7 +39,17 @@ public:
         m_tick.setInterval(4);
         connect(&m_tick, &QTimer::timeout, this, &MockHttp::pump);
     }
-    ~MockHttp() override { for (auto *s : m_conns.keys()) s->abort(); }
+    ~MockHttp() override
+    {
+        // The sockets are children of m_srv and their `disconnected` lambda touches m_conns. Members are destroyed before
+        // the QObject base deletes children, so a live socket would fire into an already-freed m_conns (heap corruption).
+        m_tick.stop();
+        m_srv.close();
+        const auto socks = m_srv.findChildren<QTcpSocket *>();
+        for (QTcpSocket *s : socks) { s->disconnect(this); s->abort(); delete s; }
+        m_conns.clear();
+        m_in.clear();
+    }
     QString base() const { return QStringLiteral("http://127.0.0.1:%1").arg(m_srv.serverPort()); }
     int count(const QByteArray &path) const { int n = 0; for (const auto &g : seen) n += g.path == path; return n; }
     void closeAll() { for (auto *s : m_conns.keys()) s->abort(); m_conns.clear(); }

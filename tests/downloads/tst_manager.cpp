@@ -249,6 +249,26 @@ private slots:
         QCOMPARE(slurp(m->bookDir(id) + "/track-000-1.mp3"), t1);
     }
 
+    // Regression: the fixture server used to free its connection table before its child sockets were deleted, so a socket
+    // still open at teardown wrote into freed memory (heap corruption in whichever test ran next; ASan: heap-use-after-free).
+    void mockServerTeardownWithLiveConnections()
+    {
+        for (int round = 0; round < 20; ++round) {
+            auto *srv = new MockHttp;
+            srv->routes["/x"].body = MockHttp::pattern(2048, 5);
+            QTcpSocket c1, c2;   // c1 has finished its request (keep-alive, idle); c2 only connected
+            c1.connectToHost(QHostAddress::LocalHost, QUrl(srv->base()).port());
+            QVERIFY(c1.waitForConnected(2000));
+            c1.write("GET /x HTTP/1.1\r\nHost: x\r\n\r\n");
+            QVERIFY(waitFor([&] { return c1.bytesAvailable() >= 2048; }, 3000));
+            c2.connectToHost(QHostAddress::LocalHost, QUrl(srv->base()).port());
+            QVERIFY(c2.waitForConnected(2000));
+            QTest::qWait(10);
+            delete srv;   // idle keep-alive and fresh sockets still open
+            QTest::qWait(5);
+        }
+    }
+
     void cancelDeletesEverything()
     {
         const QString id = newBook();
