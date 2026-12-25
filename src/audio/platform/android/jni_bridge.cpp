@@ -22,12 +22,19 @@ static QString toQString(JNIEnv *env, jstring s)
     return out;
 }
 
-static void nPosition(JNIEnv *, jclass, jlong ms)
+// Reports ExoPlayer sent before it processed the newest setSource carry an older generation: they describe the previous
+// track and must not be applied to the new one (R3P-21).
+static std::atomic<int> g_sourceGen{0};
+void setSourceGeneration(int gen) { g_sourceGen.store(gen); }
+
+static void nPosition(JNIEnv *, jclass, jlong ms, jint gen)
 {
+    if (gen != g_sourceGen.load()) return;
     if (Relay *r = g_relay.load()) emit r->position(qint64(ms));
 }
-static void nFinished(JNIEnv *, jclass)
+static void nFinished(JNIEnv *, jclass, jint gen)
 {
+    if (gen != g_sourceGen.load()) return;
     if (Relay *r = g_relay.load()) emit r->finished();
 }
 static void nBuffering(JNIEnv *, jclass, jboolean b)
@@ -65,8 +72,8 @@ Relay *relay()
     g_relay.store(r);
 
     static const JNINativeMethod methods[] = {
-        {"nativePosition", "(J)V", reinterpret_cast<void *>(nPosition)},
-        {"nativeFinished", "()V", reinterpret_cast<void *>(nFinished)},
+        {"nativePosition", "(JI)V", reinterpret_cast<void *>(nPosition)},
+        {"nativeFinished", "(I)V", reinterpret_cast<void *>(nFinished)},
         {"nativeBuffering", "(Z)V", reinterpret_cast<void *>(nBuffering)},
         {"nativeError", "(Ljava/lang/String;)V", reinterpret_cast<void *>(nError)},
         {"nativeSystemPause", "(I)V", reinterpret_cast<void *>(nSystemPause)},

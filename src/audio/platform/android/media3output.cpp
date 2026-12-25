@@ -56,8 +56,10 @@ void Media3AudioOutput::setSource(const QUrl &url, qint64 startMs)
 {
     pushHeaders(url);
     positionMs_ = startMs;
-    QJniObject::callStaticMethod<void>(kBridge, "setSource", "(Ljava/lang/String;J)V",
-                                       QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>(), jlong(startMs));
+    const int gen = ++sourceGen_;
+    detail::setSourceGeneration(gen);   // before the call: reports of the previous source are stale from here on
+    QJniObject::callStaticMethod<void>(kBridge, "setSource", "(Ljava/lang/String;JI)V",
+                                       QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>(), jlong(startMs), jint(gen));
 }
 
 void Media3AudioOutput::preload(const QUrl &url)

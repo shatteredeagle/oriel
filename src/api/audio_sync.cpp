@@ -15,6 +15,13 @@ AudioPositionSync::AudioPositionSync(AbsClient *client, const QString &file, QOb
         settle(id);
     });
     connect(m_client, &AbsClient::audioPositionFailed, this, [this](const QString &id, bool) { settle(id); });
+    // The server will never take this entry (item deleted, payload refused): drop it, or it is retried for the life of the
+    // process and blocks "Sync now, then sign out" (R3P-15).
+    connect(m_client, &AbsClient::audioPositionRefused, this, [this](const QString &id) {
+        qWarning("sync: queue book=%s refused by the server for good, dropped", qPrintable(id));
+        m_store->drop(id);
+        emit entryDropped(id);
+    });
     connect(m_client, &AbsClient::loginSucceeded, this, [this] { syncAll(); });   // the store holds only this account's queue (OrielCore::bindAccount)
     connect(m_client, &AbsClient::progressReady, this, [this] { syncAll(); });   // sign-in restore, library refresh: the server is reachable
     m_timer.setInterval(60000);

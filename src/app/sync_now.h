@@ -3,7 +3,9 @@
 // (the same GET /api/me catch-up as network-regained / foreground) and pushes whatever progress is still queued here.
 // State for the UI: idle -> syncing -> synced | error. Desktop Settings and Ctrl+R / Cmd+R (StandardKey.Refresh) call syncNow().
 #pragma once
+#include <QHash>
 #include <QObject>
+#include <QPair>
 #include <QSet>
 #include <QString>
 #include <QTimer>
@@ -50,6 +52,7 @@ private:
     int m_pendingCount = 0;
     QVariantList m_held;
     QTimer m_pendingTimer;
+    QHash<QString, QPair<QString, int>> m_heldCache;   // account tag -> (file signature, queued count)
     bool m_libDone = false, m_pullDone = false, m_pullFailed = false;
     QSet<QString> m_upWaiting;
     QTimer m_guard;

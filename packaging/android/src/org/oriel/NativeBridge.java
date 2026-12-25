@@ -24,8 +24,8 @@ public final class NativeBridge {
 
     private NativeBridge() {}
 
-    private static native void nativePosition(long ms);
-    private static native void nativeFinished();
+    private static native void nativePosition(long ms, int gen);
+    private static native void nativeFinished(int gen);
     private static native void nativeBuffering(boolean buffering);
     private static native void nativeError(String message);
     private static native void nativeSystemPause(int reason);
@@ -72,8 +72,8 @@ public final class NativeBridge {
 
     public static boolean isReady() { return ready; }
 
-    static void position(long ms) { if (ready) try { nativePosition(ms); } catch (UnsatisfiedLinkError e) { lost(e); } }
-    static void finished() { if (ready) try { nativeFinished(); } catch (UnsatisfiedLinkError e) { lost(e); } }
+    static void position(long ms) { if (ready) try { nativePosition(ms, PlayerBridge.reportGen); } catch (UnsatisfiedLinkError e) { lost(e); } }
+    static void finished() { if (ready) try { nativeFinished(PlayerBridge.reportGen); } catch (UnsatisfiedLinkError e) { lost(e); } }
     static void buffering(boolean b) { if (ready) try { nativeBuffering(b); } catch (UnsatisfiedLinkError e) { lost(e); } }
     static void error(String m) { if (ready) try { nativeError(m); } catch (UnsatisfiedLinkError e) { lost(e); } }
     static void systemPause(int reason) { OrielLog.w(TAG, "system pause reason=" + reason + " (1 focus loss, 2 becoming noisy, 3 other) -> core"); if (ready) try { nativeSystemPause(reason); } catch (UnsatisfiedLinkError e) { lost(e); } }

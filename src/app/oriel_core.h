@@ -208,6 +208,7 @@ private:
     QByteArray m_lastSnapshotKey;
     qint64 m_lastSnapshotWrite = 0;
     std::unique_ptr<QLockFile> m_lock;
+    int m_flockFd = -1;   // an flock on writer.flock for the life of the core (Unix): the authoritative "a core is alive"
     bool m_writer = true;
     MediaSessionBridge *m_bridge = nullptr;
     bool m_wasLoggedIn = false;

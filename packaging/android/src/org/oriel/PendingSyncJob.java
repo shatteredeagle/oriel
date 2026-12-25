@@ -21,13 +21,13 @@ import org.oriel.core.CoreHost;
  * retry never runs. Fix: when playback stops with a pending upload, PlaybackService schedules this job with a network
  * constraint. When a network is available the system starts it (with a temporary background-start exemption), it
  * calls CoreHost.ensureStarted and keeps the process alive until the upload queue file is empty (checked every 5 s) or
- * 8 minutes pass (then it asks to be rescheduled with backoff). No WorkManager and no boot receiver: a reboot loses the
+ * 75 seconds pass (one sync attempt; then it asks to be rescheduled with backoff). No WorkManager and no boot receiver: a reboot loses the
  * job, but the core uploads leftovers at its next start anyway, and the file is the source of truth.
  */
 public final class PendingSyncJob extends JobService {
     private static final String TAG = "OrielSyncJob";
     private static final int JOB_ID = 4711;
-    private static final long CHECK_MS = 5000, MAX_MS = 8 * 60 * 1000;
+    private static final long CHECK_MS = 5000, MAX_MS = 75 * 1000;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable poll;
 

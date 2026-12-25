@@ -168,14 +168,15 @@ private slots:
         QVERIFY(books2.allBooks().first().coverUrl.toString().contains("token=tok"));   // rebuilt from the client
         // search works on the restored list
         QVERIFY(!cat2.search(books2.allBooks().first().title).isEmpty());
-        // a failed refresh keeps the cached list and does not rewrite the file
-        const QByteArray before = [&] { QFile g(file); g.open(QIODevice::ReadOnly); return g.readAll(); }();
+        // a failed refresh keeps the cached list; saving it (progress made while offline, R3P-20) keeps the same books
         cat2.refresh();
         QTRY_VERIFY(!cat2.error().isEmpty());
         QCOMPARE(books2.totalCount(), count);
         QVERIFY(cat2.fromCache());
-        QVERIFY(!cat2.saveNow());
-        QFile g(file); QVERIFY(g.open(QIODevice::ReadOnly)); QCOMPARE(g.readAll(), before);
+        QVERIFY(cat2.saveNow());
+        const auto after = loadCatalogFile(file);
+        QVERIFY(after.has_value());
+        QCOMPARE(after->books.size(), count);
     }
     void refreshReplacesTheFile()
     {

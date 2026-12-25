@@ -41,6 +41,7 @@ struct AvPlayerAudioOutput::Impl {
         qint64 pendingStart = -1;   // applied once the item is ready
         bool loaded = false;
         bool wantPlay = false;
+        bool pinned = false;        // local file, or read through the loopback relay (which adds the headers itself): a header refresh changes nothing
         int seeking = 0;            // seeks in flight: positions are held back until they finish
     };
 
@@ -124,10 +125,11 @@ struct AvPlayerAudioOutput::Impl {
         }
     }
 
-    AVPlayerItem *makeItem(const QUrl &url)
+    AVPlayerItem *makeItem(const QUrl &url, bool *pinned = nullptr)
     {
         NSMutableDictionary *opts = [NSMutableDictionary dictionary];
         const QUrl playUrl = (rewrite && *rewrite) ? (*rewrite)(url) : url;
+        if (pinned) *pinned = url.isLocalFile() || playUrl != url;
         if (headers && playUrl == url) {
             NSMutableDictionary *h = [NSMutableDictionary dictionary];
             for (const auto &kv : headers(url))
@@ -148,7 +150,7 @@ struct AvPlayerAudioOutput::Impl {
         s.loaded = false;
         s.pendingStart = startMs > 0 ? startMs : -1;
         s.seeking = 0;
-        AVPlayerItem *item = makeItem(url);
+        AVPlayerItem *item = makeItem(url, &s.pinned);
         s.item = item;
         Slot *sp = &s;
         auto alivePtr = alive;
@@ -340,6 +342,7 @@ void AvPlayerAudioOutput::setMuted(bool muted)
 void AvPlayerAudioOutput::stop()
 {
     for (auto &s : d->slotArr) d->clear(s);
+    AudioSessionIos::instance().deactivate();   // nothing is loaded: let other apps resume (R3P-14)
 }
 
 qint64 AvPlayerAudioOutput::positionMs() const
@@ -350,12 +353,13 @@ qint64 AvPlayerAudioOutput::positionMs() const
     return CMTIME_IS_NUMERIC(t) ? qint64(std::llround(CMTimeGetSeconds(t) * 1000.0)) : 0;
 }
 
-void AvPlayerAudioOutput::rebuildPlayers()
+void AvPlayerAudioOutput::rebuildPlayers(qint64 knownPositionMs)
 {
     Impl::Slot &a = d->act();
     const QUrl url = a.url;
     const bool play = a.wantPlay;
-    const qint64 at = (a.item && a.loaded) ? positionMs() : a.pendingStart;
+    // The players are dead when this runs: what they report is not to be trusted. The controller knows the position.
+    const qint64 at = knownPositionMs >= 0 ? knownPositionMs : (a.item && a.loaded) ? positionMs() : a.pendingStart;
     d->shutdown();                                  // observers off, old players dropped
     for (Impl::Slot &s : d->slotArr) { s.player = nil; s.obs = nil; s.url = QUrl(); }
     d->alive = std::make_shared<bool>(true);        // blocks queued for the old players stay inert
@@ -377,7 +381,7 @@ void AvPlayerAudioOutput::refreshHeaders()
 {
     for (int i = 0; i < 2; ++i) {
         Impl::Slot &s = d->slotArr[i];
-        if (s.url.isEmpty() || !s.item) continue;
+        if (s.url.isEmpty() || !s.item || s.pinned) continue;   // through the relay or a local file: the reload would only cost a gap
         const qint64 at = s.loaded ? positionMs() : s.pendingStart;
         const bool play = s.wantPlay;
         const QUrl url = s.url;

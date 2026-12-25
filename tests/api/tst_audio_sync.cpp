@@ -196,6 +196,28 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(srv->localSessions.size(), 1);
     }
+    // R3P-15: an entry the server will never take is dropped; one that failed for a transient reason stays queued.
+    void aDefinitelyRefusedEntryIsDroppedButATransientFailureStays()
+    {
+        const qint64 t = nowMs();
+        serverRow(100, t - 100000);
+        AudioPositionSync sync(c, file());
+        AudioPendingStore *st = sync.store();
+        st->noteServerValue(kBook, 100);
+        st->record(kBook, 400, 10000, t, 0, "Fixture", "Author");
+        srv->failOnce.insert("/api/me/progress/", 503);   // the GET of the check
+        QSignalSpy settled(&sync, &AudioPositionSync::bookSettled);
+        sync.syncAll();
+        QTRY_COMPARE(settled.count(), 1);
+        QVERIFY(st->get(kBook).dirty);                    // unreachable: stays
+        srv->failOnce.clear();
+        QSignalSpy dropped(&sync, &AudioPositionSync::entryDropped);
+        srv->forceStatus = 404;                           // the item is gone: the GET says 404, the PATCH too
+        sync.syncAll();
+        QTRY_COMPARE(dropped.count(), 1);
+        QVERIFY(!st->has(kBook));
+        srv->forceStatus = 0;
+    }
     void positionOnlyWhenNoListening()
     {
         serverRow(100, 1);

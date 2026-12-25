@@ -93,7 +93,9 @@ public final class PlayerBridge {
     /** Gives the bridge a Context to start the playback service with. */
     public static void attach(Context ctx) { appContext = ctx.getApplicationContext(); OrielLog.init(appContext); }
 
-    public static void setSource(final String url, final long startMs) { post(new Cmd() { public void run(PlayerBridge b) { b.doSetSource(url, startMs); } }); }
+    /** The source generation the position and finish reports now belong to (set when a setSource runs; see NativeBridge.position). */
+    static volatile int reportGen;
+    public static void setSource(final String url, final long startMs, final int gen) { post(new Cmd() { public void run(PlayerBridge b) { reportGen = gen; b.doSetSource(url, startMs); } }); }
     public static void preload(final String url) { post(new Cmd() { public void run(PlayerBridge b) { b.doPreload(url); } }); }
     public static void play() { post(new Cmd() { public void run(PlayerBridge b) { b.doPlay(); } }, true, false); }
     public static void pause() { post(new Cmd() { public void run(PlayerBridge b) { OrielLog.i(TAG, "pause requested by the core"); b.player.setPlayWhenReady(false); } }, false, true); }

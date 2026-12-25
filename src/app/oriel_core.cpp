@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "oriel_core.h"
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 #include "api/audio_sync.h"
 #include "api/request_gate.h"
 #include "api/stream_proxy.h"
@@ -96,8 +101,29 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         // 0: a lock is never "stale" because it is old. A live owner that holds it for hours keeps it; a crashed owner is still
         // cleared by the PID check.
         m_lock->setStaleLockTime(0);
+#ifdef Q_OS_UNIX
+        // QLockFile's stale check compares the PID and the executable name; on Android every process of the app has the same one, so a
+        // dead core's lock can look alive when its PID is reused. An flock held for the life of the process is authoritative: the kernel
+        // drops it when the holder dies (R3P-21).
+        const QString flockPath = QDir(m_dataDir).filePath(QStringLiteral("writer.flock"));
+        m_flockFd = ::open(QFile::encodeName(flockPath).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        const bool flockHeld = m_flockFd >= 0 && ::flock(m_flockFd, LOCK_EX | LOCK_NB) == 0;
+        if (m_flockFd >= 0 && !flockHeld) { ::close(m_flockFd); m_flockFd = -1; }
+        m_writer = false;
+        if (flockHeld) {
+            m_writer = m_lock->tryLock(0);
+            if (!m_writer) {   // nobody holds the flock: whatever the lock file says is left by a dead process
+                QFile::remove(m_lock->fileName());
+                m_writer = m_lock->tryLock(0);
+            }
+        }
+#else
         m_writer = m_lock->tryLock(0);
+#endif
         if (!m_writer) m_lock.reset();
+#ifdef Q_OS_UNIX
+        if (!m_writer && m_flockFd >= 0) { ::close(m_flockFd); m_flockFd = -1; }
+#endif
     }
 
     m_dlRoot = dlRoot;
@@ -137,8 +163,18 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     m_dlManager = new DownloadManager(m_source, dlRoot, this);
     if (o.minFreeBytes > 0) m_dlManager->setMinFreeBytes(o.minFreeBytes);
     m_pending = new EbookPendingStore(QDir(dlRoot).filePath(QStringLiteral("ebook-positions.json")), this);
+    connect(m_client, &AbsClient::ebookProgressRefused, m_pending, [this](const QString &id, const QString &cfi) {
+        // The server will never take this position (item gone): drop it rather than retry it for the life of the process.
+        if (m_pending->get(id).cfi != cfi) return;
+        qWarning("sync: ebook book=%s refused by the server for good, dropped", qPrintable(id));
+        m_pending->drop(id);
+    });
     m_marks = new FinishedMarks(QDir(dlRoot).filePath(QStringLiteral("finished-marks.json")), this);
     m_cross = new CrossFormatService(QDir(dlRoot).filePath(QStringLiteral("cross-format.json")), m_library, m_client, m_settings, this);
+    connect(m_dlManager, &DownloadManager::authRejected, this, [this] {
+        qInfo("auth: a download was refused (401), refreshing the token");
+        m_client->refreshAccessToken([](bool) {});   // tokenRefreshed hands the new token to the download source
+    });
     m_downloads = new DownloadsController(m_dlManager, m_client, m_covers, m_settings, this);
     m_downloads->setNetworkMonitor(o.networkMonitor ? o.networkMonitor : createNetworkMonitor(this));
     m_backend = new OfflineBackend(m_client, m_dlManager, m_settings, this);
@@ -197,6 +233,10 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     }
 #endif
     m_player = new PlayerController(m_playBackend, out, o.player, this);
+    // Removing the download of the loaded book deletes the files the player was handed: let go of them first (R3P-18).
+    connect(m_dlManager, &DownloadManager::aboutToRemove, m_player, [this](const QString &id) {
+        if (m_player->bookId() == id) { qInfo("downloads: removing the loaded book, stopping playback first"); m_player->stop(); }
+    });
     m_player->setBookmarkClient(m_client);
     m_player->setSettings(m_settings);
 #ifdef Q_OS_IOS
@@ -216,7 +256,10 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         });
         connect(&as, &AudioSessionIos::routeLost, m_player, &PlayerController::audioBecomingNoisy);
         // The audio daemon restarted: every AVPlayer is dead. Rebuild them at the same position (the app keeps the state).
-        if (auto *av = dynamic_cast<AvPlayerAudioOutput *>(out)) connect(&as, &AudioSessionIos::mediaServicesReset, av, &AvPlayerAudioOutput::rebuildPlayers);
+        if (auto *av = dynamic_cast<AvPlayerAudioOutput *>(out))
+            connect(&as, &AudioSessionIos::mediaServicesReset, av, [this, av] {
+                av->rebuildPlayers(m_player->bookId().isEmpty() ? -1 : qint64(m_player->positionSec() * 1000.0));
+            });
         qInfo("audio session: %s", qPrintable(as.describe()));
 #ifdef ABP_DEV_TOKEN
         // DEBUG BUILDS ONLY: ABP_DEV_FIRE_MEDIA_RESET_MS=<ms> fires the media-services-reset path (rebuildPlayers) every <ms> ms,
@@ -313,7 +356,13 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     if (o.mediaSession && m_writer) setupMediaSession();
 }
 
-OrielCore::~OrielCore() { shutdown(); }
+OrielCore::~OrielCore()
+{
+    shutdown();
+#ifdef Q_OS_UNIX
+    if (m_flockFd >= 0) { ::close(m_flockFd); m_flockFd = -1; }
+#endif
+}
 
 QString OrielCore::catalogPath() const { return QDir(m_dataDir).filePath(QStringLiteral("catalog.json")); }
 QString OrielCore::snapshotPath() const { return QDir(m_dataDir).filePath(QStringLiteral("browse.json")); }
@@ -686,7 +735,8 @@ Snapshot OrielCore::buildBrowseSnapshot() const
     SnapshotInput in;
     in.books = m_library->allBooks();
     for (const BookSummary &b : in.books) {
-        const qint64 t = m_client->progressFor(b.bookId).lastUpdate;
+        // After an offline start the client's progress cache is empty: the library (possibly the cached copy) has the time too.
+        const qint64 t = std::max(m_client->progressFor(b.bookId).lastUpdate, b.lastUpdate);
         if (t > 0) in.lastListened.insert(b.bookId, t);
     }
     for (const QString &id : m_dlManager->bookIds())
@@ -828,6 +878,8 @@ void OrielCore::noteNetworkRegained()
 {
     if (!m_writer || !m_session->loggedIn() || !m_client->hasToken()) return;
     qInfo("sync: network regained, uploading the queue and catching up");
+    // A start without the server leaves the cached library (or an error) in place for good: reload it now (R3P-20).
+    if (m_catalog && !m_catalog->loading() && (m_catalog->fromCache() || !m_catalog->error().isEmpty())) m_catalog->refresh();
     if (m_audioSync) m_audioSync->syncAll();   // now, not on the 60 s timer or the job scheduler
     syncPendingEbookPositions();
     if (m_realtime) {

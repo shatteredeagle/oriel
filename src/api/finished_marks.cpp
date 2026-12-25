@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "finished_marks.h"
 #include <QDir>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -77,7 +78,11 @@ void FinishedMarks::load()
     QFile f(m_file);
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonDocument d = QJsonDocument::fromJson(f.readAll());
-    if (!d.isObject() || d.object().value("version").toInt() != kVersion) return;
+    if (!d.isObject() || d.object().value("version").toInt() != kVersion) {
+        // Another version (a downgrade): keep the file aside rather than let the next save overwrite it (R3P-21).
+        if (d.isObject()) { f.close(); QFile::rename(m_file, m_file + QStringLiteral(".version-%1-%2").arg(d.object().value("version").toInt()).arg(QDateTime::currentSecsSinceEpoch())); }
+        return;
+    }
     for (const QJsonValue &v : d.object().value("marks").toArray()) {
         const QJsonObject o = v.toObject();
         FinishedMark m;

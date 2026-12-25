@@ -133,6 +133,7 @@ void PlayerController::setPauseOnUnplug(bool on)
 
 void PlayerController::setDefaultRate(double r)
 {
+    if (std::isnan(r)) return;
     r = r > 0 ? std::clamp(r, 0.5, 3.0) : 0.0;
     if (qFuzzyCompare(r + 1.0, defaultRate_ + 1.0)) return;
     defaultRate_ = r;
@@ -232,9 +233,10 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     chapters_ = ch;
     chapterModel_->setChapters(chapters_);
     hasSession_ = true;
+    if (timer_ && !timer_->isActive()) timer_->start();
     listenedSec_ = 0;
     lastTickMs_ = lastSyncMs_ = opts_.clock();
-    positionSec_ = std::clamp(ns.startSec, 0.0, ns.durationSec);
+    positionSec_ = std::clamp(ns.startSec, 0.0, std::max(0.0, ns.durationSec));
     accruePos_ = positionSec_;
     setFinished(false);
     lastEmitPos_ = -1;
@@ -323,6 +325,7 @@ void PlayerController::skip(double sec)
 
 void PlayerController::setRate(double r)
 {
+    if (std::isnan(r)) return;
     r = std::clamp(r, 0.5, 3.0);
     if (qFuzzyCompare(r, rate_)) return;
     accrue();
@@ -518,7 +521,7 @@ void PlayerController::jumpTo(double sec, bool emitSeeked)
 {
     if (std::isnan(sec)) return;   // a NaN from QML would poison the position and llround() it
     accrue();
-    sec = std::clamp(sec, 0.0, session_.durationSec);
+    sec = std::clamp(sec, 0.0, std::max(0.0, session_.durationSec));
     positionSec_ = sec;
     accruePos_ = sec;   // a jump is not listening
     setFinished(false);
@@ -589,6 +592,8 @@ void PlayerController::onOutputError(const QString &msg)
     if (!hasSession_) return;
     accrue();
     setError(sanitize(msg));
+    wantPlay_ = false;
+    if (out_) out_->pause();   // the output's slot keeps its own want-to-play: a later reload or rebuild would resume audio by itself
     setPlaying(false);
     sync(false);
 }
@@ -637,6 +642,7 @@ void PlayerController::sync(bool close)
 
 void PlayerController::tick()
 {
+    if (!hasSession_) { if (timer_) timer_->stop(); return; }   // nothing loaded: nothing to count; the next session restarts it
     accrue();
     sleepTick();
     if (hasSession_ && wantPlay_ && opts_.clock() - lastSyncMs_ >= opts_.syncIntervalMs) sync(false);

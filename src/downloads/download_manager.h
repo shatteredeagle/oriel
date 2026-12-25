@@ -100,6 +100,8 @@ public:
 
 signals:
     void bookAdded(const QString &bookId);
+    void aboutToRemove(const QString &bookId);   // before the files go: a player holding them must let go (R3P-18)
+    void authRejected();                         // a transfer was answered 401: the owner should refresh the token
     void bookRemoved(const QString &bookId);
     void bookChanged(const QString &bookId);    // state or progress (progress throttled to ~10/s)
     void finished(const QString &bookId);       // reached Done
@@ -132,6 +134,8 @@ private:
         QFile *file = nullptr;
         int cur = -1;           // track being fetched, -2 = cover
         bool retriedFull = false;
+        bool replanned = false;     // the sizes in the plan did not match what the server sent: asked for a new plan once
+        bool authRetried = false;   // a 401 was already retried once with a refreshed token
         int retries = 0;            // consecutive transient failures without receiving data
         qint64 notBefore = 0;       // ms since epoch: do not start before (backoff)
         qint64 firstFailAt = 0;     // ms since epoch of the first failure in the current streak

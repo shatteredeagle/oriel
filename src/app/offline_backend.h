@@ -38,6 +38,7 @@ public:
 private:
     void onStarted(const PlaybackSession &s);
     void onFailed(const QString &bookId, const QString &error);
+    bool startOffline(const QString &bookId);
     QString chaptersFile(const QString &bookId) const;
     void saveChapters(const PlaybackSession &s) const;
     QVector<Chapter> loadChapters(const QString &bookId) const;
@@ -49,6 +50,7 @@ private:
     QPointer<DownloadManager> m_dl;
     QSettings *m_settings;
     int m_pendingCloses = 0;
+    qint64 m_serverDownAtMs = 0;   // when a downloaded book last found the server silent (R3P-12)
 };
 
 } // namespace abp

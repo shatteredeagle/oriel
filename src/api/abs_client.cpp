@@ -326,6 +326,12 @@ QString AbsClient::refreshCookieIn(const QList<QPair<QByteArray, QByteArray>> &h
     return {};
 }
 
+// The server answered that this request can never succeed (item gone, payload refused): a retry only repeats it.
+bool AbsClient::definiteRefusal(const Result &r)
+{
+    return r.status >= 400 && r.status < 500 && !r.authFailed && r.status != 408 && r.status != 429;
+}
+
 void AbsClient::failOp(const QString &op, const Result &r)
 {
     m_lastAuthFromAbs = r.authFailed && r.fromAbs;
@@ -560,6 +566,7 @@ void AbsClient::patchEbookProgress(const QString &bookId, const QString &locatio
     send("PATCH", QStringLiteral("/api/me/progress/%1").arg(bookId), &body, [this, bookId, location](const Result &r) {
         if (!r.error.isEmpty()) {
             emit ebookProgressFailed(bookId, location);
+            if (definiteRefusal(r)) emit ebookProgressRefused(bookId, location);
             return failOp("progress", r);
         }
         emit ebookProgressSaved(bookId);
@@ -667,6 +674,7 @@ void AbsClient::uploadAudioPosition(const AudioUpload &u)
         send("PATCH", QStringLiteral("/api/me/progress/%1").arg(u.bookId), &body, [this, u, pos](const Result &r) {
             if (!r.error.isEmpty()) {
                 emit audioPositionFailed(u.bookId, r.authFailed);
+                if (definiteRefusal(r)) emit audioPositionRefused(u.bookId);
                 return failOp("progress", r);
             }
             auto it = m_progress.find(u.bookId);
@@ -688,6 +696,7 @@ void AbsClient::uploadAudioPosition(const AudioUpload &u)
     send("POST", QStringLiteral("/api/session/local"), &body, [this, u, patch](const Result &r) {
         if (!r.error.isEmpty()) {
             emit audioPositionFailed(u.bookId, r.authFailed);
+            if (definiteRefusal(r)) emit audioPositionRefused(u.bookId);
             return failOp("sync", r);
         }
         patch();
@@ -743,7 +752,9 @@ QJsonObject AbsClient::playBody() const
                                    "audio/opus", "audio/aac", "audio/x-aac", "audio/wav", "audio/x-ms-wma", "audio/webm"}}};
 }
 
-void AbsClient::startSession(const QString &bookId)
+void AbsClient::startSession(const QString &bookId) { startSessionWithin(bookId, 0); }
+
+void AbsClient::startSessionWithin(const QString &bookId, int timeoutMs)
 {
     QJsonObject body = playBody();
     send("POST", QStringLiteral("/api/items/%1/play").arg(bookId), &body, [this, bookId](const Result &r) {
@@ -760,7 +771,7 @@ void AbsClient::startSession(const QString &bookId)
         m_sessionDuration.insert(s.sessionId, s.durationSec);
         m_sessionBook.insert(s.sessionId, s.bookId);
         emit sessionStarted(s);
-    });
+    }, true, true, timeoutMs);
 }
 
 QJsonObject AbsClient::syncBody(double currentSec, double listenedSec, double durationSec)

@@ -30,6 +30,10 @@ signals:
 // and tells Java the native side is ready. Never nullptr, never deleted.
 Relay *relay();
 
+// The generation of the source the output handed to Java last. Java tags every position/finished report with the generation
+// of the source it was playing; reports of an older one are dropped.
+void setSourceGeneration(int gen);
+
 // Hand the Android Context to PlayerBridge (it needs it to start the playback service). Idempotent.
 void attachContext();
 

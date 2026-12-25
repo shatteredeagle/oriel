@@ -131,6 +131,8 @@ public:
 
     // IPlaybackBackend
     void startSession(const QString &bookId) override;
+    // As startSession, but gives up after timeoutMs (> 0) instead of the default transfer timeout.
+    void startSessionWithin(const QString &bookId, int timeoutMs);
     void syncSession(const QString &sessionId, double currentSec, double listenedSec) override;
     void closeSession(const QString &sessionId, double currentSec, double listenedSec) override;
 
@@ -167,6 +169,8 @@ signals:
     void progressFetched(const QString &bookId, int status, const abp::BookProgress &progress);
     void audioPositionUploaded(const QString &bookId, double positionSec, double listenedSec);
     void audioPositionFailed(const QString &bookId, bool authFailed);
+    void audioPositionRefused(const QString &bookId);                       // the server refused it for good (4xx other than auth/408/429): retrying is pointless
+    void ebookProgressRefused(const QString &bookId, const QString &location);
     // op: "libraries", "items", "item", "me", "sync", "close", "bookmarks", "progress", "cover", "ebook". authFailed = HTTP 401/403.
     void requestFailed(const QString &op, const QString &error, bool authFailed);
     void finishedDelivered(const QString &itemId, bool finished);
@@ -202,6 +206,7 @@ private:
     QString liveSession(const QString &playerId) const { return m_alias.value(playerId, playerId); }
     QUrl endpoint(const QString &path) const;
     void failOp(const QString &op, const Result &r);
+    static bool definiteRefusal(const Result &r);
 
     QNetworkAccessManager *m_nam;
     // After the gateway (Cloudflare Access) refused us, further requests fail at once for a while, doubling from 10 s to 5 min:
