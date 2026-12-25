@@ -112,7 +112,12 @@ Cloudflare answers with a `401` or `403` (or a `302` to `<team>.cloudflareaccess
 
 Then:
 
-- one line appears, on the sign-in screen and over the main screen on desktop and phone: **Remote access token rejected or missing**, with a button to the Settings section;
+- one banner appears, on the sign-in screen and over the main screen on desktop and phone, with a button to the Settings section. Its wording depends on the state:
+  - paired with the gateway but the gateway has revoked this device: **The gateway says this device has no access. You are still signed in and nothing is lost.** (with a **Try again** button that asks the gateway again, since the verdict may be temporary);
+  - paired but the gateway refused the app: **The Oriel gateway refused the app**;
+  - no pairing yet, or it was forgotten, or the request was denied, expired or failed: **This device is not connected to the Oriel gateway**;
+  - the device key store cannot be read yet: **Waiting for the password store. Your pairing is kept; Oriel tries again by itself.** (calm styling, retries on its own, nothing is lost);
+  - the legacy Access token case (no gateway involved): **Remote access token rejected or missing**;
 - you are **not** signed out of Audiobookshelf and the refresh token is kept; a token refresh is not attempted (it would hit the same wall);
 - sync treats the server as offline: queued positions and downloads wait; requests fail at once without touching the network, with a back-off that doubles from 10 s to 5 minutes; the realtime socket waits at least 2 minutes between attempts. Nothing retries in a storm;
 - saving a new token (or the gateway letting a request through) ends it at once: the queue uploads, the socket reconnects and the catch-up pull runs.
@@ -128,7 +133,7 @@ Settings already has **Ebook sync server (BookBridge)** with an address field (s
 - The Client ID and Secret are stored only in the secure store the app already uses for the sign-in token: macOS Keychain, Windows Credential Manager, libsecret, Android Keystore (`oriel:cf-access`). They are never written to settings files, never logged: every log line passes a redaction handler that removes the secret and the id and any `CF-Access-Client-*` header value, and the persistent Android log redacts the same.
 - A service token is a bearer credential for the whole application: anyone holding it passes the gateway. Use a token per device if you can, give it a duration, and revoke it in Cloudflare if a device is lost. The Audiobookshelf password is still required to sign in.
 - On the phone the credential is held by the core process and shared with the UI process over the app's private local socket (the UI process loads cover images itself). It lives in memory only there.
-- The token is only sent over the connection the address says: use `https://` away from home; the phone warns about plain `http://` at sign-in; the desktop will too once the planned fix lands.
+- The token is only sent over the connection the address says: use `https://` away from home; both the phone and the desktop sign-in forms warn about plain `http://` ("This address is not encrypted (http://)..."), and the gateway address itself must be `https://` (plain http is refused except on a local address).
 - Do not paste a share string into chats or tickets: it contains the secret.
 
 ## 7. Tests
