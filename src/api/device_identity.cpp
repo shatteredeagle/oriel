@@ -50,12 +50,18 @@ bool SoftwareKeyStore::adopt(const QByteArray &priv)
     return true;
 }
 
-void SoftwareKeyStore::load(std::function<void(bool)> done)
+void SoftwareKeyStore::load(std::function<void(KeyLoad, const QString &)> done)
 {
-    m_store->read(m_account, [this, done](const QString &v, const QString &) {
+    m_store->read(m_account, [this, done](const QString &v, const QString &err) {
+        if (!err.isEmpty()) {   // the store could not be read: say so, never "no key" (the wallet may only be locked)
+            m_priv.clear();
+            m_pub.clear();
+            done(KeyLoad::Error, err);
+            return;
+        }
         const QByteArray raw = QByteArray::fromBase64(v.toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-        if (!v.isEmpty() && !adopt(raw)) { m_priv.clear(); m_pub.clear(); }
-        done(exists());
+        if (!v.isEmpty() && !adopt(raw)) { m_priv.clear(); m_pub.clear(); }   // an entry that is not a key reads as absent
+        done(exists() ? KeyLoad::Present : KeyLoad::Absent, {});
     });
 }
 

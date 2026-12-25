@@ -51,6 +51,7 @@ public:
     Q_INVOKABLE void gatewayCancel() { m_gateway->cancel(); }
     Q_INVOKABLE void gatewayClaim(const QString &code) { m_gateway->claim(code); }
     Q_INVOKABLE void gatewayForget() { m_gateway->forget(); }
+    Q_INVOKABLE void gatewayRetry() { m_gateway->retry(); }   // Try again: re-read the key store / ask the gateway for a session now
     Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { m_gateway->approveDevice(linkOrId, code); }
     Q_INVOKABLE void gatewayRefreshDevices() { m_gateway->refreshDevices(); }
     Q_INVOKABLE void gatewayDeny(const QString &deviceId) { m_gateway->denyDevice(deviceId); }
@@ -59,6 +60,7 @@ public:
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void logout();
     Q_INVOKABLE void restore();
+    void setStoreRetryBaseMs(int ms) { m_storeRetryMs = ms; }   // test seam
 
 signals:
     void changed();
@@ -83,6 +85,8 @@ private:
     QSettings *m_settings;
     QString m_serverUrl, m_username, m_error, m_accessError;
     bool m_loggedIn = false, m_busy = false, m_ready = false;
+    int m_storeRetryMs = 2000;
+    int m_storeRetries = 0;   // automatic re-reads of an unreadable token store during restore
     int m_gen = 0;   // invalidates callbacks from an older login/restore
 };
 

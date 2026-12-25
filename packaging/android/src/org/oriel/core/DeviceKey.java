@@ -33,7 +33,11 @@ public final class DeviceKey {
         }
     }
 
-    /** X||Y (64 bytes, big endian) of the key under `alias`, or null when there is none. */
+    /**
+     * X||Y (64 bytes, big endian) of the key under `alias`; null when there is no such key; an EMPTY array when the Keystore could
+     * not be read (a transient failure). The caller must treat the empty array as an error and keep any pairing: the key is
+     * probably still there.
+     */
     public static byte[] publicKey(String alias) {
         try {
             KeyStore ks = KeyStore.getInstance(PROVIDER);
@@ -45,7 +49,7 @@ public final class DeviceKey {
             System.arraycopy(SigFormat.fixedWidth(pub.getW().getAffineY().toByteArray(), 32), 0, out, 32, 32);
             return out;
         } catch (Throwable t) {
-            return null;
+            return new byte[0];
         }
     }
 

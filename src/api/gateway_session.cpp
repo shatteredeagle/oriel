@@ -70,6 +70,18 @@ void GatewaySession::refreshNow()
     fetch();
 }
 
+// The user's "Try again": ask for a session now, whatever the state (a Revoked verdict may be temporary or mistaken; the answer decides again).
+void GatewaySession::retryNow()
+{
+    if (m_deviceId.isEmpty() || m_inflight) return;
+    m_timer.stop();
+    m_failures = 0;
+    m_nonceRetries = 0;
+    m_clockRetried = false;
+    m_lastFetchMs = 0;
+    fetch();
+}
+
 void GatewaySession::scheduleRetry(int hintMs)
 {
     ++m_failures;
@@ -124,7 +136,10 @@ void GatewaySession::onReply(const GwReply &r, int)
         emit revoked();
         return;
     }
-    if (e == QLatin1String("unknown_device") || r.http == 404) {   // the gateway forgot us (database reset): same as revoked
+    // The gateway forgot us (swept after the grace period, database reset): same as revoked. Only the gateway's own answer counts: it marks
+    // it with X-Oriel-Gateway-Error. Any other 404 (a wrong route, a proxy or host in front of the gateway having a bad moment) says nothing
+    // about this device and gets the normal backoff below, so a pairing is never declared dead by something that is not the gateway.
+    if (e == QLatin1String("unknown_device") && r.fromGateway) {
         RequestGate::instance().clearGatewaySession();
         m_timer.stop();
         setState(State::Revoked, tr("The gateway no longer knows this device. Request access again."));
@@ -141,8 +156,10 @@ void GatewaySession::onReply(const GwReply &r, int)
         setState(State::Error, tr("The gateway does not accept this device's key. Request access again."));
         return;
     }
-    // Network, 5xx, 429: the session we hold (if any) stays usable until it expires; try again, slower each time.
-    setState(m_expiresAt > QDateTime::currentSecsSinceEpoch() ? State::Active : State::Offline, r.network || r.http >= 500 || r.http == 429 ? QString() : GatewayApi::describe(r));
+    // Network, 5xx, 429, a 404 that is not the gateway's: the session we hold (if any) stays usable until it expires; try again, slower each time.
+    setState(m_expiresAt > QDateTime::currentSecsSinceEpoch() ? State::Active : State::Offline,
+             r.network || r.http >= 500 || r.http == 429 ? QString()
+             : r.http == 404 ? tr("The gateway address did not answer as expected (HTTP 404). Trying again.") : GatewayApi::describe(r));
     scheduleRetry(r.retryAfterSec * 1000);
 }
 

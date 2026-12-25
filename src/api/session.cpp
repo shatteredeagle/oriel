@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "session.h"
 #include <QSysInfo>
+#include <QTimer>
 #include <QUuid>
 
 #ifndef ORIEL_APP_VERSION
@@ -195,6 +196,7 @@ void Session::logout()
 void Session::restore()
 {
     const int gen = ++m_gen;
+    m_storeRetries = 0;
     qInfo("session: restore: starting (saved address %s, user %s)", m_serverUrl.isEmpty() ? "none" : "present", m_username.isEmpty() ? "none" : "present");
     // Gateway mode first (its session must exist before the first request), then the Access token, then the stored sign-in.
     m_gateway->restore([this, gen] { loadAccess([this, gen] { if (gen == m_gen) restoreWithAccess(); }); });
@@ -217,10 +219,22 @@ void Session::restoreWithAccess()
     m_store->read(account(url, user), [this, gen, url, user](const QString &token, const QString &err) {
         if (gen != m_gen)
             return;
+        if (token.isEmpty() && !err.isEmpty()) {
+            // The store could not be read (locked wallet, Keystore busy): that is "cannot check yet", not "signed out". Retry a few
+            // times by itself (2 s, 4 s, 8 s, 16 s), then offer Try again (restore()) with a plain sentence, never the raw store error.
+            if (m_storeRetries < 4) {
+                const int ms = m_storeRetryMs << m_storeRetries++;
+                QTimer::singleShot(ms, this, [this, gen] { if (gen == m_gen) restoreWithAccess(); });
+                return;   // stays busy
+            }
+            m_storeRetries = 0;
+            set(false, false, tr("The password store is not available right now. Your sign-in is kept. Try again."));
+            return;
+        }
+        m_storeRetries = 0;
         if (token.isEmpty()) {
-            qInfo("session: restore: no stored access token%s, showing the sign-in form with the saved address and user",
-                  err.isEmpty() ? "" : " (the secure store reported an error)");
-            set(false, false, err);   // nothing stored: show the login form, with the URL/username prefilled
+            qInfo("session: restore: no stored access token, showing the sign-in form with the saved address and user");
+            set(false, false, {});   // nothing stored: show the login form, with the URL/username prefilled
             return;
         }
         m_client->setServerUrl(QUrl(url));

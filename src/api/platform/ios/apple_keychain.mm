@@ -70,15 +70,18 @@ private:
 
 NSData *keyTag() { return [@"org.oriel.client.gateway-key" dataUsingEncoding:NSUTF8StringEncoding]; }
 
-// The stored private key (a reference; for the Secure Enclave the key itself never leaves the chip). nullptr when absent.
-SecKeyRef findKey()
+// The stored private key (a reference; for the Secure Enclave the key itself never leaves the chip). nullptr when absent or unreadable;
+// *status (when given) tells which: errSecItemNotFound is absent, anything else is an error.
+SecKeyRef findKey(OSStatus *status = nullptr)
 {
     NSDictionary *q = @{(__bridge id)kSecClass: (__bridge id)kSecClassKey,
                         (__bridge id)kSecAttrApplicationTag: keyTag(),
                         (__bridge id)kSecAttrKeyType: (__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
                         (__bridge id)kSecReturnRef: @YES};
     CFTypeRef out = nullptr;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) != errSecSuccess) return nullptr;
+    const OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)q, &out);
+    if (status) *status = st;
+    if (st != errSecSuccess) return nullptr;
     return (SecKeyRef)out;   // +1
 }
 
@@ -114,14 +117,21 @@ std::unique_ptr<IKeyStore> SecureEnclaveKeyStore::create()
 #endif
 }
 
-void SecureEnclaveKeyStore::load(std::function<void(bool)> done)
+void SecureEnclaveKeyStore::load(std::function<void(KeyLoad, const QString &)> done)
 {
     m_pub.clear();
-    if (SecKeyRef k = findKey()) {
+    OSStatus st = errSecSuccess;
+    if (SecKeyRef k = findKey(&st)) {
         m_pub = publicOf(k);
         CFRelease(k);
+        if (exists()) { done(KeyLoad::Present, {}); return; }
+        done(KeyLoad::Error, QStringLiteral("device key not readable"));
+        return;
     }
-    done(exists());
+    // errSecItemNotFound: no key. Anything else (device locked before first unlock, interaction not allowed, ...) is an error:
+    // the key is probably there, and the caller must neither delete the pairing nor make a new key.
+    if (st == errSecItemNotFound) done(KeyLoad::Absent, {});
+    else done(KeyLoad::Error, osErr(st));
 }
 
 void SecureEnclaveKeyStore::generate(std::function<void(const QString &)> done)

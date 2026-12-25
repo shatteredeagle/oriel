@@ -28,6 +28,9 @@ public:
     void setKeyStore(std::unique_ptr<IKeyStore> ks);
     // Loads the key and, for a paired device, starts the session; `then` runs once the first session attempt has answered (or after ~4 s).
     void restore(std::function<void()> then);
+    // The user's "Try again" (and the app coming to the foreground): when the key store could not be read, read it now; when the
+    // session said Revoked / is offline, ask the gateway again. A pairing is never dropped by this.
+    void retry();
 
     bool paired() const { return !m_deviceId.isEmpty(); }
     QString gatewayUrl() const { return m_url; }
@@ -68,6 +71,9 @@ private:
     void onApproved(const QString &deviceId, bool canApprove);
     void syncPendingRecord();
     void resumePending(bool keyExists);
+    void loadKey(const std::function<void()> &once);
+    void startSessionFor(const std::function<void()> &once);
+    void scheduleStoreRetry();
     void manage(const QString &what, const std::function<DeviceIdentity::Signed()> &sign,
                 const std::function<void(const DeviceIdentity::Signed &, GatewayApi::Reply)> &call, const std::function<void(const GwReply &)> &ok);
     void setCanApprove(bool b);
@@ -78,7 +84,11 @@ private:
     std::unique_ptr<DeviceIdentity> m_identity;
     PairingClient *m_pairing;
     GatewaySession *m_session;
-    QTimer m_tick;
+    QTimer m_tick, m_storeTimer;
+    bool m_storeWait = false;     // the key store could not be read: the pairing is kept, reading is retried (phase "storeWait")
+    int m_storeRetries = 0;
+    QString m_storeError;
+    std::function<void()> m_restoreDone = [] {};   // restore()'s continuation, kept so a later successful retry can still release it
     QString m_url, m_deviceId, m_pendingUrl, m_approveMsg, m_approveTarget;
     bool m_canApprove = false, m_approveBusy = false, m_approveOk = false, m_keyBusy = false, m_listBusy = false, m_devicesLoaded = false, m_devicesMsgIsError = false;
     QJsonArray m_pendingRows, m_deviceRows;

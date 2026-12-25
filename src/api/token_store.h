@@ -9,7 +9,9 @@ namespace abp {
 class ITokenStore {
 public:
     virtual ~ITokenStore() = default;
-    // Callbacks run on the caller's thread; error empty on success. A missing entry reads as empty token, empty error.
+    // Callbacks run on the caller's thread. Three outcomes of read(): present (token set, error empty), absent (token empty, error empty),
+// error (error set; the token is empty and means NOTHING: the store could not be read, so the entry may well exist and callers must
+// neither sign out nor delete anything because of it, but retry).
     virtual void read(const QString &account, std::function<void(const QString &token, const QString &error)> cb) = 0;
     virtual void write(const QString &account, const QString &token, std::function<void(const QString &error)> cb) = 0;
     virtual void remove(const QString &account, std::function<void(const QString &error)> cb) = 0;

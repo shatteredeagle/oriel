@@ -149,6 +149,17 @@ QString GatewayApi::describe(const GwReply &r)
     const QString e = r.error;
     if (e == QLatin1String("rate_limited")) return QObject::tr("Too many attempts. Wait a minute and try again.");
     if (e == QLatin1String("pending_cap")) return QObject::tr("The gateway has too many open requests. Try again in a few minutes.");
+    if (e == QLatin1String("pending_cap_ip")) return QObject::tr("This network already has several open requests. Wait for the owner to answer them, or try again in a few minutes.");
+    if (e == QLatin1String("device_rate_limited")) return QObject::tr("This device is sending requests too fast. The app will slow down; try again in a minute.");
+    if (e == QLatin1String("device_revoked")) return QObject::tr("This device's access was revoked.");
+    if (e == QLatin1String("no_session")) return QObject::tr("The gateway session ended. The app is asking for a new one.");
+    if (e == QLatin1String("origin_unreachable") || e == QLatin1String("upstream_error"))
+        return QObject::tr("The gateway is up, but your Audiobookshelf server behind it did not answer. Try again in a moment.");
+    if (e == QLatin1String("bad_metadata") || e == QLatin1String("bad_public_key") || e == QLatin1String("bad_json") || e == QLatin1String("too_large"))
+        return QObject::tr("The gateway did not accept this request (%1). Update Oriel, then try again.").arg(e);
+    if (e == QLatin1String("restore_expired")) return QObject::tr("That device was removed too long ago to bring back. It must request access again.");
+    if (e == QLatin1String("not_revoked")) return QObject::tr("That device is not revoked.");
+    if (e == QLatin1String("internal")) return QObject::tr("The gateway had an internal problem. Try again in a moment.");
     if (e == QLatin1String("bad_claim")) return QObject::tr("That claim code is wrong, used or expired.");
     if (e == QLatin1String("wrong_code")) return QObject::tr("That code does not match. Check it on the other device.");
     if (e == QLatin1String("code_burned")) return QObject::tr("Too many wrong codes: that request was cancelled. The other device must ask again.");

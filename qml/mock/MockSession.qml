@@ -75,6 +75,7 @@ QtObject {
         gwSet({ devices: gw.devices.map(function (d) { if (d.deviceId !== id) return d; var n = {}; for (var k in d) n[k] = d[k]; n.status = "revoked"; n.canApprove = false; return n }),
                 devicesMessage: qsTr("Device revoked.") })
     }
+    function gatewayRetry() { }
     function gatewayForget() { gwSet({ phase: "none", paired: false, canApprove: false, url: "", message: "", pending: [], devices: [], devicesLoaded: false, devicesMessage: "" }) }
     function gatewayApprove(link, code) {
         if (code.toUpperCase().replace(/[^A-Z0-9]/g, "") === "ABCD2F7K") gwSet({ approveOk: true, approveMessage: qsTr("Approved.") })

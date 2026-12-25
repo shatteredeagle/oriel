@@ -5,7 +5,8 @@
 //   Idle -> Fetching -> Active --(silent refresh before expiry)--> Fetching -> Active
 //                         Fetching -> Offline (network/5xx/429: retry with backoff, the old session stays until it expires)
 //                         Fetching -> Pending (the gateway says "not approved: pending": retry slowly)
-//                         Fetching -> Revoked (not_approved denied/expired/revoked, unknown_device: clears the session, stops)
+//                         Fetching -> Revoked (not_approved denied/expired/revoked, `unknown_device` WITH the X-Oriel-Gateway-Error header:
+//                                       clears the session, stops until the user presses Try again. Another 404 is only Offline, with backoff)
 //
 // Triggers beyond the timer: the gate saw a refusal (401 no_session / 403 device_revoked: refreshNow, at most once per 5 s) and a
 // websocket closed with 4401 `device_revoked` (RequestGate::gatewayRevokedHint) both end in a fresh /session whose answer is the truth.
@@ -35,6 +36,7 @@ public:
     void start(const QUrl &gateway, const QString &deviceId);
     void stop();                       // forget the session (RequestGate too); state Idle
     void refreshNow();                 // a refusal was seen: fetch a new session (rate limited)
+    void retryNow();                   // the user pressed "Try again": fetch now, also out of Revoked (the answer decides again)
 
     // Test seams.
     void setRetryIntervals(int minMs, int maxMs) { m_minRetryMs = minMs; m_maxRetryMs = maxMs; }
