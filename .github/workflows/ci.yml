@@ -97,7 +97,11 @@ jobs:
       - name: Build
         run: cmake --build build/ci
       - name: ctest
-        run: ctest --test-dir build/ci --output-on-failure --timeout 300
+        # remote_contract (listeningMovesLastUpdate) has its own unexplained once-off flake (a book not yet present), so only it
+        # keeps a retry; everything else, downloads_manager included, must pass first time.
+        run: |
+          ctest --test-dir build/ci --output-on-failure --timeout 300 -E '^remote_contract$'
+          ctest --test-dir build/ci --output-on-failure --timeout 300 -R '^remote_contract$' --repeat until-pass:3
       - name: QML suites
         run: QMLTESTRUNNER="$QT_ROOT_DIR/bin/qmltestrunner" bash mockups/tests/run.sh
 
@@ -138,9 +142,11 @@ jobs:
       - name: Build
         run: cmake --build build/ci
       - name: ctest
-        # downloads_manager (cancelDeletesEverything) segfaulted once on the hosted runner and never on the dev Macs
-        # (8 of 8 clean on an M4); until that is understood a failed test is retried twice and the retry is in the log.
-        run: ctest --test-dir build/ci --output-on-failure --timeout 300 --repeat until-pass:3
+        # remote_contract (listeningMovesLastUpdate) has its own unexplained once-off flake (a book not yet present), so only it
+        # keeps a retry; everything else, downloads_manager included, must pass first time.
+        run: |
+          ctest --test-dir build/ci --output-on-failure --timeout 300 -E '^remote_contract$'
+          ctest --test-dir build/ci --output-on-failure --timeout 300 -R '^remote_contract$' --repeat until-pass:3
       - name: QML suites
         run: QMLTESTRUNNER="$(brew --prefix qtdeclarative)/bin/qmltestrunner" bash mockups/tests/run.sh
 

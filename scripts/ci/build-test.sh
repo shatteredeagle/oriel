@@ -27,7 +27,7 @@ if [ "${CI_NICE:-1}" != 0 ]; then
 fi
 
 prefix="${CI_PREFIX_PATH:-}"
-ctest_extra=(--output-on-failure --repeat until-pass:3)   # downloads_manager flake, see docs/ci.md
+ctest_extra=(--output-on-failure)
 if [ "$os" = Darwin ]; then
   export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
   prefix="${prefix:-/opt/homebrew}"
