@@ -72,7 +72,7 @@ public final class TokenVaultSelfTest {
     }
 
     private static byte[] readAll(File f) throws Exception {
-        try (FileInputStream in = new FileInputStream(f)) { return in.readAllBytes(); }
+        try (FileInputStream in = new FileInputStream(f)) { return Streams.readAll(in); }
     }
 
     private static int indexOf(byte[] hay, byte[] needle) {

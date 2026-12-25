@@ -36,7 +36,7 @@ public final class PendingSyncJob extends JobService {
         File f = new File(new File(CoreHost.dataDir(ctx), "downloads"), "audio-positions.json");
         if (!f.isFile() || f.length() < 3) return false;
         try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-            org.json.JSONArray a = new org.json.JSONObject(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("positions");
+            org.json.JSONArray a = new org.json.JSONObject(new String(org.oriel.core.Streams.readAll(in), java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("positions");
             for (int i = 0; a != null && i < a.length(); i++) {
                 org.json.JSONObject o = a.getJSONObject(i);
                 if (o.optBoolean("dirty") || o.optBoolean("listenedDirty")) return true;   // AudioPendingStore::needsUpload
