@@ -12,6 +12,8 @@ Runners are user-level with the **host executor**: no docker and no node, so the
 | `macmini` | Apple M4 mini, Xcode, Homebrew Qt and qtkeychain. launchd runner. | macOS build and test, dmg |
 | `venus` | Windows PC, family machine behind a gate. | Windows, manual runs only |
 
+Every job keeps a copy of its output on the machine, `~/.cache/oriel-ci/logs/<step>-<time>.log` (newest 20), because Forgejo job logs are not reachable through the API (`scripts/ci/logged.sh`).
+
 Builds on `orion` run under `nice -n 19` (and `ionice -c3`) with `-j4`.
 
 ### `ci.yml` (push to `master`, pull requests, manual)
@@ -41,7 +43,9 @@ The Mac's runner is a launchd agent (`~/Library/LaunchAgents/org.forgejo.runner.
 1. `verify tag`: `scripts/ci/check-tag-version.sh`: the tag is `vX.Y.Z[-pre]`, X.Y.Z equals `project(oriel VERSION ...)`, and `CHANGELOG.md` has a `## X.Y.Z` section (the release fails otherwise, so write the notes in the version bump commit).
 2. `test gate`: `scripts/ci/build-test.sh` on orion. Nothing is built or published if it fails.
 3. `draft release` (tag pushes only): a **draft** Forgejo release "Oriel X.Y.Z" with the CHANGELOG section as notes (a tag with a suffix is a pre-release). Created with `github.token`, no extra secret.
-4. In parallel, each uploading its files straight to the draft: `linux appimage` (orion, `packaging/linux/build-appimage.sh`), `android apk and aab` (orion, `scripts/ci/android-release.sh`), `macos dmg` (macmini, `packaging/macos/build-dmg.sh`, ad-hoc signed, file name ends `-unsigned.dmg`).
+4. In parallel, each uploading its files straight to the draft: `linux appimage` (orion, `scripts/ci/appimage.sh`), `android apk and aab` (orion, `scripts/ci/android-release.sh`), `macos dmg` (macmini, `scripts/ci/dmg.sh`, ad-hoc signed, file name ends `-unsigned.dmg`).
+
+   The AppImage must be built against Qt's official binaries: the distro Qt on orion links a GPL FFmpeg and `packaging/check-ffmpeg-license.sh` (rightly) refuses it. `scripts/ci/install-qt-linux.sh` installs Qt 6.12.1 with `qtmultimedia qtwebsockets qtimageformats qtspeech qtshadertools` through an aqtinstall venv into `~/Qt-ci` (about 1 GB, once, separate from the Android kits in `~/Qt`) and builds QtKeychain against it. It also sets `NO_STRIP=1` (linuxdeploy's bundled `strip` cannot read the `.relr.dyn` sections of a current Arch) and must not set `LD_LIBRARY_PATH` (it breaks the AppImage helper binaries on a machine with AppImageLauncher).
 5. `checksums`: `SHA256SUMS.txt` over every uploaded asset. The owner reviews the draft and publishes it ([releasing.md](releasing.md)).
 
 Android signing is decided on the host: when `~/.oriel/keystore.properties` exists on orion (see [play/signing.md](play/signing.md)) the APK and AAB are signed with the upload key and named `...-upload-key...`; otherwise they get a throw-away key and `...-debug-signed...` names (not for Play) and the job log says so. The keystore is read from the host by Gradle and is never copied, printed or uploaded.
