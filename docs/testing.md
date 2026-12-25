@@ -1,11 +1,11 @@
 # Testing debt
 
-A short, honest list of what the test suite still waits on and skips. Counted on master at `df43502`; recount with
+A short, honest list of what the test suite still waits on and skips. Counted on this branch (after the round-3 test fixes; the count at `de20749` was 82); recount with
 `grep -rn 'QTest::qWait(\|QTest::qSleep' tests | wc -l` and `grep -rc QSKIP tests`. Round-1 review item T1 (see
 `docs/review-fable-round2-2026-12-24.md`) replaced fixed sleeps in `ui_page` and `perf` with condition waits; this file
 records what is left.
 
-## Fixed waits that remain (93 calls)
+## Fixed waits that remain (94 calls)
 
 Most are `QTest::qWait(n)` after the thing under test has already been driven. A fixed wait is the right tool when the
 test asserts that nothing happens: no condition can become true, so the test lets time pass and then checks that no
@@ -26,7 +26,7 @@ Some of these may be absence checks and some may be sleeps that could become a c
 look if a test turns flaky. Loops of the form `while (!cond && t.elapsed() < N) QTest::qWait(5)` are condition waits,
 not fixed waits.
 
-## Skipped tests (28 QSKIP)
+## Skipped tests (22 QSKIP call sites)
 
 None of them is a hidden failure: each is gated on something the test machine may not have. The count is per call site.
 
@@ -35,9 +35,19 @@ None of them is a hidden failure: each is gated on something the test machine ma
 | Live server variables not set (`ABP_LIVE_URL`, `ABP_LIVE_TOKEN_FILE`, `ABP_LIVE_SERVER`, ...) or sample files not given (`ABP_EPUB_FILE`) | 9 | `downloads/tst_live`, `api/tst_live`, `api/tst_audio_live`, `reader/tst_ebook_live`, `reader/tst_real`, `app/tst_continue_live` (2), `app/tst_core_sync_live`, `app/tst_gateway_live` (`ABP_GATEWAY_DIR`) |
 | The live server has no suitable data (no unstarted book, no ebook-only epub, no throwaway item without progress) | 3 | `api/tst_audio_live`, `reader/tst_ebook_live`, `app/tst_core_sync_live` |
 | Gateway rig tooling missing or not starting (`node`, rig process, `wrangler dev`) | 3 | `app/tst_gateway_live` |
-| No audio output device, no sample media, or the audio backend is unusable | 10 | `audio/tst_qtoutput` (5), `audio/tst_avplayeroutput` (5) |
+| No audio output device or no ffmpeg (decided once in `initTestCase`; the binary then exits 77 and ctest prints "Skipped"). With a device and media, a player error or a position that never moves is a failure, not a skip | 4 | `audio/tst_qtoutput` (2), `audio/tst_avplayeroutput` (2) |
 | No Qt TextToSpeech mock back end, or TTS compiled in (the compiled-out case needs an `ABP_TTS=OFF` build) | 2 | `reader/tst_tts` |
-| No D-Bus session bus (MPRIS) | 1 | `audio/tst_mpris` |
+| No D-Bus session bus (MPRIS); exits 77 like the audio tests | 1 | `audio/tst_mpris` |
+
+How skips show up in ctest: the audio binaries exit 77 when everything was skipped (`SKIP_RETURN_CODE 77`), and the live
+tests carry `SKIP_REGULAR_EXPRESSION "SKIP *:[^\n]*set ABP_"`, so a run that did nothing prints "Skipped" instead of
+"Passed". `tst_android_java_logic` runs through `src/audio/android_java_logic.cmake`: it needs `run.sh` to exit 0 and a
+completion line from each of the ten suites, and it prints "Skipped" when only `LogTest` could not run (no `android.jar`).
+
+Clock skew: `AbsClient::noteServerDate` estimates the server clock from the `Date` header (whole seconds) with the middle of
+the second and of the round trip, keeps the sample with the shortest round trip and reports anything under 2 s as zero.
+Tests that depend on which side is "later" use margins of 6 s or more (the estimate is good to about 1 s plus half a round
+trip), never the 1 to 2 s that made `api_extras` flake under load.
 
 Consequence: on CI and on a bare machine nothing runs against a real Audiobookshelf server, a real audio device or the
 real gateway. Those paths are listed as unverified in `docs/known-gaps.md`.

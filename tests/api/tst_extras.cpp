@@ -131,8 +131,9 @@ private slots:
     void syncUploadsWhenServerIsOlder()
     {
         srv->ebookProgress = QJsonObject{{"id", "p9"}, {"ebookLocation", "epubcfi(/6/4!/4/1:0)"}, {"ebookProgress", 0.1}, {"lastUpdate", 1000.0}};
+        // saved at t=9000 against a server row of t=1000: a margin far above the skew estimate's error (the Date header is whole seconds)
         QSignalSpy ok(c, &AbsClient::ebookProgressDelivered);
-        c->syncEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.4, -1, 2000);
+        c->syncEbookProgress("e1", "epubcfi(/6/8!/4/2/1:9)", 0.4, -1, 9000);
         QTRY_COMPARE(ok.size(), 1);
         QCOMPARE(ok.at(0).at(1).toString(), QStringLiteral("epubcfi(/6/8!/4/2/1:9)"));
         QCOMPARE(srv->ebookProgress.value("ebookLocation").toString(), QStringLiteral("epubcfi(/6/8!/4/2/1:9)"));

@@ -91,3 +91,6 @@ target_link_libraries(tst_gateway_live PRIVATE abp_api Qt6::Test)
 target_compile_definitions(tst_gateway_live PRIVATE ABP_GATEWAY_RIG="${CMAKE_CURRENT_SOURCE_DIR}/gateway_live_server.mjs")
 add_test(NAME core_gateway_live COMMAND tst_gateway_live)
 set_tests_properties(core_gateway_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 240 SKIP_RETURN_CODE 77)
+
+# A live test that ran nothing because its ABP_* variables are not set shows as Skipped in ctest, not Passed.
+set_tests_properties(core_sync_live core_continue_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP *:[^\n]*set ABP_")

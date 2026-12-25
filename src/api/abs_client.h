@@ -204,7 +204,7 @@ private:
     void send(const QByteArray &verb, const QString &path, const QJsonObject *body, Callback cb, bool auth = true, bool json = true,
               int timeoutMs = 0, const Headers &hdrs = {}, bool retried = false);
     void refreshAccess(std::function<void(bool)> done);
-    void noteServerDate(const QByteArray &date);
+    void noteServerDate(const QByteArray &date, qint64 sentAtMs);
     void doSync(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
     void doClose(const QString &playerId, double currentSec, double listenedSec, bool allowReopen);
     void reopenAndRetry(const QString &playerId, bool close, double currentSec, double listenedSec);
@@ -222,6 +222,8 @@ private:
     Headers m_extraHeaders;
     qint64 m_skewMs = 0;
     bool m_haveSkew = false;
+    qint64 m_skewRttMs = 0;   // round trip of the sample m_skewMs came from
+    qint64 m_skewAtMs = 0;
     bool m_refreshing = false;
     int m_authGen = 0;   // bumped when the credentials are dropped; a refresh answer from an older generation is ignored
     bool m_refreshRefused = false;   // the last refresh was answered 401/403 (as opposed to failing for network/5xx/429 reasons)

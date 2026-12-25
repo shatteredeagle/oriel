@@ -13,3 +13,6 @@ foreach(t epub layout alignment controller real ui_page ebook ebook_live feature
     add_test(NAME reader_${t} COMMAND tst_reader_${t})
     set_tests_properties(reader_${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endforeach()
+
+# A live test that ran nothing because its ABP_* variables are not set shows as Skipped in ctest, not Passed.
+set_tests_properties(reader_ebook_live reader_real PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP *:[^\n]*set ABP_")

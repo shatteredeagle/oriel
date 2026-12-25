@@ -83,6 +83,11 @@ private:
     int m_dropped = 0;
 };
 
+int OrielCore::writerLockStaleTimeMs() const
+{
+    return m_lock ? m_lock->staleLockTime() : -1;
+}
+
 OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m_opts(o)
 {
     const QString dlRoot = o.downloadsDir.isEmpty() ? DownloadManager::defaultRootDir() : o.downloadsDir;

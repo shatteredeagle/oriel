@@ -540,7 +540,9 @@ private slots:
     void aBadTokenIsRefusedWithAReason()
     {
         MemoryStore store;
-        Session s(nullptr, nullptr, &store, nullptr);
+        QTemporaryDir dir;   // never the real oriel/oriel settings of whoever runs the tests
+        QSettings settings(dir.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+        Session s(nullptr, nullptr, &store, &settings);
         s.setRemoteAccess(QStringLiteral("just-an-id"));
         QVERIFY(!s.remoteAccessError().isEmpty());
         QVERIFY(store.tokens.isEmpty());
