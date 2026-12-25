@@ -151,7 +151,7 @@ jobs:
         working-directory: src
         env:
           JOBS: '4'
-        run: packaging/linux/build-appimage.sh "${{ needs.verify.outputs.version }}"
+        run: scripts/ci/logged.sh appimage scripts/ci/appimage.sh "${{ needs.verify.outputs.version }}"
       - name: Checksum and upload
         working-directory: src
         env:
@@ -193,7 +193,7 @@ jobs:
         working-directory: src
         env:
           JOBS: '4'
-        run: scripts/ci/android-release.sh "${{ needs.verify.outputs.version }}" build/android-release
+        run: scripts/ci/logged.sh android-release scripts/ci/android-release.sh "${{ needs.verify.outputs.version }}" build/android-release
       - name: Checksum and upload
         working-directory: src
         env:
@@ -224,16 +224,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Build dmg (ad-hoc signed only, NOT notarized)
         working-directory: src
-        env:
-          QT_ROOT: /opt/homebrew
-          SKIP_SMOKE: '1'
-        run: |
-          set -euo pipefail
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          packaging/macos/build-dmg.sh "${{ needs.verify.outputs.version }}"
-          cd dist
-          for f in *.dmg; do mv "$f" "${f%.dmg}-unsigned.dmg"; done
-          ls -la
+        run: scripts/ci/logged.sh dmg scripts/ci/dmg.sh "${{ needs.verify.outputs.version }}"
       - name: Checksum and upload
         working-directory: src
         env:

@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version="${1:?usage: android-release.sh <version> [build-dir]}"; version="${version#v}"
-build="${2:-build/android-release}"
+build="$(realpath -m "${2:-build/android-release}")"   # absolute: Gradle resolves the throw-away keystore path from another directory
 props="${ORIEL_KEYSTORE_PROPERTIES:-$HOME/.oriel/keystore.properties}"
 if [ -f "$props" ] || [ -n "${ORIEL_KEYSTORE_FILE:-}" ]; then
   mode=upload-key
@@ -23,7 +23,7 @@ else
   echo "NOTICE: no upload keystore on this host: APK and AAB are signed with a throw-away key (not for Play)."
 fi
 echo "signing mode: $mode"
-JOBS="${JOBS:-4}" scripts/build-android-release.sh "$build" >/dev/null
+JOBS="${JOBS:-4}" scripts/build-android-release.sh "$build"
 out="$build/android-build/build/outputs"
 mkdir -p dist
 apk="$(find "$out/apk/release" -name '*.apk' | head -1)"
