@@ -302,6 +302,9 @@ private slots:
         signIn();
         QTRY_VERIFY(app->library()->totalCount() > 0);
         QTRY_VERIFY(app->session()->libraries()->rowCount() >= 2);
+        // "All libraries" publishes each library as it arrives: under load the first count was the first library alone,
+        // the same number the selection below then showed.
+        QTRY_VERIFY(!app->library()->loading());
         const int first = app->library()->totalCount();
         const QString other = app->session()->libraries()->index(1, 0).data(Qt::UserRole + 1).toString();
         app->session()->selectLibrary(other);
