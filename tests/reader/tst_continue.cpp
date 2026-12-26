@@ -84,6 +84,29 @@ private slots:
         QCOMPARE(t2.value("spine").toInt(), 2);
         QVERIFY(qAbs(c->convertToAudio("book", t2.value("cfi").toString()).value("sec").toDouble() - 40.0) < 1.0);
     }
+    void asyncRequestsBuildTheirChaptersOffThread()
+    {
+        auto sync = converter();
+        const QVariantMap want = sync->convertToText("book", 5.6);
+        QVERIFY(want.value("ok").toBool());
+        auto c = converter();
+        c->setAsyncBuild(true);
+        QSignalSpy s(c.get(), &PositionConverter::converted);
+        c->toText("t1", "book", 5.6);
+        c->toAudio("t2", "book", want.value("cfi").toString());
+        QCOMPARE(s.count(), 0);                       // returned at once: the chapters are being built
+        QTRY_COMPARE(s.count(), 2);
+        QCOMPARE(s.at(0).at(0).toString(), QString("t1"));
+        QCOMPARE(s.at(0).at(1).toMap().value("cfi").toString(), want.value("cfi").toString());
+        QVERIFY(s.at(1).at(1).toMap().value("ok").toBool());
+        QVERIFY(qAbs(s.at(1).at(1).toMap().value("sec").toDouble() - 5.55) < 0.5);
+        // a session replaced while a chapter is being built: the answer is a failure, never a result from the old book
+        QSignalSpy s2(c.get(), &PositionConverter::converted);
+        c->toText("t3", "book", 40.0);
+        c->useSession(QStringLiteral("other"), std::make_shared<WordMap>(WordMap::parse(fixture("tiny-wordmap.json"))), EpubBook::open(fixture("tiny.epub")));
+        QTRY_COMPARE(s2.count(), 1);
+        QVERIFY(!s2.at(0).at(1).toMap().value("ok").toBool());
+    }
     void noSessionIsNoConversion()
     {
         PositionConverter c;

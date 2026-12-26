@@ -130,9 +130,11 @@ private:
 
     bool fixedBlock()
     {
-        static Huffman lit, dist;
-        static bool ready = false;
-        if (!ready) {
+        // Built once, thread-safely (several threads inflate entries of the same book).
+        struct Fixed { Huffman lit, dist; };
+        static const Fixed fixed = [] {
+            Fixed f;
+            Huffman &lit = f.lit, &dist = f.dist;
             uint8_t l[288];
             int i = 0;
             for (; i < 144; ++i) l[i] = 8;
@@ -143,9 +145,9 @@ private:
             uint8_t d[30];
             for (i = 0; i < 30; ++i) d[i] = 5;
             build(dist, d, 30);
-            ready = true;
-        }
-        return codes(lit, dist);
+            return f;
+        }();
+        return codes(fixed.lit, fixed.dist);
     }
 
     bool dynamicBlock()

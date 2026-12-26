@@ -14,6 +14,14 @@ TtsReader::TtsReader(ReaderController *reader, QSettings *settings, std::unique_
     connect(m_reader, &ReaderController::userNavigated, this, &TtsReader::stop);   // never fight a manual page turn
     connect(m_reader, &ReaderController::openChanged, this, &TtsReader::onBookChanged);
     connect(m_reader, &ReaderController::ebookOnlyChanged, this, &TtsReader::onBookChanged);
+    // The next chapter is built in the background: reading goes on from its first sentence when it is on show.
+    connect(m_reader, &ReaderController::chapterLoaded, this, [this] {
+        if (!m_awaitChapter) return;
+        m_awaitChapter = false;
+        m_index = -1;
+        if (m_state == Speaking) advance();
+        else if (m_state == Paused) m_pendingAdvance = true;
+    });
 }
 
 TtsReader::~TtsReader() = default;
@@ -121,6 +129,7 @@ void TtsReader::advance()
         ++m_index;
         while (m_index >= m_reader->sentenceIndex().count()) {
             if (m_stopAtEnd || !m_reader->advanceChapterForSpeech()) { stop(); return; }
+            if (m_reader->chapterLoading()) { m_awaitChapter = true; return; }   // continues from the chapterLoaded signal
             m_index = 0;
         }
         const TextRange r = m_reader->sentenceIndex().at(m_index);
@@ -164,6 +173,7 @@ void TtsReader::stop()
     if (m_state == Stopped) return;
     setState(Stopped);
     m_pendingAdvance = false;
+    m_awaitChapter = false;
     m_index = -1;
     if (m_engine) m_engine->stop();
     m_reader->clearSpoken();

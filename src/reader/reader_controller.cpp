@@ -222,6 +222,10 @@ void ReaderController::reset()
     m_absId.clear();
     ++m_parseGen;                       // a book still being parsed is dropped when it arrives
     m_parsing = false;
+    ++m_buildEpoch;                     // chapters still being built are dropped when they arrive
+    m_audioPrefetch.clear();
+    m_plainPending.clear();
+    cancelNav();
     m_book.reset();
     m_wordMap.reset();
     m_align.reset();
@@ -349,7 +353,10 @@ void ReaderController::onEpub(const QString &absId, const QByteArray &epub)
         const QString want = m_wordMap->epubSha256();
         m_warning = (!want.isEmpty() && want != p.sha) ? tr("This ebook file differs from the one the audio alignment was made for; the text may drift from the audio.") : QString();
         emit warningChanged();
-        m_align = std::make_unique<Alignment>(m_wordMap, m_book.get(), [this](int spine) { return docFor(spine); });
+        m_align = std::make_unique<Alignment>(m_wordMap, m_book.get(), [this](int spine) -> const ChapterDocument * {
+            if (m_asyncBuild && !docAvailable(spine)) { prefetchForAudio(spine); return nullptr; }   // built in the background; the audio is applied again then
+            return docFor(spine);
+        });
         m_fallback = ChapterFallback(m_audioChapters, m_book.get());
         buildToc();
         setStatus({}, false);
@@ -364,8 +371,10 @@ void ReaderController::finishOpen()
         const cfi::Parsed c = cfi::parse(m_startCfi);
         if (c.valid() && c.spineIndex < m_book->spine().size()) {
             spine = c.spineIndex;
-            if (!c.path.isEmpty())
+            if (!c.path.isEmpty()) {
+                if (awaitDoc(spine, false, [this] { finishOpen(); })) return;
                 if (const ChapterDocument *d = docFor(spine)) anchor = qMax(0, d->docOffsetNear(c.path));
+            }
         }
         // A place still in the front matter before the book's start mark and not read from (the first document at its top, or under
         // 0.5% of the book) is "not started": an earlier open that never paged left it. Open at the start mark instead.
@@ -376,7 +385,8 @@ void ReaderController::finishOpen()
         m_following = false;
         m_open = true;
         showChapter(spine, m_curSpine == spine && anchor == 0 ? viewStart() : anchor);
-        m_openedCfi = currentLocation();
+        if (m_loadSpine >= 0) m_openedAfterLoad = true;            // the chapter is being built: the opening place is known when it shows
+        else m_openedCfi = currentLocation();
         emit followingChanged();
         emit openChanged();
         return;
@@ -439,6 +449,7 @@ void ReaderController::closeReader()
 {
     if (!m_open && !m_wantOpen) return;
     if (m_ebookOnly) flushProgress();
+    cancelNav();                        // a chapter still being built for this reader is not shown when it arrives
     m_open = false;
     m_wantOpen = false;
     updateGapState();
@@ -554,6 +565,10 @@ int ReaderController::cfiOffset(const QString &cfiStr, int *spine)
 
 bool ReaderController::showCfi(const QString &cfiStr)
 {
+    if (m_book) {
+        const cfi::Parsed c = cfi::parse(cfiStr);
+        if (c.valid() && c.spineIndex < m_book->spine().size() && !c.path.isEmpty() && awaitDoc(c.spineIndex, false, [this, cfiStr] { showCfi(cfiStr); })) return true;
+    }
     int spine = -1;
     const int off = cfiOffset(cfiStr, &spine);
     if (spine < 0) return false;
@@ -569,6 +584,11 @@ bool ReaderController::adoptLocation(const QString &id, const QString &cfiStr, c
         return true;
     }
     if (!m_open) { m_pendingAdoptCfi = cfiStr; m_pendingAdoptChapter = chapter; return true; }
+    {
+        const cfi::Parsed c = cfi::parse(cfiStr);
+        if (c.valid() && c.spineIndex < m_book->spine().size() && !c.path.isEmpty()
+            && awaitDoc(c.spineIndex, false, [this, id, cfiStr, chapter] { adoptLocation(id, cfiStr, chapter); })) return true;
+    }
     int as = -1, os = -1;
     const int ao = cfiOffset(cfiStr, &as);
     const int oo = cfiOffset(currentLocation(), &os);
@@ -604,8 +624,10 @@ bool ReaderController::followRemoteCfi(const QString &id, const QString &cfi)
     const cfi::Parsed c = cfi::parse(cfi);
     if (!c.valid() || c.spineIndex >= m_book->spine().size()) return false;
     int anchor = 0;
-    if (!c.path.isEmpty())
+    if (!c.path.isEmpty()) {
+        if (awaitDoc(c.spineIndex, false, [this, id, cfi] { followRemoteCfi(id, cfi); })) return true;
         if (const ChapterDocument *d = docFor(c.spineIndex)) anchor = qMax(0, d->docOffsetNear(c.path));
+    }
     m_lastSavedCfi = cfi;   // it is the server's already: do not save it back
     showChapter(c.spineIndex, anchor);
     return true;
@@ -697,9 +719,153 @@ const ChapterDocument *ReaderController::docFor(int spine)
     return d.get();
 }
 
+// ------------------------------------------------------------------ background builds (R3S-6)
+
+void ReaderController::setAsyncBuild(bool on)
+{
+    m_asyncBuild = on;
+    if (m_conv) m_conv->setAsyncBuild(on);
+}
+
+//
+// The heavy part of a chapter (XML and CSS parse, entity fix-up, text, image decode) runs on a pool thread, which also creates
+// the QTextDocument and moves it to the GUI thread before handing it over (the builder is done with the document when it
+// moves, so no two threads ever touch it). Only the layout runs here. Builds asked for a page the user has left are dropped
+// (generation counter); reset() drops all of them (epoch).
+
+QString ReaderController::optionsKey(const RenderOptions &o) const
+{
+    return o.font.key() + QLatin1Char('|') + QString::number(o.viewport.width(), 'f', 1) + QLatin1Char('x') + QString::number(o.viewport.height(), 'f', 1)
+        + QLatin1Char('|') + QString::number(o.lineHeightPercent) + QLatin1Char('|') + QString::number(int(o.rtl));
+}
+
+bool ReaderController::docAvailable(int spine) const
+{
+    if (spine == m_curSpine && m_cur) return true;
+    for (const auto &d : m_lru)
+        if (d->spineIndex() == spine) return true;
+    for (const Laid &l : m_laid)
+        if (l.doc->spineIndex() == spine) return true;
+    return false;
+}
+
+bool ReaderController::showReady(int spine) const
+{
+    const QString key = layoutKey(spine);
+    if (spine == m_curSpine && m_cur && m_curKey == key) return true;
+    for (const auto &d : m_lru)
+        if (d->spineIndex() == spine) return true;
+    for (const Laid &l : m_laid)
+        if (l.key == key) return true;
+    return false;
+}
+
+void ReaderController::setLoading(int spine)
+{
+    if (spine == m_loadSpine) return;
+    m_loadSpine = spine;
+    emit chapterLoadingChanged();
+}
+
+void ReaderController::cancelNav()
+{
+    ++m_navGen;
+    m_followAfterLoad = m_openedAfterLoad = false;
+    setLoading(-1);
+}
+
+void ReaderController::buildAsync(int spine, bool strict, DocCb cb)
+{
+    const RenderOptions opts = renderOptions();
+    const QString okey = optionsKey(opts);
+    const quint64 epoch = m_buildEpoch;
+    std::shared_ptr<EpubBook> book = m_book;
+    QThread *gui = thread();
+    QThreadPool::globalInstance()->start([this, spine, strict, cb = std::move(cb), opts, okey, epoch, book, gui]() mutable {
+        std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*book, spine, opts);
+        d->moveToThread(gui);
+        QMetaObject::invokeMethod(this, [this, strict, cb = std::move(cb), okey, epoch, d = std::move(d), book = std::move(book)]() mutable {
+            if (epoch != m_buildEpoch) return;                  // reset() ran: the book is gone
+            if (strict && okey != optionsKey(renderOptions())) { cb(nullptr); return; }   // the font or size changed meanwhile
+            cb(std::move(d));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void ReaderController::startNav(int spine, quint64 gen, std::function<void()> then)
+{
+    buildAsync(spine, true, [this, spine, gen, then = std::move(then)](std::shared_ptr<ChapterDocument> d) mutable {
+        if (gen != m_navGen) {                                   // the user moved on: keep the chapter for later, do not act on it
+            if (d) { m_lru.prepend(d); while (m_lru.size() > 3) m_lru.removeLast(); }
+            return;
+        }
+        if (!d) { startNav(spine, gen, std::move(then)); return; }   // built for the old settings: again for the current ones
+        m_lru.prepend(d);
+        while (m_lru.size() > 3) m_lru.removeLast();
+        setLoading(-1);
+        m_forceSync = true;
+        then();
+        m_forceSync = false;
+        if (m_openedAfterLoad) { m_openedAfterLoad = false; m_openedCfi = currentLocation(); }
+        if (m_followAfterLoad) {                                  // the user's move ended here: does it land on the audio's page?
+            m_followAfterLoad = false;
+            const bool f = audioOnCurrentPage();
+            if (f != m_following) { m_following = f; emit followingChanged(); }
+        }
+        emit chapterLoaded();
+    });
+}
+
+bool ReaderController::awaitDoc(int spine, bool forShow, std::function<void()> then)
+{
+    if (!m_asyncBuild || m_forceSync || !m_book || spine < 0 || spine >= m_book->spine().size()) return false;
+    if (forShow ? showReady(spine) : docAvailable(spine)) {
+        if (m_loadSpine >= 0 && forShow) cancelNav();           // a newer move that needs no build replaces the one that is waiting
+        return false;
+    }
+    const quint64 gen = ++m_navGen;
+    setLoading(spine);
+    startNav(spine, gen, std::move(then));
+    return true;
+}
+
+// The audio follower needs a chapter that is not built yet: build it, then apply the audio again.
+void ReaderController::prefetchForAudio(int spine)
+{
+    if (m_audioPrefetch.contains(spine)) return;
+    m_audioPrefetch.insert(spine);
+    buildAsync(spine, false, [this, spine](std::shared_ptr<ChapterDocument> d) {
+        m_audioPrefetch.remove(spine);
+        if (!d) return;
+        m_lru.prepend(d);
+        while (m_lru.size() > 3) m_lru.removeLast();
+        if (m_open && m_audioSec >= 0) applyAudio(false);
+    });
+}
+
+void ReaderController::requestPlain(int spine)
+{
+    if (m_plainPending.contains(spine)) return;
+    m_plainPending.insert(spine);
+    buildAsync(spine, false, [this, spine](std::shared_ptr<ChapterDocument> d) {
+        m_plainPending.remove(spine);
+        if (!d) return;
+        m_plainCache.insert(spine, d->plainText());
+        m_search->resume();
+    });
+}
+
 bool ReaderController::showChapter(int spine, int anchor)
 {
     if (!m_book || spine < 0 || spine >= m_book->spine().size()) return false;
+    const bool pagingNow = m_pagingNow;
+    if (awaitDoc(spine, true, [this, spine, anchor, pagingNow] {
+            const bool was = m_pagingNow;
+            m_pagingNow = pagingNow;           // the page turn that asked for this chapter is still the cause
+            showChapter(spine, anchor);
+            m_pagingNow = was;
+            if (pagingNow) notePagedToEnd();
+        })) return true;
     if (!m_pagingNow) m_pagedToEnd = false;
     const QString key = layoutKey(spine);
     stashCurrent();                                 // the chapter on show keeps its layout for a later return (a rotation back, a chapter back)
@@ -801,14 +967,18 @@ void ReaderController::relayoutKeeping(int anchor)
     if (m_following && m_audioPos.valid() && m_audioPos.spineIndex == m_curSpine) anchor = m_audioPos.offset;
     m_lru.clear();                                  // built for the old size (images are fitted to it)
     const int spine = m_curSpine;
-    stashCurrent();
-    m_cur.reset();
-    m_curSpine = -1;
     const bool follow = m_following;
     const TextRange spoken = m_spokenRange;
-    showChapter(spine, anchor);
-    if (spoken.valid()) { m_spokenRange = spoken; updateHighlight(); }   // reading aloud goes on across a resize
-    m_following = follow;
+    auto go = [this, spine, anchor, follow, spoken] {
+        stashCurrent();
+        m_cur.reset();
+        m_curSpine = -1;
+        showChapter(spine, anchor);
+        if (spoken.valid()) { m_spokenRange = spoken; updateHighlight(); }   // reading aloud goes on across a resize
+        m_following = follow;
+    };
+    if (awaitDoc(spine, true, go)) return;          // the old layout stays on show until the new one is built
+    go();
 }
 
 void ReaderController::setPage(int p, bool byUser)
@@ -837,6 +1007,11 @@ void ReaderController::userMoved()
     ++m_navCount;
     if (m_holdSave) { m_holdSave = false; m_adopted = false; scheduleSave(); }   // read from here: now it is the reading position
     emit userNavigated();
+    if (m_loadSpine >= 0) {            // the chapter it goes to is still being built: audio must not pull the reader back meanwhile
+        m_followAfterLoad = true;
+        if (m_following) { m_following = false; emit followingChanged(); }
+        return;
+    }
     const bool was = m_following;
     m_following = audioOnCurrentPage();   // landing on the audio's page picks follow mode up again
     if (was != m_following) emit followingChanged();
@@ -896,6 +1071,7 @@ void ReaderController::goToToc(int index)
     const QString frag = e.value(QStringLiteral("fragment")).toString();
     int anchor = 0;
     if (!frag.isEmpty()) {
+        if (awaitDoc(spine, false, [this, index] { goToToc(index); })) return;
         if (const ChapterDocument *d = docFor(spine)) anchor = qMax(0, d->anchorOffset(frag));
     }
     showChapter(spine, anchor);

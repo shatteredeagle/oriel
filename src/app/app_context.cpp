@@ -53,6 +53,7 @@ void AppContext::setupReader(const AppOptions &o)
     ro.tokenStore = o.tokenStore;
     m_reader = new ReaderController(ro, this);
     m_reader->setAsyncOpen(true);   // parsing a big EPUB must not stall the GUI thread
+    m_reader->setAsyncBuild(true);  // nor must building a big chapter (R3S-6)
     connect(player(), &PlayerController::bookIdChanged, m_reader, [this] { m_reader->probe(player()->bookId()); });
     // The BookBridge cache (downloaded EPUBs, word maps) belongs to the signed-in account: drop it on the sign-out transition only
     // (not at start, before the restore has decided).

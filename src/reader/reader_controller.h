@@ -46,6 +46,7 @@ class ReaderController : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool failed READ failed NOTIFY statusChanged)                // the book did not open and `status` says why: show it with Retry
     Q_PROPERTY(QString warning READ warning NOTIFY warningChanged)         // e.g. the EPUB is not the one the map was built for
+    Q_PROPERTY(bool chapterLoading READ chapterLoading NOTIFY chapterLoadingChanged)   // a chapter is being built in the background ("Loading chapter…")
     Q_PROPERTY(bool isOpen READ isOpen NOTIFY openChanged)
     Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY chapterChanged)
     Q_PROPERTY(QString chapterTitle READ chapterTitle NOTIFY chapterChanged)
@@ -318,6 +319,9 @@ public slots:
     void onEbookData(const QString &id, const QByteArray &epub, const QString &startCfi);
     // Parse books on a worker thread (the app) or inline (default: tests and tools that want the result at once).
     void setAsyncOpen(bool on) { m_asyncOpen = on; }
+    // Build chapters (parse, styles, images, text) on a pool thread (the app) or inline (default: tests and tools that want the result at once).
+    void setAsyncBuild(bool on);
+    bool chapterLoading() const { return m_loadSpine >= 0; }
     bool parsing() const { return m_parsing; }
     // Another device moved the reading position of the ebook that is open: show that place. False: not this book, not open, or already there.
     bool followRemoteCfi(const QString &id, const QString &cfi);
@@ -330,6 +334,8 @@ signals:
     void statusChanged();
     void warningChanged();
     void openChanged();
+    void chapterLoadingChanged();
+    void chapterLoaded();                   // a chapter that was being built is now on show (TtsReader continues from it)
     void chapterChanged();
     void pageChanged();
     void followingChanged();
@@ -369,6 +375,22 @@ private:
     RenderOptions renderOptions() const;
     QSizeF textSize() const { return QSizeF(m_colW, m_viewport.height()); }   // one page column
     const ChapterDocument *docFor(int spine);
+    // ---- background chapter builds (R3S-6)
+    using DocCb = std::function<void(std::shared_ptr<ChapterDocument>)>;
+    bool docAvailable(int spine) const;         // docFor() would not have to build it
+    bool showReady(int spine) const;            // showChapter() would not have to build it
+    // False: the chapter is at hand (or builds are inline), carry on now. True: it is being built and `then` runs when it is
+    // ready, unless the user moved elsewhere, the reader was closed or the book changed meanwhile.
+    bool awaitDoc(int spine, bool forShow, std::function<void()> then);
+    void startNav(int spine, quint64 gen, std::function<void()> then);
+    // Builds on a pool thread and calls `cb` on the GUI thread (not at all after reset()). strict: a result made for other
+    // display settings than the current ones comes back null.
+    void buildAsync(int spine, bool strict, DocCb cb);
+    void cancelNav();
+    void setLoading(int spine);
+    void prefetchForAudio(int spine);
+    void requestPlain(int spine);
+    QString optionsKey(const RenderOptions &o) const;
     bool showChapter(int spine, int anchorOffset);
     void setPage(int p, bool byUser);
     void relayout();
@@ -447,8 +469,13 @@ private:
     bool m_available = false, m_busy = false, m_open = false, m_wantOpen = false;
     QString m_status, m_warning;
     qint64 m_manifestAt = 0;
-    std::unique_ptr<EpubBook> m_book;
+    std::shared_ptr<EpubBook> m_book;        // shared: a chapter build on a pool thread holds it while the reader closes
     bool m_asyncOpen = false, m_parsing = false;
+    bool m_asyncBuild = false, m_forceSync = false;
+    quint64 m_navGen = 0, m_buildEpoch = 0;   // newest navigation that waits for a build; bumped by reset() to drop every running build
+    int m_loadSpine = -1;
+    bool m_followAfterLoad = false, m_openedAfterLoad = false;   // work that belongs after the chapter that is being built is on show
+    QSet<int> m_audioPrefetch, m_plainPending;
     quint64 m_parseGen = 0;
     std::shared_ptr<WordMap> m_wordMap;
     std::unique_ptr<Alignment> m_align;

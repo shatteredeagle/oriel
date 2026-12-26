@@ -77,7 +77,15 @@ void ReaderController::search(const QString &query)
     QVector<int> spines;
     for (int i = 0; i < m_book->spine().size(); ++i)
         if (m_book->spine()[i].linear) spines << i;
-    m_search->start(spines, [this](int spine) { return plainFor(spine); }, query);
+    BookSearch::ReadyFn ready;
+    if (m_asyncBuild)       // chapters not read yet are built in the background; the search waits for each (the window stays alive)
+        ready = [this](int spine) {
+            if (spine == m_curSpine && m_cur) return true;
+            if (m_plainCache.contains(spine)) return true;
+            requestPlain(spine);
+            return false;
+        };
+    m_search->start(spines, [this](int spine) { return plainFor(spine); }, query, 1000, 10, std::move(ready));
     emit searchChanged();
     bump();
 }
@@ -378,6 +386,7 @@ bool ReaderController::activateLink(const QString &href, bool noteref)
         spine = m_book->spineIndexForPath(path);
         if (spine < 0) return true;                     // points outside the book
     }
+    if (awaitDoc(spine, false, [this, href, noteref] { activateLink(href, noteref); })) return true;
     const ChapterDocument *doc = docFor(spine);
     if (!doc) return true;
     int off = frag.isEmpty() ? 0 : doc->anchorOffset(frag);

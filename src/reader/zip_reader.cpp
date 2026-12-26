@@ -2,6 +2,7 @@
 #include "zip_reader.h"
 #include "inflate.h"
 #include <QtGlobal>
+#include <array>
 
 namespace abp {
 namespace {
@@ -9,16 +10,16 @@ quint16 u16(const QByteArray &d, qint64 p) { return quint16(uchar(d[p]) | (uchar
 quint32 u32(const QByteArray &d, qint64 p) { return u16(d, p) | (quint32(u16(d, p + 2)) << 16); }
 quint32 crc32(const QByteArray &d)
 {
-    static quint32 table[256];
-    static bool init = false;
-    if (!init) {
+    // Chapters are built on pool threads while the GUI thread reads the same book: the table is made once, thread-safely.
+    static const std::array<quint32, 256> table = [] {
+        std::array<quint32, 256> t{};
         for (quint32 i = 0; i < 256; ++i) {
             quint32 c = i;
             for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[i] = c;
+            t[i] = c;
         }
-        init = true;
-    }
+        return t;
+    }();
     quint32 c = 0xFFFFFFFFu;
     for (char ch : d) c = table[(c ^ uchar(ch)) & 0xff] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;

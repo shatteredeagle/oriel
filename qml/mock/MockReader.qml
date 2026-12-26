@@ -12,6 +12,7 @@ QtObject {
     property bool available: false        // the Read Along button shows when this is true
     property string status: ""
     property bool busy: false
+    property bool chapterLoading: false
     readonly property bool failed: !isOpen && !busy && status.length > 0 && _format === "epub"
     property int retries: 0
     function retry() { ++retries; status = ""; if (_ebookId.length) openEbookItem(_ebookId, _format) }

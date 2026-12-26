@@ -11,7 +11,7 @@ BookSearch::BookSearch(QObject *parent) : QObject(parent)
     connect(&m_timer, &QTimer::timeout, this, &BookSearch::step);
 }
 
-void BookSearch::start(const QVector<int> &spines, TextFn text, const QString &query, int maxHits, int sliceMs)
+void BookSearch::start(const QVector<int> &spines, TextFn text, const QString &query, int maxHits, int sliceMs, ReadyFn ready)
 {
     cancel();
     m_hits.clear();
@@ -19,6 +19,7 @@ void BookSearch::start(const QVector<int> &spines, TextFn text, const QString &q
     m_query = query.simplified();
     m_spines = spines;
     m_text = std::move(text);
+    m_ready = std::move(ready);
     m_next = 0;
     m_max = qMax(1, maxHits);
     m_slice = qMax(1, sliceMs);
@@ -36,6 +37,14 @@ void BookSearch::cancel()
 {
     m_timer.stop();
     m_running = false;
+    m_waiting = false;
+}
+
+void BookSearch::resume()
+{
+    if (!m_running || !m_waiting) return;
+    m_waiting = false;
+    m_timer.start();
 }
 
 void BookSearch::step()
@@ -44,7 +53,9 @@ void BookSearch::step()
     QElapsedTimer t;
     t.start();
     bool found = false;
+    bool waiting = false;
     while (m_next < m_spines.size() && !m_truncated) {
+        if (m_ready && !m_ready(m_spines[m_next])) { waiting = true; break; }
         const int spine = m_spines[m_next++];
         const QVector<Hit> hs = scan(spine, m_text(spine), m_query, m_max - m_hits.size());
         if (!hs.isEmpty()) { m_hits += hs; found = true; }
@@ -52,6 +63,7 @@ void BookSearch::step()
         if (t.elapsed() >= m_slice) break;
     }
     if (found) emit hitsChanged();
+    if (waiting) { m_waiting = true; return; }     // resume() restarts it when the chapter is ready
     if (m_next >= m_spines.size() || m_truncated) {
         m_running = false;
         if (!found) emit hitsChanged();

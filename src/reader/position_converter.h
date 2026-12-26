@@ -29,6 +29,9 @@ class PositionConverter : public QObject {
 public:
     explicit PositionConverter(QObject *parent = nullptr, QNetworkAccessManager *nam = nullptr);
     BookBridgeClient *client() const { return m_client; }
+    // Requests build the chapters they need on a pool thread (the app) instead of inline (default: tests that want the answer at once).
+    // The pure conversions below always build inline.
+    void setAsyncBuild(bool on) { m_async = on; }
 
     void toText(const QString &token, const QString &absId, double sec);
     void toAudio(const QString &token, const QString &absId, const QString &cfi);
@@ -47,7 +50,7 @@ private:
     struct Session {
         QString absId;
         std::shared_ptr<WordMap> map;
-        std::unique_ptr<EpubBook> book;
+        std::shared_ptr<EpubBook> book;   // shared: a chapter build on a pool thread holds it
         std::unique_ptr<Alignment> align;
         QList<std::shared_ptr<ChapterDocument>> docs;
         QString warning;
@@ -57,6 +60,7 @@ private:
     void finish(const QString &absId, const QVariantMap &failure);
     void runRequest(const Request &r);
     const ChapterDocument *docFor(int spine);
+    void attempt(const Request &r);
     static QVariantMap fail(const QString &reason);
     void onManifest();
     void onWordMap(const QString &absId, const QByteArray &json);
@@ -67,6 +71,10 @@ private:
     QList<Request> m_queue;
     QString m_loading;            // absId being fetched
     std::shared_ptr<WordMap> m_loadingMap;
+    bool m_async = false;
+    bool m_track = false;         // a request is being tried: docFor() notes a chapter it lacks instead of building it
+    int m_missing = -1;
+    quint64 m_sessGen = 0;        // a chapter built for an earlier session is dropped
 };
 
 } // namespace abp

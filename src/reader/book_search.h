@@ -22,11 +22,14 @@ public:
         QString before, hit, after;   // snippet around the match, whitespace collapsed
     };
     using TextFn = std::function<QString(int spine)>;
+    // Optional: false means "the text of this chapter is still being prepared". The search then waits (no polling) until resume().
+    using ReadyFn = std::function<bool(int spine)>;
 
     explicit BookSearch(QObject *parent = nullptr);
     // Starts a new search over these spine indexes (in this order); a running one is cancelled. Queries shorter than two
     // characters (after trimming) find nothing.
-    void start(const QVector<int> &spines, TextFn text, const QString &query, int maxHits = 1000, int sliceMs = 10);
+    void start(const QVector<int> &spines, TextFn text, const QString &query, int maxHits = 1000, int sliceMs = 10, ReadyFn ready = nullptr);
+    void resume();          // a chapter the search was waiting for may be ready now
     void cancel();
     bool running() const { return m_running; }
     bool truncated() const { return m_truncated; }
@@ -47,6 +50,8 @@ private:
     QTimer m_timer;
     QVector<int> m_spines;
     TextFn m_text;
+    ReadyFn m_ready;
+    bool m_waiting = false;
     QString m_query;
     QVector<Hit> m_hits;
     int m_next = 0, m_max = 1000, m_slice = 10;

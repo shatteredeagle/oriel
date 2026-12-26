@@ -84,12 +84,16 @@ const AlignmentTable *Alignment::table(int mapChapter)
     if (it != m_tables.constEnd()) return it->get();
     auto t = std::make_shared<AlignmentTable>();
     const int spine = spineIndexOf(mapChapter);
-    if (spine >= 0)
-        if (const ChapterDocument *doc = m_source(spine)) {
-            int dropped = 0;
-            *t = AlignmentTable::build(*m_map, mapChapter, *doc, &dropped);
-            m_dropped += dropped;
+    if (spine >= 0) {
+        const ChapterDocument *doc = m_source(spine);
+        if (!doc) {            // not built yet (the source builds it in the background): ask again next time
+            static const AlignmentTable none;
+            return &none;
         }
+        int dropped = 0;
+        *t = AlignmentTable::build(*m_map, mapChapter, *doc, &dropped);
+        m_dropped += dropped;
+    }
     m_tables.insert(mapChapter, t);
     return t.get();
 }

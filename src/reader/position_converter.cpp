@@ -2,6 +2,7 @@
 #include "position_converter.h"
 #include "cfi.h"
 #include <QCryptographicHash>
+#include <QThreadPool>
 #include <QTimer>
 
 namespace abp {
@@ -32,6 +33,7 @@ void PositionConverter::useSession(const QString &absId, std::shared_ptr<WordMap
     s->absId = absId;
     s->map = std::move(map);
     s->book = std::move(book);
+    ++m_sessGen;
     s->align = std::make_unique<Alignment>(s->map, s->book.get(), [this](int spine) -> const ChapterDocument * { return docFor(spine); });
     m_sess = std::move(s);
 }
@@ -41,6 +43,7 @@ const ChapterDocument *PositionConverter::docFor(int spine)
     if (!m_sess || !m_sess->book) return nullptr;
     for (const auto &d : m_sess->docs)
         if (d->spineIndex() == spine) return d.get();
+    if (m_track) { m_missing = spine; return nullptr; }
     std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*m_sess->book, spine, RenderOptions());
     m_sess->docs.prepend(d);
     while (m_sess->docs.size() > 4) m_sess->docs.removeLast();
@@ -125,10 +128,42 @@ void PositionConverter::finish(const QString &absIdIn, const QVariantMap &failur
 
 void PositionConverter::runRequest(const Request &r)
 {
+    if (m_async) { attempt(r); return; }
     const QVariantMap out = r.toText ? convertToText(r.absId, r.sec) : convertToAudio(r.absId, r.cfi);
     qInfo("continue: converted %s ok=%d reason=%s", r.toText ? "audio->text" : "text->audio", int(out.value(QStringLiteral("ok")).toBool()),
           qPrintable(out.value(QStringLiteral("reason")).toString()));
     emit converted(r.token, out);
+}
+
+// Tries the request; a chapter it lacks is built on a pool thread and the request is tried again (until nothing is missing).
+void PositionConverter::attempt(const Request &r)
+{
+    if (!hasSession(r.absId)) { emit converted(r.token, fail(QStringLiteral("no-word-map"))); return; }
+    m_track = true;
+    m_missing = -1;
+    const QVariantMap out = r.toText ? convertToText(r.absId, r.sec) : convertToAudio(r.absId, r.cfi);
+    m_track = false;
+    if (m_missing < 0) {
+        qInfo("continue: converted %s ok=%d reason=%s", r.toText ? "audio->text" : "text->audio", int(out.value(QStringLiteral("ok")).toBool()),
+              qPrintable(out.value(QStringLiteral("reason")).toString()));
+        emit converted(r.token, out);
+        return;
+    }
+    const int spine = m_missing;
+    m_missing = -1;
+    const quint64 gen = m_sessGen;
+    std::shared_ptr<EpubBook> book = m_sess->book;
+    QThread *gui = thread();
+    QThreadPool::globalInstance()->start([this, r, spine, gen, book, gui]() mutable {
+        std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*book, spine, RenderOptions());
+        d->moveToThread(gui);
+        QMetaObject::invokeMethod(this, [this, r, gen, d = std::move(d), book = std::move(book)]() mutable {
+            if (gen != m_sessGen || !hasSession(r.absId)) { emit converted(r.token, fail(QStringLiteral("error"))); return; }
+            m_sess->docs.prepend(d);
+            while (m_sess->docs.size() > 4) m_sess->docs.removeLast();
+            attempt(r);
+        }, Qt::QueuedConnection);
+    });
 }
 
 QVariantMap PositionConverter::convertToText(const QString &absId, double sec)

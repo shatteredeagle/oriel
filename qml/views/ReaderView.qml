@@ -344,18 +344,25 @@ Rectangle {
                 }
             }
 
-            // opening, errors
+            // a chapter is being built in the background (R3S-6): the page is covered by the placeholder until it is ready
+            Rectangle {
+                objectName: "chapterLoadingCover"
+                anchors.fill: parent
+                visible: root.ready && root.reader.chapterLoading === true
+                color: root.reader ? root.reader.pageColor : Theme.base
+            }
+            // opening, errors, loading a chapter
             Column {
                 anchors.centerIn: parent
                 spacing: 10
-                visible: !root.ready
-                BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: root.reader !== null && root.reader.busy; visible: running }
+                visible: !root.ready || root.reader.chapterLoading === true
+                BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: root.reader !== null && (root.reader.busy || root.reader.chapterLoading === true); visible: running }
                 Label {
                     textFormat: Text.PlainText
                     width: Math.min(360, pageBg.width - 40)
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: root.reader && root.reader.status.length ? root.reader.status : qsTr("Opening the book…")
+                    text: root.ready ? qsTr("Loading chapter…") : root.reader && root.reader.status.length ? root.reader.status : qsTr("Opening the book…")
                     color: root.reader ? root.reader.textColor : Theme.text
                 }
                 Button {

@@ -15,6 +15,7 @@
 #include <QSet>
 #include <QVector>
 #include <QSizeF>
+#include <QThread>
 #include <QTextDocument>
 #include <memory>
 
@@ -39,6 +40,10 @@ struct RenderOptions {
 class ChapterDocument {
 public:
     static std::unique_ptr<ChapterDocument> build(const EpubBook &book, int spineIndex, const RenderOptions &opts);
+
+    // build() is safe on any thread (it only reads `book`). The QTextDocument it makes belongs to the building thread until
+    // this is called from that same thread: hand it to the GUI thread before the result is used there.
+    void moveToThread(QThread *t) { if (m_doc) m_doc->moveToThread(t); }
 
     QTextDocument *document() const { return m_doc.get(); }
     const QString &plainText() const { return m_plain; }

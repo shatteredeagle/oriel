@@ -77,6 +77,7 @@ private:
     mutable bool m_engineTried = false, m_wired = false;
     State m_state = Stopped;
     int m_index = -1;                 // sentence being spoken
+    bool m_awaitChapter = false;      // waiting for the next chapter to be built
     bool m_pendingAdvance = false;    // the sentence ended while paused
     double m_rate = 0;
     QString m_voice;
