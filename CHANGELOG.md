@@ -6,8 +6,6 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
-UX round 3 leftovers (R3U-1, 9, 11, 14, 18e): the library views search and filter in C++ (`LibraryViewModel`, one per screen) instead of JavaScript, so a keystroke at 5,000 books is a few milliseconds; Authors and Series lists no longer re-walk the library when the search changes; books that are not downloaded are dimmed and say "Needs the server" while the library is the saved copy; "Sign in" on the restore splash cancels the restore in the session; the play buttons spin while a book loads or a Play is being worked out; the Menu key opens the book menu at the focused item. `mockups/tests/run.sh` now fails on "Unable to assign", "Binding loop" and "ReferenceError" from our QML.
-
 ## [0.2.0] - 2026-12-25
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds and packages in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
@@ -17,6 +15,10 @@ Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: Linux AppImage an
 ### Review fixes after the first 0.2.0 build
 
 Fixes from the review rounds of 2026-12-24 and 2026-12-25, by area.
+
+**Interface leftovers**
+
+- UX round 3 leftovers (R3U-1, 9, 11, 14, 18e): the library views search and filter in C++ (`LibraryViewModel`, one per screen) instead of JavaScript, so searching a large library is no longer bound by JavaScript; Authors and Series lists no longer re-walk the library when the search changes; books that are not downloaded are dimmed and say "Needs the server" while the library is the saved copy; "Sign in" on the restore splash cancels the restore in the session; the play buttons spin while a book loads or a Play is being worked out; the Menu key opens the book menu at the focused item. `mockups/tests/run.sh` now fails on "Unable to assign", "Binding loop" and "ReferenceError" from our QML.
 
 **Accounts and storage**
 
