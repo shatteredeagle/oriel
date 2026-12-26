@@ -96,10 +96,15 @@ private slots:
         c->toAudio("t2", "book", want.value("cfi").toString());
         QCOMPARE(s.count(), 0);                       // returned at once: the chapters are being built
         QTRY_COMPARE(s.count(), 2);
-        QCOMPARE(s.at(0).at(0).toString(), QString("t1"));
-        QCOMPARE(s.at(0).at(1).toMap().value("cfi").toString(), want.value("cfi").toString());
-        QVERIFY(s.at(1).at(1).toMap().value("ok").toBool());
-        QVERIFY(qAbs(s.at(1).at(1).toMap().value("sec").toDouble() - 5.55) < 0.5);
+        // the two requests are built on different threads, so they may be answered in either order: match them by tag
+        QVariantMap r1, r2;
+        for (const auto &args : s) {
+            if (args.at(0).toString() == QLatin1String("t1")) r1 = args.at(1).toMap();
+            else if (args.at(0).toString() == QLatin1String("t2")) r2 = args.at(1).toMap();
+        }
+        QCOMPARE(r1.value("cfi").toString(), want.value("cfi").toString());
+        QVERIFY(r2.value("ok").toBool());
+        QVERIFY(qAbs(r2.value("sec").toDouble() - 5.55) < 0.5);
         // a session replaced while a chapter is being built: the answer is a failure, never a result from the old book
         QSignalSpy s2(c.get(), &PositionConverter::converted);
         c->toText("t3", "book", 40.0);
