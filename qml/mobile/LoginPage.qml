@@ -21,6 +21,7 @@ Rectangle {
     // The restore splash gave up (escape or ceiling) while the saved sign-in is still being read: the session is busy, but the form
     // must work, or the escape leads nowhere. Once the user presses Sign In the busy state is theirs again (R3U-9).
     property bool restoreGaveUp: false
+    property string note: ""             // why this page is showing (the restore gave up); shown above the title, inside the scrolling form
     property bool submitted: false
     readonly property bool busy: session ? (session.busy && (!restoreGaveUp || submitted)) : false
     Connections { target: root.session; ignoreUnknownSignals: true; function onBusyChanged() { if (!root.session.busy) root.submitted = false } }
@@ -124,6 +125,15 @@ Rectangle {
             y: Math.max(Theme.safeTop + 24, (flick.height - implicitHeight) / 3)
             spacing: 12
 
+            Label {
+                objectName: "restoreGaveUpNote"
+                visible: root.note.length > 0
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: root.note
+                wrapMode: Text.Wrap
+                color: Theme.secondaryText
+            }
             Label {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true

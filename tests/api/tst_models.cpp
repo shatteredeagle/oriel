@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "chapter_model.h"
 #include "library_model.h"
+#include "library_view_model.h"
+#include <QElapsedTimer>
+#include <memory>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -178,6 +181,71 @@ private slots:
         QCOMPARE(l.count(), 1);
         QCOMPARE(e.count(), 1);
         QCOMPARE(m.property("loading").toBool(), true);
+    }
+    // R3U-11: the screens narrow the library through a LibraryViewModel (C++), one per screen, without touching the model's own filter.
+    void viewModelNarrowsLikeTheScreens()
+    {
+        auto *v = qobject_cast<LibraryViewModel *>(m.createView());
+        QVERIFY(v);
+        std::unique_ptr<LibraryViewModel> own(v);
+        auto titlesOf = [&]() { QStringList l; for (int i = 0; i < v->rowCount(); ++i) l << v->data(v->index(i, 0), LibraryModel::TitleRole).toString(); return l; };
+        QCOMPARE(v->rowCount(), 6);
+        v->setQuery("DUNE herbert");
+        QCOMPARE(titlesOf(), QStringList({"Children of Dune", "Dune", "Dune Messiah"}));   // the model's order, every word must match
+        QCOMPARE(m.rowCount(), 6);                                                           // the model itself is untouched
+        v->setQuery({});
+        v->setKind("series"); v->setKindValue("Dune");
+        QCOMPARE(v->rowCount(), 4);
+        v->setKind("author"); v->setKindValue("Ernest Cline");
+        QCOMPARE(titlesOf(), QStringList({"Armada"}));
+        v->setKind("continue"); v->setKindValue({});
+        QCOMPARE(titlesOf(), QStringList({"Armada", "The Hobbit"}));
+        m.updateProgress("5", 1, true);                              // finished: leaves Continue at once (dataChanged)
+        QCOMPARE(titlesOf(), QStringList({"The Hobbit"}));
+        v->setKind("all"); v->setStatus("finished");
+        QCOMPARE(v->rowCount(), 2);                                  // Dune and Armada
+        v->setStatus("all");
+        v->setQuery("format:ebook");
+        QCOMPARE(v->rowCount(), 0);
+        QCOMPARE(v->indexOfBook("2"), -1);
+        v->setQuery({});
+        QVERIFY(v->indexOfBook("2") >= 0);
+        QCOMPARE(v->get(v->indexOfBook("2")).value("title").toString(), QString("Dune"));
+    }
+    // 5,000 books: one keystroke is a C++ walk over the roles. The old QML predicate took 0.6 to 1.4 s per keystroke here (review round 3,
+    // R3U-11), so a generous bound still catches a regression to anything JavaScript-like without being flaky on a slow runner.
+    void viewModelSearchAtFiveThousandBooks()
+    {
+        QVector<BookSummary> books;
+        for (int i = 0; i < 5000; ++i) {
+            BookSummary b = book(qPrintable(QString::number(i)), qPrintable(QStringLiteral("Title %1 of the Long Saga").arg(i)),
+                                 qPrintable(QStringLiteral("Author %1").arg(i % 400)), qPrintable(QStringLiteral("Series %1 #%2").arg(i % 300).arg(i % 12)),
+                                 (i % 7) / 7.0, i % 11 == 0, i);
+            b.narrator = QStringLiteral("Narrator %1").arg(i % 90);
+            books.push_back(b);
+        }
+        LibraryModel big;
+        big.setBooks(books);
+        LibraryViewModel v;
+        v.setSourceModel(&big);
+        QCOMPARE(v.rowCount(), 5000);
+        QElapsedTimer t;
+        const QStringList typed = {"t", "ti", "tit", "titl", "title", "title 4", "title 49", "title 499"};
+        qint64 worst = 0, total = 0;
+        for (const QString &q : typed) {
+            t.restart();
+            v.setQuery(q);
+            const qint64 ms = t.elapsed();
+            worst = std::max(worst, ms); total += ms;
+        }
+        t.restart();
+        v.setQuery({});
+        const qint64 clearMs = t.elapsed();
+        qInfo().noquote() << QStringLiteral("5000 books: typing 8 keys worst %1 ms, total %2 ms; clearing the search %3 ms").arg(worst).arg(total).arg(clearMs);
+        v.setQuery("title 499");
+        QCOMPARE(v.rowCount(), 15);          // 499, 1499, 2499, 3499, 4499 and 4990..4999
+        QVERIFY2(worst < 400, "one keystroke at 5,000 books must stay far below the 600+ ms of the JavaScript filter");
+        QVERIFY2(clearMs < 400, "clearing the search must not walk in JavaScript");
     }
     void chapterModel()
     {

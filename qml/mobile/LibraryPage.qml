@@ -34,6 +34,7 @@ Item {
     property bool searchOpen: false
 
     readonly property bool filtered: filterKind.length > 0
+    readonly property bool offline: Fmt.libraryOffline(library)      // books that are not downloaded cannot play: they are dimmed and say so
     // pull down to sync (docs/sync.md): the whole library, so on the tab root only, not inside a series or author
     readonly property bool syncing: !!win && !!win.sync && win.syncing
     readonly property bool canPull: !!win && !!win.sync && !filtered
@@ -189,8 +190,18 @@ Item {
         ignoreUnknownSignals: true
         function onRevisionChanged() { if (root.statusFilter === "downloaded") root.refreshAll() }
     }
-    FilteredModel { id: gridModel; active: root.viewMode === "grid"; model: root.library; predicate: root.matches; delegate: gridDelegate }
-    FilteredModel { id: listModel; active: root.viewMode === "list"; model: root.library; predicate: root.matches; delegate: rowDelegate }
+    // With the real model the search, the author/series page and the status chips run in C++ (abp::LibraryViewModel, one per page, so a
+    // series page over the library does not disturb it); only "downloaded" needs the download state, which stays the JavaScript
+    // predicate, run over the rows the C++ view lets through. The mock has no createView and keeps the JavaScript filter (R3U-11).
+    readonly property QtObject nativeView: library && typeof library.createView === "function" ? library.createView() : null
+    Binding { target: root.nativeView; property: "query"; value: root.appliedQuery; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    Binding { target: root.nativeView; property: "kind"; value: root.filterKind.length ? root.filterKind : "all"; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    Binding { target: root.nativeView; property: "kindValue"; value: root.filterValue; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    Binding { target: root.nativeView; property: "status"; value: root.statusFilter === "downloaded" ? "all" : root.statusFilter; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    readonly property bool passAll: nativeView !== null && statusFilter !== "downloaded"
+    readonly property QtObject viewModel: nativeView ? nativeView : library
+    FilteredModel { id: gridModel; active: root.viewMode === "grid"; passAll: root.passAll; model: root.viewModel; predicate: root.matches; delegate: gridDelegate }
+    FilteredModel { id: listModel; active: root.viewMode === "list"; passAll: root.passAll; model: root.viewModel; predicate: root.matches; delegate: rowDelegate }
 
     // ------------------------------------------------------------ small parts
     component TopButton: GlyphButton {
@@ -457,7 +468,7 @@ Item {
                     objectName: "seriesHeader"
                     compact: true
                     width: gridView.width - 2 * gridView.pad
-                    library: root.library; name: root.filterValue; descending: root.seriesDescending
+                    library: root.library; source: root.nativeView; name: root.filterValue; descending: root.seriesDescending
                     onStartRequested: id => root.startSeriesBook(id)
                     onOrderToggled: root.toggleSeriesOrder()
                     onMarkRequested: (ids, finished) => root.win.markSeries(root.filterValue, ids, finished)
@@ -473,7 +484,7 @@ Item {
                         compact: true
                         x: root.gutter; y: 4
                         width: parent.width - 2 * root.gutter
-                        library: root.library; name: root.filterValue; descending: root.seriesDescending
+                        library: root.library; source: root.nativeView; name: root.filterValue; descending: root.seriesDescending
                         onStartRequested: id => root.startSeriesBook(id)
                         onOrderToggled: root.toggleSeriesOrder()
                         onMarkRequested: (ids, finished) => root.win.markSeries(root.filterValue, ids, finished)
@@ -497,12 +508,14 @@ Item {
                     required property bool hasAudio
                     required property double ebookProgress
                     readonly property string dl: kit.dlStateOfItem(bookId)
+                    readonly property bool needsServer: root.offline && dl !== "done"
+                    opacity: needsServer ? 0.6 : 1
                     width: gridView.cellWidth
                     height: gridView.cellHeight
                     Accessible.role: Accessible.ListItem
                     Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
                                      .arg(kit.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + kit.formatName(hasAudio, hasEbook)
-                                     + (dl === "done" ? qsTr(", downloaded") : "")
+                                     + (dl === "done" ? qsTr(", downloaded") : "") + (needsServer ? qsTr(", not downloaded, needs the server") : "")
                     Accessible.onPressAction: root.win.openBook(bookId)
                     ColumnLayout {
                         anchors.fill: parent
@@ -629,12 +642,14 @@ Item {
                     required property double ebookProgress
                     readonly property bool playing: root.player && root.player.hasBook && root.player.bookId === bookId
                     readonly property string dl: kit.dlStateOfItem(bookId)
+                    readonly property bool needsServer: root.offline && dl !== "done"
+                    opacity: needsServer ? 0.6 : 1
                     width: listView.width
                     height: Math.max(72, implicitContentHeight + 16)      // follows the system font size (R3U-20a)
                     leftPadding: root.gutter; rightPadding: 4; topPadding: 0; bottomPadding: 0
                     Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
                                      .arg(kit.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + kit.formatName(hasAudio, hasEbook)
-                                     + (dl === "done" ? qsTr(", downloaded") : "")
+                                     + (dl === "done" ? qsTr(", downloaded") : "") + (needsServer ? qsTr(", not downloaded, needs the server") : "")
                     onClicked: root.win.openBook(bookId)
                     onPressAndHold: root.openBookSheet(bookId)
                     background: Rectangle {
@@ -674,7 +689,7 @@ Item {
                                 Label {
                                     textFormat: Text.PlainText
                                     Layout.fillWidth: true
-                                    text: row.playing ? qsTr("Now playing") : kit.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook)
+                                    text: (row.playing ? qsTr("Now playing") : kit.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook)) + (row.needsServer ? " · " + qsTr("Needs the server") : "")
                                     elide: Text.ElideRight
                                     color: row.playing ? Theme.highlight : Theme.secondaryText
                                     font.pointSize: Theme.smallPt

@@ -70,6 +70,8 @@ QtObject {
         _rev++
         cross.resolve(id, tag)
     }
+    // A Listen or a Play is working out where to start (up to timeoutMs): the play buttons show a spinner meanwhile (R3U-1)
+    readonly property bool pending: { _rev; for (var k in _reqs) { var r = _reqs[k]; if (r && !r.done && r.kind === "listen") return true } return false }
     function _pendingFor(id) {
         for (var k in _reqs) { var r = _reqs[k]; if (r && !r.done && r.kind === "listen" && r.id === id) return true }
         return false

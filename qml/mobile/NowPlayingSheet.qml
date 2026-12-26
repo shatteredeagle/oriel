@@ -391,7 +391,7 @@ Rectangle {
     }
     component TransportRow: TransportControls {
         player: root.player
-        continuity: root.win ? root.win.continuity : null
+        continuity: root.win && root.win.continuity ? root.win.continuity : null
         touch: true
         chapterButtons: true
         playSize: 72

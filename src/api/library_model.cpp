@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "library_model.h"
+#include "library_view_model.h"
 #include <QDateTime>
 #include <limits>
 #include <QCollator>
@@ -355,6 +356,13 @@ int LibraryModel::indexOfBook(const QString &bookId) const
         if (m_all.at(m_view.at(r)).bookId == bookId)
             return r;
     return -1;
+}
+
+QObject *LibraryModel::createView()
+{
+    auto *v = new LibraryViewModel;      // no parent: the caller's QML engine owns it (it is returned to JavaScript)
+    v->setSourceModel(this);
+    return v;
 }
 
 bool LibraryModel::accepts(const BookSummary &b) const

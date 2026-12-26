@@ -112,7 +112,7 @@ TestCase {
         tryCompare(a, "restoring", true)
         a.splash.waited = true
         mouseClick(named(a, "splashSignIn"))
-        tryCompare(a, "restoreGaveUp", true)
+        tryCompare(a, "signInChosen", true)
         compare(a.loginPage.busy, false)
         var off = named(a, "gaveUpContinueOffline")
         verify(off.visible)

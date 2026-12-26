@@ -8,9 +8,13 @@ import QtQml.Models
 DelegateModel {
     id: dm
     property var predicate: function (m) { return true }
-    readonly property int shownCount: shown.count
+    // passAll: the model is already narrowed (a C++ LibraryViewModel does the search and the filters), so every item is shown and
+    // the predicate is not walked at all: a keystroke or a cleared search costs nothing here (R3U-11).
+    property bool passAll: false
+    readonly property int shownCount: passAll ? items.count : shown.count
     groups: [ DelegateModelGroup { id: shown; name: "shown"; includeByDefault: false } ]
-    filterOnGroup: "shown"
+    filterOnGroup: passAll ? "items" : "shown"
+    onPassAllChanged: if (!passAll) refresh()
 
     // A model nobody looks at (the grid while the list is shown) does not walk the library on every keystroke: it marks itself
     // stale and catches up when it becomes active.
@@ -18,6 +22,7 @@ DelegateModel {
     property bool _stale: false
     onActiveChanged: if (active && _stale) refresh()
     function refresh() {
+        if (passAll) return
         if (!active) { _stale = true; return }
         _stale = false
         var n = items.count

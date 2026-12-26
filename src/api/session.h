@@ -60,6 +60,9 @@ public:
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void logout();
     Q_INVOKABLE void restore();
+    // The user chose "Sign in" while the saved session is still being restored (R3U-9): drop the restore (its answers are ignored), clear
+    // the busy state and show the sign-in form, filled in with the saved address and user. Does nothing once a session is established.
+    Q_INVOKABLE void cancelRestore();
     void setStoreRetryBaseMs(int ms) { m_storeRetryMs = ms; }   // test seam
 
 signals:

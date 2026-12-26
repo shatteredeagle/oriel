@@ -56,6 +56,9 @@ public:
     Q_INVOKABLE bool hasEbook(const QString &bookId) const;      // has an ebook file (with or without audio)
     Q_INVOKABLE bool isEbookOnly(const QString &bookId) const;   // an ebook with no audio: open it in the reader, not the player
     Q_INVOKABLE int indexOfBook(const QString &bookId) const;   // row in the current view, -1 if hidden/unknown
+    // A new filtered view of this model for one screen (abp::LibraryViewModel: query, kind, kindValue), owned by the caller's
+    // QML object. It follows this model's rows, order and role changes; its filter is its own, not this model's searchText.
+    Q_INVOKABLE QObject *createView();
     // The item that holds the ebook of an entry: its companion's id, its own id, or `bookId` back when unknown (so an
     // id that is already an ebook item passes through).
     Q_INVOKABLE QString ebookItemIdOf(const QString &bookId) const;

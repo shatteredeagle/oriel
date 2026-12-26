@@ -45,8 +45,8 @@ Rectangle {
                 else for (var c = 0; c < ctx.length; ++c) e.extra[ctx[c]] = 1
             }
         }
-        var out = [], q = query.toLowerCase()
-        for (var k in map) if (!q.length || k.toLowerCase().indexOf(q) >= 0) out.push(map[k])
+        var out = []
+        for (var k in map) out.push(map[k])
         out.sort(function (a, b) { return a.name.replace(/^the\s+/i, "").localeCompare(b.name.replace(/^the\s+/i, "")) })
         for (i = 0; i < out.length; ++i) {
             var o = out[i]
@@ -57,10 +57,19 @@ Rectangle {
             o.strip = o.books.slice(0, 4)
             delete o.books; delete o.extra
         }
+        _all = out
+        applyQuery()
+    }
+    // The search narrows the finished list of names; it does not walk the library again (R3U-11).
+    property var _all: []
+    function applyQuery() {
+        var q = query.toLowerCase().trim(), out = []
+        for (var i = 0; i < _all.length; ++i)
+            if (!q.length || _all[i].name.toLowerCase().indexOf(q) >= 0) out.push(_all[i])
         rows = out
     }
     onKindChanged: rebuild()
-    onQueryChanged: rebuild()
+    onQueryChanged: applyQuery()
 
     DelegateModel {
         id: reader

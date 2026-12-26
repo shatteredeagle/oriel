@@ -51,11 +51,14 @@ ApplicationWindow {
     readonly property bool loggedIn: (session ? session.loggedIn : false) || offlineMode
     // Signed out (expired session, Sign Out): no sheet may stay over the sign-in page, and after the next sign-in no page of the
     // previous account is left (R3U-10)
-    onLoggedInChanged: if (!loggedIn) resetNavigation()
+    onLoggedInChanged: { if (loggedIn) signInChosen = false; else resetNavigation() }
     // The saved session is still being restored (core start, keychain, first /api/me): neither the sign-in page nor the
     // library yet. Sessions without a `ready` property (mocks) are always ready.
     readonly property bool sessionReady: session ? session.ready !== false : true
     property bool restoreGaveUp: false
+    // "Sign in" was chosen on the splash: the core drops the restore (session.cancelRestore) and the form is usable; Continue offline stays
+    // on offer until someone is signed in, although the restore no longer "gives up" (R3U-9)
+    property bool signInChosen: false
     property int restoreCeilingMs: 10000
     readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
     readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
@@ -411,6 +414,8 @@ ApplicationWindow {
             visible: !win.loggedIn && !win.restoring
             session: win.session
             restoreGaveUp: win.restoreGaveUp
+            // the note is part of the form (above its title), not a label floating over it: with the keyboard up at 360x640 it covered the title (R3U-9)
+            note: win.restoreGaveUp && !win.loggedIn ? qsTr("Couldn’t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.") : ""
         }
 
         RestoreSplash {
@@ -420,22 +425,16 @@ ApplicationWindow {
             visible: win.restoring
             canContinueOffline: win.hasCachedCatalog
             onContinueOffline: win.offlineMode = true
-            onSignIn: win.restoreGaveUp = true
-        }
-        // The restore gave up: say why the sign-in page is showing
-        Label {
-            objectName: "restoreGaveUpNote"
-            visible: win.restoreGaveUp && !win.loggedIn
-            anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: Theme.safeTop + 8; leftMargin: Theme.gutter; rightMargin: Theme.gutter }
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            color: Theme.secondaryText
-            text: qsTr("Couldn’t read your saved sign-in yet. Sign in again, or wait: Oriel picks it up if it answers.")
+            onSignIn: {
+                win.signInChosen = true
+                win.restoreGaveUp = true
+                if (win.session && typeof win.session.cancelRestore === "function") win.session.cancelRestore()      // the core stops restoring: the form is usable
+            }
         }
         // the splash is gone for good once it gave up: the cached library stays one tap away
         Button {
             objectName: "gaveUpContinueOffline"
-            visible: win.restoreGaveUp && !win.loggedIn && win.hasCachedCatalog
+            visible: (win.restoreGaveUp || win.signInChosen) && !win.loggedIn && win.hasCachedCatalog
             anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.safeBottom + 12 }
             height: Theme.touchMin
             flat: true

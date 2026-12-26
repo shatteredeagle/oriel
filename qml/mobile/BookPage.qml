@@ -44,6 +44,7 @@ Item {
         if (row.isFinished) return qsTr("Listen again")
         return started ? qsTr("Continue · %1 left").arg(Fmt.clock(secondsLeft)) : qsTr("Listen")
     }
+    readonly property bool needsServer: known && Fmt.libraryOffline(library) && bookKit.dlStateOfItem(bookId) !== "done"
     readonly property bool showRead: hasEbook && !ebookOnly
     readonly property string readText: readFraction > 0 ? qsTr("Read · %1%").arg(Math.round(readFraction * 100)) : qsTr("Read")
     readonly property bool showReadAlong: hasEbook && !ebookOnly && !!reader && reader.available === true && loadedHere
@@ -161,6 +162,7 @@ Item {
     component ActionButton: Button {
         id: ab
         property bool primary: false
+        property bool busy: false            // a load in progress: a spinner beside the text (R3U-1)
         implicitHeight: primary ? 56 : 48
         font.weight: Font.DemiBold
         font.pointSize: primary ? Theme.basePt * 1.1 : Theme.basePt
@@ -171,14 +173,28 @@ Item {
             border.color: Theme.separator
             opacity: ab.enabled ? 1 : 0.5
         }
-        contentItem: Label {
-            textFormat: Text.PlainText
-            text: ab.text
-            font: ab.font
-            color: ab.primary ? Theme.highlightedText : Theme.text
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
+        contentItem: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            BusyIndicator {
+                objectName: "buttonBusy"
+                visible: ab.busy
+                running: visible
+                implicitWidth: 24; implicitHeight: 24
+                palette.dark: ab.primary ? Theme.highlightedText : Theme.text
+                Accessible.ignored: true
+            }
+            Label {
+                textFormat: Text.PlainText
+                text: ab.text
+                font: ab.font
+                color: ab.primary ? Theme.highlightedText : Theme.text
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                Layout.maximumWidth: ab.availableWidth - (ab.busy ? 32 : 0)
+            }
+            Item { Layout.fillWidth: true }
         }
     }
     component SectionTitle: Label {
@@ -397,7 +413,19 @@ Item {
                     primary: true
                     visible: root.known
                     text: root.primaryText
+                    busy: (root.loadedHere && root.player.loading === true) || (!!root.win && !!root.win.continuity && root.win.continuity.pending === true)
                     onClicked: root.primaryAction()
+                }
+                // The library is the saved copy (no server) and this title is not downloaded: Listen / Read would fail (R3U-14)
+                Label {
+                    objectName: "needsServerNote"
+                    Layout.fillWidth: true
+                    visible: root.needsServer
+                    text: qsTr("Not downloaded. It needs the server to play, and the server cannot be reached.")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Theme.secondaryText
+                    font.pointSize: Theme.smallPt
                 }
                 RowLayout {
                     Layout.fillWidth: true
