@@ -65,7 +65,7 @@ This is a plain-language working summary, not legal advice and not a legal concl
   `THIRD-PARTY-NOTICES.md` whenever `build.gradle` or a Qt upgrade changes this list (Qt's Gradle template also pulls
   AndroidX pieces).
 * The APK also carries `libssl_3.so` and `libcrypto_3.so` (OpenSSL 3.5.10, built by `scripts/ci/build-android-openssl.sh`
-  from the official source tarball, Apache-2.0), Qt (LGPL, as shared libraries inside the APK), and the same static micro-ecc and Nayuki code
+  from the official source tarball, Apache-2.0), Qt (LGPL, as shared libraries inside the APK), and the same static micro-ecc code
   as the desktop builds. FFmpeg is not used on Android (Media3 plays the audio).
 * Texts: `LICENSES/Apache-2.0.txt` and `LICENSES/BSD-2-Clause-micro-ecc.txt` were added. The APK carries
   `THIRD-PARTY-NOTICES.md` and every `LICENSES/*.txt` inside the app (`qrc:/legal/`, see `CMakeLists.txt`) and the

@@ -6,7 +6,7 @@ project(abp-downloads-tests LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Test)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Network Test)
 enable_testing()
 get_filename_component(REPO "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 # Stand-in for abp_api: types.h declares a QObject, so something must moc it.

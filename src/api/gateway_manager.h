@@ -50,7 +50,7 @@ public:
     void denyDevice(const QString &deviceId);
     void revokeDevice(const QString &deviceId);   // never this device itself (the gateway refuses it too)
 
-    // "oriel-gateway://pair?u=<gateway url>&d=<device id>": the only thing the QR code carries (no secret).
+    // "oriel-gateway://pair?u=<gateway url>&d=<device id>": the pairing link (carries no secret).
     static QString pairingLink(const QString &gatewayUrl, const QString &deviceId);
     static bool parsePairingLink(const QString &text, QString *gatewayUrl, QString *deviceId);
     static QString normalizeGatewayUrl(const QString &text, QString *error = nullptr);

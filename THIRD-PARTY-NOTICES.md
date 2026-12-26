@@ -1,8 +1,8 @@
 # Third-party notices
 
 Oriel itself is free software under the **MIT License** (`LICENSE`, `LICENSES/MIT.txt`). It is
-built on the components below. Two small libraries are vendored in `third_party/` (micro-ecc and the QR
-code generator, both unmodified and compiled in); every other component is linked as a shared library or
+built on the components below. One small library is vendored in `third_party/` (micro-ecc, unmodified and
+compiled in); every other component is linked as a shared library or
 loaded as a plugin and ships unmodified. Contributors and packagers: see
 `docs/licensing.md`.
 
@@ -28,7 +28,6 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | Qt TextToSpeech (optional, "Listen" in the ebook reader; speech engines are the OS's, or speechd/flite plugins on Linux) | LGPL-3.0-only (same options as above) | Shared library plus plugins, unmodified | https://code.qt.io/cgit/qt/qtspeech.git/ |
 | QtKeychain (0.15.0 built from source for the GitHub-built packages; the macOS package carries the version that Homebrew has on the build day; the Forgejo-built Linux AppImage carries the build host's copy) | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
 | micro-ecc (vendored, `third_party/micro-ecc`, v1.1 commit 24c60e2) | BSD-2-Clause, Copyright (c) 2014 Kenneth MacKay | Static, compiled in; ECDSA P-256 for the pairing gateway device key | https://github.com/kmackay/micro-ecc |
-| QR Code generator library by Project Nayuki (vendored, `third_party/qrcodegen`, unmodified; Copyright (c) Project Nayuki, text in `LICENSES/MIT-qrcodegen.txt`) | MIT | Static, compiled in. The app no longer shows a pairing QR code; the code is still built and exercised by a unit test | https://www.nayuki.io/page/qr-code-generator-library |
 | Android only: AndroidX libraries (Core 1.17.0 and what it pulls in: Annotation, Collection, Concurrent Futures, Core ViewTree, Interpolator, Lifecycle Common/Runtime/Service, Arch Core, Profile Installer, Startup, Tracing, VersionedParcelable, Media 1.7.0, ExifInterface) | Apache-2.0 | Java/Kotlin libraries packed into the APK (not modified) | https://developer.android.com/jetpack/androidx |
 | Android only: AndroidX Media3 1.11.1 (ExoPlayer, Session, Common, Container, Database, DataSource, Decoder, Extractor) | Apache-2.0 | Playback service, media session and notification on the phone and in Android Auto (not modified) | https://github.com/androidx/media |
 | Android only: Guava 33.3.1-android, Guava failureaccess 1.0.2 (Media3 depends on them; `listenablefuture` resolves to an empty stub) | Apache-2.0 | Packed into the APK | https://github.com/google/guava |
@@ -91,9 +90,6 @@ used to endorse derived products.
 JSpecify, OpenSSL 3).** Keep the licence text (`LICENSES/Apache-2.0.txt`) with every copy, and keep any
 NOTICE file the component carries. They are used unmodified, so Oriel adds no change notices. The copyright
 holders are the respective projects named above (for example Google, JetBrains, the OpenSSL Project Authors).
-
-**QR Code generator library (MIT).** The licence asks that its copyright line travel with every copy;
-`LICENSES/MIT-qrcodegen.txt` carries it and is installed with every package.
 
 **micro-ecc (BSD-2-Clause).** Keep the copyright notice, the conditions and the disclaimer
 (`LICENSES/BSD-2-Clause-micro-ecc.txt`, the same text as `third_party/micro-ecc/LICENSE.txt`) with binary
