@@ -38,7 +38,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: v
         # the tag input / ref name can contain shell syntax: they reach the script only through the environment
         env:
@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -96,7 +96,7 @@ jobs:
             libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
             libxcb-shape0 libegl1 libpulse-dev libasound2-dev libdbus-1-dev libva-dev libspeechd-dev fonts-dejavu-core fonts-noto-core libfuse2t64 patchelf file
       - name: Install Qt
-        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           modules: qtmultimedia qtwebsockets qtimageformats qtspeech
@@ -111,7 +111,7 @@ jobs:
           export CMAKE_PREFIX_PATH="$QT_ROOT_DIR:$HOME/qtkeychain"   # environment lists use : on Unix
           export LD_LIBRARY_PATH="$HOME/qtkeychain/lib:$HOME/qtkeychain/lib64:$LD_LIBRARY_PATH"
           packaging/linux/build-appimage.sh "$VERSION"
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oriel-linux-x86_64
           path: dist/*.AppImage
@@ -125,11 +125,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: brew install ninja
       # Qt's official macOS binaries (minos 14.4) and the pinned QtKeychain commit, like the Forgejo dmg.
       - name: Install Qt
-        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           modules: qtmultimedia qtwebsockets qtimageformats qtspeech
@@ -148,7 +148,7 @@ jobs:
           cd dist
           for f in *.dmg; do mv "$f" "${f%.dmg}-unsigned.dmg"; done
           ls -la
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oriel-macos-unsigned
           path: dist/*.dmg
@@ -164,13 +164,13 @@ jobs:
     # No ORIEL_KEYSTORE_* here: only the "Signing key" and "Build release" steps see them, and only on a tag push
     # (pull requests and manual runs get a throw-away key). See docs/ci.md.
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
       - name: Install host Qt
-        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           host: linux
@@ -181,7 +181,7 @@ jobs:
           cache: true
           set-env: false
       - name: Install Android Qt
-        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           host: all_os
@@ -240,7 +240,7 @@ jobs:
           cp "$out/bundle/release/android-build-release.aab" "dist/oriel-$v-android-$m.aab"
           ANDROID_SDK_ROOT="$ANDROID_HOME" packaging/android/check-apk.sh "dist/oriel-$v-android-arm64-$m.apk" "$v"
           ls -la dist
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oriel-android
           path: dist/*
@@ -259,8 +259,8 @@ jobs:
     outputs:
       ok: ${{ steps.done.outputs.ok }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: 6.10.3   # aqtinstall cannot fetch 6.11+ for Windows yet
           arch: win64_msvc2022_64
@@ -281,7 +281,7 @@ jobs:
           # windeployqt treats qt6keychain.dll as a Qt module and looks for it in Qt's bin directory
           Copy-Item C:\qtkeychain\bin\qt6keychain.dll "$env:QT_ROOT_DIR\bin\"
           pwsh packaging/windows/build-windows.ps1 -Version "$env:VERSION"
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oriel-windows-x64
           path: dist/*
@@ -299,8 +299,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
