@@ -5,6 +5,7 @@ Runs Oriel in a headless Android emulator against a mock Audiobookshelf server. 
     tools/emulator-smoke/run.sh                 # builds A and B once (about 15 min cold), boots the AVD, runs everything, shuts the emulator down
     tools/emulator-smoke/run.sh --no-build      # APKs already in ~/.cache/oriel-emu/apks
     tools/emulator-smoke/run.sh --reuse-emulator  # use an emulator-5554 that is already running (faster loops; leaves it running)
+    tools/emulator-smoke/run.sh --new-only --only 8,9   # skip S1-S7; run just the listed round-3 scenarios (S8-S11)
 
     tools/emulator-smoke/run.sh --api 28        # minSdk: Android 9 (AVD oriel_smoke_api28, image and AVD are created on first use)
     ORIEL_EMU_PORT=5560 MOCK_PORT=8187 tools/emulator-smoke/run.sh ...   # beside another emulator / mock (default 5554 / 8099)
@@ -34,9 +35,14 @@ Everything the script does to a device goes through `adb -s emulator-5554`. It r
 
 7. Services (R2-6, meaningful on API 28): reinstall B and seed a sign-in; `am start-foreground-service` the PlaybackService (must reach `startForeground`), send `KEYCODE_MEDIA_PLAY_PAUSE`, then `dev-cmd dl <bookId>` for a book whose three mock audio files download. After each step: no `FATAL EXCEPTION` / `NoSuchMethodError` in logcat and the `:core` process keeps its pid; the DownloadService must show up in `dumpsys activity services`.
 
+8. Playback (R3P-1/2/21, R3S-2; needs the mock's synthetic audio, which `run.sh` starts): `dev-cmd play <book>` loads and plays from the saved position (the source is in the player before Play); the end of a file hands over to the next one; the access token is expired and refreshed and the player's next range request (a seek) must carry the new token and no stream request may be served with the old one; a same-origin redirect of the stream url is followed with its credentials, a redirect to another origin (second mock on another port) is refused and the second mock sees no request at all.
+9. Cold starts (R3P-8/9/13): after a force-stop the parked book starts no PlaybackService and no notification; the first Play starts it and restores the remembered source; a Play kept while the core was not ready (`dev-cmd pendplay`) is replayed, a following Pause cancels it; a `play` written at process start (service-only start, as a car does) waits for the session and plays that book.
+10. Downloads (R3P-17, R3P-2): a download started with an expired token refreshes once and finishes; while a slow download runs, DownloadService is foreground (type dataSync on API 29+), the `oriel:downloads` partial wake lock is held and the progress notification shows; afterwards the service stops, the lock is released and a result notification stays.
+11. Package trust (R3S-15): `dev-cmd pkgverify <pkg>` asks PackageVerifier. A sideloaded stub APK (tools/emulator-smoke/stub-apk.sh, throw-away key) under an allow-listed Auto package name is refused; the preinstalled Google and system packages on the allow-list are accepted (this needs the manifest's `<queries>`: on Android 11+ the lookup of an undeclared package fails); a system package that is not on the list and an unknown package are refused. The accepted-by-Google-certificate branch is not reachable on an emulator (no Google private key); it is covered by AccessPolicyTest.
+
 ## Mock server
 
-`mock_abs.py` (stdlib only, `--port 8099`) serves `fixtures/`: `/ping`, `/login` (password `smoke-password`), `/auth/refresh`, `/api/me`, `/api/libraries`, `/api/libraries/<id>/items`, covers (1x1 PNG), item detail. Control: `GET /__mock/log`, `POST /__mock/expire|revoke|reset|reset-log`. The emulator reaches the host as `http://10.0.2.2:8099`. No audio stream is served, so playback is not covered.
+`mock_abs.py` (stdlib only, `--port 8099`) serves `fixtures/`: `/ping`, `/login` (password `smoke-password`), `/auth/refresh`, `/api/me`, `/api/libraries`, `/api/libraries/<id>/items`, covers (1x1 PNG), item detail. Control: `GET /__mock/log`, `POST /__mock/expire|revoke|reset|reset-log`, `POST /__mock/audio-mode?mode=direct|redirect-same|redirect-cross&target=URL`, `POST /__mock/file-delay?ms=N`. The emulator reaches the host as `http://10.0.2.2:8099`. Audio: `--synth` serves a silent 16-bit WAV as long as each track of `fixtures/play-session.json` (Range supported), `--audio FILE` serves a real file instead, `--audio-auth` makes the track urls need a valid bearer token, `--seed-refresh T` makes T a valid refresh token (the `refresh` field of `dev-seed.json`). Request log entries are written when a stream starts, not when it ends. `run.sh` starts a second mock on `MOCK_PORT2` (8188) for the cross-origin redirect.
 
 ## Limits
 

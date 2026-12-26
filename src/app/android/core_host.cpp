@@ -154,6 +154,7 @@ void seedDevToken(ITokenStore *store, const QString &dir)
     f.close();
     QFile::remove(path);
     const QString server = o.value("server").toString(), user = o.value("user").toString(), token = o.value("token").toString();
+    const QString refresh = o.value("refresh").toString();   // optional: that account's refresh token (a token-rotation test without typing a password)
     if (server.isEmpty() || user.isEmpty() || token.isEmpty()) { logi(QStringLiteral("dev seed: incomplete, ignored")); return; }
     QSettings ss(QDir(dir).filePath(QStringLiteral("core-session.ini")), QSettings::IniFormat);
     ss.setValue("server/url", server);
@@ -162,6 +163,10 @@ void seedDevToken(ITokenStore *store, const QString &dir)
     store->write(user + QLatin1Char('@') + server, token, [](const QString &err) {
         logi(err.isEmpty() ? QStringLiteral("dev seed: token stored") : QStringLiteral("dev seed: store failed"));
     });
+    if (!refresh.isEmpty())
+        store->write(user + QLatin1Char('@') + server + QStringLiteral("#refresh"), refresh, [](const QString &err) {
+            logi(err.isEmpty() ? QStringLiteral("dev seed: refresh token stored") : QStringLiteral("dev seed: refresh store failed"));
+        });
 }
 #endif
 
@@ -377,6 +382,27 @@ void installDevCommands(QCoreApplication &app)
                 L(QString("  dl %1 | %2 | state=%3 %4/%5 (%6) err=%7 chapters=%8").arg(id, i.title).arg(int(i.state)).arg(i.bytesDone).arg(i.bytesTotal)
                       .arg(i.progress, 0, 'f', 3).arg(i.error).arg(c->downloadManager()->chapters(id).size()));
             }
+        } else if (cmd == "pendplay") {
+            // R3P-9, as the service sees it when it starts before the core: the Java side is "not ready" (markGone), a Play (or a Play
+            // then a Pause: arg "cancel") arrives and is remembered, then the core announces itself again (markReady) and the media
+            // session starts listening (replayPendingPlay). A kept Play must then play the parked book; a cancelled one must not.
+            const char *nb = "org/oriel/NativeBridge";
+            QJniObject::callStaticMethod<void>(nb, "markGone", "()V");
+            QJniObject::callStaticMethod<void>(nb, "command", "(ID)V", jint(0), jdouble(0));
+            if (arg == "cancel") QJniObject::callStaticMethod<void>(nb, "command", "(ID)V", jint(1), jdouble(0));
+            QJniObject::callStaticMethod<void>(nb, "markReady", "()V");
+            QJniObject::callStaticMethod<void>(nb, "replayPendingPlay", "()V");
+            QJniEnvironment env;
+            env.checkAndClearExceptions();
+            L("pendplay " + arg);
+        } else if (cmd == "pkgverify") {
+            // R3S-15: what AccessPolicy's package check says about <package> on this device (system app or known signing cert).
+            const QJniObject ctx(QNativeInterface::QAndroidApplication::context());
+            const jboolean ok = QJniObject::callStaticMethod<jboolean>("org/oriel/PackageVerifier", "isVerifiedAllowed",
+                "(Landroid/content/Context;Ljava/lang/String;)Z", ctx.object(), QJniObject::fromString(arg).object<jstring>());
+            QJniEnvironment env;
+            env.checkAndClearExceptions();
+            L(QString("pkgverify %1 = %2").arg(arg, ok ? "allowed" : "refused"));
         } else if (cmd == "exit") { QCoreApplication::quit();
         } else { L("unknown command " + a.join(' ')); }
     });
