@@ -422,6 +422,27 @@ private slots:
         QVERIFY(!peerIsCurrentUser(&closed));   // not connected: no descriptor, no trust
     }
 
+    // The macOS case: no usable runtime dir, and TMPDIR (/var/folders/..) sits behind a symlinked parent (/var -> /private/var)
+    void defaultSocketNameSurvivesASymlinkedTempParent()
+    {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString real = root.path() + QStringLiteral("/private/var/folders/xx/T");
+        QVERIFY(QDir().mkpath(real));
+        QVERIFY(QFile::link(root.path() + QStringLiteral("/private/var"), root.path() + QStringLiteral("/var")));
+        const QByteArray oldTmp = qgetenv("TMPDIR"), oldRun = qgetenv("XDG_RUNTIME_DIR");
+        qputenv("TMPDIR", QFile::encodeName(root.path() + QStringLiteral("/var/folders/xx/T/")));
+        qunsetenv("XDG_RUNTIME_DIR");
+        const QString name = defaultSocketName();
+        if (oldTmp.isNull()) qunsetenv("TMPDIR"); else qputenv("TMPDIR", oldTmp);
+        if (!oldRun.isNull()) qputenv("XDG_RUNTIME_DIR", oldRun);
+        QVERIFY2(!name.isEmpty(), "no endpoint behind a symlinked temp parent");
+        QVERIFY2(QDir::isAbsolutePath(name), qPrintable(name));
+        QVERIFY2(!QFileInfo(QFileInfo(name).absolutePath()).isSymLink(), qPrintable(name));
+#endif
+    }
+
     void coreRestartKeepsProxiesAndResetsState()
     {
         MockAbs mock;

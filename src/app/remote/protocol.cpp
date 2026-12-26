@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLocalSocket>
 #include <QStandardPaths>
 #include <QUrlQuery>
@@ -19,19 +20,35 @@ namespace abp::remote {
 // A directory only this user can enter, so no other account can create the socket's name first (R3S-11): the runtime directory
 // (XDG_RUNTIME_DIR, 0700 and per user), else a per-uid directory under the temporary one. Created 0700 and checked: owned by us, not a link,
 // no group or other access. Empty when it cannot be made safe; the caller then has no endpoint and fails closed.
-static QString privateSocketDir()
+static QString privateSocketDirUnder(const QString &base)
 {
-    QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (base.isEmpty()) base = QDir::tempPath() + QStringLiteral("/oriel-%1").arg(int(::getuid()));
     const QString dir = base + QStringLiteral("/oriel");
     ::mkdir(QFile::encodeName(base).constData(), 0700);   // an existing one is checked below
     ::mkdir(QFile::encodeName(dir).constData(), 0700);
     for (const QString &d : {base, dir}) {
         struct stat st;
         if (::lstat(QFile::encodeName(d).constData(), &st) != 0) return {};
-        if (!S_ISDIR(st.st_mode) || st.st_uid != ::getuid() || (st.st_mode & 077) != 0) return {};
+        if (!S_ISDIR(st.st_mode) || st.st_uid != ::geteuid() || (st.st_mode & 077) != 0) return {};
     }
     return dir;
+}
+
+static QString privateSocketDir()
+{
+#ifndef Q_OS_DARWIN
+    // XDG_RUNTIME_DIR (0700, per user). Not on macOS: Qt maps RuntimeLocation there to ~/Library/Application Support, which is 0755.
+    const QString run = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!run.isEmpty()) {
+        const QString d = privateSocketDirUnder(run);
+        if (!d.isEmpty()) return d;
+    }
+#endif
+    // A per-uid directory under the temporary one. The temporary directory itself is shared and may sit behind a link
+    // (macOS: TMPDIR is /var/folders/..., /var -> /private/var), so resolve it first; only the directories we create are
+    // then required not to be links, to be ours and to be 0700.
+    const QString tmp = QFileInfo(QDir::tempPath()).canonicalFilePath();
+    if (tmp.isEmpty()) return {};
+    return privateSocketDirUnder(tmp + QStringLiteral("/oriel-%1").arg(int(::geteuid())));
 }
 #endif
 
@@ -39,7 +56,7 @@ QString defaultSocketName()
 {
 #if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
     const QString dir = privateSocketDir();
-    return dir.isEmpty() ? QString() : dir + QStringLiteral("/core-%1").arg(int(::getuid()));
+    return dir.isEmpty() ? QString() : dir + QStringLiteral("/core-%1").arg(int(::geteuid()));
 #elif defined(Q_OS_UNIX)
     return QStringLiteral("oriel-core-%1").arg(int(::getuid()));
 #else
