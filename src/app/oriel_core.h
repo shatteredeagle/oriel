@@ -196,6 +196,7 @@ private:
     EbookPendingStore *m_pending = nullptr;
     FinishedMarks *m_marks = nullptr;
     QHash<QString, qint64> m_finInflight;     // item id -> setAt of the mark being sent
+    bool m_markWaitsForClose = false;         // a finished mark is held back until the close of the book it stopped is answered (R3P-10)
     QSet<QString> m_finResend;                // items whose send was asked for (network regained, sign-in, timer) while one was in flight
     bool m_reapplying = false;
     bool m_moveFailed = false;      // a file or folder move of the account change did not work (R3P-19)

@@ -676,6 +676,12 @@ void OrielCore::wireLibrary()
         m_finResend.remove(item);
         syncFinishedMarks();       // a newer mark that was waiting for this answer
     });
+    // The close of a just-finished book has been answered (or has failed): its mark may go out now (see onFinishedRequested).
+    const auto closeAnswered = [this] {
+        QTimer::singleShot(0, this, [this] { if (m_markWaitsForClose && m_backend->pendingCloses() == 0) syncFinishedMarks(); });   // after the backend counted it
+    };
+    connect(m_client, &AbsClient::sessionClosed, this, closeAnswered);
+    connect(m_client, &AbsClient::requestFailed, this, [closeAnswered](const QString &op, const QString &, bool) { if (op == QLatin1String("close")) closeAnswered(); });
     connect(m_client, &AbsClient::finishedFailed, this, [this](const QString &item, bool retry) {
         const qint64 sent = m_finInflight.take(item);
         if (retry) {               // stays queued: network regained, sign-in or the 60 s timer sends it again
@@ -735,7 +741,12 @@ void OrielCore::onFinishedRequested(const QString &bookId, bool finished, const 
     if (!m.valid()) return;
     // The loaded book is closed first (R3P-10): its session would otherwise report the old position after the mark and the server
     // would take the book as unfinished again. The close goes out before the mark, and the mark's position replaces what it queued.
-    if (finished && m_player->hasBook() && !m.audioId.isEmpty() && m_player->bookId() == m.audioId) m_player->stop();
+    if (finished && m_player->hasBook() && !m.audioId.isEmpty() && m_player->bookId() == m.audioId) {
+        m_player->stop();
+        // Issued first is not delivered first: the close and the PATCH below travel on separate connections and a server may handle
+        // the PATCH ahead of the close, which would then put the old position back over the mark. The mark waits for the close's answer.
+        m_markWaitsForClose = m_backend->pendingCloses() > 0;
+    }
     m_marks->put(m);
     qInfo("sync: mark book=%s %s (queued)", qPrintable(bookId), finished ? "finished" : "not finished");
     // The queue of positions must not undo it: a position we still owe the server, or a reading position that carries its own
@@ -753,6 +764,10 @@ void OrielCore::onFinishedRequested(const QString &bookId, bool finished, const 
 void OrielCore::syncFinishedMarks()
 {
     if (!m_writer || !m_session->loggedIn() || !m_client->hasToken()) return;
+    if (m_markWaitsForClose) {
+        if (m_backend->pendingCloses() > 0) return;   // the answer of the close re-runs this
+        m_markWaitsForClose = false;
+    }
     for (const QString &id : m_marks->dirtyIds()) {
         const FinishedMark m = m_marks->get(id);
         for (const QString &item : m.owed) {
