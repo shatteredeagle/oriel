@@ -871,6 +871,26 @@ private slots:
         QCOMPARE(mock->seen.at(mark).json().value("isFinished").toBool(), true);
     }
 
+    // R3P-10: the mark is sent after the close is answered, not merely after it was issued: a server that handles the close late
+    // (a slow worker, a second connection) must not receive the mark first and the old position after it
+    void theMarkOfTheLoadedBookWaitsForTheCloseToBeAnswered()
+    {
+        QVector<BookSummary> all = core->library()->allBooks();
+        BookSummary b;
+        b.bookId = kPlayBook; b.title = "Fixture"; b.author = "A"; b.durationSec = 8400.75; b.hasAudio = true;
+        all.push_back(b);
+        core->library()->setBooks(all);
+        loadPlayBookPaused();
+        core->player()->seek(4200);
+        mock->seen.clear();
+        mock->holdMs["/close"] = 300;
+        core->library()->markFinished(kPlayBook, true);
+        QTRY_VERIFY_WITH_TIMEOUT(mock->count("PATCH", QByteArray("/api/me/progress/") + kPlayBook) >= 1, 5000);
+        QVERIFY2(mock->count("POST", "/api/session/play_fixture_1/close") >= 1, "the close reached the server before the mark");
+        QVERIFY(lastIndex("POST", "/api/session/play_fixture_1/close") < lastIndex("PATCH", QByteArray("/api/me/progress/") + kPlayBook));
+        mock->holdMs.clear();
+    }
+
     // R3P-16: the listening time of an online session that lost the server is on disk, not only in memory
     void listeningTimeOfAnOnlineSessionThatLostTheServerIsQueuedOnDisk()
     {

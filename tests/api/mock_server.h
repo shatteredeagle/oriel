@@ -44,6 +44,7 @@ public:
     QHash<QByteArray, int> failOnce;   // path prefix -> status: the first request whose path starts with it gets that status, once
     QByteArray forceBody = "Boom";
     int replyDelayMs = 0;          // when set, every reply is written this long after its request arrived (the client sees the request as in flight)
+    QHash<QByteArray, int> holdMs;  // path suffix -> ms: a request whose path ends with it is handled (recorded, answered) that much later than it arrived
     QByteArray ebookBytes = "EPUB-BYTES";       // GET /api/items/<id>/ebook
     QJsonObject ebookProgress;                  // GET /api/me/progress/<id> (empty: 404); PATCH merges into it
     bool htmlOnError = false;
@@ -120,6 +121,12 @@ private:
         r.body = buf.mid(hdrEnd + 4, len);
         buf.clear();
         if (behindWorker) { r.headers.remove("x-return-tokens"); r.headers.remove("x-refresh-token"); }
+        for (auto h = holdMs.constBegin(); h != holdMs.constEnd(); ++h) {
+            if (!r.path.endsWith(h.key())) continue;
+            QPointer<QTcpSocket> p(s);
+            QTimer::singleShot(h.value(), this, [this, p, r] { if (p) { seen.append(r); reply(p, r); } });
+            return;
+        }
         seen.append(r);
         reply(s, r);
     }
