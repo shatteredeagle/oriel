@@ -107,6 +107,10 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build APK
         run: cmake --build build/android --target apk
+      - name: Check the APK (badging, arm64 libraries, signature)
+        run: |
+          ver="$(sed -n 's/^project(oriel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          ANDROID_SDK_ROOT="$ANDROID_HOME" packaging/android/check-apk.sh "$(ls build/android/android-build/build/outputs/apk/debug/*.apk | head -1)" "$ver"
 
       - name: Upload APK
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0

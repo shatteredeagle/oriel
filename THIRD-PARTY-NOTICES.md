@@ -26,7 +26,7 @@ Full licence texts are in the `LICENSES/` folder, installed with every package:
 | FFmpeg (libavcodec, libavformat, libavutil, libswresample, libswscale), loaded by the Qt Multimedia FFmpeg backend | LGPL-2.1-or-later in Qt's official builds (no GPL or non-free parts) | Shared libraries, unmodified, decode audio | https://ffmpeg.org/legal.html and https://doc.qt.io/qt-6/qtmultimedia-attribution-ffmpeg.html |
 | Third-party code inside Qt Multimedia: dr_libs (Unlicense or MIT-0), Signalsmith Stretch (MIT) | permissive | Part of the Qt Multimedia library | https://doc.qt.io/qt-6/qtmultimedia-index.html |
 | Qt TextToSpeech (optional, "Listen" in the ebook reader; speech engines are the OS's, or speechd/flite plugins on Linux) | LGPL-3.0-only (same options as above) | Shared library plus plugins, unmodified | https://code.qt.io/cgit/qt/qtspeech.git/ |
-| QtKeychain (0.15.0 built from source for the GitHub-built packages; the macOS package carries the version that Homebrew has on the build day; the Forgejo-built Linux AppImage carries the build host's copy) | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
+| QtKeychain (0.15.0 built from source for the GitHub-built packages; the Forgejo-built macOS package too, from the same pinned commit; the Forgejo-built Linux AppImage carries the build host's copy) | BSD-3-Clause ("modified BSD") | Shared library; stores the sign-in token in the OS keychain | https://github.com/frankosterfeld/qtkeychain |
 | micro-ecc (vendored, `third_party/micro-ecc`, v1.1 commit 24c60e2) | BSD-2-Clause, Copyright (c) 2014 Kenneth MacKay | Static, compiled in; ECDSA P-256 for the pairing gateway device key | https://github.com/kmackay/micro-ecc |
 | Android only: AndroidX libraries (Core 1.17.0 and what it pulls in: Annotation, Collection, Concurrent Futures, Core ViewTree, Interpolator, Lifecycle Common/Runtime/Service, Arch Core, Profile Installer, Startup, Tracing, VersionedParcelable, Media 1.7.0, ExifInterface) | Apache-2.0 | Java/Kotlin libraries packed into the APK (not modified) | https://developer.android.com/jetpack/androidx |
 | Android only: AndroidX Media3 1.11.1 (ExoPlayer, Session, Common, Container, Database, DataSource, Decoder, Extractor) | Apache-2.0 | Playback service, media session and notification on the phone and in Android Auto (not modified) | https://github.com/androidx/media |
@@ -50,8 +50,8 @@ The Android versions above come from the real Gradle dependency report (`./gradl
 Qt version these notes were checked against: **Qt 6.12.1** (the version the development builds use).
 The Qt version differs by package, and the release notes of each release state the exact version of every
 file: Linux AppImage and Android use Qt 6.12.1 (official binaries), the Windows installer and zip use
-Qt 6.10.3 (the newest that the Windows installer tool could fetch), and the macOS dmg carries the Qt that
-Homebrew had on the build day. The source links below name 6.12.1; for a package built with another Qt,
+Qt 6.10.3 (the newest that the Windows installer tool could fetch), and the macOS dmg uses Qt 6.12.1 from Qt's
+official macOS binaries. The source links below name 6.12.1; for a package built with another Qt,
 use the same URLs with that version number.
 
 QtKeychain talks to the platform's secret store: macOS Keychain, the Windows Credential Store, and on

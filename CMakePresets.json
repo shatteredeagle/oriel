@@ -14,7 +14,7 @@
     { "name": "ci", "inherits": "base", "displayName": "Release with tests (CI)",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "ABP_BUILD_TESTS": "ON" } },
     { "name": "macos-release", "inherits": "release", "displayName": "macOS universal-less release (host arch)",
-      "cacheVariables": { "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0" } }
+      "cacheVariables": { "CMAKE_OSX_DEPLOYMENT_TARGET": "14.4" } }
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev", "jobs": 2 },

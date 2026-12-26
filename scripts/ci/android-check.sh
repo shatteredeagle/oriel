@@ -51,4 +51,5 @@ fi
 apk="$(find "$build/android-build/build/outputs/apk/debug" -name '*.apk' | head -1)"
 test -n "$apk" || { echo "no debug apk produced" >&2; exit 1; }
 ls -l "$apk"
+packaging/android/check-apk.sh "$apk" "$(sed -n 's/^project(oriel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"   # R3B-7
 echo "$apk"

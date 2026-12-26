@@ -89,7 +89,7 @@ the licence texts, and a way for the user to replace Qt and still run the app.
 
 **Release builds must state the exact Qt version of each package** in the release notes so the source
 link points to the right tarball. The Qt version differs by package (Linux AppImage and Android 6.12.1,
-Windows 6.10.3, macOS the Homebrew Qt of the build day), so the 0.2.0 notes in `CHANGELOG.md` list it per file;
+Windows 6.10.3, macOS 6.12.1 from Qt's official binaries), so the 0.2.0 notes in `CHANGELOG.md` list it per file;
 do the same in every release (`docs/releasing.md`, step 1).
 
 ## FFmpeg
@@ -109,8 +109,8 @@ Qt Multimedia's FFmpeg backend loads whichever `libav*` it was linked against. R
   AppImage is made), `packaging/macos/build-dmg.sh` (before signing) and
   `packaging/windows/build-windows.ps1`. On Linux it fails when no bundled FFmpeg is found
   (`REQUIRE_FFMPEG=1` is the default there, because then the app would use a system FFmpeg we cannot
-  vouch for). On macOS the default is not to require one: Homebrew's Qt Multimedia has only the
-  AVFoundation backend, which uses the system's media framework and no FFmpeg. Set `REQUIRE_FFMPEG=0`
+  vouch for). On macOS the default is not to require one: the app pins Qt's AVFoundation (darwin) backend, which uses the
+  system's media framework and no FFmpeg, and `build-dmg.sh` drops the FFmpeg plugin that Qt's official macOS binaries add. Set `REQUIRE_FFMPEG=0`
   or `1` explicitly only if you know why.
 * If it fails: install Qt from the official installer, point the build at it (`QMAKE=`,
   `CMAKE_PREFIX_PATH`, `QT_ROOT`), and rebuild. Do not "fix" it by deleting the libraries.
