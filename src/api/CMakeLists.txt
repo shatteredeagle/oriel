@@ -10,6 +10,7 @@ add_library(abp_api STATIC
     abs_parse.h abs_parse.cpp
     abs_client.h abs_client.cpp
     library_model.h library_model.cpp
+    library_view_model.h library_view_model.cpp
     chapter_model.h chapter_model.cpp
     token_store.h token_store.cpp
     platform/android/token_store_android.h platform/android/token_store_android.cpp

@@ -12,6 +12,7 @@ import "Fmt.js" as Fmt
 Rectangle {
     id: root
     property QtObject library
+    property QtObject source              // optional: a model already narrowed to this series (the C++ view); the walk then covers its books only
     property string name
     property bool compact: false          // phone: smaller covers, 48 dp touch targets
     property bool descending: false       // volume order shown last-to-first
@@ -51,7 +52,7 @@ Rectangle {
     onDescendingChanged: rebuild()
     DelegateModel {
         id: reader
-        model: root.library
+        model: root.source ? root.source : root.library
         delegate: Item {}
         items.onChanged: root.rebuild()
     }

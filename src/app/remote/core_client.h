@@ -228,6 +228,7 @@ public:
     Q_INVOKABLE void login(const QString &url, const QString &user, const QString &password) { call("login", {url, user, password}); }
     Q_INVOKABLE void logout() { call("logout"); }
     Q_INVOKABLE void restore() { call("restore"); }
+    Q_INVOKABLE void cancelRestore() { call("cancelRestore"); }
     Q_INVOKABLE void selectLibrary(const QString &id) { call("selectLibrary", {id}); }
     bool remoteAccessConfigured() const { return flag("remoteAccessConfigured"); }
     QString remoteAccessHint() const { return str("remoteAccessHint"); }

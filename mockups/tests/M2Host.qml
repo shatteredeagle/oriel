@@ -136,7 +136,7 @@ ApplicationWindow {
             color: Theme.window
             Rectangle { x: 0; y: parent.height - 16; width: parent.width; height: 16; color: parent.color }
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 8; width: 32; height: 4; radius: 2; color: Theme.separator }
-            Item { id: sheetBody; x: 0; y: 20; width: parent.width; height: parent.height - 20 }
+            Item { id: sheetBody; x: 0; y: 20; width: parent.width; height: host.height * 0.9 - 44 }   // not parent.height: the surface is sized from its content (a binding loop)
         }
     }
 }

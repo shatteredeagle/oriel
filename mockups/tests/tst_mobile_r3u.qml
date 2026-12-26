@@ -149,7 +149,7 @@ TestCase {
         var signIn = named(a, "splashSignIn")
         verify(signIn.visible)
         mouseClick(signIn)
-        tryCompare(a, "restoreGaveUp", true)
+        tryCompare(a, "signInChosen", true)
         var form = find(a.contentItem, function (x) { return x.restoreGaveUp !== undefined && x.submit !== undefined })
         verify(form && form.visible, "the sign-in form is showing")
         compare(form.busy, false, "the form is not locked by the restore that is still running")

@@ -16,6 +16,8 @@ RowLayout {
     property bool chapterButtons: false
     property real playSize: touch ? 56 : 42
     spacing: touch ? 8 : 4
+    // A book that is loading, or a Play that is still working out where to start (Continuity): the play button spins (R3U-1)
+    readonly property bool busy: (!!player && player.loading === true) || (!!continuity && continuity.pending === true)
 
     GlyphButton {
         visible: root.chapterButtons
@@ -38,18 +40,33 @@ RowLayout {
         hoverEnabled: !root.touch
         focusPolicy: Qt.StrongFocus
         enabled: root.player && root.player.hasBook
-        Accessible.name: root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
+        Accessible.name: root.busy ? qsTr("Loading") : root.player && root.player.playing ? qsTr("Pause") : qsTr("Play")
         ToolTip.visible: hovered && !root.touch
         ToolTip.delay: 600
         ToolTip.text: Accessible.name + qsTr(" (Space)")
         onClicked: root.continuity ? root.continuity.togglePlay() : root.player.togglePlay()
-        contentItem: Glyph {
-            name: root.player && root.player.playing ? "pause" : "play"
-            color: play.palette.buttonText
+        contentItem: Item {
             implicitWidth: root.touch ? root.playSize * 0.45 : 22
             implicitHeight: implicitWidth
-            // optical centring: a triangle looks left-heavy without a nudge
-            anchors.horizontalCenterOffset: root.player && root.player.playing ? 0 : 1
+            Glyph {
+                objectName: "playGlyph"
+                anchors.centerIn: parent
+                width: parent.implicitWidth; height: width
+                visible: !root.busy
+                name: root.player && root.player.playing ? "pause" : "play"
+                color: play.palette.buttonText
+                // optical centring: a triangle looks left-heavy without a nudge
+                anchors.horizontalCenterOffset: root.player && root.player.playing ? 0 : 1
+            }
+            BusyIndicator {
+                objectName: "playBusy"
+                anchors.centerIn: parent
+                width: parent.implicitWidth + 6; height: width
+                visible: root.busy
+                running: visible
+                palette.dark: play.palette.buttonText
+                Accessible.ignored: true
+            }
         }
     }
     GlyphButton {

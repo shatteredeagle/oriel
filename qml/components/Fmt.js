@@ -29,6 +29,9 @@ function mainTitle(t) {
 }
 
 // "Sherlock Holmes #9" -> "Sherlock Holmes"
+// The library on screen is the saved copy because the server could not be reached (the same test as OfflineNotice): a book that is not
+// downloaded cannot be played now (R3U-14).
+function libraryOffline(lib) { return !!lib && lib.error !== undefined && String(lib.error).length > 0 && lib.count > 0 }
 function seriesName(s) { return (s || "").replace(/\s*#[\d.]+$/, "") }
 function seriesIndex(s) {
     var m = /#([\d.]+)$/.exec(s || "")

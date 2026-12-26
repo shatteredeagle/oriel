@@ -244,6 +244,16 @@ void Session::restore()
     m_gateway->restore([this, gen] { loadAccess([this, gen] { if (gen == m_gen) restoreWithAccess(); }); });
 }
 
+void Session::cancelRestore()
+{
+    if (m_loggedIn || m_ready) return;       // nothing is being restored
+    ++m_gen;                                 // the keychain, gateway and /api/me callbacks of the restore are now stale
+    qInfo("session: restore: cancelled by the user, showing the sign-in form");
+    m_serverUrl = m_settings->value("server/url").toString();
+    m_username = m_settings->value("server/username").toString();
+    set(false, false, {});
+}
+
 void Session::restoreWithAccess()
 {
     const QString url = m_settings->value("server/url").toString();

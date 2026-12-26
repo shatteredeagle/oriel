@@ -116,7 +116,7 @@ void CoreServer::setupMirrors()
     PropMirror session{"session", m_core->session(),
         {"serverUrl", "username", "loggedIn", "error", "busy", "ready", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
          "remoteAccessBlocked", "remoteAccessError", "gatewayJson"}, {},
-        {"login", "logout", "restore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess", "gatewayRequestAccess", "gatewayCancel",
+        {"login", "logout", "restore", "cancelRestore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess", "gatewayRequestAccess", "gatewayCancel",
          "gatewayClaim", "gatewayForget", "gatewayRetry", "gatewayApprove", "gatewayRefreshDevices", "gatewayDeny", "gatewayRevoke"}, {}};
     PropMirror downloads{"downloads", m_core->downloads(),
         {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB", "freeBytes", "deviceBytes", "wifiOnly", "waitingForWifi"}, {},

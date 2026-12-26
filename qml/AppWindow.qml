@@ -54,12 +54,15 @@ ApplicationWindow {
     // (a stuck keychain or wallet prompt) gives up: restoreGaveUp shows the sign-in form with a message.
     readonly property bool sessionReady: session ? session.ready !== false : true
     property bool restoreGaveUp: false
+    // "Sign in" was chosen on the splash: the core drops the restore (session.cancelRestore) and the form is usable; Continue offline stays
+    // on offer until someone is signed in, although the restore no longer "gives up" (R3U-9)
+    property bool signInChosen: false
     property int restoreCeilingMs: 10000
     readonly property bool restoring: !sessionReady && !restoreGaveUp && !offlineMode
     readonly property bool hasCachedCatalog: library !== null && library.count !== undefined && library.count > 0
     onSessionReadyChanged: if (sessionReady) { offlineMode = false; restoreGaveUp = false }
     // Signed out (expired session, Sign Out): the page and filters of the previous account are not there after the next sign-in (R3U-10)
-    onLoggedInChanged: if (!loggedIn) { page = "library"; searchText = ""; filterKind = ""; filterValue = ""; drawerOpen = false }
+    onLoggedInChanged: if (loggedIn) signInChosen = false; else { page = "library"; searchText = ""; filterKind = ""; filterValue = ""; drawerOpen = false }
     Timer {
         interval: win.restoreCeilingMs
         running: !win.sessionReady && !win.restoreGaveUp
@@ -494,7 +497,11 @@ ApplicationWindow {
         visible: win.restoring
         canContinueOffline: win.hasCachedCatalog
         onContinueOffline: win.offlineMode = true
-        onSignIn: win.restoreGaveUp = true
+        onSignIn: {
+            win.signInChosen = true
+            win.restoreGaveUp = true
+            if (win.session && typeof win.session.cancelRestore === "function") win.session.cancelRestore()      // the core stops restoring: the form is usable
+        }
     }
     // The restore gave up (stuck keychain or very slow server): say why the sign-in form is showing
     Label {
@@ -509,7 +516,7 @@ ApplicationWindow {
     // the splash is gone for good once it gave up: the cached library stays one click away
     Button {
         objectName: "gaveUpContinueOffline"
-        visible: win.restoreGaveUp && !win.loggedIn && win.hasCachedCatalog
+        visible: (win.restoreGaveUp || win.signInChosen) && !win.loggedIn && win.hasCachedCatalog
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 16 }
         flat: true
         text: qsTr("Continue offline")

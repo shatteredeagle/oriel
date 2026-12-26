@@ -34,6 +34,7 @@ Rectangle {
     signal markSeries(string name, var bookIds, bool finished)  // the series banner's button; the window confirms and acts
     signal sortBy(int key)
     readonly property bool seriesPage: kind === "series"
+    readonly property bool offline: Fmt.libraryOffline(library)      // books that are not downloaded cannot play: they are dimmed and say so
 
     function dlState(id) {
         if (!downloads) return ""
@@ -47,11 +48,13 @@ Rectangle {
     function ebookOnlyBook(id) { return library && typeof library.isEbookOnly === "function" && library.isEbookOnly(id) }
     function hasEbookBook(id) { return library && typeof library.hasEbook === "function" && library.hasEbook(id) }
     function ebookItemOf(id) { return library && typeof library.ebookItemIdOf === "function" ? library.ebookItemIdOf(id) : id }
-    function popupFor(item, row) {
+    // atItem: opened from the keyboard (the Menu key): the menu opens at the focused item, not wherever the mouse happens to be (R3U-18e)
+    function popupFor(item, row, atItem) {
         menu.ebookOnly = ebookOnlyBook(row.bookId)
         menu.hasEbook = hasEbookBook(row.bookId)
         menu.book = { bookId: row.bookId, title: row.title, author: row.author, series: row.series, ebookItemId: ebookItemOf(row.bookId), finished: row.isFinished === true }
-        menu.popup()
+        if (atItem === true) menu.popup(item, item.width / 2, item.height / 2)
+        else menu.popup()
     }
     readonly property alias bookMenu: menu          // test hook
     function closeMenu() { menu.close() }
@@ -99,6 +102,14 @@ Rectangle {
         }
         return true
     }
+    // With the real model the search and the kind filter run in C++ (abp::LibraryViewModel, one per view); the JavaScript predicate
+    // above serves a model that cannot (the mock). R3U-11: a keystroke in a 5,000-book library was 0.6 to 1.4 s of JavaScript.
+    readonly property QtObject nativeView: library && typeof library.createView === "function" ? library.createView() : null
+    Binding { target: root.nativeView; property: "query"; value: root.query; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    Binding { target: root.nativeView; property: "kind"; value: root.kind; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    Binding { target: root.nativeView; property: "kindValue"; value: root.kindValue; when: root.nativeView !== null; restoreMode: Binding.RestoreNone }
+    // the model the lists and the series banner read: the narrowed one
+    readonly property QtObject viewModel: nativeView ? nativeView : library
     function refreshAll() { gridModel.refresh(); listModel.refresh() }
     onQueryChanged: refreshAll()
     onKindChanged: refreshAll()
@@ -135,14 +146,16 @@ Rectangle {
     FilteredModel {
         id: gridModel
         active: root.mode === "grid"
-        model: root.library
+        passAll: root.nativeView !== null
+        model: root.viewModel
         predicate: root.matches
         delegate: gridDelegate
     }
     FilteredModel {
         id: listModel
         active: root.mode === "list"
-        model: root.library
+        passAll: root.nativeView !== null
+        model: root.viewModel
         predicate: root.matches
         delegate: rowDelegate
     }
@@ -167,7 +180,7 @@ Rectangle {
         header: root.seriesPage ? seriesBanner : null
         ScrollBar.vertical: ScrollBar {}
         Keys.onReturnPressed: if (currentItem) root.openBook(currentItem.bookId)
-        Keys.onMenuPressed: if (currentItem) root.popupFor(currentItem, currentItem)
+        Keys.onMenuPressed: if (currentItem) root.popupFor(currentItem, currentItem, true)
         onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Book covers")
@@ -178,6 +191,7 @@ Rectangle {
             objectName: "seriesHeader"
             width: grid.width - 2 * grid.pad
             library: root.library
+            source: root.nativeView           // already the series' books when the C++ view is there
             name: root.kindValue
             descending: root.sortDescending
             onStartRequested: id => root.openBook(id)
@@ -203,12 +217,14 @@ Rectangle {
             required property double ebookProgress
             readonly property bool current: GridView.isCurrentItem
             readonly property string dl: root.dlStateOfItem(bookId)
+            readonly property bool needsServer: root.offline && dl !== "done"
             readonly property bool playing: root.playingId === bookId
+            opacity: needsServer ? 0.6 : 1
             width: grid.cellWidth
             height: grid.cellHeight
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
-                             .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "")
+                             .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "") + (needsServer ? qsTr(", not downloaded, needs the server") : "")
             Accessible.selected: current
             Accessible.onPressAction: root.openBook(bookId)
 
@@ -307,7 +323,7 @@ Rectangle {
                     Label {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: cell.playing ? qsTr("Now playing") : root.status(cell.progress, cell.isFinished, cell.durationSec, cell.ebookProgress, cell.hasEbook)
+                        text: (cell.playing ? qsTr("Now playing") : root.status(cell.progress, cell.isFinished, cell.durationSec, cell.ebookProgress, cell.hasEbook)) + (cell.needsServer ? " · " + qsTr("Needs the server") : "")
                         elide: Text.ElideRight
                         color: cell.playing ? Theme.highlight : Theme.secondaryText
                         font.pointSize: Theme.smallPt * 0.95
@@ -386,7 +402,7 @@ Rectangle {
         keyNavigationEnabled: true
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
-        Keys.onMenuPressed: if (currentItem) root.popupFor(currentItem, currentItem)
+        Keys.onMenuPressed: if (currentItem) root.popupFor(currentItem, currentItem, true)
         headerPositioning: root.seriesPage ? ListView.InlineHeader : ListView.OverlayHeader
         ScrollBar.vertical: ScrollBar {}
         Keys.onReturnPressed: if (currentItem) root.openBook(currentItem.bookId)
@@ -459,12 +475,14 @@ Rectangle {
             readonly property bool current: ListView.isCurrentItem
             readonly property bool playing: root.playingId === bookId
             readonly property string dl: root.dlStateOfItem(bookId)
+            readonly property bool needsServer: root.offline && dl !== "done"
+            opacity: needsServer ? 0.6 : 1
             width: table.width
             height: 52
             leftPadding: table.pad; rightPadding: table.pad
             topPadding: 0; bottomPadding: 0
             Accessible.name: qsTr("%1, by %2, %3").arg(Fmt.cleanTitle(title)).arg(author)
-                             .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "")
+                             .arg(root.status(progress, isFinished, durationSec, ebookProgress, hasEbook)) + ", " + root.formatName(hasAudio, hasEbook) + (dl === "done" ? qsTr(", downloaded") : "") + (needsServer ? qsTr(", not downloaded, needs the server") : "")
             onClicked: { table.currentIndex = index; table.forceActiveFocus() }
             onDoubleClicked: root.openBook(bookId)
             ToolTip.visible: hovered && !table.moving; ToolTip.delay: 1200; ToolTip.timeout: 4000
@@ -569,7 +587,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width
                         visible: parent.dual
-                        text: root.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook)
+                        text: root.status(row.progress, row.isFinished, row.durationSec, row.ebookProgress, row.hasEbook) + (row.needsServer ? " · " + qsTr("Needs the server") : "")
                         elide: Text.ElideRight
                         color: row.current && table.activeFocus ? Qt.alpha(Theme.highlightedText, 0.8) : Theme.secondaryText
                         font.pointSize: Theme.smallPt

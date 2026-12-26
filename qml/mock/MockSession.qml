@@ -100,6 +100,9 @@ QtObject {
     }
     function logout() { loggedIn = false; error = "" }
     function restore() {}
+    property int cancelRestoreCalls: 0
+    // "Sign in" on the restore splash: the restore is dropped and the form is usable
+    function cancelRestore() { cancelRestoreCalls++; busy = false; ready = true }
 
     property Timer pending: Timer {
         property string url; property string user; property string pass
