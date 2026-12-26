@@ -11,12 +11,26 @@ build="${1:-build/android}"
 Q="${QT_ROOT:-$HOME/Qt/6.12.1}"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
 export ANDROID_HOME="$ANDROID_SDK_ROOT"
-export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_SDK_ROOT/ndk/30.0.16248370}"
+if [ -z "${ANDROID_NDK_ROOT:-}" ]; then
+  ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/30.0.16248370"
+  # Another image (the AWS pool) may carry a different NDK: take the newest one installed.
+  [ -d "$ANDROID_NDK_ROOT" ] || ANDROID_NDK_ROOT="$(ls -d "$ANDROID_SDK_ROOT"/ndk/*/ 2>/dev/null | sort -V | tail -1 | sed 's:/$::')"
+fi
+export ANDROID_NDK_ROOT
 # A JDK with javac is needed, so the runner's default JAVA_HOME (an Android Studio JBR) is replaced.
-export JAVA_HOME="${ORIEL_JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2}"
+JAVA_HOME="${ORIEL_JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2}"
+if [ ! -x "$JAVA_HOME/bin/javac" ]; then   # other images: any installed JDK with javac
+  for j in /usr/lib/jvm/java-21-* /usr/lib/jvm/*; do
+    if [ -x "$j/bin/javac" ]; then JAVA_HOME="$j"; break; fi
+  done
+fi
+export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
-lowprio=(nice -n 19)
-command -v ionice >/dev/null && lowprio+=(ionice -c3)
+lowprio=(env)
+if [ "${CI_NICE:-1}" != 0 ]; then
+  lowprio=(nice -n 19)
+  command -v ionice >/dev/null && lowprio+=(ionice -c3)
+fi
 
 echo "== java unit tests"
 ANDROID_JAR="$(ls -d "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)"

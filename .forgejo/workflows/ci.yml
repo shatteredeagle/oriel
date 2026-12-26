@@ -5,6 +5,7 @@
 #
 # Labels (one runner per machine, registered by the owner, nothing to configure per repo):
 #   orion    Arch desktop, 16 cores, capacity 2. Builds run under nice -n 19 with -j4 (it is also the owner's desktop).
+#   aws      Forgejo runner pool on AWS (c7i.8xlarge, 32 vCPU, fresh box per job): linux-aws / android-aws, manual runs only for now.
 #   macmini  Apple M4 mini, Xcode, Homebrew Qt + qtkeychain. The expensive one: master, pull requests and manual runs only.
 #
 # No secrets or variables are needed.
@@ -79,6 +80,52 @@ jobs:
       - name: Java unit tests and arm64 debug APK
         working-directory: src
         run: scripts/ci/logged.sh android-check scripts/ci/android-check.sh build/android
+
+  # AWS pool variants (label `aws`: a fresh 32-vCPU box per job, ~2 min cold start). Manual runs only for now; the orion jobs stay
+  # the default. The runner is root with HOME=/root, so each step sources scripts/ci/aws-env.sh first. No signing keys, ever.
+  linux-aws:
+    name: linux-aws
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: aws
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Build, ctest, QML suites, a11y lint (Qt 6.12 from the AMI, Debug, Ninja, -j32)
+        working-directory: src
+        run: |
+          . scripts/ci/aws-env.sh
+          scripts/ci/logged.sh build-test scripts/ci/build-test.sh build/ci
+
+  android-aws:
+    name: android-aws
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: aws
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf src && mkdir src && cd src
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Java unit tests and arm64 debug APK
+        working-directory: src
+        run: |
+          . scripts/ci/aws-env.sh
+          scripts/ci/logged.sh android-check scripts/ci/android-check.sh build/android
 
   macos:
     name: macos

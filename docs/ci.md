@@ -42,6 +42,10 @@ The Mac's runner is a launchd agent (`~/Library/LaunchAgents/org.forgejo.runner.
 
 The runner plist now has `ProcessType` `Interactive`, a run was green, and the `macos` job no longer has `continue-on-error`. The `macos dmg` release job is not timing-sensitive and is unaffected.
 
+### AWS pool (`aws` label, manual runs)
+
+`ci.yml` also has `linux-aws` and `android-aws`: the same scripts as `linux` and `android`, on the `aws` runner pool (a fresh 32-vCPU c7i.8xlarge per job, about two minutes to start, reused for ten minutes, at most two boxes). They run only on a manual run of `ci` (`workflow_dispatch`); `verify`, `macos` and the orion jobs are unchanged and stay the fallback. The pool's runner is root with the host executor on a prebuilt image and `HOME=/root`, so each step first sources `scripts/ci/aws-env.sh`, which sets `HOME`, `PATH`, the Qt prefix, `QMLTESTRUNNER`, `QT_ROOT`, `ANDROID_SDK_ROOT`, `CI_JOBS=32`, `CI_NICE=0` and the S3 cache environment. The scripts fall back to an installed JDK and NDK when the lab machine's paths are missing. Release and signing workflows never run on this pool, and no key is stored there.
+
 ### `release.yml` (tags `v*`, manual dry run)
 
 1. `verify tag`: `scripts/ci/check-tag-version.sh`: the tag is `vX.Y.Z[-pre]`, X.Y.Z equals `project(oriel VERSION ...)`, `CHANGELOG.md` has a `## X.Y.Z` section and `[Unreleased]` is empty (the release fails otherwise, so write the notes in the version bump commit).
