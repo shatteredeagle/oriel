@@ -34,5 +34,6 @@ out="$build/android-build/build/outputs"
 mkdir -p dist
 apk="$(find "$out/apk/release" -name '*.apk' | head -1)"
 cp "$apk" "dist/oriel-$version-android-arm64-$mode.apk"
+packaging/android/check-apk.sh "dist/oriel-$version-android-arm64-$mode.apk" "$version"   # R3B-7: badging, native libs, signature
 cp "$out/bundle/release/android-build-release.aab" "dist/oriel-$version-android-$mode.aab"
 ls -l dist

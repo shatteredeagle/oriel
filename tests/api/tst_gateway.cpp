@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Oriel pairing gateway, client side (docs/remote-access.md "Connect through the Oriel gateway"), against a fake gateway:
-// the device key and its signatures, the pairing state machine, the session keeper, the request gate in gateway mode, the QR
-// payload, device-signed approval. The live test against the real Worker is tests/app/tst_gateway_live.cpp.
+// the device key and its signatures, the pairing state machine, the session keeper, the request gate in gateway mode, the
+// pairing-link payload, device-signed approval. The live test against the real Worker is tests/app/tst_gateway_live.cpp.
 #include "fake_gateway.h"
 #include "gateway_manager.h"
-#include "qr_code.h"
 #include "request_gate.h"
 #include <QSettings>
 #include <QSignalSpy>
@@ -447,7 +446,6 @@ private slots:
         QVERIFY(!text.contains(o.value("fingerprint").toString())); // not even the fingerprint
         QVERIFY(!text.contains(RequestGate::instance().gatewaySession()) || RequestGate::instance().gatewaySession().isEmpty());
         QVERIFY(!o.contains("qr"));                                 // R2-27: no per-second QR matrix work
-        QCOMPARE(qrRows(QString()).size(), 0);
     }
 
     // ---------------------------------------------------------------- session

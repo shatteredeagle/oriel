@@ -36,16 +36,14 @@ add_library(abp_api STATIC
     pairing_client.h pairing_client.cpp
     gateway_session.h gateway_session.cpp
     gateway_manager.h gateway_manager.cpp
-    qr_code.h qr_code.cpp
     sig_format.h sig_format.cpp
     platform/android/device_key_android.h platform/android/device_key_android.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp
     ${CMAKE_SOURCE_DIR}/third_party/micro-ecc/uECC.c
 )
 # micro-ecc (BSD-2-Clause, third_party/micro-ecc): ECDSA P-256 for the device key of the pairing gateway. Only secp256r1 is built.
 target_compile_definitions(abp_api PRIVATE uECC_SUPPORTS_secp160r1=0 uECC_SUPPORTS_secp192r1=0 uECC_SUPPORTS_secp224r1=0
     uECC_SUPPORTS_secp256k1=0 uECC_ASM=0 uECC_SUPPORT_COMPRESSED_POINT=0)
-target_include_directories(abp_api PRIVATE ${CMAKE_SOURCE_DIR}/third_party/micro-ecc ${CMAKE_SOURCE_DIR}/third_party/qrcodegen)
+target_include_directories(abp_api PRIVATE ${CMAKE_SOURCE_DIR}/third_party/micro-ecc)
 set_target_properties(abp_api PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(abp_api PRIVATE ORIEL_APP_VERSION="${ORIEL_VERSION}")   # sent as clientVersion in deviceInfo
 target_compile_features(abp_api PUBLIC cxx_std_17)

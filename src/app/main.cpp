@@ -264,6 +264,11 @@ int runRemoteUi(QGuiApplication &app)
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_MACOS
+    // macOS plays through AVFoundation (Qt's darwin media plugin): the path that is tested and that Info.plist.in describes. Qt's official
+    // macOS binaries also ship the FFmpeg backend and prefer it; Homebrew's have only darwin. Pin it so both behave the same.
+    if (qEnvironmentVariableIsEmpty("QT_MEDIA_BACKEND")) qputenv("QT_MEDIA_BACKEND", "darwin");
+#endif
 #ifdef Q_OS_ANDROID
     // The ":core" process (CoreService, started with "-service"): headless core + IPC server, no GUI at all.
     for (int i = 1; i < argc; ++i)

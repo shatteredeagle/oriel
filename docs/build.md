@@ -4,7 +4,7 @@ Naming: the product is Oriel (executable `oriel`). Internal names are kept on pu
 
 ## Requirements
 
-Qt 6.10 or newer (Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, WebSockets, TextToSpeech, Test), CMake 3.21 or newer, Ninja, a C++17 compiler. CI builds Qt 6.12.1 (Linux, macOS, Android) and 6.10.3 (Windows); nothing older is tested. The code itself needs at least Qt 6.6 (`QTextToSpeech::engineCapabilities`) and the phone shell needs 6.9 (`SafeArea`); `CMakeLists.txt` still declares 6.5 as its floor, which is not a tested version. The api lane also needs QtKeychain (`qtkeychain-qt6` on Arch, `libqt6keychain1-dev` on Debian, `brew install qtkeychain`).
+Qt 6.10 or newer (Core, Gui, Network, Qml, Quick, QuickControls2, Multimedia, WebSockets, TextToSpeech, Test), CMake 3.21 or newer, Ninja, a C++17 compiler. CI builds Qt 6.12.1 (Linux, macOS, Android) and 6.10.3 (Windows); nothing older is tested. The code itself needs at least Qt 6.6 (`QTextToSpeech::engineCapabilities`) and the phone shell needs 6.9 (`SafeArea`); `CMakeLists.txt` declares 6.10, the lowest tested version, as its floor. The api lane also needs QtKeychain (`qtkeychain-qt6` on Arch, `libqt6keychain1-dev` on Debian, `brew install qtkeychain`).
 
 ## Local build and tests
 

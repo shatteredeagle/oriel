@@ -12,7 +12,7 @@ UX round 3 leftovers (R3U-1, 9, 11, 14, 18e): the library views search and filte
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds and packages in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
 
-Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: Linux AppImage and Android use Qt 6.12.1, the Windows installer and zip use Qt 6.10.3, and the macOS dmg carries the Qt that Homebrew had on the build day.
+Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: Linux AppImage and Android use Qt 6.12.1, the Windows installer and zip use Qt 6.10.3, and the macOS dmg uses Qt 6.12.1 from Qt's official macOS binaries (minimum macOS 14.4).
 
 ### Review fixes after the first 0.2.0 build
 

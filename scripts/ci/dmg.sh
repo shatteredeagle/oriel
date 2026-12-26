@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# macOS dmg for a release (Homebrew Qt, ad-hoc signed, NOT notarized), renamed *-unsigned.dmg. Output in dist/.
+# macOS dmg for a release against Qt's official macOS binaries (aqtinstall 3.3.0 into ~/Qt-ci, QtKeychain from the pinned commit),
+# ad-hoc signed, NOT notarized, renamed *-unsigned.dmg. Output in dist/.
 #   scripts/ci/dmg.sh <version>
-# SKIP_SMOKE=1 because the smoke test needs a window server and the runner is a background agent (docs/ci.md).
+# packaging/macos/check-dmg.sh (mount, codesign, minos, offscreen start) always runs; SKIP_SMOKE=1 skips only the real-window smoke
+# test, which needs a window server.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version="${1:?usage: dmg.sh <version>}"
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" QT_ROOT="${QT_ROOT:-/opt/homebrew}" SKIP_SMOKE="${SKIP_SMOKE:-1}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" SKIP_SMOKE="${SKIP_SMOKE:-1}"
+eval "$(scripts/ci/install-qt-macos.sh)"
+export QTKEYCHAIN_ROOT="${CMAKE_PREFIX_PATH#*:}"
 rm -rf dist
 packaging/macos/build-dmg.sh "$version"
 cd dist
