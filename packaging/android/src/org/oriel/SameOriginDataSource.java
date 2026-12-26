@@ -13,7 +13,6 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -26,21 +25,21 @@ import java.util.Map;
 final class SameOriginDataSource extends BaseDataSource {
     /** Holds the credentials and makes sources; one per player, the properties are swapped as a whole. */
     static final class Factory implements DataSource.Factory {
-        private volatile Map<String, String> props = Collections.emptyMap();
-        void setDefaultRequestProperties(Map<String, String> p) { props = p == null ? Collections.<String, String>emptyMap() : new LinkedHashMap<>(p); }
+        private final RequestProps props = new RequestProps();
+        void setDefaultRequestProperties(Map<String, String> p) { props.set(p); }
         @Override public DataSource createDataSource() { return new SameOriginDataSource(props); }
     }
 
     private static final int CONNECT_MS = 8000, READ_MS = 8000;
 
-    private final Map<String, String> props;
+    private final RequestProps props;   // shared with the factory: read at every open(), so a refreshed token reaches a source that already exists
     @Nullable private DataSpec spec;
     @Nullable private HttpURLConnection conn;
     @Nullable private InputStream in;
     private long remaining;
     private boolean opened;
 
-    private SameOriginDataSource(Map<String, String> props) {
+    private SameOriginDataSource(RequestProps props) {
         super(/* isNetwork= */ true);
         this.props = props;
     }
@@ -50,7 +49,7 @@ final class SameOriginDataSource extends BaseDataSource {
         transferInitializing(dataSpec);
         try {
             URL url = new URL(dataSpec.uri.toString());
-            HttpURLConnection c = SafeHttp.open(url, props, dataSpec.position, dataSpec.length == C.LENGTH_UNSET ? -1 : dataSpec.length, CONNECT_MS, READ_MS);
+            HttpURLConnection c = SafeHttp.open(url, props.get(), dataSpec.position, dataSpec.length == C.LENGTH_UNSET ? -1 : dataSpec.length, CONNECT_MS, READ_MS);
             conn = c;
             int code = c.getResponseCode();
             if (code < 200 || code > 299) {

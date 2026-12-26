@@ -36,3 +36,7 @@ javac -d "$out" "$src/core/Streams.java" "$here"/StreamsTest.java
 java -cp "$out" org.oriel.core.StreamsTest
 javac -d "$out" "$src/SafeHttp.java" "$here"/SafeHttpTest.java
 java -cp "$out" org.oriel.SafeHttpTest
+javac -d "$out" "$src/RequestProps.java" "$here"/RequestPropsTest.java
+java -cp "$out" org.oriel.RequestPropsTest
+javac -d "$out" "$src/AccessPolicy.java" "$here"/ManifestQueriesTest.java
+java -cp "$out" org.oriel.ManifestQueriesTest "$here/../AndroidManifest.xml"
