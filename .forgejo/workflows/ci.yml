@@ -41,9 +41,11 @@ jobs:
         working-directory: src
         run: scripts/ci/verify.sh
 
+  # Fallback: the same job on orion, manual runs only (the aws pool below is the default for push and pull requests).
   linux:
-    name: linux
+    name: linux (orion)
     needs: verify
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: orion
     timeout-minutes: 60
     steps:
@@ -81,11 +83,11 @@ jobs:
         working-directory: src
         run: scripts/ci/logged.sh android-check scripts/ci/android-check.sh build/android
 
-  # AWS pool variants (label `aws`: a fresh 32-vCPU box per job, ~2 min cold start). Manual runs only for now; the orion jobs stay
-  # the default. The runner is root with HOME=/root, so each step sources scripts/ci/aws-env.sh first. No signing keys, ever.
+  # AWS pool variants (label `aws`: a fresh 32-vCPU box per job, ~2 min cold start). `linux` runs here by default (5 min against 8.5 on orion); `android` stays
+  # on orion (1.5 min warm there, the cold start dominates on aws), its aws variant is manual. The runner is root with HOME=/root, so each step sources scripts/ci/aws-env.sh first. No signing keys, ever.
   linux-aws:
-    name: linux-aws
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    name: linux
+    needs: verify
     runs-on: aws
     timeout-minutes: 60
     steps:
