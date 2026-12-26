@@ -221,11 +221,14 @@ private slots:
         QCOMPARE(sessionPosts(), 0);
         QCOMPARE(cross()->store()->get(kPlayBook).audioMovedAt, audioMoved);   // the audio does not look newer
         QVERIFY(cross()->resolveNow(kPlayBook).convert);
+        mock->replyDelayMs = 300;                       // the close is on the wire before the server's answer: the slow-runner order, made certain
         core->player()->stop();                         // closing the session reports what the server holds, not the adoption
         QTRY_COMPARE(sessionPosts(), 1);
         QCOMPARE(lastReportedPosition(), 4200.5);
         QCOMPARE(mock->count("PATCH", "/api/me/progress/"), 0);
-        QVERIFY(!core->audioSync()->store()->get(kPlayBook).dirty);
+        // The close is written ahead as owed and marked uploaded when the server answers (R3P-7), so the mock having seen
+        // the POST does not yet mean the answer arrived. What matters is that it ends clean, not that it is clean at once.
+        QTRY_VERIFY(!core->audioSync()->store()->get(kPlayBook).dirty);
     }
     void listeningFromTheAdoptedPositionReportsItAndMakesTheAudioTheNewest()
     {
