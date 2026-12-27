@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Changed
+
+- The macOS release dmg is signed with a Developer ID, notarized and stapled by the release workflow when the maintainer's Apple secrets are set, and then named `oriel-X.Y.Z-macos-arm64.dmg` (no `-unsigned`). Without the secrets it is still ad-hoc signed and named `-unsigned`. A stable signature also stops the repeated keychain prompts after an update. The in-app updater finds both names.
+
 ## [0.2.2] - 2026-12-27
 
 Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).

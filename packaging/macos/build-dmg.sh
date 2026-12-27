@@ -7,6 +7,7 @@
 # Releases use Qt's OFFICIAL macOS binaries (scripts/ci/install-qt-macos.sh, aqtinstall into ~/Qt-ci): their minos is 14.4, so the
 # declared minimum (CMakePresets.json, Info.plist.in) is a true 14.4. Homebrew Qt (QT_ROOT=/opt/homebrew) still works for a local
 # build, but its bottles carry the minos of the macOS they were poured on; run it with STRICT_MINOS=0 and the declared minimum is raised.
+# CI (release.yml macos job) sets MACOS_SIGN_IDENTITY from secrets, then signs, notarizes and staples the dmg itself.
 # Signing with a Developer ID: MACOS_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" (see docs/build-macos.md).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"; cd "$root"
