@@ -40,3 +40,5 @@ javac -d "$out" "$src/RequestProps.java" "$here"/RequestPropsTest.java
 java -cp "$out" org.oriel.RequestPropsTest
 javac -d "$out" "$src/AccessPolicy.java" "$here"/ManifestQueriesTest.java
 java -cp "$out" org.oriel.ManifestQueriesTest "$here/../AndroidManifest.xml"
+javac -d "$out" "$src/AccessPolicy.java" "$src/UpdateLogic.java" "$here"/UpdateLogicTest.java
+java -cp "$out" org.oriel.UpdateLogicTest

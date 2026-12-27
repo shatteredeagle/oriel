@@ -41,9 +41,15 @@ target_link_libraries(oriel_core PUBLIC abp_api abp_audio abp_downloads Qt6::Cor
 add_library(abp_app STATIC
     app_context.h app_context.cpp
     platform_services.h platform_services.cpp
+    update_checker.h update_checker.cpp
 )
+# -DORIEL_PLAY_BUILD=ON: the Google Play build; Settings, Updates is hidden and nothing is ever fetched from GitHub (docs/updates.md)
+option(ORIEL_PLAY_BUILD "Google Play build: no in-app update check" OFF)
+if(ORIEL_PLAY_BUILD)
+    set_property(SOURCE update_checker.cpp APPEND PROPERTY COMPILE_DEFINITIONS ORIEL_PLAY_BUILD=1)
+endif()
 if(ANDROID)
-    target_sources(abp_app PRIVATE android/platform_services_android.cpp)
+    target_sources(abp_app PRIVATE android/platform_services_android.cpp android/update_android.cpp)
 endif()
 if(IOS)
     target_sources(abp_app PRIVATE ios/platform_services_ios.mm)

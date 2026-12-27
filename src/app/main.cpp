@@ -30,6 +30,7 @@
 #include "gated_nam_factory.h"
 #include "single_instance.h"
 #include "platform_services.h"
+#include "update_checker.h"
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
 #include "reader/reader_image_provider.h"
@@ -230,12 +231,14 @@ int runRemoteUi(QGuiApplication &app)
     });
     abp::PlatformServices platform;
     abp::AppInfo appInfo;
+    abp::UpdateChecker updates;        // Settings, Updates: UI process in both modes (the installer intent needs the Activity)
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
+    engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
@@ -396,12 +399,14 @@ int main(int argc, char *argv[])
     abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
     abp::PlatformServices platform;
     abp::AppInfo appInfo;
+    abp::UpdateChecker updates;        // Settings, Updates: UI process in both modes (the installer intent needs the Activity)
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
+    engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());

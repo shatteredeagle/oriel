@@ -94,3 +94,10 @@ set_tests_properties(core_gateway_live PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=m
 
 # A live test that ran nothing because its ABP_* variables are not set shows as Skipped in ctest, not Passed.
 set_tests_properties(core_sync_live core_continue_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP *:[^\n]*set ABP_")
+
+# Update check (docs/updates.md): version compare, release JSON, asset choice per platform, SHA256SUMS, URL allow-list, the whole
+# check / download / verify / install flow against a fake fetcher, and HttpFetcher's redirect rules against a local server.
+add_executable(tst_update tst_update.cpp)
+target_link_libraries(tst_update PRIVATE abp_app Qt6::Test)
+add_test(NAME core_update COMMAND tst_update)
+set_tests_properties(core_update PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 60)

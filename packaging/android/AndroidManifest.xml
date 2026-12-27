@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Settings, Updates: hands a downloaded and SHA-256-checked APK of a newer Oriel to the system installer (docs/updates.md).
+         Unused by copies installed from Google Play (UpdateInstall.isPlayInstall); see docs/play/data-safety.md. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android Auto's connection state (CarState, no Car App Library): the host exposes it as a content provider. -->
     <queries>
         <provider android:authorities="androidx.car.app.connection" />

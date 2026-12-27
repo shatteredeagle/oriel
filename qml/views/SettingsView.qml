@@ -17,6 +17,25 @@ Rectangle {
     property QtObject reader               // ebook reader controller; null hides its settings
     property QtObject sync                 // SyncNow (state, lastSyncedMs, error, syncNow()); null hides the control
     property QtObject cross                // continue between listening and reading; null hides its setting
+    property QtObject updater              // UpdateChecker (docs/updates.md); null, or supported === false, hides the Updates section
+    readonly property QtObject upd: updater ? updater : noUpdater   // never null, so the bindings of the hidden section stay valid
+    QtObject {
+        id: noUpdater
+        readonly property bool supported: false
+        readonly property bool installVisible: false
+        readonly property bool canUpdate: false
+        readonly property bool busy: false
+        readonly property bool restartPending: false
+        readonly property string state: "idle"
+        readonly property string message: ""
+        readonly property string notes: ""
+        readonly property string actionText: ""
+        readonly property double progress: 0
+        function checkNow() {}
+        function update() {}
+        function cancel() {}
+        function restart() {}
+    }
     property QtObject info: typeof appInfo !== "undefined" ? appInfo : null   // abp::AppInfo (version); tests inject MockAppInfo
     color: Theme.base
     Accessible.role: Accessible.Pane
@@ -544,6 +563,86 @@ Rectangle {
             }
             Note { Layout.topMargin: 6; text: qsTr("On macOS, Ctrl means the Command key.") }
 
+            // --------------------------------------------------------- updates
+            Section { title: qsTr("Updates"); visible: root.upd.supported }
+            FormRow {
+                visible: root.upd.supported
+                label: qsTr("Check")
+                CheckBox {
+                    objectName: "checkUpdatesSwitch"
+                    text: qsTr("Check for updates on start")
+                    checked: root.prefs.checkUpdates
+                    onToggled: root.prefs.checkUpdates = checked
+                    Accessible.name: qsTr("Check for updates on start")
+                    Accessible.description: qsTr("Asks github.com once at start whether a newer release exists")
+                }
+                Note { text: qsTr("Contacts github.com (api.github.com, and its download hosts when you press Update). It is the only built-in network address in Oriel, it is used for nothing else, and nothing is sent but the request itself.") }
+            }
+            FormRow {
+                visible: root.upd.supported
+                label: qsTr("Version")
+                RowLayout {
+                    spacing: 8
+                    Button {
+                        objectName: "checkNowButton"
+                        text: qsTr("Check now")
+                        enabled: !root.upd.busy
+                        onClicked: root.upd.checkNow()
+                        Accessible.name: qsTr("Check now")
+                        Accessible.description: qsTr("Looks for a newer version of Oriel on GitHub")
+                    }
+                    Button { // plain-ok: app-owned action label
+                        objectName: "updateButton"
+                        visible: root.upd.installVisible && root.upd.canUpdate
+                        text: root.upd.actionText
+                        enabled: !root.upd.busy
+                        highlighted: true
+                        onClicked: root.upd.update()
+                        Accessible.name: root.upd.actionText
+                        Accessible.description: root.upd.actionText === qsTr("Update") ? qsTr("Downloads the new version, checks it, and starts the install") : qsTr("Opens the release page in your browser")
+                    }
+                    Button {
+                        objectName: "updateCancelButton"
+                        visible: root.upd.state === "downloading"
+                        text: qsTr("Cancel")
+                        onClicked: root.upd.cancel()
+                        Accessible.name: qsTr("Cancel the download")
+                    }
+                    Button {
+                        objectName: "updateRestartButton"
+                        visible: root.upd.restartPending
+                        text: qsTr("Restart now")
+                        onClicked: root.upd.restart()
+                        Accessible.name: qsTr("Restart Oriel to use the new version")
+                    }
+                }
+                Label {
+                    objectName: "updateStatus"
+                    visible: text.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: root.upd.message
+                    color: root.upd.state === "error" || root.upd.state === "failed" ? Theme.error : Theme.text
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                ProgressBar {
+                    objectName: "updateProgress"
+                    visible: root.upd.state === "downloading"
+                    Layout.fillWidth: true
+                    from: 0; to: 1
+                    value: root.upd.progress
+                    Accessible.name: qsTr("Download progress")
+                }
+                Note {
+                    objectName: "updateNotes"
+                    visible: root.upd.canUpdate && root.upd.notes.length > 0
+                    textFormat: Text.PlainText
+                    text: root.upd.notes
+                }
+            }
+
             // --------------------------------------------------------- about
             Section { title: qsTr("About Oriel") }
             FormRow {
@@ -567,7 +666,7 @@ Rectangle {
             }
             FormRow {
                 label: qsTr("Licence")
-                Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.topMargin: 6; wrapMode: Text.Wrap; text: qsTr("Free software under the MIT License. No telemetry; the only network traffic goes to your own server.") }
+                Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.topMargin: 6; wrapMode: Text.Wrap; text: qsTr("Free software under the MIT License. No telemetry. Network traffic goes to your own server, plus github.com for the update check, which you can switch off.") }
                 Button {
                     text: qsTr("Show Licence…")
                     onClicked: licence.open()
