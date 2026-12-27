@@ -548,6 +548,7 @@ void PlayerController::updateChapter()
 
 void PlayerController::setServerPosition(const QString &bookId, double sec, const QString &device)
 {
+    if (!hasSession_ || bookId != session_.bookId) return;   // only the loaded book has a marker
     if (sec < 0 || std::isnan(sec)) {
         if (serverBook_ == bookId) { serverBook_.clear(); serverRaw_ = -1; serverDevice_.clear(); }
     } else {
