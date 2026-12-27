@@ -613,7 +613,7 @@ Rectangle {
                 objectName: "updateRow"
                 visible: col.upd.supported && col.upd.installVisible && col.upd.canUpdate
                 label: col.upd.actionText
-                note: col.upd.actionText === qsTr("Update") ? qsTr("Downloads Oriel %1, checks it against the published checksum, then opens the system installer. Nothing is installed until you confirm there.").arg(col.upd.latestVersion) : qsTr("Opens the release page in your browser.")
+                note: col.upd.actionText === qsTr("Update") ? qsTr("Downloads Oriel %1 and checks it against the published checksum. If the check fails, nothing is installed. Nothing is ever installed without you pressing this.").arg(col.upd.latestVersion) : qsTr("Opens the release page in your browser.")
                 enabled: !col.upd.busy
                 chevron: false
                 onClicked: col.upd.update()

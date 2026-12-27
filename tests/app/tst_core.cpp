@@ -13,6 +13,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QElapsedTimer>
 #include <QtTest>
 
 using namespace abp;
@@ -350,6 +351,37 @@ private slots:
         qunsetenv("XDG_ACTIVATION_TOKEN");
         QCOMPARE(raised.first().at(0).toString(), QString("tok-123_abc"));
         QVERIFY(out == SingleInstance::Outcome::Raised);
+    }
+
+    void aReplacementStartedByTheUpdaterWaitsForTheOldInstanceToLetGo()
+    {
+        const QString d = dir.filePath("inst-restart");
+        auto old = std::make_unique<SingleInstance>(d, "oriel-test-restart");
+        QVERIFY(old->acquire());
+        SingleInstance::Outcome plain = SingleInstance::Outcome::Owner, waited = SingleInstance::Outcome::Raised;
+        qint64 waitedMs = 0;
+        std::thread t([&] {
+            SingleInstance quick(d, "oriel-test-restart");
+            plain = quick.tryAcquire(false);                       // the old behaviour: refused at once, so both would exit
+            SingleInstance repl(d, "oriel-test-restart");
+            QElapsedTimer el; el.start();
+            waited = repl.tryAcquireWaiting(5000, 50, 300);        // the replacement: the old one closes 400 ms from now
+            waitedMs = el.elapsed();
+        });
+        QTest::qWait(400);
+        old.reset();                                               // the old process exits and drops the lock
+        t.join();
+        QVERIFY(plain != SingleInstance::Outcome::Owner);
+        QVERIFY(waited == SingleInstance::Outcome::Owner);
+        QVERIFY2(waitedMs >= 300 && waitedMs < 4000, qPrintable(QString::number(waitedMs)));
+        // and an old instance that never lets go is still reported, after the bounded wait
+        SingleInstance stuck(dir.filePath("inst-stuck"), "oriel-test-stuck");
+        QVERIFY(stuck.acquire());
+        SingleInstance::Outcome o = SingleInstance::Outcome::Owner;
+        std::thread t2([&] { SingleInstance r(dir.filePath("inst-stuck"), "oriel-test-stuck"); o = r.tryAcquireWaiting(300, 50, 100); });
+        QTest::qWait(1500);
+        t2.join();
+        QVERIFY(o != SingleInstance::Outcome::Owner);
     }
 
     void aHolderThatNeverAnswersIsReportedNotSilentlyIgnored()

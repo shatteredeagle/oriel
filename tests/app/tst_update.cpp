@@ -8,6 +8,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 #include "update_checker.h"
@@ -33,9 +35,12 @@ public:
     QHash<QString, FetchResult> answers;     // url -> canned answer (getBytes: body; download: the file content is in body)
     QStringList asked;
     bool autoProgress = true;
+    bool holdGet = false, holdDownload = false;      // never answer: a request still in flight
+    int cancels = 0;
     void getBytes(const QUrl &url, qint64, std::function<void(const FetchResult &)> done) override
     {
         asked << url.toString();
+        if (holdGet) return;
         done(answers.value(url.toString()));   // an unknown url answers status 0: "offline"
     }
     void download(const QUrl &url, const QString &file, std::function<void(qint64, qint64)> progress, std::function<void(const FetchResult &)> done) override
@@ -43,11 +48,12 @@ public:
         asked << url.toString();
         FetchResult r = answers.value(url.toString());
         if (r.status == 200) { QFile f(file); if (f.open(QIODevice::WriteOnly)) f.write(r.body); }
+        if (holdDownload) return;
         if (autoProgress) progress(r.body.size() / 2, r.body.size());
         r.body.clear();
         done(r);
     }
-    void cancel() override {}
+    void cancel() override { cancels++; }
 };
 
 FetchResult ok(const QByteArray &b) { FetchResult r; r.status = 200; r.body = b; return r; }
@@ -510,6 +516,130 @@ private slots:
         QCOMPARE(u.state(), QString("failed"));
         QFile f(app); QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), QByteArray("OLD"));   // untouched
+    }
+    void cancelOnTheRealFetcherRemovesTheStalledPartial()
+    {
+        QTcpServer srv;
+        QVERIFY(srv.listen(QHostAddress::LocalHost));
+        QTcpSocket *conn = nullptr;
+        connect(&srv, &QTcpServer::newConnection, this, [&] {
+            conn = srv.nextPendingConnection();
+            auto answer = [conn] {
+                if (conn->readAll().isEmpty()) return;
+                conn->write("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + QByteArray(2000, 'x'));   // part of the body, then silence
+                conn->flush();
+            };
+            connect(conn, &QTcpSocket::readyRead, conn, answer);
+            answer();   // the request may already be here
+        });
+        QTemporaryDir d;
+        const QString file = d.path() + "/.oriel-x.part";
+        HttpFetcher f("Oriel/test");
+        f.setUrlRuleForTests([](const QUrl &) { return true; });
+        bool done = false;
+        
+        f.download(QUrl(QString("http://127.0.0.1:%1/a").arg(srv.serverPort())), file, [](qint64, qint64) {}, [&](const FetchResult &) { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(file), 5000);   // created when the first body bytes arrive
+        f.cancel();
+        QVERIFY(!QFileInfo::exists(file));
+        QTest::qWait(200);
+        QVERIFY2(!done, "no callback after cancel");
+        QVERIFY(!QFileInfo::exists(file));
+    }
+    void aSharedFolderKeepsForeignPartials()
+    {
+        for (Target t : {Target::MacOS, Target::LinuxAppImage}) {
+            QTemporaryDir d;
+            QDir().mkpath(d.path() + "/dl");
+            const QString app = d.path() + "/dl/Oriel.AppImage";
+            { QFile f(app); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("OLD"); }
+            auto r = make(t, "0.2.1", t == Target::LinuxAppImage ? app : QString());
+            QString name = t == Target::MacOS ? "oriel-0.3.0-macos-arm64-unsigned.dmg" : "oriel-0.3.0-x86_64.AppImage";
+            offer(*r, name, QByteArray("\x7f" "ELF") + "NEW");
+            const auto answers = r->f->answers;
+            r->u.reset();
+            auto fetcher = std::make_unique<FakeFetcher>(); FakeFetcher *fp = fetcher.get();
+            fp->answers = answers; fp->holdDownload = true;
+            Env e; e.target = t; e.currentVersion = "0.2.1"; e.appImagePath = app; e.downloadDir = d.path() + "/dl";
+            e.openUrl = [](const QUrl &) { return true; };
+            UpdateChecker u(std::move(fetcher), e, r->store.get());
+            for (const char *n : {"/dl/foo.part", "/dl/.oriel-0.2.9-old.part"}) { QFile f(d.path() + n); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+            u.checkNow(); u.update();
+            QVERIFY2(QFileInfo::exists(d.path() + "/dl/foo.part"), "an unrelated .part must survive");
+            QVERIFY(!QFileInfo::exists(d.path() + "/dl/.oriel-0.2.9-old.part"));
+        }
+    }
+    void cancelRemovesThePartialDownload()
+    {
+        auto r = make(Target::Android);
+        const QString name = "oriel-0.3.0-android-arm64-upload-key.apk";
+        offer(*r, name, "APKDATA");
+        r->u->checkNow();
+        r->f->holdDownload = true;
+        r->u->update();
+        QCOMPARE(r->u->state(), QString("downloading"));
+        const QString part = r->dir.path() + "/dl/." + name + ".part";
+        QVERIFY(QFileInfo::exists(part));
+        r->u->cancel();
+        QCOMPARE(r->f->cancels, 1);
+        QVERIFY(!QFileInfo::exists(part));
+        QCOMPARE(r->u->state(), QString("available"));
+        QVERIFY(r->installed.isEmpty());
+    }
+    void staleDotPartialsAreClearedOnEveryPlatform()
+    {
+        auto r = make(Target::MacOS);
+        const QString name = "oriel-0.3.0-macos-arm64-unsigned.dmg";
+        offer(*r, name, "DMGDATA");
+        QDir().mkpath(r->dir.path() + "/dl");
+        for (const char *n : {"/dl/.oriel-0.2.9-macos-arm64-unsigned.dmg.part", "/dl/old.part"}) { QFile f(r->dir.path() + n); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        QFile keep(r->dir.path() + "/dl/notes.txt"); QVERIFY(keep.open(QIODevice::WriteOnly)); keep.close();
+        r->u->checkNow(); r->f->holdDownload = true; r->u->update();
+        QVERIFY(!QFileInfo::exists(r->dir.path() + "/dl/.oriel-0.2.9-macos-arm64-unsigned.dmg.part"));
+        QVERIFY2(QFileInfo::exists(r->dir.path() + "/dl/old.part"), "macOS downloads folder is shared: a foreign .part stays");
+        QVERIFY(QFileInfo::exists(r->dir.path() + "/dl/notes.txt"));
+    }
+    void pendingRestartSurvivesCheckNow()
+    {
+        QTemporaryDir d;
+        const QString app = d.path() + "/Oriel.AppImage";
+        { QFile f(app); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("OLD"); }
+        auto r = make(Target::LinuxAppImage, "0.2.1", app);
+        auto fetcher = std::make_unique<FakeFetcher>(); FakeFetcher *fp = fetcher.get();
+        Env e; e.target = Target::LinuxAppImage; e.currentVersion = "0.2.1"; e.appImagePath = app; e.downloadDir = d.path();
+        e.openUrl = [](const QUrl &) { return true; };
+        UpdateChecker u(std::move(fetcher), e, r->store.get());
+        const QString name = "oriel-0.3.0-x86_64.AppImage";
+        const QByteArray payload = QByteArray("\x7f" "ELF") + "NEW";
+        fp->answers[api()] = ok(releaseJson("v0.3.0", {name, "SHA256SUMS.txt"}, false, false, payload.size()));
+        fp->answers[QString::fromLatin1(kBase) + "v0.3.0/" + name] = ok(payload);
+        fp->answers[QString::fromLatin1(kBase) + "v0.3.0/SHA256SUMS.txt"] = ok(sha(payload).toUtf8() + "  " + name.toUtf8() + "\n");
+        u.checkNow(); u.update();
+        QVERIFY(u.restartPending());
+        u.checkNow();                                  // the running copy is still old: it reports 0.3.0 available again
+        QCOMPARE(u.state(), QString("available"));
+        QVERIFY2(u.restartPending(), "Restart now must stay");
+        fp->answers[api()] = http(503);
+        u.checkNow();
+        QCOMPARE(u.state(), QString("error"));
+        QVERIFY(u.restartPending());
+    }
+    void theAttemptCountsFromItsStart()
+    {
+        auto r = make(Target::LinuxOther);
+        r->f->holdGet = true;
+        QVERIFY(r->u->checkOnStart(true));
+        QCOMPARE(r->u->state(), QString("checking"));
+        QCOMPARE(r->u->lastCheckMs(), r->now);          // recorded before any answer: quitting now still counts
+        // a new launch an hour later stays quiet; the button is exempt
+        r->now += 3600LL * 1000;
+        auto f2 = std::make_unique<FakeFetcher>(); FakeFetcher *p2 = f2.get();
+        Env e; e.target = Target::LinuxOther; e.currentVersion = "0.2.1"; e.nowMs = [&r] { return r->now; };
+        UpdateChecker next(std::move(f2), e, r->store.get());
+        QVERIFY(!next.checkOnStart(true));
+        QVERIFY(p2->asked.isEmpty());
+        next.checkNow();
+        QCOMPARE(p2->asked.size(), 1);
     }
     void updateNeedsAnOfferedRelease()
     {

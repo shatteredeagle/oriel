@@ -195,7 +195,7 @@ QString notesExcerpt(const QString &notes, int maxChars)
 
 // ---------------------------------------------------------------- HttpFetcher
 HttpFetcher::HttpFetcher(const QString &userAgent, QObject *parent)
-    : QObject(parent), m_ua(userAgent), m_nam(makeNam(this))
+    : QObject(parent), m_ua(userAgent), m_nam(makeNam(this)), m_allow([](const QUrl &u) { return isAllowedUrl(u); })
 {
 }
 
@@ -214,6 +214,9 @@ void HttpFetcher::cancel()
 {
     const QList<QObject *> rs = m_replies;
     m_replies.clear();
+    const QStringList parts = m_partials;
+    m_partials.clear();
+    for (const QString &p : parts) QFile::remove(p);   // the open handle is freed with the reply; an unlinked file goes with it
     for (QObject *o : rs) {
         o->disconnect();
         if (auto *r = qobject_cast<QNetworkReply *>(o)) r->abort();
@@ -224,7 +227,7 @@ void HttpFetcher::cancel()
 void HttpFetcher::start(const QUrl &url, int hops, qint64 maxBytes, const QString &file, std::function<void(qint64, qint64)> progress,
                         std::function<void(const FetchResult &)> done)
 {
-    if (!isAllowedUrl(url) || hops > 6) {
+    if (!m_allow(url) || hops > 6) {
         FetchResult r; r.badUrl = true; r.error = QStringLiteral("blocked address");
         QTimer::singleShot(0, this, [done, r] { done(r); });
         return;
@@ -239,6 +242,7 @@ void HttpFetcher::start(const QUrl &url, int hops, qint64 maxBytes, const QStrin
     req.setTransferTimeout(20000);   // no bytes for 20 s
     QNetworkReply *reply = m_nam->get(req);
     m_replies.append(reply);
+    if (!file.isEmpty() && !m_partials.contains(file)) m_partials.append(file);
     auto out = std::make_shared<std::unique_ptr<QFile>>();
     auto tooLarge = std::make_shared<bool>(false);
     auto writeFail = std::make_shared<bool>(false);
@@ -264,11 +268,13 @@ void HttpFetcher::start(const QUrl &url, int hops, qint64 maxBytes, const QStrin
         m_replies.removeAll(reply);
         reply->deleteLater();
         FetchResult r;
+        const bool redirecting = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() / 100 == 3;
+        if (!redirecting) m_partials.removeAll(file);
         r.status = status();
         r.rateLimitHeader = reply->rawHeader("X-RateLimit-Remaining") == "0";
         if (r.status >= 300 && r.status < 400 && r.status != 304) {
             const QUrl next = reply->url().resolved(QUrl(QString::fromUtf8(reply->rawHeader("Location"))));
-            if (!isAllowedUrl(next)) { r.badUrl = true; r.error = QStringLiteral("redirect to a blocked address"); done(r); return; }
+            if (!m_allow(next)) { r.badUrl = true; r.error = QStringLiteral("redirect to a blocked address"); done(r); return; }
             start(next, hops + 1, maxBytes, file, progress, done);
             return;
         }
@@ -305,6 +311,7 @@ Env defaultEnv()
     e.startProcess = [](const QString &program) {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         for (const char *k : {"APPDIR", "APPIMAGE", "ARGV0", "OWD", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH"}) env.remove(QString::fromLatin1(k));
+        env.insert(QStringLiteral("ORIEL_UPDATED_RESTART"), QStringLiteral("1"));   // main.cpp: wait for the old instance to let go of the lock
         QProcess p;
         p.setProgram(program);
         p.setProcessEnvironment(env);
@@ -394,8 +401,8 @@ void UpdateChecker::runCheck(bool startup)
 {
     const quint64 gen = ++m_gen;
     m_progress = 0;
-    m_pageOnly = false;
-    m_restartable = false;
+    m_pageOnly = false;   // a pending restart (m_restartable) is deliberately kept: the new file is on disk whatever the next check says
+    if (m_store) m_store->setValue(QLatin1String(kLastCheckKey), qint64(m_env.nowMs()));   // the attempt counts from its start, so a quit mid-request still holds the interval
     setState(QStringLiteral("checking"), tr("Checking for updates..."));
     m_fetcher->getBytes(QUrl(QString::fromLatin1(kReleasesApi)), 1 << 20, [this, gen, startup](const update::FetchResult &r) {
         if (gen != m_gen) return;
@@ -417,7 +424,6 @@ QString UpdateChecker::errorFor(const update::FetchResult &r) const
 
 void UpdateChecker::onRelease(const update::FetchResult &r, bool startup)
 {
-    if (m_store) m_store->setValue(QLatin1String(kLastCheckKey), qint64(m_env.nowMs()));   // an attempt counts, so errors do not hammer the API either
     m_release = update::Release();
     m_notes.clear();
     if (r.status != 200 || !r.error.isEmpty()) { setState(QStringLiteral("error"), errorFor(r)); return; }
@@ -444,6 +450,7 @@ void UpdateChecker::cancel()
     if (!busy()) return;
     ++m_gen;
     m_fetcher->cancel();
+    if (!m_activePart.isEmpty()) { QFile::remove(m_activePart); m_activePart.clear(); }
     setState(m_release.valid ? QStringLiteral("available") : QStringLiteral("idle"), m_release.valid ? tr("Version %1 is available").arg(m_release.version) : QString());
 }
 
@@ -473,8 +480,16 @@ void UpdateChecker::update()
         return;
     }
     if (!QDir().mkpath(dir)) { fail(tr("Cannot create the download folder.")); return; }
-    if (m_env.target == Target::Android) {   // old downloads of earlier updates
-        const QStringList old = QDir(dir).entryList({QStringLiteral("oriel-*.apk"), QStringLiteral("*.part")}, QDir::Files);
+    {   // partial downloads of earlier tries: ".oriel-<v>-....part" (dot-prefixed, so hidden) on every platform
+        // Only our own names in a shared folder (Downloads, the AppImage's folder): an unrelated "*.part" there is someone's download.
+        // The private updates folder of Android holds nothing else, so every partial in it is ours.
+        const QStringList pats = m_env.target == Target::Android ? QStringList{QStringLiteral(".oriel-*.part"), QStringLiteral("*.part")}
+                                                                  : QStringList{QStringLiteral(".oriel-*.part")};
+        const QStringList stale = QDir(dir).entryList(pats, QDir::Files | QDir::Hidden);
+        for (const QString &f : stale) QFile::remove(dir + QLatin1Char('/') + f);
+    }
+    if (m_env.target == Target::Android) {   // old downloaded APKs
+        const QStringList old = QDir(dir).entryList({QStringLiteral("oriel-*.apk")}, QDir::Files);
         for (const QString &f : old) QFile::remove(dir + QLatin1Char('/') + f);
     }
     const quint64 gen = ++m_gen;
@@ -494,6 +509,7 @@ void UpdateChecker::downloadAsset(const update::Asset &a, const QString &sha)
     const quint64 gen = m_gen;
     const QString part = m_env.downloadDir + QStringLiteral("/.") + a.name + QStringLiteral(".part");
     QFile::remove(part);
+    m_activePart = part;
     m_fetcher->download(a.url, part,
         [this, gen, a](qint64 done, qint64 total) {
             if (gen != m_gen) return;
@@ -504,6 +520,7 @@ void UpdateChecker::downloadAsset(const update::Asset &a, const QString &sha)
         },
         [this, gen, a, part, sha](const update::FetchResult &r) {
             if (gen != m_gen) { QFile::remove(part); return; }
+            m_activePart.clear();
             if (r.status != 200 || !r.error.isEmpty()) { QFile::remove(part); fail(tr("The download failed. %1 Nothing was installed.").arg(errorFor(r))); return; }
             finishDownload(a, part, sha);
         });
