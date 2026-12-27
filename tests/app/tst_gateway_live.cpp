@@ -29,6 +29,8 @@ struct MemStore : ITokenStore {
 bool waitFor(const std::function<bool()> &f, int ms = 15000) { QElapsedTimer t; t.start(); while (!f() && t.elapsed() < ms) QTest::qWait(25); return f(); }
 }
 
+Q_DECLARE_METATYPE(abp::ProbeResult)
+
 class TstGatewayLive : public QObject {
     Q_OBJECT
     QProcess server;
@@ -328,6 +330,5 @@ private slots:
     }
 };
 
-Q_DECLARE_METATYPE(abp::ProbeResult)
 QTEST_MAIN(TstGatewayLive)
 #include "tst_gateway_live.moc"
