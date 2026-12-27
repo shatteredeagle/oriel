@@ -40,8 +40,13 @@ final class AccessPolicy {
     )));
 
     /** True when the package really is the app its name says: preinstalled (system flag) or signed by a known certificate. */
-    static boolean packageVerified(boolean systemApp, Collection<String> certSha256Hex) {
-        if (systemApp) return true;
+    static boolean packageVerified(boolean systemApp, Collection<String> certSha256Hex) { return packageVerified(systemApp, null, certSha256Hex); }
+
+    /** Google Play only installs a package under a name its publisher owns, and only Play (or adb) can record it as the installer: a sideloaded look-alike cannot. */
+    static final String PLAY_STORE = "com.android.vending";
+
+    static boolean packageVerified(boolean systemApp, String installer, Collection<String> certSha256Hex) {
+        if (systemApp || PLAY_STORE.equals(installer)) return true;
         if (certSha256Hex != null)
             for (String d : certSha256Hex) if (d != null && KNOWN_CERT_SHA256.contains(d.toLowerCase(java.util.Locale.ROOT))) return true;
         return false;

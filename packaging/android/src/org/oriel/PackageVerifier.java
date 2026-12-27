@@ -21,13 +21,19 @@ final class PackageVerifier {
             ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
             boolean system = (ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
             if (system) return true;
+            String installer = null;
+            try {
+                installer = android.os.Build.VERSION.SDK_INT >= 30 ? pm.getInstallSourceInfo(pkg).getInstallingPackageName() : pm.getInstallerPackageName(pkg);
+            } catch (Exception e) { /* unknown installer: the certificate decides */ }
             PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);   // API 28 = minSdk
             List<String> digests = new ArrayList<>();
             if (pi.signingInfo != null) {
                 Signature[] sigs = pi.signingInfo.hasMultipleSigners() ? pi.signingInfo.getApkContentsSigners() : pi.signingInfo.getSigningCertificateHistory();
                 if (sigs != null) for (Signature sg : sigs) digests.add(AccessPolicy.sha256Hex(sg.toByteArray()));
             }
-            return AccessPolicy.packageVerified(false, digests);
+            boolean ok = AccessPolicy.packageVerified(false, installer, digests);
+            if (!ok) OrielLog.w("PackageVerifier", pkg + " refused: not a system app, installer=" + installer + ", certificates=" + digests);
+            return ok;
         } catch (Exception e) {
             return false;
         }
