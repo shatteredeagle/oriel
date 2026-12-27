@@ -6,10 +6,19 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
+Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Added
 
 - A server marker on the progress bar, on the desktop and the phone: when Audiobookshelf holds a different position for the open book (you listened on another device, or the server is simply ahead), a small amber flag shows where, with the device name when the server says it. Click or tap it to jump there; "Jumped from ..., Undo" brings you back. Settings > Playback has a switch, "Show where the server is on the progress bar" (on by default), on the desktop and the phone; off hides the flag completely (not drawn, not focusable, not announced). It appears from 30 s apart and hides again under 15 s, and never when this device's own unsynced position is the newer one.
 - A sync button in the desktop toolbar (the round arrow, same as Ctrl+R / F5): refreshes the library, pulls your progress and sends what is waiting, spinning while it runs; a paused book jumps to the newest position.
+
+### Fixed
+
+- Android Auto showed "Opened on Phone" instead of Oriel's car screen when Android Auto was installed from Google Play with a signing key that was not on Oriel's short list. A package on the allow-list is now also trusted when Google Play installed it, and a refusal now writes the installer and certificate hashes to the log (Settings > Share log).
+- Android: opening an ebook after the sign-in had expired failed with "Cannot download the book" until Retry. The reader now waits briefly for the session to renew and asks again. A 404 from the server now says the server has no ebook file for the title instead of repeating its bare reply.
 
 ## [0.2.0] - 2026-12-25
 
