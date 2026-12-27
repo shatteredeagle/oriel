@@ -6,9 +6,18 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
+Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Added
 
 - An update check, fed by the GitHub Releases of this project: Settings > Updates (desktop and phone) has a switch "Check for updates on start" (on by default), a "Check now" button that shows the result in place (latest, newer with the release notes, or a readable error when offline or rate limited), and an "Update" button that appears only when a newer version exists. Update downloads the file for your platform, checks it against the release's `SHA256SUMS.txt` (a mismatch deletes the file and installs nothing), and then: Android hands the APK to the system installer (it asks once to allow installing from Oriel, and Android only accepts an update signed with the same key); a Linux AppImage replaces itself atomically and offers a restart; macOS downloads the dmg to Downloads and opens it; Windows and non-AppImage Linux open the release page; iOS has no Update button. Nothing is ever installed without pressing Update. A small notice appears on start when a newer version is found. api.github.com and the release download hosts are the only built-in addresses, used only for this, nothing is sent but the request, at most one check per launch and every six hours, and copies installed from Google Play never check or update themselves. See `docs/updates.md`.
+
+### Changed
+
+- Android: the app is now compiled against Android 37 (`androidx.core` 1.20.0 needs it). The minimum Android version (9) and the target version stay the same.
+- The GitHub Actions used to build releases are updated (checkout, artifact upload and download, Java setup and others).
 
 ## [0.2.1] - 2026-12-27
 
