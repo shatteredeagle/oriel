@@ -195,7 +195,7 @@ QString notesExcerpt(const QString &notes, int maxChars)
 
 // ---------------------------------------------------------------- HttpFetcher
 HttpFetcher::HttpFetcher(const QString &userAgent, QObject *parent)
-    : QObject(parent), m_ua(userAgent), m_nam(makeNam(this))
+    : QObject(parent), m_ua(userAgent), m_nam(makeNam(this)), m_allow([](const QUrl &u) { return isAllowedUrl(u); })
 {
 }
 
@@ -227,7 +227,7 @@ void HttpFetcher::cancel()
 void HttpFetcher::start(const QUrl &url, int hops, qint64 maxBytes, const QString &file, std::function<void(qint64, qint64)> progress,
                         std::function<void(const FetchResult &)> done)
 {
-    if (!isAllowedUrl(url) || hops > 6) {
+    if (!m_allow(url) || hops > 6) {
         FetchResult r; r.badUrl = true; r.error = QStringLiteral("blocked address");
         QTimer::singleShot(0, this, [done, r] { done(r); });
         return;
@@ -274,7 +274,7 @@ void HttpFetcher::start(const QUrl &url, int hops, qint64 maxBytes, const QStrin
         r.rateLimitHeader = reply->rawHeader("X-RateLimit-Remaining") == "0";
         if (r.status >= 300 && r.status < 400 && r.status != 304) {
             const QUrl next = reply->url().resolved(QUrl(QString::fromUtf8(reply->rawHeader("Location"))));
-            if (!isAllowedUrl(next)) { r.badUrl = true; r.error = QStringLiteral("redirect to a blocked address"); done(r); return; }
+            if (!m_allow(next)) { r.badUrl = true; r.error = QStringLiteral("redirect to a blocked address"); done(r); return; }
             start(next, hops + 1, maxBytes, file, progress, done);
             return;
         }
@@ -481,7 +481,11 @@ void UpdateChecker::update()
     }
     if (!QDir().mkpath(dir)) { fail(tr("Cannot create the download folder.")); return; }
     {   // partial downloads of earlier tries: ".oriel-<v>-....part" (dot-prefixed, so hidden) on every platform
-        const QStringList stale = QDir(dir).entryList({QStringLiteral(".oriel-*.part"), QStringLiteral("*.part")}, QDir::Files | QDir::Hidden);
+        // Only our own names in a shared folder (Downloads, the AppImage's folder): an unrelated "*.part" there is someone's download.
+        // The private updates folder of Android holds nothing else, so every partial in it is ours.
+        const QStringList pats = m_env.target == Target::Android ? QStringList{QStringLiteral(".oriel-*.part"), QStringLiteral("*.part")}
+                                                                  : QStringList{QStringLiteral(".oriel-*.part")};
+        const QStringList stale = QDir(dir).entryList(pats, QDir::Files | QDir::Hidden);
         for (const QString &f : stale) QFile::remove(dir + QLatin1Char('/') + f);
     }
     if (m_env.target == Target::Android) {   // old downloaded APKs

@@ -90,12 +90,14 @@ public:
     void download(const QUrl &url, const QString &file, std::function<void(qint64, qint64)> progress,
                   std::function<void(const FetchResult &)> done) override;
     void cancel() override;
+    void setUrlRuleForTests(std::function<bool(const QUrl &)> allow) { m_allow = std::move(allow); }   // tests only: a loopback server is not on the GitHub list
 private:
     void start(const QUrl &url, int hops, qint64 maxBytes, const QString &file, std::function<void(qint64, qint64)> progress,
                std::function<void(const FetchResult &)> done);
     QString m_ua;
     QNetworkAccessManager *m_nam;
     QList<QObject *> m_replies;
+    std::function<bool(const QUrl &)> m_allow;
     QStringList m_partials;   // files of downloads in flight, removed by cancel()
 };
 
