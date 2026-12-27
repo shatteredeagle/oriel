@@ -40,6 +40,10 @@ private:
     void pump();
     void ensureLoaded(std::function<void(const QString &error)> then);
     void persist(std::function<void(const QString &error)> then);   // writes the whole blob
+    // Deletes the old stand-alone item of `account`. Until it is gone the account stays in m_pending (persisted in the blob), and every
+    // later read, write and remove retries it first. then(error) is empty once the item is gone.
+    void deleteLegacy(const QString &account, std::function<void(const QString &error)> then);
+    void retryPending(QStringList accounts, std::function<void()> then);
     QString serialize() const;
     bool parse(const QString &text);
 
@@ -48,6 +52,7 @@ private:
     bool m_loaded = false;
     QHash<QString, QString> m_items;   // account -> secret
     QSet<QString> m_checked;           // accounts whose old stand-alone item was already migrated or found absent
+    QSet<QString> m_pending;           // accounts whose old stand-alone item must still be deleted (a delete failed)
     std::deque<std::function<void(Done)>> m_queue;
     bool m_busy = false;
 };

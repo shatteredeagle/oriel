@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // VaultStore: all desktop secrets in one keychain item, lazy migration of the old one-item-per-secret layout.
+#include "token_store.h"
 #include "vault_store.h"
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
@@ -231,6 +233,119 @@ private slots:
         QCOMPARE(kc.count("write vault"), writes);
         QCOMPARE(readSync(v, kAcctA).value, QStringLiteral("a"));
         QCOMPARE(readSync(v, kAcctB).value, QStringLiteral("b"));
+    }
+    void malformedBlobsAreUnreadableAndUntouched_data()
+    {
+        QTest::addColumn<QString>("blob");
+        QTest::newRow("number value") << R"({"v":1,"items":{"x":123},"checked":[]})";
+        QTest::newRow("object value") << R"({"v":1,"items":{"x":{"a":"b"}},"checked":[]})";
+        QTest::newRow("null value") << R"({"v":1,"items":{"x":null},"checked":[]})";
+        QTest::newRow("checked member number") << R"({"v":1,"items":{},"checked":["a",5]})";
+        QTest::newRow("checked not an array") << R"({"v":1,"items":{},"checked":"a"})";
+        QTest::newRow("pending member bool") << R"({"v":1,"items":{},"checked":[],"pending_delete":[true]})";
+        QTest::newRow("items not an object") << R"({"v":1,"items":[],"checked":[]})";
+        QTest::newRow("wrong version") << R"({"v":2,"items":{},"checked":[]})";
+    }
+    void malformedBlobsAreUnreadableAndUntouched()
+    {
+        QFETCH(QString, blob);
+        FakeKeychain kc;
+        kc.items[kVault] = blob;
+        VaultStore v(&kc);
+        QVERIFY(!readSync(v, "x").error.isEmpty());
+        QVERIFY(!writeSync(v, "x", "y").isEmpty());
+        QVERIFY(!removeSync(v, "x").isEmpty());
+        QCOMPARE(kc.items.value(kVault), blob);   // never rewritten
+        QCOMPARE(kc.count("write"), 0);
+        QCOMPARE(kc.count("delete"), 0);
+    }
+    void blobWithoutPendingListStillLoads()
+    {
+        FakeKeychain kc;
+        kc.items[kVault] = QStringLiteral(R"({"v":1,"items":{"x":"1"},"checked":["x"]})");
+        VaultStore v(&kc);
+        QCOMPARE(readSync(v, "x").value, QStringLiteral("1"));
+    }
+    void removeRetriesAFailedOldItemDelete()
+    {
+        FakeKeychain kc;
+        kc.items["oriel/" + kAcctA] = "tokA";   // never migrated
+        kc.failDelete << kAcctA;
+        VaultStore v(&kc);
+        QVERIFY(!removeSync(v, kAcctA).isEmpty());                     // not reported as removed: the old copy is still there
+        QVERIFY(kc.items.contains("oriel/" + kAcctA));
+        QVERIFY(QJsonDocument::fromJson(kc.items.value(kVault).toUtf8()).object().value("pending_delete").toArray().contains(kAcctA));
+        QVERIFY(!removeSync(v, kAcctA).isEmpty());                     // still failing: still an error
+        kc.failDelete.clear();
+        QCOMPARE(removeSync(v, kAcctA), QString());                    // retried and gone
+        QVERIFY(!kc.items.contains("oriel/" + kAcctA));
+        QVERIFY(QJsonDocument::fromJson(kc.items.value(kVault).toUtf8()).object().value("pending_delete").toArray().isEmpty());
+        QCOMPARE(readSync(v, kAcctA).value, QString());
+    }
+    void failedCleanupAfterMigrationIsRetriedNextLaunch()
+    {
+        FakeKeychain kc;
+        kc.items["oriel/" + kAcctA] = "tokA";
+        kc.failDelete << kAcctA;
+        {
+            VaultStore v(&kc);
+            QCOMPARE(readSync(v, kAcctA).value, QStringLiteral("tokA"));
+        }
+        QVERIFY(kc.items.contains("oriel/" + kAcctA));                 // stale copy survived the failed delete
+        kc.failDelete.clear();
+        VaultStore next(&kc);                                          // next launch: any operation retries the pending delete
+        QCOMPARE(readSync(next, "unrelated").error, QString());
+        QVERIFY(!kc.items.contains("oriel/" + kAcctA));
+        QCOMPARE(readSync(next, kAcctA).value, QStringLiteral("tokA"));
+        QVERIFY(QJsonDocument::fromJson(kc.items.value(kVault).toUtf8()).object().value("pending_delete").toArray().isEmpty());
+    }
+    void twoStoresOfOneServiceShareOneVault()
+    {
+        FakeKeychain kc;
+        KeychainTokenStore a(nullptr, QStringLiteral("oriel"), &kc);   // e.g. Session
+        KeychainTokenStore b(nullptr, QStringLiteral("oriel"), &kc);   // e.g. ReaderController
+        auto w = [](KeychainTokenStore &s, const QString &acct, const QString &val) {
+            bool done = false;
+            s.write(acct, val, [&done](const QString &e) { QVERIFY(e.isEmpty()); done = true; });
+            QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        };
+        auto r = [](KeychainTokenStore &s, const QString &acct) {
+            QString got = QStringLiteral("unset");
+            s.read(acct, [&got](const QString &v, const QString &) { got = v; });
+            for (int i = 0; i < 200 && got == QStringLiteral("unset"); ++i) QTest::qWait(10);
+            return got;
+        };
+        w(a, kAcctA, "tokA-1");
+        QCOMPARE(r(b, kAcctA), QStringLiteral("tokA-1"));              // a write via one is visible through the other
+        w(b, kAcctA, "tokA-2");                                        // b refreshes the token
+        w(a, "bookbridge:u", "pw");                                    // a then writes something else: must not revert b's value
+        QCOMPARE(r(a, kAcctA), QStringLiteral("tokA-2"));
+        QCOMPARE(vaultItems(kc).value(kAcctA).toString(), QStringLiteral("tokA-2"));
+        QCOMPARE(vaultItems(kc).value("bookbridge:u").toString(), QStringLiteral("pw"));
+        QCOMPARE(kc.count("read vault"), 1);                           // one load for both stores
+        // concurrent, interleaved from both stores
+        int finished = 0;
+        for (int i = 0; i < 10; ++i) {
+            a.write(QStringLiteral("a%1").arg(i), "x", [&finished](const QString &) { ++finished; });
+            b.write(QStringLiteral("b%1").arg(i), "y", [&finished](const QString &) { ++finished; });
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 20, 5000);
+        QCOMPARE(kc.maxInFlight, 1);
+        QCOMPARE(vaultItems(kc).size(), 22);                           // nothing lost
+    }
+    void aStoreOutlivingItsPeerKeepsWorking()
+    {
+        FakeKeychain kc;
+        KeychainTokenStore a(nullptr, QStringLiteral("oriel"), &kc);
+        {
+            KeychainTokenStore b(nullptr, QStringLiteral("oriel"), &kc);
+            bool done = false;
+            b.write(kAcctA, "t", [&done](const QString &) { done = true; });
+            QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        }
+        QString got;
+        a.read(kAcctA, [&got](const QString &v, const QString &) { got = v; });
+        QTRY_COMPARE_WITH_TIMEOUT(got, QStringLiteral("t"), 2000);
     }
     void concurrentOperationsAreSerialized()
     {
