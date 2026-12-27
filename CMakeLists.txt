@@ -164,6 +164,7 @@ if(ANDROID)
     # Java (Media3 service, ExoPlayer bridge), manifest, gradle and resources: packaging/android (docs/mobile/android-design.md 11).
     set_target_properties(oriel PROPERTIES
         QT_ANDROID_MIN_SDK_VERSION 28 QT_ANDROID_TARGET_SDK_VERSION 36
+        QT_ANDROID_COMPILE_SDK_VERSION android-37.0   # androidx.core 1.20 needs compileSdk 37; targetSdk stays 36
         QT_ANDROID_VERSION_NAME "${ORIEL_VERSION_FULL}"
         QT_ANDROID_VERSION_CODE ${ORIEL_VERSION_CODE}
         QT_ANDROID_PACKAGE_NAME org.oriel.client
