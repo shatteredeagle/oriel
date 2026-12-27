@@ -2,6 +2,7 @@
 // The Android side of UpdateChecker (JNI to org.oriel.UpdateInstall). Compiled for Android only (src/app/CMakeLists.txt).
 // Runs in the UI process: the installer intent is started with the Activity context.
 #include "../update_checker.h"
+#include <QCoreApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
 

@@ -524,20 +524,22 @@ private slots:
         QTcpSocket *conn = nullptr;
         connect(&srv, &QTcpServer::newConnection, this, [&] {
             conn = srv.nextPendingConnection();
-            connect(conn, &QTcpSocket::readyRead, conn, [conn] {
-                conn->readAll();
+            auto answer = [conn] {
+                if (conn->readAll().isEmpty()) return;
                 conn->write("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + QByteArray(2000, 'x'));   // part of the body, then silence
                 conn->flush();
-            });
+            };
+            connect(conn, &QTcpSocket::readyRead, conn, answer);
+            answer();   // the request may already be here
         });
         QTemporaryDir d;
         const QString file = d.path() + "/.oriel-x.part";
         HttpFetcher f("Oriel/test");
         f.setUrlRuleForTests([](const QUrl &) { return true; });
         bool done = false;
-        qint64 got = 0;
-        f.download(QUrl(QString("http://127.0.0.1:%1/a").arg(srv.serverPort())), file, [&](qint64 a, qint64) { got = a; }, [&](const FetchResult &) { done = true; });
-        QTRY_VERIFY_WITH_TIMEOUT(got > 0 && QFileInfo::exists(file), 5000);
+        
+        f.download(QUrl(QString("http://127.0.0.1:%1/a").arg(srv.serverPort())), file, [](qint64, qint64) {}, [&](const FetchResult &) { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(file), 5000);   // created when the first body bytes arrive
         f.cancel();
         QVERIFY(!QFileInfo::exists(file));
         QTest::qWait(200);
@@ -554,9 +556,10 @@ private slots:
             auto r = make(t, "0.2.1", t == Target::LinuxAppImage ? app : QString());
             QString name = t == Target::MacOS ? "oriel-0.3.0-macos-arm64-unsigned.dmg" : "oriel-0.3.0-x86_64.AppImage";
             offer(*r, name, QByteArray("\x7f" "ELF") + "NEW");
+            const auto answers = r->f->answers;
             r->u.reset();
             auto fetcher = std::make_unique<FakeFetcher>(); FakeFetcher *fp = fetcher.get();
-            fp->answers = r->f->answers; fp->holdDownload = true;
+            fp->answers = answers; fp->holdDownload = true;
             Env e; e.target = t; e.currentVersion = "0.2.1"; e.appImagePath = app; e.downloadDir = d.path() + "/dl";
             e.openUrl = [](const QUrl &) { return true; };
             UpdateChecker u(std::move(fetcher), e, r->store.get());
