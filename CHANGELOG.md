@@ -9,6 +9,12 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 ### Changed
 
 - Desktop: everything Oriel keeps in the OS keychain (sign-in and refresh tokens for each server and account, the Cloudflare Access token, the BookBridge login and the gateway device key) now lives in one keychain item, `oriel` / `vault`, read once per launch. Before, each secret was its own item, and on macOS an updated build (a new code identity) asked for the keychain password once per item, around seven times. Existing items are moved over automatically the first time each is read, and an old item is deleted only after the new one is safely stored, so logins and gateway pairing survive; if the keychain refuses the write, the old items stay and the move is retried next launch. After an update from an older version macOS may still ask once per old item during that move, then no longer. Android and iOS are unchanged. See `docs/secrets-handling.md`.
+- The phone sign-in is now three short steps with a step indicator ("1 of 3") and Back: the server address, then "Connected to <host>" or, behind an Oriel gateway, the pairing code with Copy and Share buttons, what to tell the owner and a clear state for waiting, approved, denied, timed out and offline, then the username and password. The old single form is gone; the plain-http note is now an amber caution and never blocks Continue. The desktop sign-in is unchanged.
+
+### Added
+
+- Oriel checks the address before sign-in: it asks the server what it is, so an unreachable address, something that is not Audiobookshelf, a Cloudflare Access refusal and an Oriel gateway each get their own readable message. A gateway is only treated as one when it says so itself (the `X-Oriel-Gateway-Error` header) or answers its own unauthenticated pairing endpoint.
+- Android: the pairing code can be shared to another app, and TalkBack reads sign-in state changes aloud.
 
 ## [0.2.2] - 2026-12-27
 

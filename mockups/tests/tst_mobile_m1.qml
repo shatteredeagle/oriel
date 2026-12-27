@@ -787,20 +787,12 @@ TestCase {
         var form = find(lp, function (x) { return x.commitIfFilled !== undefined })
         verify(form, "the sign-in page has the Remote access section")
         compare(form.touch, true)
-        compare(form.expanded, false, "collapsed until asked for")
+        compare(form.tokenOnly, true, "step 1 only has the Cloudflare token fields; the gateway is step 2")
+        compare(lp.advanced, false, "collapsed until asked for")
         verify(!named(form, "Cloudflare Access Client ID"), "fields hidden while collapsed")
-        form.expanded = true
-        // the Oriel gateway is the default; the legacy token fields sit under "Advanced (legacy)"
-        verify(named(form, "Request access from the gateway"), "gateway mode first")
-        verify(!named(form, "Cloudflare Access Client ID"), "legacy fields collapsed")
-        var req = named(form, "Request access from the gateway"); verify(req.height >= 48, "touch-size request button")
-        named(form, "Gateway address").text = "https://oriel.example.com"
-        req.clicked()
-        compare(a.session.gw.phase, "waiting")
-        compare(named(form, "QR code with the gateway address and this device's id, no secret"), null, "no QR: nothing can scan it")
-        compare(named(form, "Copy the pairing link"), null, "no pairing link (R2-27): the approver's list shows the request")
-        a.session.gatewayCancel()
-        form.advanced = true
+        named(lp, "Advanced: Cloudflare Access token").clicked()
+        compare(lp.advanced, true)
+        verify(!named(form, "Request access from the gateway"), "no gateway panel on step 1")
         var id = named(form, "Cloudflare Access Client ID"), secret = named(form, "Cloudflare Access Client Secret")
         verify(id && secret)
         verify(id.height >= 56 && secret.height >= 56, "touch-size fields")
@@ -833,9 +825,10 @@ TestCase {
         a.session.loggedIn = false
         var lp = find(a.contentItem, function (x) { return x.plainHttp !== undefined && x.submit !== undefined })
         var form = find(lp, function (x) { return x.commitIfFilled !== undefined })
-        compare(form.expanded, false)
+        compare(lp.advanced, false)
+        verify(!named(form, "Cloudflare Access Client ID"), "token fields hidden until asked for")
         a.session.remoteAccessBlocked = true
-        compare(form.expanded, true, "the gateway said no: the fix is shown")
+        compare(lp.advanced, true, "the gateway said no: the fix is shown")
         a.session.remoteAccessBlocked = false
         a.session.loggedIn = true
         a.session.remoteAccessBlocked = true

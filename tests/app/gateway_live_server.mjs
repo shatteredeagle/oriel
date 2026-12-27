@@ -27,5 +27,6 @@ for (let i = 0; i < 120; i++) {
   try { await fetch('http://127.0.0.1:18788/'); break; } catch { await new Promise((r) => setTimeout(r, 500)); }
 }
 await new Promise((r) => setTimeout(r, 1000));
+console.log('STATE ' + state);   // the local D1 directory: the test makes claim codes and expires requests in it (local only)
 console.log('READY');
 setInterval(() => {}, 1 << 30);

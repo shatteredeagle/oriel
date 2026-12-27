@@ -220,6 +220,7 @@ class RemoteSession : public ProxyBase {
     Q_PROPERTY(bool remoteAccessBlocked READ remoteAccessBlocked NOTIFY accessChanged)
     Q_PROPERTY(QString remoteAccessError READ remoteAccessError NOTIFY accessChanged)
     Q_PROPERTY(QString gatewayJson READ gatewayJson NOTIFY gatewayChanged)
+    Q_PROPERTY(QString probeJson READ probeJson NOTIFY probeChanged)
 public:
     RemoteSession(CoreClient *c, QObject *parent = nullptr);
     QString serverUrl() const { return str("serverUrl"); }
@@ -251,10 +252,14 @@ public:
     Q_INVOKABLE void gatewayRefreshDevices() { call("gatewayRefreshDevices"); }
     Q_INVOKABLE void gatewayDeny(const QString &deviceId) { call("gatewayDeny", {deviceId}); }
     Q_INVOKABLE void gatewayRevoke(const QString &deviceId) { call("gatewayRevoke", {deviceId}); }
+    QString probeJson() const { return str("probeJson"); }
+    Q_INVOKABLE void probeServer(const QString &address) { call("probeServer", {address}); }
+    Q_INVOKABLE void probeReset() { call("probeReset"); }
 signals:
     void changed();
     void accessChanged();
     void gatewayChanged();
+    void probeChanged();
     void currentLibraryChanged();
 protected:
     void propsChanged(const QSet<QString> &s) override;

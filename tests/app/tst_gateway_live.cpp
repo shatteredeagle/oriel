@@ -7,6 +7,7 @@
 // Nothing here touches Cloudflare or a real Audiobookshelf.
 #include "gateway_manager.h"
 #include "request_gate.h"
+#include "server_probe.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -28,11 +29,24 @@ struct MemStore : ITokenStore {
 bool waitFor(const std::function<bool()> &f, int ms = 15000) { QElapsedTimer t; t.start(); while (!f() && t.elapsed() < ms) QTest::qWait(25); return f(); }
 }
 
+Q_DECLARE_METATYPE(abp::ProbeResult)
+
 class TstGatewayLive : public QObject {
     Q_OBJECT
     QProcess server;
     QNetworkAccessManager *nam = nullptr;
     const QString gw = QStringLiteral("http://127.0.0.1:18788");
+    QString stateDir, gatewayDir;   // the rig's local D1 (never a remote one) and the oriel-gateway checkout
+
+    // `node scripts/claim.mjs --local` / `wrangler d1 execute --local` against the rig's own state directory, nothing remote.
+    QByteArray runLocal(const QString &program, const QStringList &args)
+    {
+        QProcess p;
+        p.setWorkingDirectory(gatewayDir);
+        p.start(program, args);
+        p.waitForFinished(60000);
+        return p.readAllStandardOutput();
+    }
 
     // The owner's admin call (X-Admin-Token), outside the client.
     QJsonObject admin(const QString &path, const QJsonObject &body)
@@ -72,6 +86,9 @@ private slots:
         QElapsedTimer t; t.start();
         while (!out.contains("READY") && t.elapsed() < 90000 && server.state() == QProcess::Running) { server.waitForReadyRead(500); out += server.readAllStandardOutput(); }
         if (!out.contains("READY")) QSKIP("the gateway rig did not come up (wrangler dev)");
+        gatewayDir = dir;
+        const QRegularExpressionMatch sm = QRegularExpression("STATE (\\S+)").match(QString::fromUtf8(out));
+        stateDir = sm.hasMatch() ? sm.captured(1) : QString();
         nam = makeNam(this);
     }
     void cleanupTestCase() { server.terminate(); if (!server.waitForFinished(5000)) server.kill(); }
@@ -248,6 +265,68 @@ private slots:
         delete b;
         c.forget();
         a.forget();
+    }
+    // Step 1 and 2 of the phone sign-in against the real Worker: the probe names it a gateway (and creates nothing), the empty-key
+    // /pair/start the probe uses to confirm a bare 401 is refused the Worker's way, and the pairing states the screens show:
+    // waiting, denied, expired, claim-code approval.
+    void probe_and_pairing_states()
+    {
+        RequestGate::instance().resetForTest();
+        QVERIFY2(!stateDir.isEmpty(), "the rig did not report its state directory");
+        qRegisterMetaType<abp::ProbeResult>();
+        ServerProbe probe(nam);
+        QSignalSpy done(&probe, &ServerProbe::finished);
+        probe.start(gw);
+        QVERIFY(done.wait(20000));
+        QCOMPARE(done.first().first().value<ProbeResult>().kind, ProbeResult::Kind::Gateway);
+        QCOMPARE(admin("/admin/pending", {}).value("pending").toArray().size(), 0);   // the probe stored no request
+
+        GatewayApi api(nam);
+        api.setBaseUrl(QUrl(gw));
+        GwReply empty;
+        bool got = false;
+        api.pairStart({}, "probe", "probe", "0", [&](const GwReply &r) { empty = r; got = true; });
+        QVERIFY(waitFor([&] { return got; }));
+        QVERIFY2(empty.fromGateway && empty.http >= 400 && empty.http < 500, qPrintable(QString("http %1 error %2").arg(empty.http).arg(empty.error)));
+        QCOMPARE(admin("/admin/pending", {}).value("pending").toArray().size(), 0);
+
+        // an address where nothing listens
+        { ServerProbe p2(nam); QSignalSpy s2(&p2, &ServerProbe::finished); p2.start("http://127.0.0.1:9"); QVERIFY(s2.wait(20000));
+          QCOMPARE(s2.first().first().value<ProbeResult>().kind, ProbeResult::Kind::Unreachable); }
+
+        MemStore store;
+        QTemporaryDir d;
+        QSettings st(d.filePath("s.ini"), QSettings::IniFormat);
+        GatewayManager m(&store, &st, nam);
+        m.pairing()->setIntervals(300, 1000);
+        auto js = [&] { return QJsonDocument::fromJson(m.json().toUtf8()).object(); };
+
+        // waiting, then denied
+        m.requestAccess(gw);
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        QVERIFY(js().value("secondsLeft").toInt() > 60);
+        QVERIFY(!js().value("fingerprint").toString().isEmpty());
+        QVERIFY(admin("/admin/deny", {{"deviceId", js().value("deviceId").toString()}}).value("ok").toBool());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "denied"; }));
+
+        // expired: the request's end moves into the past in the rig's local D1
+        m.requestAccess(gw);
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        const QString id = js().value("deviceId").toString();
+        runLocal(gatewayDir + "/node_modules/.bin/wrangler", {"d1", "execute", "DB", "--local", "--persist-to", stateDir, "--command",
+                                                               QString("UPDATE devices SET expires_at=1 WHERE id='%1';").arg(id)});
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "expired"; }, 20000));
+
+        // claim-code approval (first device): the code comes from the gateway's own claim script, run with --local
+        m.requestAccess(gw);
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        const QByteArray out = runLocal(QStandardPaths::findExecutable("node"), {gatewayDir + "/scripts/claim.mjs", "--local", "--persist-to", stateDir});
+        const QRegularExpressionMatch cm = QRegularExpression("([A-Z2-9]{5}-[A-Z2-9]{5})").match(QString::fromUtf8(out));
+        QVERIFY2(cm.hasMatch(), out.constData());
+        m.claim(cm.captured(1));
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "approved"; }));
+        QVERIFY(m.canApprove());
+        m.forget();
     }
 };
 
