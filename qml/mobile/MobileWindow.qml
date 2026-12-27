@@ -33,6 +33,8 @@ ApplicationWindow {
     property QtObject platform: null
     // `appInfo` (abp::AppInfo; MockAppInfo in mock mode): the version shown in Settings, About
     property QtObject appInfo: null
+    // `updater` (UpdateChecker; MockUpdates in mock mode, null when absent): Settings, Updates (docs/updates.md)
+    property QtObject updater: null
     readonly property alias prefs: prefsObj
     readonly property alias snackbar: snack
     readonly property alias sheetHost: sheets
@@ -155,6 +157,18 @@ ApplicationWindow {
         function onNoticeChanged() { if (win.player && win.player.notice) win.showSnackbar(win.player.notice, "", null) }
     }
     Component.onCompleted: Qt.callLater(applyBackendSettings)
+    // The once-per-launch update check (docs/updates.md): a few seconds after start; a no-op when the switch is off, within six
+    // hours of the last check, or for a copy installed from Google Play.
+    Timer {
+        interval: 5000
+        running: win.updater !== null && win.prefs.checkUpdates
+        onTriggered: win.updater.checkOnStart(win.prefs.checkUpdates)
+    }
+    Connections {
+        target: win.updater
+        ignoreUnknownSignals: true
+        function onUpdateFound(version) { win.showSnackbar(qsTr("Oriel %1 is available. See Settings.").arg(version), "", null) }
+    }
     onPlayerChanged: Qt.callLater(applyBackendSettings)
     onDownloadsChanged: Qt.callLater(applyBackendSettings)
     // Sync now (docs/sync.md): pull-to-refresh on Home and Library, the Home button and the Settings row all come here. The result

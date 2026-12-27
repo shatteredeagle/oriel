@@ -21,6 +21,7 @@ ApplicationWindow {
     property QtObject reader               // ebook reader (abp::ReaderController); null when absent
     property QtObject sync                 // SyncNow: library + progress sync on demand (docs/sync.md); null when absent
     property QtObject cross                // continue between listening and reading (CrossFormatService); null when absent
+    property QtObject updater: null        // UpdateChecker (Settings > Updates, docs/updates.md); null when absent
     readonly property alias continuity: continuityObj
     readonly property alias undoNotice: undoBar         // the one-line notice with Undo (tests)
     readonly property alias prefs: prefsObj
@@ -635,7 +636,7 @@ ApplicationWindow {
                     onReadBook: id => win.readBook(id, "epub")
                     onBrowse: win.navigate("library")
                 }
-                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader; cross: win.cross; sync: win.sync }
+                SettingsView { session: win.session; player: win.player; prefs: win.prefs; downloads: win.downloads; reader: win.reader; cross: win.cross; sync: win.sync; updater: win.updater }
                 NowPlayingView {
                     player: win.player; downloads: win.downloads; reader: win.reader; library: win.library
                     onReadRequested: win.page = "reader"
@@ -688,6 +689,21 @@ ApplicationWindow {
     property var view: page === "authors" ? authorsView : page === "series" ? seriesView : libView
 
     onDrawerOpenChanged: if (drawerOpen && compact) drawer.open(); else drawer.close()
+
+    // The once-per-launch update check (docs/updates.md): a few seconds after start, never before the window is up. It is a no-op
+    // when the switch is off, within six hours of the last check, or for a copy that must not update itself.
+    Timer {
+        interval: 5000
+        running: win.updater !== null && win.prefs.checkUpdates
+        onTriggered: win.updater.checkOnStart(win.prefs.checkUpdates)
+    }
+    Connections {
+        target: win.updater
+        ignoreUnknownSignals: true
+        function onUpdateFound(version) {
+            undoBar.show(qsTr("Oriel %1 is available.").arg(version), qsTr("Settings"), function () { win.navigate("settings") })
+        }
+    }
 
     // "Position updated from <device>" (docs/sync.md): one line, a few seconds
     Pane {

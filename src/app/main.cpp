@@ -30,6 +30,7 @@
 #include "gated_nam_factory.h"
 #include "single_instance.h"
 #include "platform_services.h"
+#include "update_checker.h"
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
 #include "reader/reader_image_provider.h"
@@ -230,12 +231,14 @@ int runRemoteUi(QGuiApplication &app)
     });
     abp::PlatformServices platform;
     abp::AppInfo appInfo;
+    abp::UpdateChecker updates;        // Settings, Updates: UI process in both modes (the installer intent needs the Activity)
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
+    engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
@@ -333,7 +336,11 @@ int main(int argc, char *argv[])
     if (qEnvironmentVariableIsEmpty("ORIEL_MULTI_INSTANCE")) {
         const QString dir = !portable.isEmpty() ? portable : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         single = std::make_unique<abp::SingleInstance>(dir, QStringLiteral("oriel-instance"));
-        switch (single->tryAcquire()) {
+        // started by the updater's "Restart now": the old process is still closing, so wait (up to 10 s) for its lock instead of
+        // mistaking it for a running instance and exiting
+        const bool afterUpdate = qEnvironmentVariableIntValue("ORIEL_UPDATED_RESTART") == 1;
+        qunsetenv("ORIEL_UPDATED_RESTART");
+        switch (afterUpdate ? single->tryAcquireWaiting(10000) : single->tryAcquire()) {
         case abp::SingleInstance::Outcome::Owner:
             break;
         case abp::SingleInstance::Outcome::Raised:
@@ -396,12 +403,14 @@ int main(int argc, char *argv[])
     abp::AppContext ctx(opts);       // declared before the engine: QML goes away first
     abp::PlatformServices platform;
     abp::AppInfo appInfo;
+    abp::UpdateChecker updates;        // Settings, Updates: UI process in both modes (the installer intent needs the Activity)
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
     ctx.publish(engine.rootContext());
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
+    engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());
