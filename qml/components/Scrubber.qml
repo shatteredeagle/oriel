@@ -77,6 +77,12 @@ RowLayout {
         }
         Keys.onLeftPressed: root.player.skip(-root.skipBack)
         Keys.onRightPressed: root.player.skip(root.skipForward)
+        ServerMarker {
+            objectName: "serverMarker"
+            player: root.player; lo: root.lo; hi: root.hi
+            trackLeft: slider.leftPadding + slider.handle.width / 2
+            trackSpan: slider.availableWidth - slider.handle.width
+        }
     }
     Label {
         textFormat: Text.PlainText
@@ -140,6 +146,13 @@ RowLayout {
                 border.width: 2; border.color: Theme.base
                 Behavior on width { NumberAnimation { duration: Theme.ms(80) } }
             }
+        }
+        ServerMarker {
+            objectName: "serverMarker"
+            y: 0; height: 48
+            player: root.player; lo: root.lo; hi: root.hi
+            trackLeft: tslider.leftPadding + 10
+            trackSpan: tslider.availableWidth - 20
         }
         // time bubble above the thumb while the finger is down
         Rectangle {

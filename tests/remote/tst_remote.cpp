@@ -338,6 +338,30 @@ private slots:
     // A UI "listen" (loadBook then play) on a core that never autoplays: the output must get its source BEFORE the play.
     // Played from inside hasBookChanged, play() reached the Android bridge while its player was empty; the bridge reported
     // "nothing to play", the core paused, and the book then started anyway (audio running, UI paused, progress not synced).
+    // The server marker reaches the UI process (docs/sync.md): the value, the device, the signal, and the jump back through seek().
+    void theServerMarkerReplicatesAndAJumpToItReachesTheCore()
+    {
+        MockAbs mock;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        RemotePlayer *p = ui->player();
+        p->loadBook("li_fixture_threefile");
+        QTRY_VERIFY(p->hasBook());
+        QCOMPARE(p->serverPositionSec(), -1.0);
+        QSignalSpy spy(p, &RemotePlayer::serverPositionChanged);
+        host->core->player()->setServerPosition(QStringLiteral("li_fixture_threefile"), 1200, QStringLiteral("Pixel"));
+        QTRY_COMPARE(p->serverPositionSec(), 1200.0);
+        QCOMPARE(p->serverDevice(), QStringLiteral("Pixel"));
+        QVERIFY(spy.count() >= 1);
+        p->seek(p->serverPositionSec());                                   // what a tap on the marker does
+        QTRY_COMPARE(host->core->player()->positionSec(), 1200.0);
+        QTRY_COMPARE(p->serverPositionSec(), -1.0);                        // now there: the marker is gone, in the core and in the UI
+        QTRY_COMPARE(host->core->player()->serverPositionSec(), -1.0);
+    }
+
     void uiListenPlaysAfterTheSourceIsSet()
     {
         MockAbs mock;

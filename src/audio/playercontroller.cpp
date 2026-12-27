@@ -255,6 +255,8 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     if (newRate) emit rateChanged();
 
     if (bookmarks_) bookmarks_->setBookId(session_.bookId);
+    serverBook_.clear(); serverRaw_ = -1; serverDevice_.clear();   // the core seeds it again from bookIdChanged
+    updateServerMark();
     emit bookIdChanged();
     emit hasBookChanged();
     emit metadataChanged();
@@ -431,6 +433,8 @@ void PlayerController::resetState()
 {
     hasSession_ = false;
     adopted_ = false;
+    serverBook_.clear(); serverRaw_ = -1; serverDevice_.clear();
+    updateServerMark();
     session_ = {};
     chapters_.clear();
     chapterModel_->setChapters({});
@@ -542,6 +546,36 @@ void PlayerController::updateChapter()
     }
 }
 
+void PlayerController::setServerPosition(const QString &bookId, double sec, const QString &device)
+{
+    if (sec < 0 || std::isnan(sec)) {
+        if (serverBook_ == bookId) { serverBook_.clear(); serverRaw_ = -1; serverDevice_.clear(); }
+    } else {
+        serverBook_ = bookId;
+        serverRaw_ = sec;
+        serverDevice_ = device;
+    }
+    updateServerMark();
+}
+
+// Drawn when the server's position is 30 s or more from this device's, hidden again once it is within 15 s (so the marker does
+// not blink at the edge while the position creeps). Never for a book that is not the loaded one.
+void PlayerController::updateServerMark()
+{
+    bool show = false;
+    if (hasSession_ && !serverBook_.isEmpty() && serverBook_ == session_.bookId && serverRaw_ >= 0) {
+        const double d = std::fabs(serverRaw_ - positionSec_);
+        show = serverShown_ ? d >= 15.0 : d >= 30.0;
+    }
+    const double value = show ? serverRaw_ : -1.0;
+    const QString dev = show ? serverDevice_ : QString();
+    if (show == serverShown_ && value == serverEmitted_ && dev == serverEmittedDevice_) return;
+    serverShown_ = show;
+    serverEmitted_ = value;
+    serverEmittedDevice_ = dev;
+    emit serverPositionChanged();
+}
+
 void PlayerController::jumpTo(double sec, bool emitSeeked)
 {
     if (std::isnan(sec)) return;   // a NaN from QML would poison the position and llround() it
@@ -549,6 +583,7 @@ void PlayerController::jumpTo(double sec, bool emitSeeked)
     sec = std::clamp(sec, 0.0, std::max(0.0, session_.durationSec));
     positionSec_ = sec;
     accruePos_ = sec;   // a jump is not listening
+    updateServerMark();
     setFinished(false);
     const int ti = trackIndexFor(sec);
     const double off = sec - session_.tracks[ti].startOffsetSec;
@@ -578,6 +613,7 @@ void PlayerController::onOutputPosition(qint64 ms)
     if (lastEmitPos_ < 0 || std::abs(positionSec_ - lastEmitPos_) >= 0.2) {
         lastEmitPos_ = positionSec_;
         emit positionChanged();
+        updateServerMark();
     }
     const int next = trackIdx_ + 1;
     if (next < session_.tracks.size() && preloadedTrack_ != next) {

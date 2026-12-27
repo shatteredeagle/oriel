@@ -187,6 +187,62 @@ private slots:
         QCOMPARE(conflict.count(), 1);
     }
 
+    // ---- the server marker: where the server holds the loaded book when it is not where this device is ----
+    void theMarkerShowsWhereTheServerIsWhileTheBookPlaysHere()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        core->player()->seek(500);
+        core->player()->play();
+        QVERIFY(core->player()->playing());
+        st()->noteServerValue(kPlayBook, 500);
+        QSignalSpy spy(core->player(), &PlayerController::serverPositionChanged);
+        QCOMPARE(core->player()->serverPositionSec(), -1.0);
+        core->applyRemoteProgress(kPlayBook, prog(2000, serverNow() + 1000), "socket", "Pixel");
+        QCOMPARE(core->player()->positionSec(), 500.0);                 // the listener is not moved
+        QCOMPARE(core->player()->serverPositionSec(), 2000.0);
+        QCOMPARE(core->player()->serverDevice(), QStringLiteral("Pixel"));
+        QVERIFY(spy.count() >= 1);
+        // our own sync reaching the server: it holds our position again, the marker goes
+        emit core->audioSync()->positionUploaded(kPlayBook, 520);
+        QCOMPARE(core->player()->serverPositionSec(), -1.0);
+        // an echo of our own last sync changes nothing either
+        core->applyRemoteProgress(kPlayBook, prog(2000, serverNow() + 2000), "socket", "Pixel");
+        QCOMPARE(core->player()->serverPositionSec(), 2000.0);
+        core->applyRemoteProgress(kPlayBook, prog(520.2, serverNow()), "socket");
+        QCOMPARE(core->player()->serverPositionSec(), -1.0);
+    }
+
+    void noMarkerWhenTheParkedBookJustFollowedTheServer()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        core->applyRemoteProgress(kPlayBook, prog(3100, serverNow() + 5000), "socket", "Orion");
+        QCOMPARE(core->player()->positionSec(), 3100.0);                // paused: adopted and followed
+        QCOMPARE(core->player()->serverPositionSec(), -1.0);
+    }
+
+    void noMarkerWhenTheServerIsWithinFifteenSecondsOfThisDevice()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        core->player()->seek(500);
+        core->player()->play();
+        st()->noteServerValue(kPlayBook, 500);
+        core->applyRemoteProgress(kPlayBook, prog(510, serverNow() + 1000), "socket", "Pixel");
+        QCOMPARE(core->player()->serverPositionSec(), -1.0);
+    }
+
+    void noMarkerWhenThisDevicesUnsyncedPositionIsTheNewerOne()
+    {
+        core->player()->loadBook(kPlayBook);
+        QTRY_VERIFY(core->player()->hasBook());
+        st()->noteServerValue(kPlayBook, 100);
+        st()->record(kPlayBook, 800, 10000, QDateTime::currentMSecsSinceEpoch());      // moved offline just now
+        core->applyRemoteProgress(kPlayBook, prog(4000, serverNow() - 3600 * 1000), "socket", "Pixel");   // the server's is older
+        QCOMPARE(core->player()->serverPositionSec(), -1.0);                            // ours goes up; nothing to jump to
+    }
+
     void readingPositionIsAdoptedAndTheReaderIsTold()
     {
         QSignalSpy followed(core, &OrielCore::ebookFollowed);

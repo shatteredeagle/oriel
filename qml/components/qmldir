@@ -6,6 +6,7 @@ CoverImage 1.0 CoverImage.qml
 FilteredModel 1.0 FilteredModel.qml
 ThinProgress 1.0 ThinProgress.qml
 Scrubber 1.0 Scrubber.qml
+ServerMarker 1.0 ServerMarker.qml
 TransportControls 1.0 TransportControls.qml
 TransportExtras 1.0 TransportExtras.qml
 TransportBar 1.0 TransportBar.qml
