@@ -42,8 +42,6 @@ Everything the script does to a device goes through `adb -s emulator-5554`. It r
 
 12. Ebook (the UI process's own AbsClient): the mock lists an ebook-only book ("Dungeon Anachrist Cookbook") and an audio+ebook pair (`POST /__mock/ebooks?on=1`); Read opens the book. Then every access token expires and the audio+ebook pair is opened in the reader: the UI process's request is refused (401), the core renews the session, and the reader must ask again by itself and open the book, not show "Cannot download the book" (before the fix the user had to tap Retry after every idle hour).
 
-12. Ebook reader (R3-ebook): see run.sh S12.
-
 13. Server marker (docs/sync.md "The server marker"): the book plays, the mock's `/api/me` reports another device 3000 s ahead (`POST /__mock/progress?id=<item>&sec=N`; no `id` forgets it), `dev-cmd catchup` is the pull a foreground does. The core must expose `serverPos` in `dev-cmd status` (about N) without moving the listener, the amber flag (`flag.py`, the colour of `Theme.serverMarker`) must be on the Now Playing progress bar in a screenshot, tapping it must seek there and the flag must go. The first sync of a playing book (15 s) clears the marker by design, so the scenario re-arms the pull before each step.
 
 ## Mock server
