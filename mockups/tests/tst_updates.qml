@@ -120,6 +120,8 @@ TestCase {
         var rs = visibleByName(a.contentItem, "updateRestartButton")
         verify(rs, "Restart now shows after an AppImage update")
         verify(accName(rs).length > 0)
+        byName(a.contentItem, "checkNowButton").clicked()    // a new check must not hide Restart now
+        verify(visibleByName(a.contentItem, "updateRestartButton"))
         rs.clicked()
         compare(u.restartCalls, 1)
     }
@@ -183,6 +185,7 @@ TestCase {
         var up = visibleByName(st, "updateRow")
         verify(up, "Update row shows for a newer version")
         compare(up.label, "Update")
+        verify(up.note.indexOf("installer") < 0, "the note must not promise a system installer: AppImage and macOS do not use one")
         up.clicked()
         compare(a.updater.updateCalls, 1)
         verify(visibleByName(st, "updateProgress"))

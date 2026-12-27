@@ -26,6 +26,9 @@ public:
         NoAnswer,    // another process holds the lock but did not answer within answerMs (hung, or an unrelated holder)
     };
     Outcome tryAcquire(bool notify = true, int answerMs = 2000);
+    // For a process the updater started while the old one is still shutting down: tries quietly (no raise request) every
+    // `stepMs` for up to `waitMs`, then makes one normal attempt. Owner as soon as the lock is free.
+    Outcome tryAcquireWaiting(int waitMs, int stepMs = 200, int answerMs = 2000);
     // The launcher's activation token (XDG_ACTIVATION_TOKEN, else DESKTOP_STARTUP_ID), cleaned; empty when there is none.
     static QString launchToken();
     QString serverName() const { return m_serverName; }

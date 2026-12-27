@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "single_instance.h"
 #include <QCryptographicHash>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QDir>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -35,6 +37,17 @@ QString SingleInstance::launchToken()
 bool SingleInstance::acquire(bool notify)
 {
     return tryAcquire(notify) == Outcome::Owner;
+}
+
+SingleInstance::Outcome SingleInstance::tryAcquireWaiting(int waitMs, int stepMs, int answerMs)
+{
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < waitMs) {
+        if (tryAcquire(false, answerMs) == Outcome::Owner) return Outcome::Owner;
+        QThread::msleep(unsigned(stepMs));
+    }
+    return tryAcquire(true, answerMs);
 }
 
 SingleInstance::Outcome SingleInstance::tryAcquire(bool notify, int answerMs)

@@ -336,7 +336,11 @@ int main(int argc, char *argv[])
     if (qEnvironmentVariableIsEmpty("ORIEL_MULTI_INSTANCE")) {
         const QString dir = !portable.isEmpty() ? portable : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         single = std::make_unique<abp::SingleInstance>(dir, QStringLiteral("oriel-instance"));
-        switch (single->tryAcquire()) {
+        // started by the updater's "Restart now": the old process is still closing, so wait (up to 10 s) for its lock instead of
+        // mistaking it for a running instance and exiting
+        const bool afterUpdate = qEnvironmentVariableIntValue("ORIEL_UPDATED_RESTART") == 1;
+        qunsetenv("ORIEL_UPDATED_RESTART");
+        switch (afterUpdate ? single->tryAcquireWaiting(10000) : single->tryAcquire()) {
         case abp::SingleInstance::Outcome::Owner:
             break;
         case abp::SingleInstance::Outcome::Raised:

@@ -96,6 +96,7 @@ private:
     QString m_ua;
     QNetworkAccessManager *m_nam;
     QList<QObject *> m_replies;
+    QStringList m_partials;   // files of downloads in flight, removed by cancel()
 };
 
 struct InstallOutcome {
@@ -159,7 +160,7 @@ public:
     bool installVisible() const { return m_env.target != update::Target::Ios; }
     bool canUpdate() const { return installVisible() && supported() && m_release.valid && (m_state == QLatin1String("available") || m_state == QLatin1String("failed")); }
     QString actionText() const;
-    bool restartPending() const { return m_state == QLatin1String("installed") && m_restartable; }
+    bool restartPending() const { return m_restartable; }   // independent of the check state
     QString currentVersion() const { return m_env.currentVersion; }
     qint64 lastCheckMs() const;
 
@@ -193,6 +194,7 @@ private:
     bool m_checkedThisLaunch = false;
     bool m_restartable = false;
     bool m_pageOnly = false;   // this release cannot be installed here (no checksum, folder not writable): the button opens the page
+    QString m_activePart;   // the partial download in flight (removed on cancel)
     quint64 m_gen = 0;   // bumps on every run/cancel so a late callback of an older run is ignored
 };
 
