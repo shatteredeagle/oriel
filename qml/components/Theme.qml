@@ -24,6 +24,8 @@ QtObject {
     // The one semantic colour outside the palette: inline error text.
     // light: 5.2:1 on its own 10 % tint over the window colour (the old 0.78/0.18/0.18 gave 4.3:1)
     readonly property color error: isDark ? Qt.lighter(Qt.rgba(0.78, 0.18, 0.18, 1), 1.45) : Qt.rgba(0.70, 0.13, 0.13, 1)
+    // The server marker on the progress bar (Scrubber): amber, apart from the highlight of the thumb; 4.5:1 or better on the window colour.
+    readonly property color serverMarker: isDark ? "#f2b84b" : "#8f5200"
     readonly property bool isDark: useTokens ? schemeDark : sys.window.hslLightness < 0.5
 
     // Spacing unit and type scale (relative to the system font).
@@ -44,6 +46,7 @@ QtObject {
     // Accessibility > Reduce motion (Settings): the app's own animations (page turns, fades, the scrubber's easing) are skipped.
     // AppWindow binds this to the preference; `Theme.ms(180)` is the duration to give an animation.
     property bool reduceMotion: false
+    property bool showServerMarker: true    // from Prefs: draw the server marker on the progress bar
     property bool tapToSeek: false          // from Prefs: a click on the progress bar seeks (default: only dragging the handle does)
     function ms(duration) { return reduceMotion ? 0 : duration }
 

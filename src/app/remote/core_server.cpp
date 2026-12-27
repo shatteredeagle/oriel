@@ -107,7 +107,7 @@ void CoreServer::setupMirrors()
         {"hasBook", "title", "author", "narrator", "coverUrl", "chapterTitle", "chapterIndex", "chapterCount", "positionSec",
          "durationSec", "chapterStartSec", "chapterEndSec", "rate", "volume", "muted", "playing", "buffering",
          "sleepRemainingSec", "error", "notice", "loading", "bookId", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec",
-         "pauseOnUnplug", "defaultRate"},
+         "pauseOnUnplug", "defaultRate", "serverPositionSec", "serverDevice"},
         {"positionSec"},
         {"loadBook", "togglePlay", "play", "pause", "seek", "skip", "setRate", "toggleMute", "nextChapter", "prevChapter",
          "seekToChapter", "startSleep", "startSleepEndOfChapter", "cancelSleep", "addBookmark", "removeBookmark",

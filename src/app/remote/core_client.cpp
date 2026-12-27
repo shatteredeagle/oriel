@@ -159,6 +159,7 @@ void RemotePlayer::propsChanged(const QSet<QString> &s)
     if (any(s, {"notice"})) emit noticeChanged();
     if (any(s, {"loading"})) emit loadingChanged();
     if (any(s, {"bookId"})) emit bookIdChanged();
+    if (any(s, {"serverPositionSec", "serverDevice"})) emit serverPositionChanged();
     if (any(s, {"defaultSleepMinutes"})) emit defaultSleepMinutesChanged();
     if (any(s, {"headsetMode"})) emit headsetModeChanged();
     if (any(s, {"skipBackSec", "skipForwardSec"})) emit skipSecondsChanged();

@@ -38,6 +38,7 @@ signals:
     // Both sides moved since the baseline. `significant`: more than 60 s apart, show the one-line notice.
     void conflictResolved(const QString &bookId, bool localWon, double usedSec, double otherSec, qint64 otherAtMs, bool significant);
     void positionAdopted(const QString &bookId, double sec);   // the server's position replaced ours
+    void positionUploaded(const QString &bookId, double sec);  // the server accepted a queued position: it holds ours now
     void bookSettled(const QString &bookId);
     void entryDropped(const QString &bookId);                  // the server refused the queued position for good
 

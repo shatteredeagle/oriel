@@ -303,7 +303,7 @@ static void notifyJava(bool ok, const QString &msg)
 // a second (one command per file, deleted when read) and answers in logcat, tag ORIELDEV. Commands:
 //   status | books <maxMinutes> | play <bookId> | pause | resume | seek <sec> | rate <x> | sleep <min> | sleepch | cancelsleep
 //   | next | prev | stop | dl <id> | dlebook <itemId> | dlpause | dlresume | dlcancel <id> | dlremove <id> | dlwifi on|off
-//   | dlmetered on|off|real | dlstatus | exit
+//   | dlmetered on|off|real | dlstatus | catchup | exit
 void installDevCommands(QCoreApplication &app)
 {
     auto L = [](const QString &s) { __android_log_print(ANDROID_LOG_INFO, "ORIELDEV", "%s", qPrintable(s)); };
@@ -319,10 +319,12 @@ void installDevCommands(QCoreApplication &app)
         PlayerController *p = c->player();
         const QString cmd = a.value(0), arg = a.value(1);
         if (cmd == "status") {
-            L(QString("status pos=%1 dur=%2 playing=%3 buffering=%4 hasBook=%5 book=%6 chapter=%7/%8 rate=%9 sleep=%10 loggedIn=%11 books=%12 err=%13")
+            L(QString("status pos=%1 dur=%2 playing=%3 buffering=%4 hasBook=%5 book=%6 chapter=%7/%8 rate=%9 sleep=%10 loggedIn=%11 books=%12 serverPos=%13 err=%14")
                   .arg(p->positionSec(), 0, 'f', 1).arg(p->durationSec(), 0, 'f', 0).arg(p->playing()).arg(p->buffering()).arg(p->hasBook())
                   .arg(p->bookId()).arg(p->chapterIndex() + 1).arg(p->chapterCount()).arg(p->rate()).arg(p->sleepRemainingSec())
-                  .arg(c->session()->loggedIn()).arg(c->library()->totalCount()).arg(p->error()));
+                  .arg(c->session()->loggedIn()).arg(c->library()->totalCount()).arg(p->serverPositionSec(), 0, 'f', 1).arg(p->error()));
+        } else if (cmd == "catchup") {   // the pull a foreground / network-regained does (docs/sync.md); `status` shows serverPos
+            c->catchUp("dev"); L("catchup");
         } else if (cmd == "books") {
             LibraryModel *m = c->library();
             const double maxSec = arg.toDouble() * 60;

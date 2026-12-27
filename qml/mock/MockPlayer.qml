@@ -18,6 +18,8 @@ QtObject {
     property int chapterIndex: 0
     property int chapterCount: 0
     property double positionSec: 0
+    property double serverPositionSec: -1  // the server marker (PlayerController::serverPositionSec): -1 = not drawn
+    property string serverDevice: ""
     property double durationSec: 0
     property double chapterStartSec: 0
     property double chapterEndSec: 0

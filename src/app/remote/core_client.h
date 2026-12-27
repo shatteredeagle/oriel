@@ -101,6 +101,8 @@ class RemotePlayer : public ProxyBase {
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString bookId READ bookId NOTIFY bookIdChanged)
+    Q_PROPERTY(double serverPositionSec READ serverPositionSec NOTIFY serverPositionChanged)   // see PlayerController
+    Q_PROPERTY(QString serverDevice READ serverDevice NOTIFY serverPositionChanged)
     Q_PROPERTY(QAbstractItemModel *bookmarks READ bookmarks CONSTANT)
     Q_PROPERTY(int defaultSleepMinutes READ defaultSleepMinutes WRITE setDefaultSleepMinutes NOTIFY defaultSleepMinutesChanged)
     Q_PROPERTY(QString headsetMode READ headsetMode WRITE setHeadsetMode NOTIFY headsetModeChanged)
@@ -133,6 +135,8 @@ public:
     QString notice() const { return str("notice"); }
     bool loading() const { return flag("loading"); }
     QString bookId() const { return str("bookId"); }
+    double serverPositionSec() const { return m_p.contains("serverPositionSec") ? num("serverPositionSec") : -1.0; }
+    QString serverDevice() const { return str("serverDevice"); }
     QAbstractItemModel *bookmarks() const;
     int defaultSleepMinutes() const { return m_p.contains("defaultSleepMinutes") ? integer("defaultSleepMinutes") : 30; }
     void setDefaultSleepMinutes(int m);
@@ -189,6 +193,7 @@ signals:
     void noticeChanged();
     void loadingChanged();
     void bookIdChanged();
+    void serverPositionChanged();
     void defaultSleepMinutesChanged();
     void headsetModeChanged();
     void skipSecondsChanged();
