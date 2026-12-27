@@ -31,7 +31,7 @@ Output: `dist/oriel-<version>-macos-<arch>.dmg` (about 57 MB, arm64). The script
 
 The installer window comes from `packaging/macos/dmg/`: `settings.py` (dmgbuild settings: 660x400 window, icon size 128, `Oriel.app` at (180,170), the Applications link at (480,170), `LICENSE` and `THIRD-PARTY-NOTICES.md` at y=560 below the window), `make-dmg.sh` (joins `background.png` and `background@2x.png` into a multi-resolution TIFF with `tiffutil -cathidpicheck`, then runs dmgbuild) and `test-dmg.sh` (packs a stub app and checks the layout; the CI macOS job runs it). Finder draws the icon labels itself, black in light mode and white in dark mode, so the background has a flat mid-blue band behind them that gives at least 4.5:1 against both. `python3 mockups/dmg/make.py` re-renders the backgrounds and mock PNGs and fails if that contrast drops; keep its icon coordinates equal to `settings.py`.
 
-The dmg is not notarized unless the release workflow does it. Gatekeeper says "cannot be verified": right click, Open, or `xattr -dr com.apple.quarantine oriel.app`.
+The dmg is not notarized unless the release workflow does it. Gatekeeper says "cannot be verified": right click, Open, or `xattr -dr com.apple.quarantine Oriel.app`.
 
 ## What the bundle contains
 

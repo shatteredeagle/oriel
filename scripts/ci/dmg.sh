@@ -9,7 +9,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 version="${1:?usage: dmg.sh <version>}"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" SKIP_SMOKE="${SKIP_SMOKE:-1}"
-command -v dmgbuild >/dev/null || { python3 -m venv ~/.cache/oriel-dmgvenv && ~/.cache/oriel-dmgvenv/bin/pip install -q dmgbuild==1.6.7 && export PATH="$HOME/.cache/oriel-dmgvenv/bin:$PATH"; }
+if ! command -v dmgbuild >/dev/null; then
+  venv="$HOME/.cache/oriel-dmgvenv"
+  { python3 -m venv "$venv" && "$venv/bin/pip" install -q dmgbuild==1.6.7; } \
+    || { echo "ERROR: could not install dmgbuild==1.6.7 into $venv (python3 -m venv / pip failed); not starting the build" >&2; exit 1; }
+  export PATH="$venv/bin:$PATH"
+fi
 eval "$(scripts/ci/install-qt-macos.sh)"
 export QTKEYCHAIN_ROOT="${CMAKE_PREFIX_PATH#*:}"
 rm -rf dist

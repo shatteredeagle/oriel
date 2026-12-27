@@ -49,9 +49,11 @@ BOTTOM = (22, 44, 78)       # dark navy for the caption
 
 
 def font(sz):
-    for p in glob.glob("/usr/share/fonts/**/*.ttf", recursive=True):
-        if any(n in p for n in ("Inter-Regular", "DejaVuSans.ttf", "Roboto-Regular")): return ImageFont.truetype(p, sz)
-    return ImageFont.load_default()
+    for root in ("/usr/share/fonts", "/System/Library/Fonts", "/Library/Fonts"):
+        for p in glob.glob(f"{root}/**/*.ttf", recursive=True):
+            if any(n in p for n in ("Inter-Regular", "DejaVuSans.ttf", "Roboto-Regular")): return ImageFont.truetype(p, sz)
+    try: return ImageFont.load_default(size=sz)   # Pillow >= 10.1: scalable default that honours the size
+    except TypeError: return ImageFont.load_default()
 
 
 def lerp(a, b, t): return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
