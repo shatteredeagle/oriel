@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "update_checker.h"
+#include "api/request_gate.h"
 #include "app_info.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -194,7 +195,7 @@ QString notesExcerpt(const QString &notes, int maxChars)
 
 // ---------------------------------------------------------------- HttpFetcher
 HttpFetcher::HttpFetcher(const QString &userAgent, QObject *parent)
-    : QObject(parent), m_ua(userAgent), m_nam(new QNetworkAccessManager(this))
+    : QObject(parent), m_ua(userAgent), m_nam(makeNam(this))
 {
 }
 
@@ -234,6 +235,7 @@ void HttpFetcher::start(const QUrl &url, int hops, qint64 maxBytes, const QStrin
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);   // every hop is checked below
     req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    req.setAttribute(RequestGate::kControlRequest, true);   // like the gateway pairing calls: no Access headers (they must never reach GitHub), and a refusal is not "the app is blocked"
     req.setTransferTimeout(20000);   // no bytes for 20 s
     QNetworkReply *reply = m_nam->get(req);
     m_replies.append(reply);

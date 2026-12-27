@@ -17,7 +17,7 @@ Settings, Updates (desktop and phone) is the app's only built-in network endpoin
 
 ## Network rules
 
-Only `https` on `github.com`, `api.github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`, default port, no credentials in the URL. Redirects are not followed by Qt: `HttpFetcher` follows them itself (at most six) and applies the same rule to every hop, so a release asset URL, or a redirect, pointing anywhere else is refused. Asset URLs in the release JSON are dropped unless they pass the rule; asset names with a path or a leading dot are dropped. The Cloudflare Access gate (`RequestGate`) is not used: it exists for the user's own server and must never see these requests.
+Only `https` on `github.com`, `api.github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`, default port, no credentials in the URL. Redirects are not followed by Qt: `HttpFetcher` follows them itself (at most six) and applies the same rule to every hop, so a release asset URL, or a redirect, pointing anywhere else is refused. Asset URLs in the release JSON are dropped unless they pass the rule; asset names with a path or a leading dot are dropped. The manager is the app's usual `makeNam()`, but every request carries `RequestGate::kControlRequest` (as the gateway pairing calls do), so the Cloudflare Access gate adds no headers and does not read a GitHub refusal as "the app is blocked".
 
 ## Per platform
 

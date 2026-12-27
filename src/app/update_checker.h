@@ -81,7 +81,7 @@ public:
     virtual void cancel() = 0;
 };
 
-// QNetworkAccessManager-backed: manual redirect handling that re-checks isAllowedUrl at every hop, inactivity timeout, size cap.
+// makeNam()-backed (the app's one way to make a manager; the requests are marked RequestGate::kControlRequest so the gate ignores them): manual redirect handling that re-checks isAllowedUrl at every hop, inactivity timeout, size cap.
 class HttpFetcher : public QObject, public INetFetcher {
     Q_OBJECT
 public:
