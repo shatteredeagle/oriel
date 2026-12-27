@@ -182,6 +182,7 @@ void RemoteSession::propsChanged(const QSet<QString> &s)
     if (any(s, {"serverUrl", "username", "loggedIn", "error", "busy", "ready"})) emit changed();
     if (any(s, {"remoteAccessConfigured", "remoteAccessHint", "remoteAccessBlocked", "remoteAccessError"})) emit accessChanged();
     if (any(s, {"gatewayJson"})) emit gatewayChanged();
+    if (any(s, {"probeJson"})) emit probeChanged();
     if (any(s, {"currentLibraryId"})) emit currentLibraryChanged();
 }
 

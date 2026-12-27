@@ -82,6 +82,39 @@ QtObject {
         else gwSet({ approveOk: false, approveMessage: qsTr("That code does not match. Check it on the other device.") })
     }
 
+    // Step 1 of the phone sign-in (Session::probeServer): "down" in the address is unreachable, "gw" a gateway (pairing starts at once),
+    // "bare" a refusal that is not a gateway, "html" something that is not Audiobookshelf, anything else a direct server. Tests can
+    // also set the result with probeSet().
+    property string probeJson: JSON.stringify({ state: "idle", address: "", host: "", origin: "", message: "" })
+    signal probeChanged()
+    property int probeCalls: 0
+    function probeSet(state, address, message) {
+        var host = (address || "").replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "")
+        probeJson = JSON.stringify({ state: state, address: address || "", host: host, origin: "https://" + host, message: message || "" })
+        probeChanged()
+    }
+    function probeReset() { probeTimer.stop(); probeSet("idle", "", "") }
+    function probeServer(typed) {
+        probeCalls++
+        var t = typed.trim()
+        if (t === "") { probeSet("unreachable", "", qsTr("Enter the address of your server.")); return }
+        probeTimer.addr = /^[a-z]+:\/\//i.test(t) ? t : "https://" + t
+        probeSet("checking", probeTimer.addr, "")
+        probeTimer.restart()
+    }
+    property Timer probeTimer: Timer {
+        property string addr
+        interval: 400
+        onTriggered: {
+            var host = addr.replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "")
+            if (addr.indexOf("down") >= 0) s.probeSet("unreachable", addr, qsTr("Can’t reach %1. The server cannot be reached. Check the address and your connection.").arg(host))
+            else if (addr.indexOf("bare") >= 0) s.probeSet("refused", addr, qsTr("%1 answered “not authorised” (HTTP 401), but it is not an Audiobookshelf server or an Oriel gateway. A proxy or a sign-in page may be in front of it.").arg(host))
+            else if (addr.indexOf("html") >= 0) s.probeSet("notabs", addr, qsTr("Something answered at this address, but it does not look like an Audiobookshelf server."))
+            else if (addr.indexOf("gw") >= 0) { s.probeSet("gateway", addr, ""); s.gatewayRequestAccess("https://" + host) }
+            else s.probeSet("direct", addr, "")
+        }
+    }
+
     property bool multiLibrary: false          // the real test server has one library
     property string currentLibraryId: "books"
     property ListModel libraries: ListModel {}  // roles: id name

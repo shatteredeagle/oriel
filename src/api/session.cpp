@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "session.h"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSysInfo>
 #include <QTimer>
 #include <QUuid>
@@ -60,6 +62,59 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
     connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, &Session::accessChanged);
     // The first Sign In at an Oriel gateway address (never paired): the Worker's own refusal names the gateway, so ask for access at once.
     connect(&RequestGate::instance(), &RequestGate::gatewayDetected, this, [this](const QString &origin) { m_gateway->requestAccessFromRefusal(origin); });
+}
+
+static QString hostOf(const QString &base);
+
+QString Session::normalizedAddress(const QString &typed) { return normalizeUrl(typed); }
+
+void Session::setProbe(const QString &state, const ProbeResult &r)
+{
+    QJsonObject o{{"state", state}, {"address", r.address}, {"host", r.host}, {"origin", r.origin}, {"message", r.message}};
+    const QString j = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    if (j == m_probeJson) return;
+    m_probeJson = j;
+    emit probeChanged();
+}
+
+void Session::probeReset()
+{
+    if (m_probe) m_probe->cancel();
+    setProbe(QStringLiteral("idle"));
+}
+
+// Step 1 of the phone sign-in: find out what is at the address before asking for credentials (src/api/server_probe.h).
+void Session::probeServer(const QString &typed)
+{
+    const QString base = normalizeUrl(typed);
+    if (!m_probe) {
+        m_probe = new ServerProbe(makeNam(this), this);
+        // A saved Cloudflare Access token goes with the probe the way it goes with a sign-in: only to the host it is bound to.
+        m_probe->setDecorator([](QNetworkRequest &req) { RequestGate::instance().apply(req); });
+        connect(m_probe, &ServerProbe::finished, this, [this](const ProbeResult &r) {
+            setProbe(ProbeResult::kindName(r.kind), r);
+            if (r.kind != ProbeResult::Kind::Gateway) return;
+            // Already paired with this gateway: nothing to ask. Otherwise start the pairing request now; step 2 shows its code.
+            const bool same = m_gateway->paired() && QUrl(m_gateway->gatewayUrl()).host().toLower() == QUrl(r.origin).host().toLower();
+            if (!same) m_gateway->requestAccess(r.origin);
+        });
+    }
+    if (base.isEmpty()) {
+        ProbeResult r;
+        r.message = tr("Enter the address of your server.");
+        setProbe(QStringLiteral("unreachable"), r);
+        return;
+    }
+    // The token a user saved belongs to one host (login rules): use it for the probe under the same condition.
+    if (RequestGate::instance().hasAccess()) {
+        const QString host = hostOf(base);
+        const QString bound = RequestGate::instance().accessHost();
+        if (m_accessFresh || bound.isEmpty()) { bindAccessTo(host); RequestGate::instance().setServerOrigin(QUrl(base)); }
+    }
+    ProbeResult r;
+    r.address = base;
+    setProbe(QStringLiteral("checking"), r);
+    m_probe->start(base);
 }
 
 // One handler for an auth failure while the app runs (the restore path has its own, keyed to the 'me' probe). By the time

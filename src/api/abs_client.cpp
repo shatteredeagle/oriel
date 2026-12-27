@@ -174,6 +174,7 @@ QString AbsClient::connectionProblem(int networkError)
     case QNetworkReply::ConnectionRefusedError:
         return tr("The server refused the connection. Check the port and that Audiobookshelf is running.");
     case QNetworkReply::OperationCanceledError:
+    case QNetworkReply::TimeoutError:
         return tr("The server did not answer in time. Check the connection and try again.");
     case QNetworkReply::SslHandshakeFailedError:
         return tr("The server's certificate is not trusted (self-signed or expired?)");
