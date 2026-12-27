@@ -16,9 +16,11 @@ cleanup() {
 }
 trap cleanup EXIT
 hdiutil attach "$dmg" -readonly -nobrowse -noverify -mountpoint "$mnt" -quiet || { echo "check-dmg FAIL: cannot mount $dmg"; exit 1; }
-app="$mnt/oriel.app"; contents="$app/Contents"
-[[ -d "$contents/MacOS" ]] || { echo "check-dmg FAIL: no oriel.app in the dmg"; exit 1; }
+app="$mnt/Oriel.app"; contents="$app/Contents"
+[[ -d "$contents/MacOS" ]] || { echo "check-dmg FAIL: no Oriel.app in the dmg"; exit 1; }
 [[ -L "$mnt/Applications" ]] || { echo "check-dmg FAIL: no Applications link in the dmg"; fail=1; }
+[[ -f "$mnt/.DS_Store" ]] || { echo "check-dmg FAIL: no .DS_Store (window layout) in the dmg"; fail=1; }
+ls "$mnt"/.background.* >/dev/null 2>&1 || { echo "check-dmg FAIL: no .background image in the dmg"; fail=1; }
 for f in LICENSE THIRD-PARTY-NOTICES.md; do [[ -e "$mnt/$f" ]] || { echo "check-dmg FAIL: $f missing next to the app"; fail=1; }; done
 
 # 1. signature intact

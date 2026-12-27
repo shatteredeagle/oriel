@@ -22,13 +22,16 @@ Tests on macOS run on the `cocoa` platform, not `offscreen` (`tests/audio/CMakeL
 
 ## Package a dmg
 
+    pip install dmgbuild==1.6.7                                  # lays out the installer window (no Finder needed); a venv is fine
     eval "$(scripts/ci/install-qt-macos.sh)"                    # official Qt 6.12.1 + QtKeychain into ~/Qt-ci (what releases use)
     QTKEYCHAIN_ROOT="${CMAKE_PREFIX_PATH#*:}" packaging/macos/build-dmg.sh 0.2.0
     # Homebrew Qt for a quick local dmg: QT_ROOT=/opt/homebrew STRICT_MINOS=0 packaging/macos/build-dmg.sh 0.2.0 (raises the declared minimum macOS to what the bottles need)
 
 Output: `dist/oriel-<version>-macos-<arch>.dmg` (about 57 MB, arm64). The script builds `macos-release` (deployment target 14.4, see the note on the real minimum under "What the bundle contains"), makes `oriel.icns` from `packaging/icons/oriel-1024.png` (placeholder icon), runs `macdeployqt -qmldir=qml`, deletes plugins whose frameworks Homebrew's split Qt does not provide (QtPdf image plugin, Qt Virtual Keyboard, Qt3D/Timeline quick plugins; leaving them makes macOS load a second copy of QtCore from `/opt/homebrew`), then ad-hoc signs (`codesign -s -`, needed for arm64 to run at all).
 
-The dmg is not notarized. Gatekeeper says "cannot be verified": right click, Open, or `xattr -dr com.apple.quarantine oriel.app`.
+The installer window comes from `packaging/macos/dmg/`: `settings.py` (dmgbuild settings: 660x400 window, icon size 128, `Oriel.app` at (180,170), the Applications link at (480,170), `LICENSE` and `THIRD-PARTY-NOTICES.md` at y=560 below the window), `make-dmg.sh` (joins `background.png` and `background@2x.png` into a multi-resolution TIFF with `tiffutil -cathidpicheck`, then runs dmgbuild) and `test-dmg.sh` (packs a stub app and checks the layout; the CI macOS job runs it). Finder draws the icon labels itself, black in light mode and white in dark mode, so the background has a flat mid-blue band behind them that gives at least 4.5:1 against both. `python3 mockups/dmg/make.py` re-renders the backgrounds and mock PNGs and fails if that contrast drops; keep its icon coordinates equal to `settings.py`.
+
+The dmg is not notarized unless the release workflow does it. Gatekeeper says "cannot be verified": right click, Open, or `xattr -dr com.apple.quarantine oriel.app`.
 
 ## What the bundle contains
 
