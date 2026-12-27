@@ -17,12 +17,12 @@ AbstractButton {
     property real trackSpan: 0
     property bool touch: Theme.isMobile === true
 
-    readonly property real sec: player ? player.serverPositionSec : -1
+    readonly property real sec: player && player.serverPositionSec !== undefined ? player.serverPositionSec : -1
     readonly property string device: player && player.serverDevice ? player.serverDevice : ""
     readonly property real fraction: hi > lo ? Math.max(0, Math.min(1, (sec - lo) / (hi - lo))) : 0
     readonly property string label: device.length > 0 ? qsTr("Server is at %1 (%2)").arg(Fmt.clock(sec)).arg(device) : qsTr("Server is at %1").arg(Fmt.clock(sec))
 
-    visible: player !== null && player.hasBook && sec >= 0
+    visible: !!player && !!player.hasBook && sec >= 0
     z: 20                                       // above the slider's seek guard, which swallows presses away from the thumb
     width: touch ? 36 : 22
     height: parent ? parent.height : 24
