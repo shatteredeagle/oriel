@@ -98,6 +98,25 @@ TestCase {
         tryVerify(function () { return a.undoNotice.visible && a.undoNotice.text === "Sync failed: Server unreachable" })
     }
 
+    function test_toolbar_button_syncs_and_reports() {
+        var a = desk()
+        a.navigate("library")
+        var b = byName(a.contentItem, "toolbarSyncButton")
+        if (!b) b = byName(a.header, "toolbarSyncButton")
+        verify(b !== null && b.visible, "the toolbar has a sync button")
+        verify(b.enabled)
+        b.clicked()
+        tryCompare(a.sync, "calls", 1)
+        tryCompare(b, "enabled", false)           // busy: cannot be pressed twice
+        b.clicked()
+        wait(50)
+        compare(a.sync.calls, 1, "ignored while syncing")
+        a.sync.finish(true)
+        tryCompare(a.undoNotice, "visible", true)
+        verify(a.undoNotice.text.indexOf("Synced just now") === 0)
+        tryCompare(b, "enabled", true)
+    }
+
     function test_ctrl_r_on_settings_shows_no_notice() {
         var a = desk(), b = settings(a)
         a.undoNotice.dismiss()
