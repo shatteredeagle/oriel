@@ -63,6 +63,16 @@ On top of that:
 
 Every decision is logged (persistent log on Android, `qInfo` on the desktop): source (`socket`, `pull`, `queue`, `login`), book id, local and server position, and the outcome. Positions that did not change are logged at debug level only.
 
+## The server marker
+
+The rule above moves a paused book on its own. The marker covers what it leaves alone: a book that is **playing here** (the other device's position is only kept as the alternate), a pull that arrived after the user already pressed Play, or a book the user kept at its own place. The progress bar of the loaded book shows a small flag at the position **the server holds** when that is 30 s or more from the position here (it hides again under 15 s, so it does not blink at the edge). Click, tap or Space on it seeks there: a normal seek, reported to the server, with the usual "Jumped from ..., Undo" for jumps over 90 s. The tooltip and the accessible name say where and, when the socket told us, from which device: "Server is at 3:12:05 (Phone). Tap to jump there".
+
+How the core decides (`OrielCore::applyRemoteProgress`, `PlayerController::serverPositionSec`):
+
+- Every position that arrives from the server for a book (socket, pull) is remembered per book, in memory, as what the server holds. A book that loads takes its entry.
+- It is **cleared** when this device took the server's position (the parked book followed, or the queue adopted it), when this device's own position is the later one and goes up (`KeptLocal`), when our own sync or the echo of it reaches the server (`sessionSynced`, `positionUploaded`, the socket echo of our session): the server holds our position then, so there is nothing to jump to. The 60 s sync of a book that plays here therefore ends the marker; the position it replaced stays as the 7-day alternate (the "Kept this device's position" notice).
+- Only the loaded book is ever shown. On the phone the UI process mirrors `serverPositionSec` and `serverDevice` from the core (`docs/mobile/ipc-protocol.md`); with the chapter scale on, a marker outside the chapter sits on the near edge of the track.
+
 ## Marking a book finished (an explicit user action)
 
 "Mark as finished" and "Mark as not finished" (what the Audiobookshelf web app calls mark as read) are the one place where the user states the result instead of the app measuring it, so they do not go through the baseline rule: **the user's choice wins over whatever older state the server still holds**, until the server has it.

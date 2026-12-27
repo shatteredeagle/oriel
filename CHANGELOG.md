@@ -6,6 +6,11 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Added
+
+- A server marker on the progress bar, on the desktop and the phone: when Audiobookshelf holds a different position for the open book (you listened on another device, or the server is simply ahead), a small amber flag shows where, with the device name when the server says it. Click or tap it to jump there; "Jumped from ..., Undo" brings you back. It appears from 30 s apart and hides again under 15 s, and never when this device's own unsynced position is the newer one.
+- A sync button in the desktop toolbar (the round arrow, same as Ctrl+R / F5): refreshes the library, pulls your progress and sends what is waiting, spinning while it runs; a paused book jumps to the newest position.
+
 ## [0.2.0] - 2026-12-25
 
 The first versioned state of the project (it was 0.1.0 in the tree, never released). Linux and macOS (Apple Silicon) build and pass the test suite; Windows builds and packages in CI but has not been run by hand; the Android app runs on a phone and in Android Auto. CI builds are unsigned or test-signed.
