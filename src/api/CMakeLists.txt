@@ -36,6 +36,7 @@ add_library(abp_api STATIC
     pairing_client.h pairing_client.cpp
     gateway_session.h gateway_session.cpp
     gateway_manager.h gateway_manager.cpp
+    server_probe.h server_probe.cpp
     sig_format.h sig_format.cpp
     platform/android/device_key_android.h platform/android/device_key_android.cpp
     ${CMAKE_SOURCE_DIR}/third_party/micro-ecc/uECC.c

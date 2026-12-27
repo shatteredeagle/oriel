@@ -214,7 +214,7 @@ launch
 wait_text s3-after-update 90 "added" ; r=$?
 shot s3-after-update >/dev/null
 check "S3 still signed in and library visible after the update (OCR)" $r "see $OUT/s3-after-update.png"
-shot_has s3-signin-check "Connect" "server"; [ $? = 0 ] && x=1 || x=0
+shot_has s3-signin-check "Where" "server"; [ $? = 0 ] && x=1 || x=0
 check "S3 no sign-in page after the update" $((x)) "sign-in page is showing: $OUT/s3-signin-check.png"
 st=$(core_status); echo "$st" | grep -q 'loggedIn=1 books=[1-9]'; check "S3 core status loggedIn with books ($st)" $?
 mock_wait 30 GET /api/libraries/850bfee2-177f-57f1-a7aa-2a41c8bc833c/items 200; check "S3 library fetched from the server again (200)" $?
@@ -230,7 +230,7 @@ launch
 wait_text s4-offline 90 "added" ; r=$?
 shot s4-offline >/dev/null
 check "S4 cached library opens with the server down (OCR)" $r "see $OUT/s4-offline.png"
-shot_has s4-signin-check "Connect" "server"; [ $? = 0 ] && x=1 || x=0
+shot_has s4-signin-check "Where" "server"; [ $? = 0 ] && x=1 || x=0
 check "S4 not signed out while offline" $((x)) "$OUT/s4-signin-check.png"
 applog > "$OUT/s4-app.log"
 start_mock
@@ -247,7 +247,7 @@ shot s5-settings >/dev/null
 tap_last "Out"; sleep 2          # the "Sign Out" row opens the confirm sheet
 shot s5-signout-dialog >/dev/null
 A shell input tap 540 1975; sleep 2   # the sheet's blue Sign Out button (white-on-blue text defeats OCR; fixed AVD 1080x2340)
-if wait_text s5-after-signout 30 "Connect" "server"; then
+if wait_text s5-after-signout 30 "Where" "server"; then
     python3 "$HERE/ocr.py" text "$OUT/s5-after-signout.png" > "$OUT/s5-signin-form.txt"
     check "S5 sign-in form shown after sign out" 0
     # the form must not prefill the password or a token; the screenshot text must not hold them either
@@ -255,7 +255,7 @@ if wait_text s5-after-signout 30 "Connect" "server"; then
     if grep -qi "10.0.2.2" "$OUT/s5-signin-form.txt"; then say "NOTE: server address is prefilled after sign out (not sensitive): see $OUT/s5-after-signout.png"; fi
     if A shell "run-as $PKG sh -c 'cat files/*.ini shared_prefs/* 2>/dev/null'" | grep -qiE "smoke-password|SEED\.access"; then check "S5 no token or password left in app files after sign out" 1; else check "S5 no token or password left in app files after sign out" 0; fi
     force_stop; launch
-    if wait_text s5-restart 60 "Connect" "server"; then check "S5 stays signed out after a restart" 0; else check "S5 stays signed out after a restart" 1 "$OUT/s5-restart.png"; fi
+    if wait_text s5-restart 60 "Where" "server"; then check "S5 stays signed out after a restart" 0; else check "S5 stays signed out after a restart" 1 "$OUT/s5-restart.png"; fi
 else
     check "S5 sign out reached the sign-in form" 1 "navigation by OCR failed; see $OUT/s5-*.png"
 fi
@@ -268,27 +268,30 @@ A shell dumpsys package $PKG | grep -q 'versionCode=200'; check "S6 back on buil
 curl -fs -X POST "http://127.0.0.1:$PORT/__mock/reset" >/dev/null
 launch
 A shell settings put secure show_ime_with_hard_keyboard 0    # no soft keyboard: it races with `input text` and drops characters
+# The phone sign-in is three steps (OnboardingPage): 1 address + Continue (Enter on the field is Go), 2 "Connected" + Continue, 3 user + password.
+# NOT YET RUN on an emulator (written with the phase 2 sign-in rework): positions come from OCR (tap_last), not fixed coordinates.
 typed=1
 for attempt in 1 2 3; do
-    wait_text s6-form 60 "Connect" "server" || break
-    A shell input tap 540 770;  sleep 1
+    wait_text s6-form 60 "Where" "server" || break
+    A shell input tap 540 640;  sleep 1
     A shell input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 60)); sleep 1   # the address is prefilled after a sign-out
     A shell input text "$SERVER"; sleep 1
-    if [ "$API" -ge 34 ]; then
-        A shell input keyevent KEYCODE_TAB; sleep 1; A shell input text alice; sleep 1
-        A shell input keyevent KEYCODE_TAB; sleep 1; A shell input text smoke-password; sleep 1
-    else   # Tab does not move the focus reliably on older images (the text lands in the wrong field): tap the fields (layout with the http warning showing)
-        A shell input tap 540 1165; sleep 1; A shell input text alice; sleep 1
-        A shell input tap 540 1450; sleep 1; A shell input text smoke-password; sleep 1
-    fi
+    A shell input keyevent KEYCODE_ENTER; sleep 3                   # Go: Oriel asks the address what it is
+    wait_text s6-step2 30 "Connected" "Audiobookshelf" || { say "step 2 did not show (attempt $attempt)"; force_stop; launch; continue; }
+    tap_last "Continue"; sleep 2
+    wait_text s6-step3 20 "Sign" "Username" || { say "step 3 did not show (attempt $attempt)"; force_stop; launch; continue; }
+    sleep 2                                                         # the first empty field takes the focus by itself
+    A shell input text alice; sleep 1
+    A shell input keyevent KEYCODE_TAB; sleep 1; A shell input text smoke-password; sleep 1
     shot s6-form-filled >/dev/null
-    if python3 "$HERE/ocr.py" has "$OUT/s6-form-filled.png" "http://10.0.2.2:$PORT" alice; then typed=0; break; fi
+    if python3 "$HERE/ocr.py" has "$OUT/s6-form-filled.png" alice; then typed=0; break; fi
     say "typing went wrong (attempt $attempt), restarting the form"; force_stop; launch
 done
 if [ $typed = 0 ]; then
     A shell input keyevent KEYCODE_ENTER; sleep 3
-    shot_has s6-submit-chk "Connect" "server" && A shell input tap 540 $([ "$API" -ge 34 ] && echo 1855 || echo 1825)   # Enter did not submit: tap Sign In (position with the http warning showing)
-    wait_text s6-library-A 60 "added"; check "S6 typed sign-in loads the library on A (OCR)" $? "$OUT/s6-library-A.png"
+    shot_has s6-submit-chk "Where" "server" "Sign" && tap_last "Sign in"      # Enter did not submit: tap the button
+    wait_text s6-library-A 60 "added"; check "S6 typed sign-in (three steps) loads the library on A (OCR)" $? "$OUT/s6-library-A.png"
+    mock_has GET /ping 200; check "S6 mock saw the address check GET /ping 200" $?
     mock_has POST /login 200; check "S6 mock saw POST /login 200" $?
 else
     check "S6 could type into the sign-in form" 1 "$OUT/s6-form-filled.png"
@@ -301,7 +304,7 @@ launch
 wait_text s6-after-update 90 "added"; r=$?
 shot s6-after-update >/dev/null
 check "S6 signed in after update with an expired access token (OCR)" $r "$OUT/s6-after-update.png"
-shot_has s6-signin-check "Connect" "server"; [ $? = 0 ] && x=1 || x=0
+shot_has s6-signin-check "Where" "server"; [ $? = 0 ] && x=1 || x=0
 check "S6 no sign-in page after update" $((x)) "$OUT/s6-signin-check.png"
 mock_wait 30 POST /auth/refresh 200; check "S6 app refreshed the session (POST /auth/refresh 200)" $?
 mock_wait 30 GET /api/libraries/850bfee2-177f-57f1-a7aa-2a41c8bc833c/items 200; check "S6 library fetched after refresh (200)" $?

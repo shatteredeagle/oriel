@@ -193,8 +193,9 @@ public:
     // on quit, after the final session close, so the last position is not dropped with the process.
     void flushPending(int timeoutMs = 2000);
 
+    static QString connectionProblem(int networkError);   // QNetworkReply::NetworkError -> one user-facing sentence (also ServerProbe)
+
 private:
-    static QString connectionProblem(int networkError);   // QNetworkReply::NetworkError -> one user-facing sentence
     int m_inflight = 0;
     struct Result {
         int status = 0;
