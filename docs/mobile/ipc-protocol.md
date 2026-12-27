@@ -42,7 +42,7 @@ Property values are JSON scalars. URLs are strings and never contain `token=` (t
 
 Objects and properties (the QML-visible ones of today's objects, same names). The lists below say what each proxy mirrors; "settable" properties are the whitelist for `set`:
 
-- `player`: hasBook, title, author, narrator, coverUrl, chapterTitle, chapterIndex, chapterCount, positionSec (hot), durationSec, chapterStartSec, chapterEndSec, rate, volume, muted, playing, buffering, sleepRemainingSec, error, loading, bookId, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate. Models `chapters` (title, startSec, endSec, index) and `bookmarks` (title, timeSec, createdAt).
+- `player`: hasBook, title, author, narrator, coverUrl, chapterTitle, chapterIndex, chapterCount, positionSec (hot), durationSec, chapterStartSec, chapterEndSec, rate, volume, muted, playing, buffering, sleepRemainingSec, error, loading, bookId, defaultSleepMinutes, headsetMode, skipBackSec, skipForwardSec, pauseOnUnplug, defaultRate, serverPositionSec, serverDevice (the server marker: -1 when not drawn, see docs/sync.md). Models `chapters` (title, startSec, endSec, index) and `bookmarks` (title, timeSec, createdAt).
 - `session`: serverUrl, username, loggedIn, error, busy, currentLibraryId. Model `libraries` (id, name).
 - `downloads`: count, totalBytes, activeCount, revision, cacheBytes, cacheLimitMB, freeBytes, deviceBytes, wifiOnly, waitingForWifi. Model `downloads` (hot; bookId, title, author, coverUrl, sizeBytes, progress, status (queued, downloading, paused, done, failed), itemId, isEbook, error).
 - `catalog`: currentLibraryId, currentLibraryName, currentIndex, loading, error, fromCache, preferredLibraryId.

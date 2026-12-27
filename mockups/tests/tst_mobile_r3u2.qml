@@ -61,6 +61,21 @@ TestCase {
         compare(c1.checked, true)
     }
 
+    // ---------------------------------------------------------------- server marker preference
+    function test_server_marker_row_drives_theme() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var sw = null
+        tryVerify(function () { sw = byName(st, "serverMarkerSwitch"); return sw !== null })
+        compare(Theme.showServerMarker, true, "on by default")
+        sw.flipped(false)
+        compare(a.prefs.showServerMarker, false)
+        tryCompare(Theme, "showServerMarker", false)
+        a.prefs.showServerMarker = true
+        tryCompare(Theme, "showServerMarker", true)
+    }
+
     // ---------------------------------------------------------------- R3U-20
     function test_reduce_motion_row_drives_theme() {
         var a = app()

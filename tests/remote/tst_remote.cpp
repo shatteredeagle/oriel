@@ -7,6 +7,7 @@
 #include "cross_format_service.h"
 #include "fakes.h"
 #include "mock_server.h"
+#include "remote_app_context.h"
 #include "request_gate.h"
 #include "sync_now.h"
 #include <QCoreApplication>
@@ -337,6 +338,30 @@ private slots:
     // A UI "listen" (loadBook then play) on a core that never autoplays: the output must get its source BEFORE the play.
     // Played from inside hasBookChanged, play() reached the Android bridge while its player was empty; the bridge reported
     // "nothing to play", the core paused, and the book then started anyway (audio running, UI paused, progress not synced).
+    // The server marker reaches the UI process (docs/sync.md): the value, the device, the signal, and the jump back through seek().
+    void theServerMarkerReplicatesAndAJumpToItReachesTheCore()
+    {
+        MockAbs mock;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        RemotePlayer *p = ui->player();
+        p->loadBook("li_fixture_threefile");
+        QTRY_VERIFY(p->hasBook());
+        QCOMPARE(p->serverPositionSec(), -1.0);
+        QSignalSpy spy(p, &RemotePlayer::serverPositionChanged);
+        host->core->player()->setServerPosition(QStringLiteral("li_fixture_threefile"), 1200, QStringLiteral("Pixel"));
+        QTRY_COMPARE(p->serverPositionSec(), 1200.0);
+        QCOMPARE(p->serverDevice(), QStringLiteral("Pixel"));
+        QVERIFY(spy.count() >= 1);
+        p->seek(p->serverPositionSec());                                   // what a tap on the marker does
+        QTRY_COMPARE(host->core->player()->positionSec(), 1200.0);
+        QTRY_COMPARE(p->serverPositionSec(), -1.0);                        // now there: the marker is gone, in the core and in the UI
+        QTRY_COMPARE(host->core->player()->serverPositionSec(), -1.0);
+    }
+
     void uiListenPlaysAfterTheSourceIsSet()
     {
         MockAbs mock;
@@ -631,6 +656,56 @@ private slots:
         ui->reportUnauthorized();
         QTRY_COMPARE(reported.count(), 1);
         QTRY_VERIFY(mock.count("GET", "/api/me") > me);          // the core re-checked with the server itself
+    }
+
+    // Android UI process: its own AbsClient holds the access token the core handed over and cannot refresh it. When that token has
+    // expired, opening an ebook must wait for the core to renew it and ask again, not show "Cannot download the book" (the reader
+    // would otherwise need a manual Retry after every idle hour).
+    void ebookOpenSurvivesAnExpiredAccessToken()
+    {
+        MockAbs mock;
+        mock.loginReturnsTokens = true;
+        mock.refreshTokenValue = "REFRESH-1";
+        mock.nextAccess = "ACCESS-2";
+        auto host = startHost("a");
+        signIn(*host, mock);
+        CoreClient::Options o;
+        o.socketName = sockName;
+        o.retryMs = 50;
+        o.maxRetryMs = 100;
+        RemoteAppContext ctx(o);
+        ctx.start();
+        QTRY_VERIFY(ctx.client()->isConnected());
+        QTRY_VERIFY(!ctx.client()->authToken().isEmpty());
+        QTRY_VERIFY(ctx.abs()->serverUrl().isValid());
+        mock.validToken = "ACCESS-2";                  // the server now accepts only a renewed token: the UI's copy is stale
+        ctx.reader()->openEbookItem(QStringLiteral("li_ebook"), QStringLiteral("epub"));
+        // (the mock's bytes are not an EPUB: the book is fetched, and only then does the reader refuse it, in its own words)
+        QTRY_VERIFY(mock.count("GET", "/api/items/li_ebook/ebook") >= 2);   // refused once, then served to the renewed token
+        QTRY_VERIFY(!ctx.reader()->busy());
+        QVERIFY2(!ctx.reader()->status().startsWith(QLatin1String("Cannot download")), qPrintable(ctx.reader()->status()));
+        QVERIFY(mock.count("POST", "/auth/refresh") >= 1);        // the core renewed it
+    }
+
+    // A 404 for the ebook is the server saying it has no file for the item: the reader says so in words.
+    void ebookNotFoundSaysTheServerHasNoFile()
+    {
+        MockAbs mock;
+        mock.failOnce["/api/items/li_gone/ebook"] = 404;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        CoreClient::Options o;
+        o.socketName = sockName;
+        o.retryMs = 50;
+        o.maxRetryMs = 100;
+        RemoteAppContext ctx(o);
+        ctx.start();
+        QTRY_VERIFY(ctx.client()->isConnected());
+        QTRY_VERIFY(!ctx.client()->authToken().isEmpty());
+        QTRY_VERIFY(ctx.abs()->serverUrl().isValid());
+        ctx.reader()->openEbookItem(QStringLiteral("li_gone"), QStringLiteral("epub"));
+        QTRY_VERIFY(ctx.reader()->failed());
+        QVERIFY2(ctx.reader()->status().contains(QLatin1String("no ebook file")), qPrintable(ctx.reader()->status()));
     }
 
     // The `library` object's extras (item detail, loading/error/refresh, lastUpdate) behave the same in the core and in the UI process.

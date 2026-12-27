@@ -19,6 +19,15 @@
     <!-- Android Auto's connection state (CarState, no Car App Library): the host exposes it as a content provider. -->
     <queries>
         <provider android:authorities="androidx.car.app.connection" />
+        <!-- The packages of AccessPolicy.ALLOWED_PACKAGES (R3S-15): PackageVerifier looks each one up (system flag, signing certificate)
+             and on Android 11+ an app only sees packages it declares here. Without these the lookup fails and Android Auto, the
+             Assistant and the system UI are refused library access. Keep in step with AccessPolicy (ManifestQueriesTest checks). -->
+        <package android:name="com.google.android.projection.gearhead" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.android.carassistant" />
+        <package android:name="com.google.android.apps.automotive.templates.host" />
+        <package android:name="com.android.systemui" />
+        <package android:name="com.android.bluetooth" />
     </queries>
     <!-- Deliberately no Qt permission and feature placeholders here (the INSERT_PERMISSIONS and INSERT_FEATURES ones): androiddeployqt would add what Qt Multimedia
          asks for in every app (CAMERA, RECORD_AUDIO, BLUETOOTH, MODIFY_AUDIO_SETTINGS, WRITE_EXTERNAL_STORAGE and the matching

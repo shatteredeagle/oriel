@@ -335,6 +335,14 @@ Rectangle {
             }
             Hairline {}
             SwitchRow {
+                objectName: "serverMarkerSwitch"
+                label: qsTr("Show where the server is on the progress bar")
+                note: qsTr("A small amber flag where Audiobookshelf holds a different position for this book, for example after listening on another device. Tap it to jump there.")
+                on: root.win.prefs.showServerMarker
+                onFlipped: v => root.win.prefs.showServerMarker = v
+            }
+            Hairline {}
+            SwitchRow {
                 objectName: "reduceMotionSwitch"
                 label: qsTr("Reduce motion")
                 note: qsTr("Turns off the app's own animations: page slides, sheet fades and the progress easing. Android's system setting is not read yet.")

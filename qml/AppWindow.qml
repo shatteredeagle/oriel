@@ -92,6 +92,7 @@ ApplicationWindow {
     Prefs { id: prefsObj }
     Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
     Binding { target: Theme; property: "tapToSeek"; value: prefsObj.tapToSeek }
+    Binding { target: Theme; property: "showServerMarker"; value: prefsObj.showServerMarker }
     // after a big jump (a stray click on the progress bar), a notice with Undo
     SeekUndo { player: win.player; notify: function (text, action, cb) { undoBar.show(text, action, cb) } }
 
@@ -328,10 +329,15 @@ ApplicationWindow {
     // has no binding of its own (plain X11/Wayland, offscreen); KDE, GNOME and macOS add Ctrl+R / Cmd+R. Off the Settings
     // page the result shows as a short notice.
     property bool syncAsked: false
+    function runSync() {
+        if (!win.loggedIn || win.sync === null || win.sync.busy) return
+        win.syncAsked = true
+        win.sync.syncNow()
+    }
     Shortcut {
         sequences: ["Ctrl+R", "F5"]
         enabled: win.loggedIn && win.sync !== null && !win.sync.busy
-        onActivated: { win.syncAsked = true; win.sync.syncNow() }
+        onActivated: win.runSync()
     }
     Connections {
         target: win.sync
@@ -477,6 +483,25 @@ ApplicationWindow {
                 Layout.minimumWidth: 90
                 text: win.searchText
                 onTextChanged: win.searchText = text
+            }
+            // The round arrow: the same pass as Ctrl+R (library, progress, queued uploads); a paused book here jumps to the
+            // newest position (docs/sync.md). Spins while it runs; the result shows as the "Synced just now" notice.
+            GlyphButton {
+                id: syncBtn
+                objectName: "toolbarSyncButton"
+                visible: win.sync !== null
+                glyph: "retry"
+                tip: win.sync && win.sync.busy ? qsTr("Syncing with the server\u2026") : qsTr("Sync with the server (Ctrl+R)")
+                enabled: win.sync !== null && !win.sync.busy
+                onClicked: win.runSync()
+                Accessible.description: qsTr("Pulls your latest progress from the server and refreshes the library")
+                RotationAnimator {
+                    target: syncBtn.contentItem
+                    from: 0; to: 360; duration: 900
+                    loops: Animation.Infinite
+                    running: win.sync !== null && win.sync.busy && syncBtn.visible
+                    onRunningChanged: if (!running) syncBtn.contentItem.rotation = 0
+                }
             }
         }
     }

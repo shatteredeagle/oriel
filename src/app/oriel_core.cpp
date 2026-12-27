@@ -320,6 +320,14 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
     connect(m_session, &Session::sessionExpired, m_player, &PlayerController::pause);   // keep the position; the queue syncs after the next sign-in
     connect(m_session, &Session::loggingOut, m_player, &PlayerController::stop);   // final sync needs the token
     connect(m_player, &PlayerController::bookIdChanged, this, [this] { ++m_resumeGen; m_resumePending = false; });   // a late conversion answer is for another book
+    // The server marker: a book that just loaded gets what the server was last heard to hold; our own sync / upload of the loaded
+    // book means the server holds our position now.
+    connect(m_player, &PlayerController::bookIdChanged, this, [this] {
+        if (!m_player->hasBook()) return;
+        const ServerMark m = m_serverMarks.value(m_player->bookId());
+        m_player->setServerPosition(m_player->bookId(), m.sec, m.device);
+    });
+    connect(m_client, &AbsClient::sessionSynced, this, [this] { if (m_player->hasBook()) clearServerMark(m_player->bookId()); });
 
     if (m_writer) {
         // Cross-device sync (docs/sync.md): a socket for the live case, batched pulls for what it cannot cover.
@@ -338,8 +346,9 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         // applyRemoteProgress does that itself (with the device's name in the notice), so it is skipped while it runs.
         connect(m_audioSync, &AudioPositionSync::positionAdopted, this, [this](const QString &id, double sec) {
             if (m_inApplyRemote || !m_player->hasBook() || m_player->bookId() != id || m_player->playing()) return;
-            if (m_player->followRemotePosition(sec)) qInfo("sync: queue book=%s loaded and paused here, moved to %.1f", qPrintable(id), sec);
+            if (m_player->followRemotePosition(sec)) { qInfo("sync: queue book=%s loaded and paused here, moved to %.1f", qPrintable(id), sec); clearServerMark(id); }
         });
+        connect(m_audioSync, &AudioPositionSync::positionUploaded, this, [this](const QString &id, double) { clearServerMark(id); });
         connect(m_audioSync, &AudioPositionSync::conflictResolved, this, [this](const QString &, bool localWon, double usedSec, double otherSec, qint64, bool significant) {
             if (!significant) return;
             auto hms = [](double s) { const int t = int(s); return QStringLiteral("%1:%2:%3").arg(t / 3600).arg(t / 60 % 60, 2, 10, QLatin1Char('0')).arg(t % 60, 2, 10, QLatin1Char('0')); };
@@ -351,6 +360,7 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
             connect(m_realtime, &RealtimeClient::progressUpdated, this, [this](const QString &id, const BookProgress &bp, const QString &device) {
                 if (m_client->ownsSession(bp.sessionId)) {   // the server's echo of our own sync (R3P-5): never another device
                     m_client->noteRemoteProgress(id, bp);
+                    clearServerMark(id);
                     return;
                 }
                 applyRemoteProgress(id, bp, "socket", device);
@@ -993,6 +1003,13 @@ void OrielCore::setExtraHeaders(const QString &lines)
     if (m_realtime && m_realtime->isRunning()) m_realtime->reconnectNow();
 }
 
+void OrielCore::setServerMark(const QString &bookId, double sec, const QString &device)
+{
+    if (sec < 0) m_serverMarks.remove(bookId);
+    else m_serverMarks.insert(bookId, {sec, device});
+    if (m_player->hasBook() && m_player->bookId() == bookId) m_player->setServerPosition(bookId, sec, device);
+}
+
 void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, const char *source, const QString &device, bool batch)
 {
     if (!m_writer || id.isEmpty()) return;
@@ -1015,10 +1032,18 @@ void OrielCore::applyRemoteProgress(const QString &id, const BookProgress &bp, c
             if (known && (std::fabs(known->progress - bp.progress) > 0.0005 || known->isFinished != bp.isFinished || bp.lastUpdate > known->lastUpdate))
                 m_library->updateProgress(id, bp.progress, bp.isFinished, bp.lastUpdate);
         }
+        bool followed = false;
         if (r.action == AudioPositionSync::RemoteResult::Adopted && loaded && !playing && m_player->followRemotePosition(r.usedSec)) {
+            followed = true;
             qInfo("sync: %s book=%s loaded and paused here, moved to %.1f", source, qPrintable(id), r.usedSec);
             m_player->postNotice(tr("Position updated from %1").arg(device.isEmpty() ? tr("another device") : device));
         }
+        // The marker: the server holds bp.currentSec unless this device took it or is about to overwrite it with a newer position
+        // of its own (KeptLocal uploads; an echo while playing is our own sync).
+        const bool ours = followed || r.action == AudioPositionSync::RemoteResult::KeptLocal
+                          || (playing && r.action == AudioPositionSync::RemoteResult::NoChange);
+        if (ours) clearServerMark(id);
+        else setServerMark(id, bp.currentSec, device);
     }
 
     if (!bp.ebookLocation.isEmpty() && m_pending) {

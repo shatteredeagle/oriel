@@ -154,6 +154,7 @@ void seedDevToken(ITokenStore *store, const QString &dir)
     f.close();
     QFile::remove(path);
     const QString server = o.value("server").toString(), user = o.value("user").toString(), token = o.value("token").toString();
+    const QString refresh = o.value("refresh").toString();   // optional: that account's refresh token (a token-rotation test without typing a password)
     if (server.isEmpty() || user.isEmpty() || token.isEmpty()) { logi(QStringLiteral("dev seed: incomplete, ignored")); return; }
     QSettings ss(QDir(dir).filePath(QStringLiteral("core-session.ini")), QSettings::IniFormat);
     ss.setValue("server/url", server);
@@ -162,6 +163,10 @@ void seedDevToken(ITokenStore *store, const QString &dir)
     store->write(user + QLatin1Char('@') + server, token, [](const QString &err) {
         logi(err.isEmpty() ? QStringLiteral("dev seed: token stored") : QStringLiteral("dev seed: store failed"));
     });
+    if (!refresh.isEmpty())
+        store->write(user + QLatin1Char('@') + server + QStringLiteral("#refresh"), refresh, [](const QString &err) {
+            logi(err.isEmpty() ? QStringLiteral("dev seed: refresh token stored") : QStringLiteral("dev seed: refresh store failed"));
+        });
 }
 #endif
 
@@ -298,7 +303,7 @@ static void notifyJava(bool ok, const QString &msg)
 // a second (one command per file, deleted when read) and answers in logcat, tag ORIELDEV. Commands:
 //   status | books <maxMinutes> | play <bookId> | pause | resume | seek <sec> | rate <x> | sleep <min> | sleepch | cancelsleep
 //   | next | prev | stop | dl <id> | dlebook <itemId> | dlpause | dlresume | dlcancel <id> | dlremove <id> | dlwifi on|off
-//   | dlmetered on|off|real | dlstatus | exit
+//   | dlmetered on|off|real | dlstatus | catchup | exit
 void installDevCommands(QCoreApplication &app)
 {
     auto L = [](const QString &s) { __android_log_print(ANDROID_LOG_INFO, "ORIELDEV", "%s", qPrintable(s)); };
@@ -314,10 +319,12 @@ void installDevCommands(QCoreApplication &app)
         PlayerController *p = c->player();
         const QString cmd = a.value(0), arg = a.value(1);
         if (cmd == "status") {
-            L(QString("status pos=%1 dur=%2 playing=%3 buffering=%4 hasBook=%5 book=%6 chapter=%7/%8 rate=%9 sleep=%10 loggedIn=%11 books=%12 err=%13")
+            L(QString("status pos=%1 dur=%2 playing=%3 buffering=%4 hasBook=%5 book=%6 chapter=%7/%8 rate=%9 sleep=%10 loggedIn=%11 books=%12 serverPos=%13 err=%14")
                   .arg(p->positionSec(), 0, 'f', 1).arg(p->durationSec(), 0, 'f', 0).arg(p->playing()).arg(p->buffering()).arg(p->hasBook())
                   .arg(p->bookId()).arg(p->chapterIndex() + 1).arg(p->chapterCount()).arg(p->rate()).arg(p->sleepRemainingSec())
-                  .arg(c->session()->loggedIn()).arg(c->library()->totalCount()).arg(p->error()));
+                  .arg(c->session()->loggedIn()).arg(c->library()->totalCount()).arg(p->serverPositionSec(), 0, 'f', 1).arg(p->error()));
+        } else if (cmd == "catchup") {   // the pull a foreground / network-regained does (docs/sync.md); `status` shows serverPos
+            c->catchUp("dev"); L("catchup");
         } else if (cmd == "books") {
             LibraryModel *m = c->library();
             const double maxSec = arg.toDouble() * 60;
@@ -377,6 +384,27 @@ void installDevCommands(QCoreApplication &app)
                 L(QString("  dl %1 | %2 | state=%3 %4/%5 (%6) err=%7 chapters=%8").arg(id, i.title).arg(int(i.state)).arg(i.bytesDone).arg(i.bytesTotal)
                       .arg(i.progress, 0, 'f', 3).arg(i.error).arg(c->downloadManager()->chapters(id).size()));
             }
+        } else if (cmd == "pendplay") {
+            // R3P-9, as the service sees it when it starts before the core: the Java side is "not ready" (markGone), a Play (or a Play
+            // then a Pause: arg "cancel") arrives and is remembered, then the core announces itself again (markReady) and the media
+            // session starts listening (replayPendingPlay). A kept Play must then play the parked book; a cancelled one must not.
+            const char *nb = "org/oriel/NativeBridge";
+            QJniObject::callStaticMethod<void>(nb, "markGone", "()V");
+            QJniObject::callStaticMethod<void>(nb, "command", "(ID)V", jint(0), jdouble(0));
+            if (arg == "cancel") QJniObject::callStaticMethod<void>(nb, "command", "(ID)V", jint(1), jdouble(0));
+            QJniObject::callStaticMethod<void>(nb, "markReady", "()V");
+            QJniObject::callStaticMethod<void>(nb, "replayPendingPlay", "()V");
+            QJniEnvironment env;
+            env.checkAndClearExceptions();
+            L("pendplay " + arg);
+        } else if (cmd == "pkgverify") {
+            // R3S-15: what AccessPolicy's package check says about <package> on this device (system app or known signing cert).
+            const QJniObject ctx(QNativeInterface::QAndroidApplication::context());
+            const jboolean ok = QJniObject::callStaticMethod<jboolean>("org/oriel/PackageVerifier", "isVerifiedAllowed",
+                "(Landroid/content/Context;Ljava/lang/String;)Z", ctx.object(), QJniObject::fromString(arg).object<jstring>());
+            QJniEnvironment env;
+            env.checkAndClearExceptions();
+            L(QString("pkgverify %1 = %2").arg(arg, ok ? "allowed" : "refused"));
         } else if (cmd == "exit") { QCoreApplication::quit();
         } else { L("unknown command " + a.join(' ')); }
     });

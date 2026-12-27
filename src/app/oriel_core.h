@@ -201,6 +201,13 @@ private:
     bool m_reapplying = false;
     bool m_moveFailed = false;      // a file or folder move of the account change did not work (R3P-19)
     bool m_inApplyRemote = false;   // applyRemoteProgress is running (its own follow step handles the player)
+    // The server marker (docs/sync.md): book id -> what the server holds, as last told by the socket or a pull. Cleared when this
+    // device's own position reaches the server (it holds ours then) or when this device took the server's. The loaded book's entry is
+    // handed to PlayerController, which decides whether it is far enough from the position here to draw.
+    struct ServerMark { double sec = -1; QString device; };
+    QHash<QString, ServerMark> m_serverMarks;
+    void setServerMark(const QString &bookId, double sec, const QString &device);
+    void clearServerMark(const QString &bookId) { setServerMark(bookId, -1, {}); }
     CrossFormatService *m_cross = nullptr;
     SyncNow *m_syncNow = nullptr;
     quint64 m_resumeGen = 0;                  // bumps when the book changes or playback stops: a late conversion answer is dropped

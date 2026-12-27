@@ -21,6 +21,7 @@ public:
     QMap<QString, DownloadPlan> plans;
     QStringList asked;
     bool failPlans = false;
+    int authFailPlans = 0;   // the next N plan requests answer "Not authorised (HTTP 401)" (an expired token)
     bool isReady = true;
     bool ready() const override { return isReady; }
     void setReady(bool r) { isReady = r; if (r) emit readyChanged(); }
@@ -28,6 +29,7 @@ public:
     {
         asked << id;
         QTimer::singleShot(0, this, [this, id] {
+            if (authFailPlans > 0) { --authFailPlans; emit planFailed(id, "Not authorised (HTTP 401)"); return; }
             if (failPlans || !plans.contains(id)) emit planFailed(id, "no such book");
             else emit planReady(plans.value(id));
         });
@@ -687,6 +689,34 @@ private slots:
         m->enqueue(id);
         QVERIFY(waitState(*m, id, DownloadInfo::Failed));
         QVERIFY(m->info(id).error.contains("401"));
+    }
+
+    void expiredTokenOnThePlanRefreshesOnceAndAsksAgain()
+    {
+        const QString id = newBook();
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        int refreshes = 0;
+        m->setAuthRetry([&](std::function<void(bool)> done) { ++refreshes; done(true); });
+        src->authFailPlans = 1;
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Done));
+        QCOMPARE(refreshes, 1);
+        QVERIFY(src->asked.count(id) >= 2);   // the first ask, the one after the refresh (and the start-up resumeAll may add one)
+    }
+
+    void refusedRefreshFailsThePlanWithTheAuthError()
+    {
+        const QString id = newBook();
+        auto m = mgr();
+        m->setMinFreeBytes(0);
+        int refreshes = 0;
+        m->setAuthRetry([&](std::function<void(bool)> done) { ++refreshes; done(false); });
+        src->authFailPlans = 5;
+        m->enqueue(id);
+        QVERIFY(waitState(*m, id, DownloadInfo::Failed));
+        QVERIFY(m->info(id).error.contains("401"));
+        QCOMPARE(refreshes, 1);   // one refresh per book, not a loop
     }
 
     void missingCoverIsNotFatal()

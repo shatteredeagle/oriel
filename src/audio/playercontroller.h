@@ -62,6 +62,11 @@ class PlayerController : public QObject {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     // Id of the loaded book ("" when none), for "now playing" marks and reopening without a reload.
     Q_PROPERTY(QString bookId READ bookId NOTIFY bookIdChanged)
+    // Where the server holds this book when that is not where this device is (docs/sync.md "The server marker"): seconds, or -1
+    // when unknown, close to the position here (hysteresis: drawn from 30 s apart, hidden again under 15 s) or when this device's
+    // unsynced position is the newer one. serverDevice: the other device's name, empty when the server did not say.
+    Q_PROPERTY(double serverPositionSec READ serverPositionSec NOTIFY serverPositionChanged)
+    Q_PROPERTY(QString serverDevice READ serverDevice NOTIFY serverPositionChanged)
     // Bookmarks of the loaded book (roles title, timeSec, createdAt; get(row) like a ListModel).
     // Null until setBookmarkClient() is called.
     Q_PROPERTY(QAbstractItemModel *bookmarks READ bookmarks CONSTANT)
@@ -129,6 +134,10 @@ public:
     // it, a normal seek to `prevSec`.
     Q_INVOKABLE void undoAdoption(double prevSec);
     bool positionAdopted() const { return adopted_; }
+    double serverPositionSec() const { return serverShown_ ? serverRaw_ : -1.0; }
+    QString serverDevice() const { return serverShown_ ? serverDevice_ : QString(); }
+    // The core's input: what the server holds for `bookId` (sec < 0 clears). Only the loaded book is ever shown.
+    void setServerPosition(const QString &bookId, double sec, const QString &device = {});
     void postNotice(const QString &text);   // shown for a few seconds, then cleared
     bool loading() const { return !pendingBookId_.isEmpty(); }
 
@@ -220,6 +229,7 @@ signals:
     void skipSecondsChanged();
     void pauseOnUnplugChanged();
     void defaultRateChanged();
+    void serverPositionChanged();
     void seeked(double sec);       // explicit jumps only, for MPRIS Seeked
     void bookFinished();           // played to the very end
     void finishedChanged();
@@ -279,6 +289,13 @@ private:
     bool muted_ = false;
     bool wantPlay_ = false;
     bool parkOnLoad_ = false;       // the session being started is a parked load: do not play when it arrives
+    QString serverBook_;            // the book serverRaw_ belongs to
+    double serverRaw_ = -1;         // what the server holds for it (-1: unknown)
+    QString serverDevice_;
+    bool serverShown_ = false;      // with hysteresis, see updateServerMark()
+    double serverEmitted_ = -1;
+    QString serverEmittedDevice_;
+    void updateServerMark();
     bool adopted_ = false;          // positionSec_ came from adoptPosition(): not yet listened from, not yet known to the server
     double adoptRestore_ = 0;       // the position the server holds, reported while adopted_
     bool buffering_ = false;

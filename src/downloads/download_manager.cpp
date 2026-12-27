@@ -398,6 +398,7 @@ void DownloadManager::onPlan(const DownloadPlan &plan)
         ++n;
     }
     b->planPending = false;
+    b->authRetried = false;   // the plan fetch may have used the one refresh; the files get their own
     if (!plan.chapters.isEmpty() && !isEbookKey(plan.bookId)) {
         QDir().mkpath(bookDir(b->id));
         saveChaptersFile(b->id, plan.chapters);
@@ -414,6 +415,20 @@ void DownloadManager::onPlanFailed(const QString &id, const QString &err)
 {
     Book *b = find(id);
     if (!b || !b->planPending) return;
+    if (m_authRetry && !b->authRetried && err.startsWith(QLatin1String("Not authorised"))) {
+        // The access token may simply have expired (nothing else asked the server since): refresh once and ask for the plan again,
+        // as a file does (R3P-2). Found in the emulator: a download started after the token had expired failed at once.
+        b->authRetried = true;
+        QPointer<DownloadManager> self(this);
+        m_authRetry([self, id, err](bool ok) {
+            if (!self) return;
+            Book *bb = self->find(id);
+            if (!bb || !bb->planPending) return;   // cancelled or removed while the refresh ran
+            if (ok) self->m_source->requestPlan(id);
+            else self->fail(*bb, self->scrub(err));
+        });
+        return;
+    }
     fail(*b, scrub(err));
 }
 

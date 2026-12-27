@@ -12,6 +12,7 @@ AudioPositionSync::AudioPositionSync(AbsClient *client, const QString &file, QOb
     connect(m_client, &AbsClient::audioPositionUploaded, this, [this](const QString &id, double pos, double listened) {
         qInfo("sync: queue book=%s uploaded position %.1f", qPrintable(id), pos);
         m_store->markUploaded(id, pos, listened);
+        emit positionUploaded(id, pos);
         settle(id);
     });
     connect(m_client, &AbsClient::audioPositionFailed, this, [this](const QString &id, bool) { settle(id); });

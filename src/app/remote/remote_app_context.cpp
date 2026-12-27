@@ -36,7 +36,25 @@ RemoteAppContext::RemoteAppContext(const CoreClient::Options &opts, QObject *par
     connect(m_reader, &ReaderController::seekRequested, p, &RemotePlayer::seek);
 
     // Ebooks: the position check first, then the file; the reading position goes straight to the server (ebooks only).
+    m_authTimer.setSingleShot(true);
+    m_authTimer.setInterval(15000);
+    connect(&m_authTimer, &QTimer::timeout, this, [this] {
+        const QString id = m_authWaiting;
+        m_authWaiting.clear();
+        if (!id.isEmpty()) m_reader->onEbookFailed(id, m_authError);   // the core could not renew the session either
+    });
+    connect(m_core, &CoreClient::tokenReceived, this, [this] {
+        if (m_authWaiting.isEmpty() || m_core->authToken().isEmpty() || m_core->authToken() == m_failedToken) return;
+        const QString id = m_authWaiting;
+        m_authWaiting.clear();
+        m_authTimer.stop();
+        m_openingEbook = id;
+        m_abs->fetchEbookPosition(id);      // (configureAbs ran first: this client holds the renewed token)
+    });
     connect(m_reader, &ReaderController::ebookRequested, this, [this](const QString &id) {
+        m_authWaiting.clear();
+        m_authRetried.clear();
+        m_authTimer.stop();
         m_openingEbook = id;
         m_abs->fetchEbookPosition(id);
     });
@@ -47,8 +65,18 @@ RemoteAppContext::RemoteAppContext(const CoreClient::Options &opts, QObject *par
         const BookProgress bp = m_abs->progressFor(id);
         m_reader->onEbookData(id, epub, EbookPendingStore::startLocation({}, bp.ebookLocation, bp.lastUpdate, true, m_abs->skewMs()));
     });
-    connect(m_abs, &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool) {
-        if (op == QLatin1String("ebook")) m_reader->onEbookFailed(m_reader->currentEbookId(), err);
+    connect(m_abs, &AbsClient::requestFailed, m_reader, [this](const QString &op, const QString &err, bool authFailed) {
+        if (op != QLatin1String("ebook")) return;
+        const QString id = m_reader->currentEbookId();
+        if (authFailed && !id.isEmpty() && m_authRetried != id) {   // once per opening: the token had probably just expired
+            m_authRetried = id;
+            m_authWaiting = id;
+            m_authError = err;
+            m_failedToken = m_core->authToken();
+            m_authTimer.start();
+            return;
+        }
+        m_reader->onEbookFailed(id, err);
     });
     connect(m_reader, &ReaderController::progressChanged, m_abs, [this](const QString &id, const QString &cfi, double fraction, bool finished) {
         m_abs->saveEbookProgress(id, cfi, fraction, finished ? 1 : -1);

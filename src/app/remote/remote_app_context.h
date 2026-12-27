@@ -9,6 +9,7 @@
 #include "api/abs_client.h"
 #include "core_client.h"
 #include "reader/reader_controller.h"
+#include <QTimer>
 
 class QQmlContext;
 
@@ -30,6 +31,10 @@ private:
     AbsClient *m_abs;
     ReaderController *m_reader;
     QString m_openingEbook;
+    // An ebook fetch the server refused with a 401 (the access token the core handed over had expired): this process cannot refresh,
+    // so it waits for the core to renew it (reportUnauthorized -> new token) and asks once more, instead of showing an error.
+    QString m_authWaiting, m_authRetried, m_authError, m_failedToken;
+    QTimer m_authTimer;
 };
 
 } // namespace abp::remote
