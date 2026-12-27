@@ -13,6 +13,7 @@ add_library(abp_api STATIC
     library_view_model.h library_view_model.cpp
     chapter_model.h chapter_model.cpp
     token_store.h token_store.cpp
+    vault_store.h vault_store.cpp
     platform/android/token_store_android.h platform/android/token_store_android.cpp
     session.h session.cpp
     group_model.h group_model.cpp

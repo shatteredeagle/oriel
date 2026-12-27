@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop: everything Oriel keeps in the OS keychain (sign-in and refresh tokens for each server and account, the Cloudflare Access token, the BookBridge login and the gateway device key) now lives in one keychain item, `oriel` / `vault`, read once per launch. Before, each secret was its own item, and on macOS an updated build (a new code identity) asked for the keychain password once per item, around seven times. Existing items are moved over automatically the first time each is read, and an old item is deleted only after the new one is safely stored, so logins and gateway pairing survive; if the keychain refuses the write, the old items stay and the move is retried next launch. After an update from an older version macOS may still ask once per old item during that move, then no longer. Android and iOS are unchanged. See `docs/secrets-handling.md`.
+
 ## [0.2.2] - 2026-12-27
 
 Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).

@@ -6,6 +6,9 @@
 
 namespace abp {
 
+class VaultStore;
+class IKeychainBackend;
+
 class ITokenStore {
 public:
     virtual ~ITokenStore() = default;
@@ -21,12 +24,18 @@ class KeychainTokenStore : public QObject, public ITokenStore {
     Q_OBJECT
 public:
     explicit KeychainTokenStore(QObject *parent = nullptr, QString service = QStringLiteral("oriel"));
+#ifndef ABP_NO_KEYCHAIN
+    ~KeychainTokenStore() override;
+#endif
     void read(const QString &account, std::function<void(const QString &, const QString &)> cb) override;
     void write(const QString &account, const QString &token, std::function<void(const QString &)> cb) override;
     void remove(const QString &account, std::function<void(const QString &)> cb) override;
 private:
     QString m_service;
-#ifdef ABP_NO_KEYCHAIN
+#ifndef ABP_NO_KEYCHAIN
+    VaultStore *m_vault = nullptr;           // desktop: all secrets in one keychain item (vault_store.h)
+    IKeychainBackend *m_backend = nullptr;
+#else
     ITokenStore *impl();                 // Android: the Keystore-backed store, created on first use
     ITokenStore *m_impl = nullptr;
 #endif

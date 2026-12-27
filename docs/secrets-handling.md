@@ -19,6 +19,10 @@ Nothing secret is stored in this repository, and nothing should be added. This n
 | CI credentials | repository secrets, never workflow files |
 | Development sign-in | `ABP_DEV_SERVER` + `ABP_DEV_TOKEN_FILE` pointing at a file outside the tree; only in `-DABP_DEV_TOKEN=ON` builds, which are never released |
 
+### Desktop keychain layout
+
+On desktop all secrets share ONE keychain item (service `oriel`, account `vault`, a JSON blob: `{"v":1,"items":{<account>:<secret>},"checked":[...]}`), implemented by `VaultStore` (`src/api/vault_store.*`). The reason is macOS: every keychain item has its own access list, and an ad-hoc signed build has a new code identity after each update, so separate items prompted for the password separately (the old layout held, per account, an access token and a `#refresh` token, plus `oriel:cf-access`, `oriel:gateway-key` and `bookbridge:<user>`). The blob is read once per launch and cached; writes and deletes are serialized, and a failed write is rolled back in memory. Old one-item entries are migrated lazily on first read of that account: the blob is written first, then the old item is deleted, so a refused write leaves the old items intact. An unreadable or corrupt blob is reported as an error and never overwritten. Android (Keystore) and iOS (Keychain, Secure Enclave) keep their own stores. Tests: `tests/api/tst_vault.cpp`.
+
 ## Rules for contributions
 
 - Use placeholders in docs, tests and scripts: `abs.example.com`, `192.0.2.x` or `192.168.1.x` for LAN examples, `<token>`, environment variables such as `$ABS_URL` and `$ABS_TOKEN_FILE`.
