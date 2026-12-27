@@ -644,6 +644,30 @@ mocklog > "$OUT/s12-mock-requests.json"
 mockctl "ebooks?on=0"
 fi
 
+# ---- Scenario 13: the server marker (docs/sync.md "The server marker"): another device moved the playing book ----
+if want 13; then
+say "=== S13 server marker: the playing book, the server holds a later position (pull) ==="
+fresh_install; check "S13 signed in with the library" $? "$(status_line)"
+dcs "play $BOOK2" 0.3 >/dev/null
+wait_status 90 '[[ $(echo "$L" | stfield playing) = 1 && $(echo "$L" | stfield pos | cut -d. -f1) -ge 4200 ]]'; check "S13 playing Frankenstein from the saved position" $? "$L"
+echo "$L" | has 'serverPos=-1.0'; check "S13 no marker while the server holds what we hold" $? "$L"
+POS=$(echo "$L" | stfield pos | cut -d. -f1); TARGET=$((POS + 3000))
+# the Now Playing sheet is opened for the pixel check
+tap_text Fixture; sleep 3; shot s13-nowplaying-before >/dev/null   # the mini player (the play-session fixture names the book "The Fixture Book")
+rearm() { mockctl "progress?id=$BOOK2&sec=$TARGET"; dcs catchup 0.5 >/dev/null; }   # the other device is at TARGET; our pull learns it
+rearm
+wait_status 20 '[[ $(echo "$L" | stfield serverPos | cut -d. -f1) -ge $((TARGET-2)) ]]'; check "S13 after the pull the core exposes the server's position (serverPos≈$TARGET)" $? "$L"
+echo "$L" | has 'playing=1'; check "S13 the listener was not moved (still playing)" $? "$L"
+sleep 1; f=$(shot s13-marker); xy=$(python3 "$HERE/flag.py" "$f"); check "S13 the amber flag is on the progress bar (screenshot)" $? "see $f ($xy)"
+if [ -n "$xy" ]; then
+    rearm; set -- $xy; A shell input tap "$1" "$2"
+    wait_status 20 '[[ $(echo "$L" | stfield pos | cut -d. -f1) -ge $((TARGET-30)) ]]'; check "S13 tapping the flag seeks to the server's position (pos≈$TARGET)" $? "$L"
+    wait_status 20 '[[ $(echo "$L" | stfield serverPos | cut -d. -f1) = -1 ]]'; check "S13 the flag is gone once we are there" $? "$L"
+fi
+shot s13-after >/dev/null
+mockctl progress
+fi
+
 # ---- summary ----
 say "=== SUMMARY ($PASS passed, $FAIL failed) ==="
 printf '%s\n' "${RESULTS[@]}" | tee "$OUT/summary.txt"
