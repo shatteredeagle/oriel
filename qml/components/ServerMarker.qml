@@ -22,7 +22,7 @@ AbstractButton {
     readonly property real fraction: hi > lo ? Math.max(0, Math.min(1, (sec - lo) / (hi - lo))) : 0
     readonly property string label: device.length > 0 ? qsTr("Server is at %1 (%2)").arg(Fmt.clock(sec)).arg(device) : qsTr("Server is at %1").arg(Fmt.clock(sec))
 
-    visible: !!player && !!player.hasBook && sec >= 0
+    visible: Theme.showServerMarker && !!player && !!player.hasBook && sec >= 0   // Settings > "Show where the server is": off = not drawn, not focusable, not announced
     z: 20                                       // above the slider's seek guard, which swallows presses away from the thumb
     width: touch ? 36 : 22
     height: parent ? parent.height : 24

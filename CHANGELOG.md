@@ -8,7 +8,7 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ### Added
 
-- A server marker on the progress bar, on the desktop and the phone: when Audiobookshelf holds a different position for the open book (you listened on another device, or the server is simply ahead), a small amber flag shows where, with the device name when the server says it. Click or tap it to jump there; "Jumped from ..., Undo" brings you back. It appears from 30 s apart and hides again under 15 s, and never when this device's own unsynced position is the newer one.
+- A server marker on the progress bar, on the desktop and the phone: when Audiobookshelf holds a different position for the open book (you listened on another device, or the server is simply ahead), a small amber flag shows where, with the device name when the server says it. Click or tap it to jump there; "Jumped from ..., Undo" brings you back. Settings > Playback has a switch, "Show where the server is on the progress bar" (on by default), on the desktop and the phone; off hides the flag completely (not drawn, not focusable, not announced). It appears from 30 s apart and hides again under 15 s, and never when this device's own unsynced position is the newer one.
 - A sync button in the desktop toolbar (the round arrow, same as Ctrl+R / F5): refreshes the library, pulls your progress and sends what is waiting, spinning while it runs; a paused book jumps to the newest position.
 
 ## [0.2.0] - 2026-12-25

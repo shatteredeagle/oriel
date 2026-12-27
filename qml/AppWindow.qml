@@ -92,6 +92,7 @@ ApplicationWindow {
     Prefs { id: prefsObj }
     Binding { target: Theme; property: "reduceMotion"; value: prefsObj.reduceMotion }
     Binding { target: Theme; property: "tapToSeek"; value: prefsObj.tapToSeek }
+    Binding { target: Theme; property: "showServerMarker"; value: prefsObj.showServerMarker }
     // after a big jump (a stray click on the progress bar), a notice with Undo
     SeekUndo { player: win.player; notify: function (text, action, cb) { undoBar.show(text, action, cb) } }
 

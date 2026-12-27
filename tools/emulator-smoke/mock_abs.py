@@ -49,6 +49,7 @@ class State:
         self.audio_mode = "direct"
         self.audio_target = ""
         self.file_delay_ms = 0
+        self.progress = {}      # item id -> {"sec": ..., "at": ms}: another device's listening position (POST /__mock/progress)
         self.reset()
 
     def reset(self):
@@ -59,6 +60,7 @@ class State:
             self.audio_mode = "direct"
             self.audio_target = ""
             self.file_delay_ms = 0
+            self.progress = {}
 
     def load(self, name):
         with open(os.path.join(self.fx, name), "rb") as f:
@@ -236,6 +238,14 @@ class H(BaseHTTPRequestHandler):
             if p == "/__mock/ebooks":
                 EBOOKS = (parse_qs(u.query).get("on") or ["1"])[0] == "1"
                 return self._send(200, {"ok": True, "ebooks": EBOOKS})
+            if p == "/__mock/progress":     # another device moved: /api/me now reports `sec` for item `id` (no id: forget them all)
+                q = parse_qs(u.query)
+                with S.lock:
+                    if q.get("id"):
+                        S.progress[q["id"][0]] = {"sec": float((q.get("sec") or ["0"])[0]), "at": int(time.time() * 1000)}
+                    else:
+                        S.progress = {}
+                return self._send(200, {"ok": True})
             if p == "/__mock/file-delay":
                 with S.lock:
                     S.file_delay_ms = int((parse_qs(u.query).get("ms") or ["0"])[0])
@@ -273,7 +283,15 @@ class H(BaseHTTPRequestHandler):
         if not self._authed():
             return self._send(401, "Unauthorized", "text/plain")
         if p == "/api/me":
-            return self._send(200, S.load("me.json"))
+            me = S.load("me.json")
+            with S.lock:
+                moved = dict(S.progress)
+            for item, v in moved.items():
+                rows = [r for r in me.setdefault("mediaProgress", []) if r.get("libraryItemId") == item]
+                row = rows[0] if rows else {"id": "mp-" + item[:8], "libraryItemId": item, "episodeId": None, "duration": 10000.0, "isFinished": False}
+                if not rows: me["mediaProgress"].append(row)
+                row["currentTime"] = v["sec"]; row["progress"] = min(1.0, v["sec"] / row["duration"]); row["lastUpdate"] = v["at"]
+            return self._send(200, me)
         if p == "/api/libraries":
             return self._send(200, S.load("libraries.json"))
         parts = p.strip("/").split("/")

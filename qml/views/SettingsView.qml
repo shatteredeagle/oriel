@@ -305,6 +305,17 @@ Rectangle {
                 Note { text: qsTr("Off: only dragging the handle moves the position, so a stray click cannot lose your place. A big jump always offers Undo.") }
             }
             FormRow {
+                label: qsTr("Server position")
+                CheckBox {
+                    objectName: "serverMarkerSwitch"
+                    text: qsTr("Show where the server is on the progress bar")
+                    checked: root.prefs.showServerMarker
+                    onToggled: root.prefs.showServerMarker = checked
+                    Accessible.name: qsTr("Show where the server is on the progress bar")
+                }
+                Note { text: qsTr("A small amber flag where Audiobookshelf holds a different position for this book, for example after listening on your phone. Click it to jump there.") }
+            }
+            FormRow {
                 label: qsTr("Progress")
                 Note { Layout.topMargin: 6; text: qsTr("Synced to your server every 15 seconds while playing, and on pause and seek.") }
             }

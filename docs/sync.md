@@ -71,6 +71,7 @@ How the core decides (`OrielCore::applyRemoteProgress`, `PlayerController::serve
 
 - Every position that arrives from the server for a book (socket, pull) is remembered per book, in memory, as what the server holds. A book that loads takes its entry.
 - It is **cleared** when this device took the server's position (the parked book followed, or the queue adopted it), when this device's own position is the later one and goes up (`KeptLocal`), when our own sync or the echo of it reaches the server (`sessionSynced`, `positionUploaded`, the socket echo of our session): the server holds our position then, so there is nothing to jump to. The 15 s sync of a book that plays here therefore ends the marker; the position it replaced stays as the 7-day alternate (the "Kept this device's position" notice).
+- The preference "Show where the server is on the progress bar" (`Prefs.showServerMarker`, on by default, desktop Settings > Playback and the phone's Settings) only decides whether the flag is drawn: off, it is not visible, not focusable and not announced; the core keeps tracking.
 - Only the loaded book is ever shown. On the phone the UI process mirrors `serverPositionSec` and `serverDevice` from the core (`docs/mobile/ipc-protocol.md`); with the chapter scale on, a marker outside the chapter sits on the near edge of the track.
 
 ## Marking a book finished (an explicit user action)

@@ -21,6 +21,10 @@ TestCase {
     Component { id: scrubC; Scrubber { width: 600 } }
     Component { id: deskC; MockMain {} }
 
+    Component { id: prefsC; Prefs {} }
+    function init() { Theme.showServerMarker = true }
+    function cleanup() { Theme.showServerMarker = true }
+
     function walk(item, fn) {
         if (fn(item)) return item
         for (var i = 0; i < item.children.length; ++i) { var r = walk(item.children[i], fn); if (r) return r }
@@ -115,5 +119,60 @@ TestCase {
         tryVerify(function () { return a.player.hasBook })
         a.player.serverPositionSec = a.player.durationSec * 0.9
         tryVerify(function () { var m = marker(a.contentItem); return m !== null && m.visible })
+    }
+
+    // ---- Settings > "Show where the server is on the progress bar" (Prefs.showServerMarker, default on) ----
+    function test_the_preference_hides_the_marker_and_shows_it_again() {
+        var r = rig(false, false), m = marker(r.s)
+        r.p.serverPositionSec = Math.round(r.p.durationSec * 0.25)
+        compare(m.visible, true)
+        Theme.showServerMarker = false
+        compare(m.visible, false)
+        compare(m.activeFocus, false)
+        Theme.showServerMarker = true
+        compare(m.visible, true)
+        var t = rig(true, true), mt = marker(t.s)
+        t.p.serverPositionSec = Math.round(t.p.durationSec * 0.55)
+        compare(mt.visible, true)
+        Theme.showServerMarker = false
+        compare(mt.visible, false)
+    }
+
+    function test_the_preference_defaults_on_and_persists_between_runs() {
+        // run.sh points XDG_CONFIG_HOME at a scratch directory, so this never touches real settings
+        var saved = Qt.application.organization
+        Qt.application.organization = "abp-ui-test-marker"
+        var p1 = createTemporaryObject(prefsC, null)
+        compare(p1.showServerMarker, true)
+        p1.showServerMarker = false
+        p1.save(); p1._store.sync()
+        var p2 = createTemporaryObject(prefsC, null)
+        compare(p2.showServerMarker, false)
+        p2.showServerMarker = true
+        p2.save(); p2._store.sync()
+        var p3 = createTemporaryObject(prefsC, null)
+        compare(p3.showServerMarker, true)
+        Qt.application.organization = saved
+    }
+
+    function test_the_desktop_settings_checkbox_drives_the_marker() {
+        var a = createTemporaryObject(deskC, null)
+        verify(a)
+        a.width = 1000; a.height = 700
+        tryVerify(function () { return a.player.hasBook })
+        a.player.serverPositionSec = a.player.durationSec * 0.9
+        a.navigate("settings")
+        var cb = null
+        tryVerify(function () { cb = walk(a.contentItem, function (it) { return it.objectName === "serverMarkerSwitch" }); return cb !== null })
+        verify(cb.Accessible.name.length > 0)
+        compare(cb.checked, true)
+        var any = function () { return walk(a.contentItem, function (it) { return it.objectName === "serverMarker" && it.parent && it.parent.visible }) }
+        tryVerify(function () { var m = any(); return m !== null && m.visible })
+        cb.toggle(); cb.toggled()
+        compare(a.prefs.showServerMarker, false)
+        tryCompare(Theme, "showServerMarker", false)
+        compare(any().visible, false)
+        cb.toggle(); cb.toggled()
+        tryVerify(function () { return any().visible })
     }
 }
