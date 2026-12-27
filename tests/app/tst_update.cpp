@@ -179,6 +179,9 @@ private slots:
         QCOMPARE(selectAsset(r, Target::LinuxAppImage).name, QString("oriel-0.2.1-x86_64.AppImage"));
         QCOMPARE(selectAsset(r, Target::MacOS).name, QString("oriel-0.2.1-macos-arm64-unsigned.dmg"));
         QCOMPARE(selectAsset(r, Target::Android).name, QString("oriel-0.2.1-android-arm64-upload-key.apk"));   // never the .aab
+        Release n;   // a notarized release names the dmg without "-unsigned"
+        QVERIFY(parseRelease(releaseJson("v0.2.3", {"oriel-0.2.3-macos-arm64.dmg", "SHA256SUMS.txt"}), &n));
+        QCOMPARE(selectAsset(n, Target::MacOS).name, QString("oriel-0.2.3-macos-arm64.dmg"));
         QVERIFY(!selectAsset(r, Target::Windows).valid());
         QVERIFY(!selectAsset(r, Target::LinuxOther).valid());
         QVERIFY(!selectAsset(r, Target::Ios).valid());

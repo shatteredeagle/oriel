@@ -68,7 +68,8 @@ The public release is the draft that `.github/workflows/release.yml` creates on 
 | File | GitHub release (public) | Forgejo release (private) |
 |---|---|---|
 | `oriel-X.Y.Z-x86_64.AppImage` | yes | yes, but built on a host that may have a system Qt: do not publish it (round 3 review R3B-2) |
-| `oriel-X.Y.Z-macos-arm64-unsigned.dmg` | yes, ad-hoc signed; replace it with the signed and notarized one | yes |
+| `oriel-X.Y.Z-macos-arm64.dmg` | yes, when the Apple signing secrets are set (see below): Developer ID signed, notarized and stapled | no (not signed there) |
+| `oriel-X.Y.Z-macos-arm64-unsigned.dmg` | yes, instead of the file above when the secrets are missing: ad-hoc signed only; replace it with a signed and notarized one by hand | yes |
 | `oriel-X.Y.Z-android-arm64-<mode>.apk` and `.aab` | yes | yes |
 | Windows `...-setup.exe` and `...-portable.zip` | yes, experimental, from a job that may fail without failing the release | never: manual run only, the files stay on the machine |
 | `SHA256SUMS.txt` | yes, covers the files of the GitHub draft | yes, covers the Forgejo draft only |
@@ -87,7 +88,7 @@ Work on `master` (or a release branch for a patch to an older line). The owner t
 4. **Test.** Configure a clean build directory with `-DORIEL_RELEASE=ON`, build, run `ctest` and `bash mockups/tests/run.sh`. `ctest -R core_version` checks that the version is valid semver and equals the CMake version.
 5. **Commit** the changelog and version bump together: `Release X.Y.Z`. Wait for a green `ci` and `android` run on that commit (the release job waits for them).
 6. **Tag** (owner): `git tag -a vX.Y.Z -m "Oriel X.Y.Z"` on that commit, then push it to the GitHub remote (and to the Forgejo remote if you want the rehearsal). `HEAD` at an exact `v*` tag makes any build from it a release build (no build id).
-7. **CI builds the artifacts.** The GitHub workflow checks the tag against the CMake version and the changelog, builds the files in the table above and opens a draft release with the changelog section as text. Review the draft: replace the dmg with your signed and notarized build, do the start checks above, then publish.
+7. **CI builds the artifacts.** The GitHub workflow checks the tag against the CMake version and the changelog, builds the files in the table above and opens a draft release with the changelog section as text. Review the draft: if the dmg is named `-unsigned`, replace it with your signed and notarized build (or add the secrets below and re-run); do the start checks above, then publish.
 8. **Pins.** Before tagging, look at the pinned inputs: OpenSSL for Android (`scripts/ci/build-android-openssl.sh`: still a supported branch?), linuxdeploy, its Qt plugin and the AppImage runtime (`packaging/linux/build-appimage.sh`), QtKeychain (`scripts/ci/build-qtkeychain.sh`), aqtinstall (`scripts/ci/install-qt-linux.sh`). Each is pinned by tag/commit and SHA-256 and nothing proposes updates.
 9. After the release, the next work goes under `[Unreleased]`. A patch release of an older line is cherry-picked onto a branch from the tag.
 
@@ -109,3 +110,18 @@ Draft only: nothing here has been applied. Do it on the new, clean public reposi
 - [ ] Wait for one green GitHub `ci` and `android` run on the new repository before tagging; the release gate needs it.
 - [ ] Disable wiki and projects if unused.
 - [ ] Release page after the first publish: files carry the right names, `SHA256SUMS.txt` matches the downloaded files, notes state the Qt version per file.
+
+### macOS signing and notarization secrets (GitHub)
+
+The `macos` job signs and notarizes the dmg when all six repository secrets exist and the run is a tag push (they are never exposed to pull requests or dry runs; same gating as the Android keystore). Add them under Settings > Secrets and variables > Actions:
+
+| Secret | Content |
+|---|---|
+| `MACOS_CERT_P12_BASE64` | the "Developer ID Application" certificate with its private key, exported from Keychain Access as `.p12`, then `base64 -i cert.p12` |
+| `MACOS_CERT_PASSWORD` | the password chosen at export |
+| `MACOS_SIGN_IDENTITY` | the full name, e.g. `Developer ID Application: Name (TEAMID)` (`security find-identity -v -p codesigning`) |
+| `APPLE_API_KEY_P8_BASE64` | the App Store Connect API key `AuthKey_XXXX.p8`, as `base64 -i AuthKey_XXXX.p8` |
+| `APPLE_API_KEY_ID` | its key id |
+| `APPLE_API_ISSUER_ID` | the issuer id shown on the API keys page |
+
+With all six, the file is `oriel-X.Y.Z-macos-arm64.dmg` and the release text says it is notarized. With any missing, the job falls back to the ad-hoc `-unsigned.dmg` and the old release text. The job imports the certificate into a temporary keychain that is deleted at the end, signs the app with the hardened runtime (`build-dmg.sh`), signs the dmg, runs `notarytool submit --wait`, staples, and checks with `codesign --verify` and `spctl -a -t open --context context:primary-signature`. The notarization and signing steps cannot be tried outside a tag run on GitHub; the first tag with the secrets is the test, so check the job log and run `spctl` on the downloaded dmg.

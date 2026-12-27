@@ -37,7 +37,11 @@ The dmg is not notarized. Gatekeeper says "cannot be verified": right click, Ope
 - Style: `main.cpp` selects `macOS` (Qt Quick Controls native style, not Fusion) on macOS. Qt prints "The current style does not support customization" for any Control with a custom `contentItem`/`background`, which proves the native style is active. Such controls (for example the library switcher Button in `Sidebar.qml`) fall back to default rendering; the UI lane should use a non-customized control or `import QtQuick.Controls.Basic` for them.
 - Media keys / Control Center / lock screen: `src/audio/platform/mac/mediasession_mac.mm` (MPNowPlayingInfoCenter + MPRemoteCommandCenter: play, pause, toggle, stop, next/previous chapter, skip +-30 s, change playback position, title = chapter, artist, album, duration, elapsed, rate, artwork loaded from the cover URL). The playback-rate command is left disabled, rate is set in the app.
 
-## Signing, hardened runtime, notarization (not done by CI; the maintainer signs by hand)
+## Signing, hardened runtime, notarization
+
+The GitHub release workflow does all of this on a tag push when the six `MACOS_*` / `APPLE_API_*` secrets are set ([releasing.md](releasing.md#macos-signing-and-notarization-secrets-github)); without them it ships an ad-hoc `-unsigned.dmg`. The steps below are the same thing by hand.
+
+A stable Developer ID signature also fixes the repeated keychain prompts after an update: the keychain ties an item's access to the app's code signature, and an ad-hoc signature changes with every build, so macOS asks again for the stored sign-in token. With the same Developer ID identity every release, the access carries over (it may ask once when moving from an ad-hoc build to the first signed one).
 
 Prerequisites: Apple Developer Program membership, a "Developer ID Application" certificate in the login keychain, an app-specific password or an App Store Connect API key for `notarytool`.
 
