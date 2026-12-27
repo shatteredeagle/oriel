@@ -100,7 +100,7 @@ TestCase {
         a.restoreGaveUp = true
         var note = named(a, "restoreGaveUpNote")
         verify(note); compare(note.visible, true)
-        var title = find(form, function (x) { return x.text === "Connect to your server" })
+        var title = find(form, function (x) { return x.text === "Where is your server?" })
         verify(title)
         wait(100)
         verify(note.mapToItem(form, 0, note.height).y <= title.mapToItem(form, 0, 0).y + 0.5, "the note ends above the title")

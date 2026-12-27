@@ -25,6 +25,7 @@ class PlatformServices : public QObject {
     Q_PROPERTY(double fontScale READ fontScale NOTIFY fontScaleChanged)
     Q_PROPERTY(bool canOpenAppInfo READ canOpenAppInfo CONSTANT)
     Q_PROPERTY(bool canShareLog READ canShareLog CONSTANT)   // Android: the persistent diagnostics log can be shared
+    Q_PROPERTY(bool canShareText READ canShareText CONSTANT)   // Android: a short text (the pairing code) can go to the share sheet
     Q_PROPERTY(bool keepScreenOn READ keepScreenOn NOTIFY keepScreenOnChanged)
 public:
     explicit PlatformServices(QObject *parent = nullptr);
@@ -32,6 +33,9 @@ public:
     bool canOpenAppInfo() const;
     bool canShareLog() const;
     Q_INVOKABLE void openAppInfo();
+    bool canShareText() const;
+    Q_INVOKABLE void shareText(const QString &text, const QString &title);   // Android: the system share sheet with this text
+    Q_INVOKABLE void announce(const QString &text);   // Android: TalkBack reads this aloud (a state change the user did not touch); elsewhere nothing
     Q_INVOKABLE void shareLog();           // Android: the system share sheet with the last days of filesDir/logs as one text file
     bool keepScreenOn() const { return m_keepOn; }
     Q_INVOKABLE void setKeepScreenOn(bool on);
@@ -67,6 +71,8 @@ void endBackgroundGrace();
 namespace android {
 double readFontScale();                    // Configuration.fontScale of the app resources; 1.0 when unknown
 bool shareLog();                           // false when nothing could be shared
+bool shareText(const QString &text, const QString &title);   // org.oriel.TextOut: ACTION_SEND text/plain through the chooser
+void announce(const QString &text);        // org.oriel.TextOut: View.announceForAccessibility on the UI thread
 bool openAppInfo();                        // false when the activity could not be started
 bool needsNotificationPermission();        // org.oriel.UiLauncher: SDK 33+, POST_NOTIFICATIONS not granted, prompt not answered yet
 bool notificationsEnabled();               // org.oriel.UiLauncher: NotificationManager.areNotificationsEnabled()

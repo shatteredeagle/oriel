@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // The sign-in forms' note under the server address when it starts with http://: allowed (many servers are LAN-only), but
-// say what it means. Text and a box, not colour alone. Shared by views/LoginView.qml and mobile/LoginPage.qml.
+// say what it means. Text and a box, not colour alone. Shared by views/LoginView.qml and mobile/onboarding/OnboardingPage.qml.
 Rectangle {
     id: root
     property string address
@@ -14,9 +14,11 @@ Rectangle {
     visible: plainHttp
     implicitHeight: httpText.implicitHeight + 16
     radius: touch ? 8 : 5
-    color: Qt.alpha(Theme.error, 0.10)
+    // The phone shows this as a caution (amber), not an error: it never blocks Continue or Sign in. The desktop form keeps its look.
+    readonly property color tone: touch ? Theme.warning : Theme.error
+    color: Qt.alpha(tone, 0.10)
     border.width: 1
-    border.color: Qt.alpha(Theme.error, 0.55)
+    border.color: Qt.alpha(tone, 0.55)
     Accessible.role: Accessible.AlertMessage
     Accessible.name: httpText.text
     Label {

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "onboarding"
 
 // The phone and tablet shell (android-design.md section 3). Same five data properties as AppWindow, so the data seam in
 // docs/design.md holds: library (LibraryModel), player, session, downloads, reader (null when absent).
@@ -393,6 +394,7 @@ ApplicationWindow {
     // Back, in this order: the top sheet, then the tab's stack, then nothing (false: the system leaves the app).
     // Sheets close before pages pop because a sheet is drawn above the page it belongs to.
     function handleBack() {
+        if (!loggedIn && !restoring && loginPage.visible && loginPage.back()) return true      // the sign-in steps: one step back
         for (var i = sheets.entries.length - 1; i >= 0; --i) {
             if (sheets.entries[i].shown) { sheets.entries[i].close(); return true }
         }
@@ -424,8 +426,10 @@ ApplicationWindow {
         Keys.onBackPressed: event => event.accepted = win.handleBack()
         Keys.onEscapePressed: event => event.accepted = win.handleBack()
 
-        LoginPage {
+        OnboardingPage {
+            id: loginPage
             anchors.fill: parent
+            platform: win.platform
             visible: !win.loggedIn && !win.restoring
             session: win.session
             restoreGaveUp: win.restoreGaveUp

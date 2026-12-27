@@ -26,12 +26,12 @@ Everything the script does to a device goes through `adb -s emulator-5554`. It r
 
 ## Scenarios
 
-1. First run: install A, expect the "Connect to your server" page.
+1. First run: install A, expect the first sign-in step, "Where is your server?".
 2. Seeded sign-in: `files/dev-seed.json` (token without refresh token) is written with `run-as`, the app starts, the Home page and library load (OCR, mock request log, `dev-cmd status`).
 3. Update: `adb install -r` build B over A, relaunch, expect no sign-in page, the library, and a fresh items request to the mock.
 4. Offline: stop the mock, relaunch, the cached library still opens and the user is still signed in.
 5. Sign out via Settings: the sign-in form appears with no password or token on screen or in the app's ini/prefs files, and it stays signed out after a restart.
-6. Typed sign-in (so the app holds a refresh token), then the mock expires every access token, then `install -r` B: the app must refresh (`POST /auth/refresh`) and load the library without asking to sign in again.
+6. Typed sign-in through the three steps (address, "Connected", username and password; the mock is a direct server, there is no gateway scenario) so the app holds a refresh token, then the mock expires every access token, then `install -r` B: the app must refresh (`POST /auth/refresh`) and load the library without asking to sign in again.
 
 7. Services (R2-6, meaningful on API 28): reinstall B and seed a sign-in; `am start-foreground-service` the PlaybackService (must reach `startForeground`), send `KEYCODE_MEDIA_PLAY_PAUSE`, then `dev-cmd dl <bookId>` for a book whose three mock audio files download. After each step: no `FATAL EXCEPTION` / `NoSuchMethodError` in logcat and the `:core` process keeps its pid; the DownloadService must show up in `dumpsys activity services`.
 

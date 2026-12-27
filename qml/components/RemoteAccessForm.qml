@@ -12,6 +12,7 @@ ColumnLayout {
     property QtObject session
     property bool touch: false           // phone: 56 dp fields and a one-tap paste
     property bool collapsible: false     // sign-in page: starts closed behind a heading row
+    property bool tokenOnly: false       // the phone's step 1 "Advanced": just the Cloudflare Access token fields, no gateway panel or headings
     property bool expanded: !collapsible
     property bool paste: touch           // offer "Paste token" (Android and the phone shell)
     property string serverText: ""       // the sign-in page's server address (offered as the gateway address)
@@ -90,7 +91,7 @@ ColumnLayout {
 
     // ---------------------------------------------------------------- the Oriel gateway (the default)
     ColumnLayout {
-        visible: root.expanded
+        visible: root.expanded && !root.tokenOnly
         Layout.fillWidth: true
         spacing: 8
         Label { textFormat: Text.PlainText; text: qsTr("Connect through the Oriel gateway"); color: Theme.text; font.weight: Font.DemiBold }
@@ -100,7 +101,7 @@ ColumnLayout {
     // ---------------------------------------------------------------- Advanced (legacy): Cloudflare Access service token
     AbstractButton {
         id: advHead
-        visible: root.expanded
+        visible: root.expanded && !root.tokenOnly
         Layout.fillWidth: true
         Layout.preferredHeight: root.touch ? 48 : 32
         Accessible.role: Accessible.Button
@@ -119,7 +120,7 @@ ColumnLayout {
 
     // ---------------------------------------------------------------- body (legacy token)
     ColumnLayout {
-        visible: root.expanded && root.advanced
+        visible: root.expanded && (root.advanced || root.tokenOnly)
         Layout.fillWidth: true
         spacing: 8
 
