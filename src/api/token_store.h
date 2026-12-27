@@ -3,8 +3,13 @@
 #pragma once
 #include <QObject>
 #include <functional>
+#include <memory>
 
 namespace abp {
+
+class VaultStore;
+class IKeychainBackend;
+struct VaultShared;
 
 class ITokenStore {
 public:
@@ -21,12 +26,21 @@ class KeychainTokenStore : public QObject, public ITokenStore {
     Q_OBJECT
 public:
     explicit KeychainTokenStore(QObject *parent = nullptr, QString service = QStringLiteral("oriel"));
+#ifndef ABP_NO_KEYCHAIN
+    // Test seam: use `backend` (borrowed, must outlive every store using it) instead of QtKeychain.
+    KeychainTokenStore(QObject *parent, QString service, IKeychainBackend *backend);
+    ~KeychainTokenStore() override;
+#endif
     void read(const QString &account, std::function<void(const QString &, const QString &)> cb) override;
     void write(const QString &account, const QString &token, std::function<void(const QString &)> cb) override;
     void remove(const QString &account, std::function<void(const QString &)> cb) override;
 private:
     QString m_service;
-#ifdef ABP_NO_KEYCHAIN
+#ifndef ABP_NO_KEYCHAIN
+    // Desktop: all secrets in one keychain item (vault_store.h). Every store of the same service on the same thread shares ONE
+    // VaultStore (one cache, one queue), so two stores cannot overwrite each other's newer values with a stale blob.
+    std::shared_ptr<VaultShared> m_shared;
+#else
     ITokenStore *impl();                 // Android: the Keystore-backed store, created on first use
     ITokenStore *m_impl = nullptr;
 #endif
