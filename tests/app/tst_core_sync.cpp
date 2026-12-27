@@ -209,7 +209,7 @@ private slots:
         // an echo of our own last sync changes nothing either
         core->applyRemoteProgress(kPlayBook, prog(2000, serverNow() + 2000), "socket", "Pixel");
         QCOMPARE(core->player()->serverPositionSec(), 2000.0);
-        core->applyRemoteProgress(kPlayBook, prog(520.2, serverNow()), "socket");
+        core->applyRemoteProgress(kPlayBook, prog(500.3, serverNow()), "socket");     // equal to what we last sent (500): the echo
         QCOMPARE(core->player()->serverPositionSec(), -1.0);
     }
 

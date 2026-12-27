@@ -128,25 +128,25 @@ private slots:
         pc->setServerPosition(QStringLiteral("book1"), 715, QStringLiteral("Phone"));       // 15 s apart: not yet
         QCOMPARE(pc->serverPositionSec(), -1.0);
         QCOMPARE(changed.count(), 0);
-        pc->setServerPosition(QStringLiteral("book1"), 3000, QStringLiteral("Phone"));
-        QCOMPARE(pc->serverPositionSec(), 3000.0);
+        pc->setServerPosition(QStringLiteral("book1"), 1400, QStringLiteral("Phone"));
+        QCOMPARE(pc->serverPositionSec(), 1400.0);
         QCOMPARE(pc->serverDevice(), QStringLiteral("Phone"));
         QCOMPARE(changed.count(), 1);
-        pc->setServerPosition(QStringLiteral("book1"), 3000, QStringLiteral("Phone"));      // the same again: no new signal
+        pc->setServerPosition(QStringLiteral("book1"), 1400, QStringLiteral("Phone"));      // the same again: no new signal
         QCOMPARE(changed.count(), 1);
-        pc->setServerPosition(QStringLiteral("other"), 9000);                                // another book's value is not drawn
-        QCOMPARE(pc->serverPositionSec(), 3000.0);
-        pc->seek(2990);                                                                       // within 15 s: hidden
+        pc->setServerPosition(QStringLiteral("other"), 1450);                                // another book's value is not drawn
+        QCOMPARE(pc->serverPositionSec(), 1400.0);
+        pc->seek(1390);                                                                       // within 15 s: hidden
         QCOMPARE(pc->serverPositionSec(), -1.0);
-        pc->seek(2960);                                                                       // 40 s apart: back
-        QCOMPARE(pc->serverPositionSec(), 3000.0);
-        pc->seek(2980);                                                                       // 20 s: between the two limits, stays shown
-        QCOMPARE(pc->serverPositionSec(), 3000.0);
+        pc->seek(1360);                                                                       // 40 s apart: back
+        QCOMPARE(pc->serverPositionSec(), 1400.0);
+        pc->seek(1380);                                                                       // 20 s: between the two limits, stays shown
+        QCOMPARE(pc->serverPositionSec(), 1400.0);
         pc->setServerPosition(QStringLiteral("book1"), -1);                                  // cleared (the server holds ours now)
         QCOMPARE(pc->serverPositionSec(), -1.0);
         QVERIFY(pc->serverDevice().isEmpty());
-        pc->setServerPosition(QStringLiteral("book1"), 5000);
-        QCOMPARE(pc->serverPositionSec(), 5000.0);
+        pc->setServerPosition(QStringLiteral("book1"), 1500);
+        QCOMPARE(pc->serverPositionSec(), 1500.0);
         pc->stop();
         QCOMPARE(pc->serverPositionSec(), -1.0);                                              // no book, no marker
     }
