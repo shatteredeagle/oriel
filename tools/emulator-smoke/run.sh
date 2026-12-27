@@ -610,6 +610,40 @@ if want 8 || want 9 || want 10 || want 11; then
     applog > "$OUT/s8-11-app.log"
 fi
 
+# ---- Scenario 12: ebook-only book in the reader, also with an expired access token (the UI process cannot refresh it itself) ----
+if want 12; then
+say "=== S12 ebook reader (R3-ebook: 401 on the UI process's own request must renew and retry, not show an error) ==="
+A uninstall $PKG >/dev/null 2>&1; AI -r -g "$APKS/oriel-B.apk" >> "$OUT/install.log" 2>&1; check "S12 install B" $? "$(tail -1 "$OUT/install.log")"
+A shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+printf '{"server":"%s","user":"alice","token":"%s","refresh":"%s"}' "$SERVER" "$SEED_TOKEN" "$SEED_REFRESH" |   # with a refresh token: the core can renew
+    A shell "run-as $PKG sh -c 'mkdir -p files; cat > files/dev-seed.json'"
+mockctl reset; mockctl "ebooks?on=1"
+launch
+wait_text s12-library 90 "Cookbook"; check "S12 the library lists the ebook-only book (OCR)" $? "see $OUT/s12-library.png"
+open_cookbook() { tap_text Cookbook; sleep 4; A shell input tap 540 1283; }   # the book sheet's Read button (1080x2340 screen)
+mockctl reset-log
+open_cookbook
+mock_wait 40 GET /api/items/eb-cookbook-0001/ebook 200; check "S12 the mock served the ebook file (200)" $?
+wait_text s12-reader 40 "Page" "of"; r=$?
+check "S12 the reader shows the book" $r "see $OUT/s12-reader.png"
+shot_has s12-reader-err "Cannot" "download" && x=1 || x=0; check "S12 no download error on screen" $x
+A shell input keyevent KEYCODE_BACK; sleep 2; A shell input keyevent KEYCODE_BACK; sleep 2
+# (the reader keeps the book it has open and would not ask the server again: the second visit is the audio+ebook pair, whose
+# Read button is the second one on its sheet)
+mockctl expire; mockctl reset-log
+tap_text Paired; sleep 4; A shell input tap 540 1468
+# (whether the UI's first request meets the stale token is a race with the core's own refresh, so the 401 is only noted; the unit test
+# ebookOpenSurvivesAnExpiredAccessToken pins that path)
+mock_wait 40 POST /auth/refresh 200; check "S12 the core renewed the session (POST /auth/refresh)" $?
+mock_wait 40 GET /api/items/eb-paired-0001/ebook 200; check "S12 the ebook was served to the renewed token (200)" $?
+mock_has GET /api/items/eb-paired-0001/ebook 401 && say "S12 note: the UI's first request did meet the stale token (401) and retried" || say "S12 note: the core renewed the token before the UI asked"
+wait_text s12-reader-renewed 40 "Page" "of"; r=$?
+check "S12 the reader shows the book after the token expired, without a Retry" $r "see $OUT/s12-reader-renewed.png"
+shot_has s12-reader-renewed-err "Cannot" "download" && x=1 || x=0; check "S12 no download error after the renewal" $x
+mocklog > "$OUT/s12-mock-requests.json"
+mockctl "ebooks?on=0"
+fi
+
 # ---- summary ----
 say "=== SUMMARY ($PASS passed, $FAIL failed) ==="
 printf '%s\n' "${RESULTS[@]}" | tee "$OUT/summary.txt"

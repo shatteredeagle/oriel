@@ -603,8 +603,13 @@ void AbsClient::fetchEbook(const QString &bookId)
         if (p.error.isEmpty())
             readProgress(m_progress[bookId], p.doc.object());
         send("GET", QStringLiteral("/api/items/%1/ebook").arg(bookId), nullptr, [this, bookId](const Result &r) {
-            if (!r.error.isEmpty())
-                return failOp("ebook", r);
+            if (!r.error.isEmpty()) {
+                if (r.status != 404)
+                    return failOp("ebook", r);
+                Result f = r;   // a 404 is the server saying it has no file for this item: say that instead of its bare reply
+                f.error = tr("the server has no ebook file for this title. Check the item in Audiobookshelf (a library scan may be needed).");
+                return failOp("ebook", f);
+            }
             emit ebookReady(bookId, r.raw);
         }, true, false);
     });

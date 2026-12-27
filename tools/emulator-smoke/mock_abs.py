@@ -15,6 +15,7 @@ Serves the repo's fixtures/ so the app can sign in and load a library without a 
   GET  /public/session/<id>/track/<n>   audio, only with --audio FILE (real file) or --synth (a silent 16-bit mono WAV as long as the
                                         track in play-session.json); Range supported. With --audio-auth it needs a valid bearer token.
   GET  /__audio/<n>                the same audio (target of the redirect modes below)
+  GET  /api/items/<id>/ebook       (--ebooks) fixtures/tiny.epub for the ebook items EB_COOK / EB_PAIR, 404 "File not found" for any other id
   GET  /api/items/<id>/file/<ino>  256 KB of bytes, dripped in 16 KB chunks when a file delay is set
 
 Test control (not part of ABS):
@@ -26,6 +27,7 @@ Test control (not part of ABS):
   POST /__mock/audio-mode?mode=direct|redirect-same|redirect-cross[&target=URL]
                                    what a track url does: serve (default), 302 to /__audio/<n> on this server, or 302 to
                                    <target>/__audio/<n> (another origin: the player must refuse it and send no credentials)
+  POST /__mock/ebooks?on=1|0       list the ebook items (EB_COOK, AU_PAIR + EB_PAIR) in the book library, or not (default off; --ebooks starts it on)
   POST /__mock/file-delay?ms=N     pause N ms between the 16 KB chunks of a download file (0: none)
   GET  /__mock/info                {"tracks": {...}} for the harness
 
@@ -200,6 +202,7 @@ class H(BaseHTTPRequestHandler):
         return self._audio(track)
 
     def _route(self, method):
+        global EBOOKS
         u = urlparse(self.path)
         p = u.path
         if p == "/ping":
@@ -230,6 +233,9 @@ class H(BaseHTTPRequestHandler):
                     S.audio_mode = (q.get("mode") or ["direct"])[0]
                     S.audio_target = (q.get("target") or [""])[0]
                 return self._send(200, {"ok": True, "mode": S.audio_mode})
+            if p == "/__mock/ebooks":
+                EBOOKS = (parse_qs(u.query).get("on") or ["1"])[0] == "1"
+                return self._send(200, {"ok": True, "ebooks": EBOOKS})
             if p == "/__mock/file-delay":
                 with S.lock:
                     S.file_delay_ms = int((parse_qs(u.query).get("ms") or ["0"])[0])
@@ -273,7 +279,13 @@ class H(BaseHTTPRequestHandler):
         parts = p.strip("/").split("/")
         if len(parts) == 4 and parts[1] == "libraries" and parts[3] == "items":
             if parts[2] == "850bfee2-177f-57f1-a7aa-2a41c8bc833c":
-                return self._send(200, S.load("library-items.json"))
+                d = S.load("library-items.json")
+                if EBOOKS:
+                    d["results"] = [ebook_item(EB_COOK, "Dungeon Anachrist Cookbook", "Test Cook"),
+                                    ebook_item(AU_PAIR, "Paired Tale", "Pat Author", 1),
+                                    ebook_item(EB_PAIR, "Paired Tale", "Pat Author")] + d["results"]
+                    d["total"] = len(d["results"])
+                return self._send(200, d)
             return self._send(200, {"results": [], "total": 0, "limit": 0, "page": 0})
         if len(parts) == 4 and parts[1] == "items" and parts[3] == "cover":
             return self._send(200, PNG, "image/png")
@@ -283,6 +295,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, sess)
         if len(parts) >= 3 and parts[1] in ("session", "me") and method in ("POST", "PATCH", "DELETE"):
             return self._send(200, {"success": True})
+        if len(parts) == 4 and parts[1] == "items" and parts[3] == "ebook" and method == "GET":
+            if EBOOKS and parts[2] in (EB_COOK, EB_PAIR):
+                with open(os.path.join(S.fx, "tiny.epub"), "rb") as f:
+                    return self._send(200, f.read(), "application/epub+zip")
+            return self._send(404, b"File not found", "text/plain")
         if len(parts) == 5 and parts[1] == "items" and parts[3] == "file" and method == "GET":
             # an audio file for the download scenario: 256 KB of silence-ish bytes (the downloader does not decode it)
             with S.lock:
@@ -334,8 +351,26 @@ class H(BaseHTTPRequestHandler):
     def do_DELETE(self): self._handle("DELETE")
 
 
+EBOOKS = False
+EB_COOK = "eb-cookbook-0001"      # an ebook-only item ("Dungeon Anachrist Cookbook")
+EB_PAIR = "eb-paired-0001"        # the ebook edition of "Paired Tale", whose audio edition is AU_PAIR: the client merges the two into one entry
+AU_PAIR = "au-paired-0001"
+
+
+def ebook_item(iid, title, author, num_audio=0):
+    """A minified library item as ABS lists it: an ebook only (no audio) unless num_audio > 0 (then audio only)."""
+    media = {"id": "m-" + iid, "metadata": {"title": title, "titleIgnorePrefix": title, "subtitle": None, "authorName": author,
+                                            "authorNameLF": author, "narratorName": "", "seriesName": "", "genres": [], "language": "English"},
+             "coverPath": None, "tags": [], "numTracks": num_audio, "numAudioFiles": num_audio, "numChapters": 0,
+             "duration": 120.0 * num_audio, "size": 4096}
+    if not num_audio:
+        media["ebookFormat"] = "epub"
+    return {"id": iid, "ino": "ino-" + iid, "libraryId": "850bfee2-177f-57f1-a7aa-2a41c8bc833c", "isFile": False, "addedAt": 1767641668000,
+            "updatedAt": 1767641668000, "isMissing": False, "isInvalid": False, "mediaType": "book", "media": media, "numFiles": 1, "size": 4096}
+
+
 def main():
-    global S
+    global S, EBOOKS
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--seed-token", default="SEED.access.token")
@@ -343,10 +378,12 @@ def main():
     ap.add_argument("--audio", default=None, help="serve this audio file for /public/session/*/track/*")
     ap.add_argument("--synth", action="store_true", help="serve a silent WAV as long as each track instead (no file needed)")
     ap.add_argument("--audio-auth", action="store_true", help="track urls need a valid bearer token (else 401)")
+    ap.add_argument("--ebooks", action="store_true", help="list an ebook-only item and an audio+ebook pair, and serve their /ebook")
     ap.add_argument("--seed-refresh", default=None, help="a refresh token that is valid from the start (dev-seed.json 'refresh')")
     a = ap.parse_args()
     global ABP_AUDIO, SYNTH, AUDIO_AUTH
     ABP_AUDIO = a.audio
+    EBOOKS = a.ebooks
     SYNTH = a.synth
     AUDIO_AUTH = a.audio_auth
     S = State(a.seed_token, a.fixtures, a.seed_refresh)

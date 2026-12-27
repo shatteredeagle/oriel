@@ -7,6 +7,7 @@
 #include "cross_format_service.h"
 #include "fakes.h"
 #include "mock_server.h"
+#include "remote_app_context.h"
 #include "request_gate.h"
 #include "sync_now.h"
 #include <QCoreApplication>
@@ -631,6 +632,56 @@ private slots:
         ui->reportUnauthorized();
         QTRY_COMPARE(reported.count(), 1);
         QTRY_VERIFY(mock.count("GET", "/api/me") > me);          // the core re-checked with the server itself
+    }
+
+    // Android UI process: its own AbsClient holds the access token the core handed over and cannot refresh it. When that token has
+    // expired, opening an ebook must wait for the core to renew it and ask again, not show "Cannot download the book" (the reader
+    // would otherwise need a manual Retry after every idle hour).
+    void ebookOpenSurvivesAnExpiredAccessToken()
+    {
+        MockAbs mock;
+        mock.loginReturnsTokens = true;
+        mock.refreshTokenValue = "REFRESH-1";
+        mock.nextAccess = "ACCESS-2";
+        auto host = startHost("a");
+        signIn(*host, mock);
+        CoreClient::Options o;
+        o.socketName = sockName;
+        o.retryMs = 50;
+        o.maxRetryMs = 100;
+        RemoteAppContext ctx(o);
+        ctx.start();
+        QTRY_VERIFY(ctx.client()->isConnected());
+        QTRY_VERIFY(!ctx.client()->authToken().isEmpty());
+        QTRY_VERIFY(ctx.abs()->serverUrl().isValid());
+        mock.validToken = "ACCESS-2";                  // the server now accepts only a renewed token: the UI's copy is stale
+        ctx.reader()->openEbookItem(QStringLiteral("li_ebook"), QStringLiteral("epub"));
+        // (the mock's bytes are not an EPUB: the book is fetched, and only then does the reader refuse it, in its own words)
+        QTRY_VERIFY(mock.count("GET", "/api/items/li_ebook/ebook") >= 2);   // refused once, then served to the renewed token
+        QTRY_VERIFY(!ctx.reader()->busy());
+        QVERIFY2(!ctx.reader()->status().startsWith(QLatin1String("Cannot download")), qPrintable(ctx.reader()->status()));
+        QVERIFY(mock.count("POST", "/auth/refresh") >= 1);        // the core renewed it
+    }
+
+    // A 404 for the ebook is the server saying it has no file for the item: the reader says so in words.
+    void ebookNotFoundSaysTheServerHasNoFile()
+    {
+        MockAbs mock;
+        mock.failOnce["/api/items/li_gone/ebook"] = 404;
+        auto host = startHost("a");
+        signIn(*host, mock);
+        CoreClient::Options o;
+        o.socketName = sockName;
+        o.retryMs = 50;
+        o.maxRetryMs = 100;
+        RemoteAppContext ctx(o);
+        ctx.start();
+        QTRY_VERIFY(ctx.client()->isConnected());
+        QTRY_VERIFY(!ctx.client()->authToken().isEmpty());
+        QTRY_VERIFY(ctx.abs()->serverUrl().isValid());
+        ctx.reader()->openEbookItem(QStringLiteral("li_gone"), QStringLiteral("epub"));
+        QTRY_VERIFY(ctx.reader()->failed());
+        QVERIFY2(ctx.reader()->status().contains(QLatin1String("no ebook file")), qPrintable(ctx.reader()->status()));
     }
 
     // The `library` object's extras (item detail, loading/error/refresh, lastUpdate) behave the same in the core and in the UI process.
