@@ -560,6 +560,79 @@ Rectangle {
                 onClicked: root.win.platform.openAppInfo()
             }
 
+            // -------------------------------------------------------------- updates (docs/updates.md)
+            readonly property QtObject upd: root.win.updater ? root.win.updater : noUpdater
+            QtObject {
+                id: noUpdater
+                readonly property bool supported: false
+                readonly property bool installVisible: false
+                readonly property bool canUpdate: false
+                readonly property bool busy: false
+                readonly property bool restartPending: false
+                readonly property string state: "idle"
+                readonly property string message: ""
+                readonly property string notes: ""
+                readonly property string actionText: ""
+                readonly property double progress: 0
+                function checkNow() {}
+                function update() {}
+                function cancel() {}
+                function restart() {}
+            }
+            Section { text: qsTr("Updates"); visible: col.upd.supported }
+            SwitchRow {
+                objectName: "checkUpdatesSwitch"
+                visible: col.upd.supported
+                label: qsTr("Check for updates on start")
+                note: qsTr("Contacts github.com (api.github.com, and its download hosts when you tap Update). It is the only built-in network address in Oriel, it is used for nothing else, and nothing is sent but the request itself.")
+                on: root.win.prefs.checkUpdates
+                onFlipped: v => root.win.prefs.checkUpdates = v
+            }
+            Hairline { visible: col.upd.supported }
+            Row56 {
+                objectName: "checkNowRow"
+                visible: col.upd.supported
+                label: qsTr("Check now")
+                value: col.upd.message
+                note: col.upd.canUpdate ? col.upd.notes : ""
+                enabled: !col.upd.busy
+                chevron: false
+                onClicked: col.upd.checkNow()
+            }
+            ProgressBar {
+                objectName: "updateProgress"
+                visible: col.upd.supported && col.upd.state === "downloading"
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                from: 0; to: 1
+                value: col.upd.progress
+                Accessible.name: qsTr("Download progress")
+            }
+            Hairline { visible: col.upd.supported && (col.upd.canUpdate || col.upd.state === "downloading" || col.upd.restartPending) }
+            Row56 {
+                objectName: "updateRow"
+                visible: col.upd.supported && col.upd.installVisible && col.upd.canUpdate
+                label: col.upd.actionText
+                note: col.upd.actionText === qsTr("Update") ? qsTr("Downloads Oriel %1, checks it against the published checksum, then opens the system installer. Nothing is installed until you confirm there.").arg(col.upd.latestVersion) : qsTr("Opens the release page in your browser.")
+                enabled: !col.upd.busy
+                chevron: false
+                onClicked: col.upd.update()
+            }
+            Row56 {
+                objectName: "updateCancelRow"
+                visible: col.upd.supported && col.upd.state === "downloading"
+                label: qsTr("Cancel the download")
+                chevron: false
+                onClicked: col.upd.cancel()
+            }
+            Row56 {
+                objectName: "updateRestartRow"
+                visible: col.upd.supported && col.upd.restartPending
+                label: qsTr("Restart now")
+                chevron: false
+                onClicked: col.upd.restart()
+            }
+
             // -------------------------------------------------------------- about
             Section { text: qsTr("About Oriel") }
             Row56 {
@@ -586,7 +659,7 @@ Rectangle {
             Row56 {
                 label: qsTr("Licence")
                 value: qsTr("MIT License")
-                note: qsTr("Free software. No telemetry; the only network traffic goes to your own server.")
+                note: qsTr("Free software. No telemetry. Network traffic goes to your own server, plus github.com for the update check, which you can switch off.")
                 onClicked: root.win.currentStack.push(legalC, { heading: qsTr("MIT License"), body: root.mitText, nav: root.win })
             }
             Hairline {}

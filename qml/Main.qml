@@ -24,6 +24,7 @@ QtObject {
     readonly property QtObject syn: typeof sync !== "undefined" ? sync : null
     readonly property QtObject plat: typeof platform !== "undefined" ? platform : null
     readonly property QtObject inf: typeof appInfo !== "undefined" ? appInfo : null
+    readonly property QtObject upd: typeof updates !== "undefined" ? updates : null   // abp::UpdateChecker (UI process); null in mock mode of older harnesses
     readonly property bool mobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
                                    || (typeof oriel_ui !== "undefined" && oriel_ui === "mobile")
 
@@ -37,6 +38,7 @@ QtObject {
             reader: root.rdr
             cross: root.crs
             sync: root.syn
+            updater: root.upd
         }
     }
     property Instantiator mobileShell: Instantiator {
@@ -51,6 +53,7 @@ QtObject {
             sync: root.syn
             platform: root.plat
             appInfo: root.inf
+            updater: root.upd
         }
     }
 }

@@ -1,6 +1,6 @@
 # Play Console: Data safety form answers
 
-Answers for 0.2.0, written against Google's definitions ("App content", "Data safety"). Re-check the form when the app gains a feature that sends data anywhere other than the user's server (crash reporting, update checks, casting, a cloud service). The owner submits it; this is the draft.
+Answers for 0.2.0, written against Google's definitions ("App content", "Data safety"). Re-check the form when the app gains a feature that sends data anywhere other than the user's server (crash reporting, casting, a cloud service). The update check (`docs/updates.md`) is such a feature in the sideloaded build and is covered below. The owner submits it; this is the draft.
 
 ## Reasoning
 
@@ -10,6 +10,15 @@ Google defines **collection** as transmitting user data off the device **to the 
 - sends account and listening data only to the addresses the user types in (the server and, when set up, an Oriel gateway that fronts it and a BookBridge ebook sync server; pairing sends the gateway a device name, platform, app version and public key), which the user (or their administrator) controls. That is the user's own backend, not the developer's, and Google's guidance treats data a user sends to their own service or between their own devices at their direction as outside "collection by the app developer" when the developer cannot access it.
 
 So the honest answer is that **no data is collected or shared** by the developer. If Google's reviewer disagrees, the fallback answers are in the last section.
+
+## Update check (sideloaded builds only)
+
+Oriel has an update check against the public GitHub Releases API (`api.github.com`) and the release download hosts. It is **off for Play**: a copy whose installer is Google Play (`com.android.vending`, read through `PackageManager`, same constant as `AccessPolicy.PLAY_STORE`) hides Settings > Updates, never contacts GitHub and never offers an update, and a build made with `-DORIEL_PLAY_BUILD=ON` does the same regardless of the installer. Google Play policy forbids an app distributed through Play from updating itself by any means other than Play. The check sends a GET with the user agent `Oriel/<version>` and no identifier, so even for a sideloaded copy there is no user data collected.
+
+Two things to do before the first Play upload that the code cannot do for you:
+
+- Build the Play bundle with `-DORIEL_PLAY_BUILD=ON` (belt and braces next to the runtime installer check).
+- The manifest declares `REQUEST_INSTALL_PACKAGES` for the sideloaded in-app update. Play restricts that permission and asks for a declaration; the Play bundle should not carry it. Remove the `uses-permission` line (or strip it with a manifest overlay) for the Play build. The update code never runs on a Play copy, but the declaration alone is enough to trigger review.
 
 ## The form
 
