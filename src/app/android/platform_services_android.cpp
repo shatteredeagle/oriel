@@ -89,6 +89,27 @@ bool shareLog()
     return !clearException() && ok;
 }
 
+bool shareText(const QString &text, const QString &title)
+{
+    const QJniObject ctx = appContext();
+    if (!ctx.isValid()) return false;
+    const jboolean ok = QJniObject::callStaticMethod<jboolean>("org/oriel/TextOut", "shareText", "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+                                                               ctx.object(), QJniObject::fromString(text).object<jstring>(), QJniObject::fromString(title).object<jstring>());
+    return !clearException() && ok;
+}
+
+// TalkBack reads the text; View.announceForAccessibility must be called on the Android UI thread.
+void announce(const QString &text)
+{
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([text]() {
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (!activity.isValid()) return;
+        QJniObject::callStaticMethod<void>("org/oriel/TextOut", "announce", "(Landroid/content/Context;Ljava/lang/String;)V", activity.object(),
+                                           QJniObject::fromString(text).object<jstring>());
+        clearException();
+    });
+}
+
 // Activity.getWindow().addFlags / clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON = 0x80), on the Android UI thread.
 void setKeepScreenOn(bool on)
 {

@@ -84,11 +84,12 @@ Packaging and release details: [docs/build.md](docs/build.md).
 
 ## Quick start
 
-1. Start Oriel. On the sign-in screen enter your server address, username and password.
+1. Start Oriel. On the phone, sign-in is three short steps with a step indicator and Back: (1) enter the server address and tap Continue, Oriel checks it and says what it found; (2) a direct server shows "Connected to <host>", a server behind an Oriel gateway shows a pairing code to give its owner; (3) enter your username and password. The desktop app has one sign-in form with the same fields.
 2. The address is the one you open in a browser, for example `https://books.example.com`. The scheme is optional: an address typed without one is accepted as `https://` and the normalised address is shown back before you sign in.
 3. If the server sits behind a reverse proxy under a subpath (for example `https://example.com/audiobookshelf`), enter the full address including the subpath. Subpath handling is covered by tests against a mock server but has not been tried against a real proxied server.
 4. Plain `http://` works, for example for a server on your home network. Your password and your token then travel unencrypted, so use it only on a network you trust. Both the phone and the desktop sign-in forms show a warning under the address when it starts with `http://`.
-5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.6. If the address belongs to a server behind an Oriel gateway ([docs/remote-access.md](docs/remote-access.md)), Sign In shows a code and the key fingerprint and waits. The server's owner approves the device once; Oriel then signs in by itself.
+5. Self-signed certificates are not supported: there is no option to trust one. Put a certificate your system trusts in front of the server, or use plain http on a trusted LAN.
+6. If the address belongs to a server behind an Oriel gateway ([docs/remote-access.md](docs/remote-access.md)), the phone shows the code and the key fingerprint in step 2 (with Copy and Share) and waits. The server's owner approves the device once; Continue then leads to the sign-in. On the desktop, Sign In starts the request and signs in by itself after the approval.
 7. In the library, a click selects a book on the desktop. Double-click it, press Return, or right-click and choose Listen to open it. On the phone a tap opens it. Downloads are in the Downloads page (sidebar on the desktop, tab on the phone); right-click a book (long press on the phone) and choose Download.
 
 ## Privacy

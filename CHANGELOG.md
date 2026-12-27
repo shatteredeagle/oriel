@@ -6,6 +6,15 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Changed
+
+- The phone sign-in is now three short steps with a step indicator ("1 of 3") and Back: the server address, then "Connected to <host>" or, behind an Oriel gateway, the pairing code with Copy and Share buttons, what to tell the owner and a clear state for waiting, approved, denied, timed out and offline, then the username and password. The old single form is gone; the plain-http note is now an amber caution and never blocks Continue. The desktop sign-in is unchanged.
+
+### Added
+
+- Oriel checks the address before sign-in: it asks the server what it is, so an unreachable address, something that is not Audiobookshelf, a Cloudflare Access refusal and an Oriel gateway each get their own readable message. A gateway is only treated as one when it says so itself (the `X-Oriel-Gateway-Error` header) or answers its own unauthenticated pairing endpoint.
+- Android: the pairing code can be shared to another app, and TalkBack reads sign-in state changes aloud.
+
 ## [0.2.2] - 2026-12-27
 
 Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).

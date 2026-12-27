@@ -3,6 +3,7 @@
 #include "abs_client.h"
 #include "gateway_manager.h"
 #include "request_gate.h"
+#include "server_probe.h"
 #include "token_store.h"
 #include <QSettings>
 
@@ -25,6 +26,9 @@ class Session : public QObject {
     Q_PROPERTY(QString remoteAccessError READ remoteAccessError NOTIFY accessChanged)     // why the last save was refused, "" if fine
     // Oriel gateway mode (docs/remote-access.md): the whole situation as one JSON document (see GatewayManager::json), for the UI.
     Q_PROPERTY(QString gatewayJson READ gatewayJson NOTIFY gatewayChanged)
+    // What is at the address typed on step 1 of the phone sign-in (ServerProbe): JSON {state, address, host, origin, message}, state is
+    // idle | checking | direct | gateway | refused | notabs | unreachable. A confirmed gateway also starts the pairing request.
+    Q_PROPERTY(QString probeJson READ probeJson NOTIFY probeChanged)
 public:
     // Takes none of the pointers' ownership unless they are null (then defaults are created as children).
     explicit Session(QObject *parent = nullptr, AbsClient *client = nullptr, ITokenStore *store = nullptr,
@@ -44,6 +48,11 @@ public:
     // `idOrToken` is the Client ID, or a pasted "<id>:<secret>" / "oriel-access://<base64>" when `secret` is empty.
     Q_INVOKABLE void setRemoteAccess(const QString &idOrToken, const QString &secret = {});
     Q_INVOKABLE void clearRemoteAccess();
+
+    QString probeJson() const { return m_probeJson; }
+    Q_INVOKABLE void probeServer(const QString &address);
+    Q_INVOKABLE void probeReset();
+    static QString normalizedAddress(const QString &typed);   // adds https://, drops user:password@, query, fragment and a trailing slash
 
     QString gatewayJson() const { return m_gateway->json(); }
     GatewayManager *gateway() const { return m_gateway; }
@@ -69,6 +78,7 @@ signals:
     void changed();
     void accessChanged();
     void gatewayChanged();
+    void probeChanged();
     // The running session ended on Audiobookshelf's say-so (revoked token, refresh refused). Emitted before the state changes so the
     // player can pause with the queue and stored data intact.
     void sessionExpired();
@@ -86,6 +96,9 @@ private:
     AbsClient *m_client;
     GatewayManager *m_gateway = nullptr;
     ITokenStore *m_store;
+    ServerProbe *m_probe = nullptr;
+    QString m_probeJson;
+    void setProbe(const QString &state, const ProbeResult &r = {});
     QSettings *m_settings;
     QString m_serverUrl, m_username, m_error, m_accessError;
     bool m_loggedIn = false, m_busy = false, m_ready = false;

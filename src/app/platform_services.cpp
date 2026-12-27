@@ -38,6 +38,33 @@ bool PlatformServices::canShareLog() const
 #endif
 }
 
+bool PlatformServices::canShareText() const
+{
+#ifdef Q_OS_ANDROID
+    return true;
+#else
+    return false;
+#endif
+}
+
+void PlatformServices::shareText(const QString &text, const QString &title)
+{
+#ifdef Q_OS_ANDROID
+    if (!android::shareText(text, title)) qWarning("platform: could not share the text");
+#else
+    Q_UNUSED(text); Q_UNUSED(title);
+#endif
+}
+
+void PlatformServices::announce(const QString &text)
+{
+#ifdef Q_OS_ANDROID
+    android::announce(text);
+#else
+    Q_UNUSED(text);
+#endif
+}
+
 void PlatformServices::openAppInfo()
 {
 #ifdef Q_OS_ANDROID
