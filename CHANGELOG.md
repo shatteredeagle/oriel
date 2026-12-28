@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.2] - 2026-12-28
+
+Second release candidate: the first one failed in the macOS dmg check and the TestFlight upload (both fixed below). Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Fixed
 
 - A pre-release tag such as `v0.3.2-rc.1` no longer fails the macOS dmg check: the bundle version is the numeric `X.Y.Z`, so the check now compares against that.
