@@ -44,8 +44,8 @@ if [[ "$(printf '%s\n%s\n' "$declared" "$max" | sort -V | tail -1)" != "$declare
   echo "check-dmg FAIL: a bundled file needs macOS $max but LSMinimumSystemVersion is $declared"; fail=1
 fi
 if [[ -n "$version" ]]; then
-  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$contents/Info.plist")" == "${version%%+*}" ]] \
-    || { echo "check-dmg FAIL: CFBundleShortVersionString is not $version"; fail=1; }
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$contents/Info.plist")" == "${version%%[-+]*}" ]] \
+    || { echo "check-dmg FAIL: CFBundleShortVersionString is not ${version%%[-+]*} (the bundle version is the numeric X.Y.Z; a pre-release suffix is not allowed there)"; fail=1; }
 fi
 
 # 3. it starts (scrubbed environment, offscreen, a copy out of the read-only image)
