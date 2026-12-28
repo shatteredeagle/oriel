@@ -15,8 +15,10 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#ifndef Q_OS_IOS   // QProcess is deleted on iOS
 #include <QProcess>
 #include <QProcessEnvironment>
+#endif
 #include <QPointer>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -308,6 +310,9 @@ Env defaultEnv()
     e.openUrl = [](const QUrl &u) { return QDesktopServices::openUrl(u); };
     e.nowMs = [] { return QDateTime::currentMSecsSinceEpoch(); };
     e.quit = [] { QCoreApplication::quit(); };
+#ifdef Q_OS_IOS
+    e.startProcess = [](const QString &) { return false; };   // iOS cannot start another process; updates come from the App Store
+#else
     e.startProcess = [](const QString &program) {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         for (const char *k : {"APPDIR", "APPIMAGE", "ARGV0", "OWD", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH"}) env.remove(QString::fromLatin1(k));
@@ -317,6 +322,7 @@ Env defaultEnv()
         p.setProcessEnvironment(env);
         return p.startDetached();
     };
+#endif
     switch (e.target) {
     case Target::LinuxAppImage: e.downloadDir = QFileInfo(e.appImagePath).absolutePath(); break;
     case Target::MacOS: e.downloadDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation); break;
