@@ -32,6 +32,16 @@ set_target_properties(oriel PROPERTIES
 if(ORIEL_IOS_TEAM)
     set_target_properties(oriel PROPERTIES XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${ORIEL_IOS_TEAM}")
 endif()
+# TestFlight rejects a CFBundleVersion it already has for this version. With -DORIEL_IOS_BUILD_NUMBER=<n> (CI passes the run
+# number) CFBundleVersion becomes <versionCode>.<n>, e.g. 301.57 for 0.3.1: three dot-separated integers are valid, and the
+# value still rises with the version. Empty (the default): CFBundleVersion stays X.Y.Z as set in the top-level CMakeLists.txt.
+set(ORIEL_IOS_BUILD_NUMBER "" CACHE STRING "Build number appended to CFBundleVersion (TestFlight uploads must be unique)")
+if(ORIEL_IOS_BUILD_NUMBER)
+    if(NOT ORIEL_IOS_BUILD_NUMBER MATCHES "^[0-9]+$")
+        message(FATAL_ERROR "ORIEL_IOS_BUILD_NUMBER must be a plain integer, got '${ORIEL_IOS_BUILD_NUMBER}'")
+    endif()
+    set_target_properties(oriel PROPERTIES MACOSX_BUNDLE_BUNDLE_VERSION "${ORIEL_VERSION_CODE}.${ORIEL_IOS_BUILD_NUMBER}")
+endif()
 if(_ios_ent)
     set_target_properties(oriel PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${_ios_ent}")
 endif()

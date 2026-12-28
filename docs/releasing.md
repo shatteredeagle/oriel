@@ -125,3 +125,7 @@ The `macos` job signs and notarizes the dmg when all six repository secrets exis
 | `APPLE_API_ISSUER_ID` | the issuer id shown on the API keys page |
 
 With all six, the file is `oriel-X.Y.Z-macos-arm64.dmg` and the release text says it is notarized. With any missing, the job falls back to the ad-hoc `-unsigned.dmg` and the old release text. The job imports the certificate into a temporary keychain that is deleted at the end, signs the app with the hardened runtime (`build-dmg.sh`), signs the dmg, runs `notarytool submit --wait`, staples, and checks with `codesign --verify` and `spctl -a -t open --context context:primary-signature`. The notarization and signing steps cannot be tried outside a tag run on GitHub; the first tag with the secrets is the test, so check the job log and run `spctl` on the downloaded dmg.
+
+### TestFlight (iOS, optional)
+
+The `ios testflight` job of `release.yml` uploads the iOS app to TestFlight on tag pushes once the owner has created the App Store Connect app record for `org.oriel.client` (fallback name "Oriel Audiobooks") and added the secret `APPLE_TEAM_ID` (10 characters) next to the existing `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`. The API key needs a role that allows cloud signing and upload (Admin or App Manager). Without these the job is skipped; if it fails the release is not affected (it is `continue-on-error` and the draft release does not wait for it). Details: [ios/build-ios.md](ios/build-ios.md), section "TestFlight (CI)".
