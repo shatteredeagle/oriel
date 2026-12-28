@@ -35,7 +35,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then echo native=true >> "$GITHUB_OUTPUT"; exit 0; fi
           base="${{ github.event.pull_request.base.sha }}"
-          if git diff --name-only "$base"...HEAD | grep -Eq '^(src/|qml/|tests/|third_party/|cmake/|CMakeLists\.txt|CMakePresets\.json|mockups/|packaging/macos/|\.github/workflows/ci\.yml)'; then
+          if git diff --name-only "$base"...HEAD | grep -Eq '^(src/|qml/|tests/|third_party/|cmake/|CMakeLists\.txt|CMakePresets\.json|mockups/|packaging/macos/|packaging/ios/|scripts/ios/|\.github/workflows/ci\.yml)'; then
             echo native=true >> "$GITHUB_OUTPUT"
           else
             echo native=false >> "$GITHUB_OUTPUT"
@@ -114,6 +114,54 @@ jobs:
             build/ci/Testing/Temporary/
             build/ci/**/*.log
           if-no-files-found: ignore
+
+  # iOS Simulator build (arm64, Xcode generator, Release): checks that the iOS code still compiles and links, as the macos job does
+  # for the desktop app. Tests are not cross-built (docs/ios/build-ios.md). Qt for iOS comes straight from download.qt.io.
+  ios:
+    name: ios-simulator
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The macOS kit of the same version supplies moc, rcc, qsb and the QML tools for the cross build.
+      - name: Install Qt (host tools)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtmultimedia qtwebsockets qtimageformats qtspeech qtshadertools
+          cache: true
+
+      - name: Cache Qt for iOS (simulator)
+        id: qtios
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Qt-ios/_ex
+          key: qt-ios-sim-${{ env.QT_VERSION }}-${{ hashFiles('scripts/ios/fetch-qt-ios.py') }}
+      - name: Fetch Qt for iOS (simulator)
+        if: steps.qtios.outputs.cache-hit != 'true'
+        run: |
+          python3 scripts/ios/fetch-qt-ios.py --version "$QT_VERSION" --kit simulator_arm64 --dest "$HOME/Qt-ios"
+          rm -rf "$HOME/Qt-ios/_dl" "$HOME/Qt-ios/_ex/simulator_arm64/doc"
+          du -sh "$HOME/Qt-ios/_ex"
+
+      - name: Build for the iOS Simulator
+        env:
+          CONFIG: Release
+        run: |
+          export QT_IOS_SIM="$HOME/Qt-ios/_ex/simulator_arm64"
+          export QT_HOST="$QT_ROOT_DIR"
+          scripts/ios/build-sim.sh "$RUNNER_TEMP/build-ios"
+
+      - name: Check the app bundle
+        run: |
+          app="$RUNNER_TEMP/build-ios/Release-iphonesimulator/oriel.app"
+          test -x "$app/oriel"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" | grep -qx org.oriel.client
+          xcrun vtool -show-build "$app/oriel" | tee /dev/stderr | grep -q IOSSIMULATOR
+          lipo -archs "$app/oriel" | grep -qx arm64
 
   macos:
     name: macos

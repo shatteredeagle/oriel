@@ -8,7 +8,7 @@ kit are separate repositories (qt6_6121_simulator_arm64, qt6_6121_device). This 
 
     python3 scripts/ios/fetch-qt-ios.py [--version 6.12.1] [--kit simulator_arm64|device] [--dest ~/Qt]
 
-Result: <dest>/_ex/<kit>/<version>/ios (the kit root, pass it as CMAKE_PREFIX_PATH / use its bin/qt-cmake).
+Result: <dest>/_ex/<kit> (the kit root, pass it as CMAKE_PREFIX_PATH / use its bin/qt-cmake).
 Host tools come from the macOS desktop kit of the same version (aqt install-qt mac desktop 6.12.1 clang_64):
 see docs/ios/build-ios.md.
 """
