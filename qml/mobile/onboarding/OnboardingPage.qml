@@ -61,6 +61,14 @@ Rectangle {
         }
     }
     readonly property bool gwBad: ["denied", "expired", "revoked", "offline", "storeWait", "error"].indexOf(gwPhase) >= 0
+    // After the owner approves, the page moves on to step 3 by itself; the Approved text stays up for this pause (TalkBack reads it).
+    // The timer only runs on the approved screen, so Back, Cancel or any other step change cancels it.
+    Timer {
+        id: autoAdvance
+        interval: 1500
+        running: root.step === 2 && root.gateway && root.gwPhase === "approved"
+        onTriggered: { root.step = 3; root.announce(qsTr("Step 3 of 3. Sign in")) }
+    }
     onGwStatusChanged: if (step === 2 && gateway && gwStatus.length) announce(gwStatus)
     onProbeStateChanged: {
         if (probeState === "refused") advanced = true
@@ -478,6 +486,7 @@ Rectangle {
                 visible: root.step === 3
                 Layout.fillWidth: true; spacing: 12
                 Heading { text: qsTr("Sign in") }
+                Notice { message: qsTr("Connected to %1").arg(root.probe.host || "") }
                 Body { text: qsTr("Your password is only sent to %1.").arg(root.probe.host || "") }
                 FieldLabel { text: qsTr("Username") }
                 TextField {
