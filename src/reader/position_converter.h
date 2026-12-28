@@ -16,6 +16,7 @@
 #include "bookbridge_client.h"
 #include "chapter_document.h"
 #include "epub_book.h"
+#include "pool_tasks.h"
 #include "word_map.h"
 #include <QList>
 #include <QObject>
@@ -28,6 +29,7 @@ class PositionConverter : public QObject {
     Q_OBJECT
 public:
     explicit PositionConverter(QObject *parent = nullptr, QNetworkAccessManager *nam = nullptr);
+    ~PositionConverter() override { m_tasks.waitIdle(); }   // pool builds post to `this` (pool_tasks.h)
     BookBridgeClient *client() const { return m_client; }
     // Requests build the chapters they need on a pool thread (the app) instead of inline (default: tests that want the answer at once).
     // The pure conversions below always build inline.
@@ -72,6 +74,7 @@ private:
     QString m_loading;            // absId being fetched
     std::shared_ptr<WordMap> m_loadingMap;
     bool m_async = false;
+    PoolTasks m_tasks;
     bool m_track = false;         // a request is being tried: docFor() notes a chapter it lacks instead of building it
     int m_missing = -1;
     quint64 m_sessGen = 0;        // a chapter built for an earlier session is dropped

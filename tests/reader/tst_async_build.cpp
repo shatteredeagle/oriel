@@ -22,10 +22,12 @@ struct MemStore : ITokenStore {
 };
 
 // Longest time the event loop went without running a 5 ms timer while it was armed (the GUI thread was busy that long).
-// Scheduler jitter of this machine: the longest gap of an idle 5 ms heartbeat over ~300 ms. Hosted macOS runners stall for tens of
-// milliseconds without any work, so the "GUI stays responsive" limit is 75 ms or four times this, whichever is larger.
+// INVARIANT under test: the chapter build / search runs off the GUI thread. If it ran on it, the loop would be blocked for the
+// whole parse of 7.9 MB (hundreds of ms to seconds) in ONE gap. A fixed 75 ms limit also tripped on shared runners, where the
+// OS itself deschedules the process for that long with no work going on. So the limit is relative to this machine: the longest
+// idle gap measured over several windows (taken once, before any work, in initTestCase), times 6, and never below 200 ms.
 static qint64 idleJitterMs();
-static qint64 stallLimitMs() { return qMax<qint64>(75, 4 * idleJitterMs()); }
+static qint64 stallLimitMs() { return qMax<qint64>(200, 6 * idleJitterMs()); }
 
 struct Heartbeat {
     QTimer t;
@@ -46,10 +48,13 @@ static qint64 idleJitterMs()
 {
     static qint64 cached = -1;
     if (cached >= 0) return cached;
-    Heartbeat beat;
-    beat.start();
-    QTest::qWait(300);
-    cached = beat.stop();
+    cached = 0;
+    for (int i = 0; i < 4; ++i) {
+        Heartbeat beat;
+        beat.start();
+        QTest::qWait(300);
+        cached = qMax(cached, beat.stop());
+    }
     return cached;
 }
 
@@ -107,7 +112,7 @@ class TstAsyncBuild : public QObject {
     }
 
 private slots:
-    void initTestCase() { m_epub = makeBook(); QVERIFY(m_epub.size() > 7'000'000); }
+    void initTestCase() { idleJitterMs(); m_epub = makeBook(); QVERIFY(m_epub.size() > 7'000'000); }
 
     void firstChapterIsBuiltInTheBackground()
     {

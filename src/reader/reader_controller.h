@@ -19,6 +19,7 @@
 #include "chapter_fallback.h"
 #include "epub_book.h"
 #include "paginator.h"
+#include "pool_tasks.h"
 #include "position_converter.h"
 #include "sentence_index.h"
 #include "tts_engine.h"
@@ -472,6 +473,7 @@ private:
     std::shared_ptr<EpubBook> m_book;        // shared: a chapter build on a pool thread holds it while the reader closes
     bool m_asyncOpen = false, m_parsing = false;
     bool m_asyncBuild = false, m_forceSync = false;
+    PoolTasks m_tasks;                        // running pool builds; the destructor waits for them
     quint64 m_navGen = 0, m_buildEpoch = 0;   // newest navigation that waits for a build; bumped by reset() to drop every running build
     int m_loadSpine = -1;
     bool m_followAfterLoad = false, m_openedAfterLoad = false;   // work that belongs after the chapter that is being built is on show
