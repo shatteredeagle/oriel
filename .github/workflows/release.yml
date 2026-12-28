@@ -357,6 +357,65 @@ jobs:
       - id: done
         run: echo "ok=true" >> "$GITHUB_OUTPUT"
 
+  ios-testflight:
+    name: ios testflight
+    needs: [verify, ci-gate]
+    # Tag pushes only. Never a dependency of the draft release and never blocking: a TestFlight problem must not hold a release.
+    # Without APPLE_TEAM_ID and the APPLE_API_* secrets every step after "Gate" is skipped and the job is green.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.verify.result == 'success' && needs['ci-gate'].result == 'success' }}
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      # Same exposure rule as the macOS and Android secrets: tag-push runs only, never pull requests or dry runs.
+      APPLE_TEAM_ID: ${{ github.event_name == 'push' && secrets.APPLE_TEAM_ID || '' }}
+      APPLE_API_KEY_P8_BASE64: ${{ github.event_name == 'push' && secrets.APPLE_API_KEY_P8_BASE64 || '' }}
+      APPLE_API_KEY_ID: ${{ github.event_name == 'push' && secrets.APPLE_API_KEY_ID || '' }}
+      APPLE_API_ISSUER_ID: ${{ github.event_name == 'push' && secrets.APPLE_API_ISSUER_ID || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Gate (secrets present?)
+        id: gate
+        run: scripts/ci/ios-testflight.sh gate
+      # The macOS kit of the same version supplies moc, rcc, qsb and the QML tools for the cross build.
+      - name: Install Qt (host tools)
+        if: steps.gate.outputs.enabled == 'true'
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtmultimedia qtwebsockets qtimageformats qtspeech qtshadertools
+          cache: true
+      - name: Cache Qt for iOS (device)
+        id: qtios
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Qt-ios/_ex
+          key: qt-ios-device-${{ env.QT_VERSION }}-${{ hashFiles('scripts/ios/fetch-qt-ios.py') }}
+      - name: Fetch Qt for iOS (device)
+        if: steps.gate.outputs.enabled == 'true' && steps.qtios.outputs.cache-hit != 'true'
+        run: |
+          python3 scripts/ios/fetch-qt-ios.py --version "$QT_VERSION" --kit device --dest "$HOME/Qt-ios"
+          rm -rf "$HOME/Qt-ios/_dl" "$HOME/Qt-ios/_ex/device/doc"
+          du -sh "$HOME/Qt-ios/_ex"
+      - name: App Store Connect API key
+        if: steps.gate.outputs.enabled == 'true'
+        run: scripts/ci/ios-testflight.sh key
+      - name: Archive and export the .ipa
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          export QT_IOS_DEVICE="$HOME/Qt-ios/_ex/device" QT_HOST="$QT_ROOT_DIR"
+          scripts/ci/ios-testflight.sh build
+      - name: Upload to TestFlight
+        if: steps.gate.outputs.enabled == 'true'
+        run: scripts/ci/ios-testflight.sh upload
+      - name: Remove the API key
+        if: always() && steps.gate.outputs.enabled == 'true'
+        run: scripts/ci/ios-testflight.sh clean
+
   release:
     name: draft release
     needs: [verify, ci-gate, linux, macos, android, windows]

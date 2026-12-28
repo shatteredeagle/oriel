@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Added
+
+- TestFlight builds from release tags, once the owner enables them.
+
 ### Changed
 
 - CI now builds the iOS Simulator app on every change to native code, so iOS breakage shows up in a pull request. Nothing iOS is released yet.

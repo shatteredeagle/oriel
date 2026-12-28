@@ -56,3 +56,18 @@ The simulator uses the Mac's network: LAN servers (for example `http://nas.lan.e
 Oriel is MIT and public; Qt is LGPL-3.0 and linked statically on iOS. To produce an app with your own Qt: build or download
 your Qt 6.12 for iOS, point `QT_IOS_SIM` / the device kit at it, run the commands above. Source of the unmodified Qt used:
 `https://download.qt.io/archive/qt/6.12/6.12.1/single/`. No object files are needed because the application source is public.
+
+## 6. TestFlight (CI)
+
+The `ios testflight` job of `.github/workflows/release.yml` builds the device app on every release tag and uploads it to TestFlight. The logic is in `scripts/ci/ios-testflight.sh` (`DRY_RUN=1` prints the commands without running them).
+
+- **When:** tag pushes only (`v*.*.*`), after `verify tag` and the `ci` gate. The job is `continue-on-error` and `draft release` does not depend on it, so a TestFlight problem never blocks a release.
+- **Skipped without secrets:** it needs `APPLE_TEAM_ID` (the 10 character team id, new) plus the existing `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`. If any is missing the first step reports it and every later step is skipped, so the job is green. Pull requests and dry runs never see the secrets.
+- **Signing without a manual certificate:** the project uses automatic signing (`ORIEL_IOS_TEAM`). `xcodebuild archive` and `-exportArchive` run with `-allowProvisioningUpdates -authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID`, so Apple creates and holds the certificate and provisioning profile (cloud-managed); nothing is imported into a keychain. The key's role must allow that and uploads: Admin or App Manager.
+- **Upload:** the archive is exported with `method` `app-store-connect` and `destination` `export` (an `.ipa`), then sent with `xcrun altool --upload-app --apiKey --apiIssuer`. This was chosen over `destination` `upload` because it keeps the `.ipa` as a separate, inspectable step and altool reports upload errors on their own. altool reads the key as `AuthKey_<id>.p8` from `~/.private_keys`; the script writes it there (and to a temp directory for xcodebuild) with mode 0600 from the secret, never prints it, and deletes both in an `always()` step.
+- **Build number:** `CFBundleShortVersionString` is `X.Y.Z`. `CFBundleVersion` is `<major*10000+minor*100+patch>.<github.run_number>`, for example `301.57` (`-DORIEL_IOS_BUILD_NUMBER`, `cmake/OrielIos.cmake`), so every upload is unique and rises with the version. Without that option (the simulator build) it stays `X.Y.Z`.
+- **Qt:** the device kit (`fetch-qt-ios.py --kit device`, root `$HOME/Qt-ios/_ex/device`) is cached like the simulator kit; the macOS kit supplies host tools.
+
+Owner steps before the first run: create the app record for `org.oriel.client` in App Store Connect (if the name is taken, "Oriel Audiobooks"), add the `APPLE_TEAM_ID` secret, and make sure the API key has the Admin or App Manager role. The job has never run against Apple's servers; the first tag with the secrets is the test.
+
+Distribution licence note: shipping an MIT app that statically links LGPL Qt through TestFlight is the contested route described in `docs/ios/PLAN.md` section 9 and `docs/licensing.md`. The owner chose it knowingly. Those sections are unchanged.
