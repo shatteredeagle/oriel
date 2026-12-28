@@ -187,7 +187,7 @@ private slots:
         // longest poll interval (200 ms): a client that kept polling would never be still, and the test fails right here.
         int last = -1;
         QElapsedTimer still;
-        QVERIFY2(waitFor([&] { if (gw->polls != last) { last = gw->polls; still.restart(); } return still.isValid() && still.elapsed() > 300; }, 6000),
+        QVERIFY2(waitFor([&] { if (gw->polls != last) { last = gw->polls; still.start(); } return still.isValid() && still.elapsed() > 300; }, 6000),
                  "the client kept polling after the code expired");
         const int before = gw->polls;
         QTest::qWait(600);   // three times the longest interval: a stray timer would have fired by now
