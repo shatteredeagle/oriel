@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Changed
 
 - The macOS dmg now opens as a designed installer window (blue gradient, "Drag Oriel to Applications" with an arrow, the app and the Applications link side by side, licence files kept out of view), built with `dmgbuild` instead of a plain `hdiutil` image. The labels stay readable in both light and dark Finder appearance. The app inside is now named `Oriel.app`.
@@ -17,6 +21,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 - Oriel checks the address before sign-in: it asks the server what it is, so an unreachable address, something that is not Audiobookshelf, a Cloudflare Access refusal and an Oriel gateway each get their own readable message. A gateway is only treated as one when it says so itself (the `X-Oriel-Gateway-Error` header) or answers its own unauthenticated pairing endpoint.
 - Android: the pairing code can be shared to another app, and TalkBack reads sign-in state changes aloud.
+
+### Fixed
+
+- Closing the reader while a book was still being prepared could crash; closing now waits briefly for the running build.
 
 ## [0.2.2] - 2026-12-27
 
