@@ -23,8 +23,8 @@ a = ap.parse_args()
 
 v = a.version.replace(".", "")
 base = f"https://download.qt.io/online/qtsdkrepository/mac_x64/ios/qt6_{v}/qt6_{v}_{a.kit}"
-sfx = "ios" if a.kit == "device" else "ios_" + a.kit
-want = [f"qt.qt6.{v}.qtforios", f"qt.qt6.{v}.qtforios." + a.kit]
+sfx = "ios_" + a.kit   # ios_device, ios_simulator_arm64, ios_simulator_x86_64
+want = [f"qt.qt6.{v}.qtforios." + a.kit]
 want += [f"qt.qt6.{v}.addons.{m}.{sfx}" for m in a.addons]
 
 dl = os.path.join(a.dest, "_dl", a.kit)
