@@ -10,7 +10,6 @@ files = [
     (defines["notices"], "THIRD-PARTY-NOTICES.md"),
 ]
 symlinks = {"Applications": "/Applications"}
-hide_extensions = ["Oriel.app"]         # dmgbuild's name for hide_extension: the label reads "Oriel"
 background = defines["background"]      # multi-resolution TIFF made from background.png + background@2x.png
 window_rect = ((200, 120), (660, 400))
 icon_size = 128
