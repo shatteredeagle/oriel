@@ -181,8 +181,16 @@ private slots:
         mgr->requestAccess(gw->url().toString());
         QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
         QVERIFY(waitFor([&] { return js().value("phase").toString() == "expired"; }, 4000));
+        // Invariant: once the code has expired locally the client sends no NEW poll. A poll that was already in flight when the
+        // expiry timer fired is legitimate and may reach the fake gateway (and bump `polls`) a little later, however slow the runner
+        // is, so the count at the instant of "expired" is not a baseline. Wait until the count has been still for longer than the
+        // longest poll interval (200 ms): a client that kept polling would never be still, and the test fails right here.
+        int last = -1;
+        QElapsedTimer still;
+        QVERIFY2(waitFor([&] { if (gw->polls != last) { last = gw->polls; still.restart(); } return still.isValid() && still.elapsed() > 300; }, 6000),
+                 "the client kept polling after the code expired");
         const int before = gw->polls;
-        QTest::qWait(300);
+        QTest::qWait(600);   // three times the longest interval: a stray timer would have fired by now
         QCOMPARE(gw->polls, before);   // it stopped asking
     }
     void pairing_backoff_on_errors_and_recovers()

@@ -99,7 +99,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     loadServerSettings();
 }
 
-ReaderController::~ReaderController() = default;
+ReaderController::~ReaderController() { m_tasks.waitIdle(); }   // pool builds post to `this`: let them finish first (pool_tasks.h)
 
 // ------------------------------------------------------------------ server settings
 
@@ -331,7 +331,9 @@ void ReaderController::parseEpub(const QByteArray &epub, bool hash, std::functio
         return;
     }
     m_parsing = true;
+    m_tasks.begin();
     QThreadPool::globalInstance()->start([this, work, gen, done = std::move(done)]() mutable {
+        PoolTasks::Scope scope(m_tasks);
         auto r = work();
         // Back on the GUI thread; `this` is only touched there, and only if it is still alive (QPointer through the queued call).
         QMetaObject::invokeMethod(this, [this, gen, r, done = std::move(done)]() mutable {
@@ -781,7 +783,9 @@ void ReaderController::buildAsync(int spine, bool strict, DocCb cb)
     const quint64 epoch = m_buildEpoch;
     std::shared_ptr<EpubBook> book = m_book;
     QThread *gui = thread();
+    m_tasks.begin();
     QThreadPool::globalInstance()->start([this, spine, strict, cb = std::move(cb), opts, okey, epoch, book, gui]() mutable {
+        PoolTasks::Scope scope(m_tasks);
         std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*book, spine, opts);
         d->moveToThread(gui);
         QMetaObject::invokeMethod(this, [this, strict, cb = std::move(cb), okey, epoch, d = std::move(d), book = std::move(book)]() mutable {

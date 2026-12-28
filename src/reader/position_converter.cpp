@@ -154,7 +154,9 @@ void PositionConverter::attempt(const Request &r)
     const quint64 gen = m_sessGen;
     std::shared_ptr<EpubBook> book = m_sess->book;
     QThread *gui = thread();
+    m_tasks.begin();
     QThreadPool::globalInstance()->start([this, r, spine, gen, book, gui]() mutable {
+        PoolTasks::Scope scope(m_tasks);
         std::shared_ptr<ChapterDocument> d = ChapterDocument::build(*book, spine, RenderOptions());
         d->moveToThread(gui);
         QMetaObject::invokeMethod(this, [this, r, gen, d = std::move(d), book = std::move(book)]() mutable {
