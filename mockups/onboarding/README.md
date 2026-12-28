@@ -4,7 +4,7 @@ Screens `qml/mobile/onboarding/OnboardingPage.qml` (in the phone window instead 
 ## Flow (Back on steps 2 and 3; on step 1 it stays hidden at first launch; the Android Back key does the same, `handleBack`)
 ```
 1 Server --Continue--> checking --> direct  --> 2 Connected --Continue--> 3 Sign in --> signed in
-                              \--> gateway --> 2 Pairing: waiting --> approved --Continue--> 3
+                              \--> gateway --> 2 Pairing: waiting --> approved --after ~1.5 s, or Continue--> 3
                               \--> unreachable / refused / not Audiobookshelf: stay on 1 with the reason
 2 denied / expired / offline / revoked --retry--> waiting     2 "Change server" or Cancel --> 1     3 Back --> 2
 ```

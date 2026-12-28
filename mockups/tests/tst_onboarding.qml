@@ -37,6 +37,40 @@ TestCase {
         btn(s, "Back to step 1, change the server").clicked(); compare(s.page.step, 1)
         compare(s.page.probeState, "idle")
     }
+    function test_step3_shows_connected_line_for_direct_and_gateway() {
+        var s = scene()
+        s.page.serverText = "books.example.com"; s.page.checkServer()
+        tryCompare(s.page, "step", 2, 3000)
+        btn(s, "Continue to sign in").clicked()
+        verify(has(s, "3 of 3")); verify(has(s, "Connected to books.example.com"), "direct path")
+        var g = scene()
+        g.page.serverText = "gw.example.com"; g.page.checkServer()
+        tryCompare(g.page, "gwPhase", "waiting", 3000)
+        g.session.gatewayDecide("approved")
+        tryCompare(g.page, "step", 3, 4000)
+        verify(has(g, "Connected to gw.example.com"), "gateway path")
+    }
+    function test_approval_advances_by_itself_and_back_cancels_the_timer() {
+        var s = scene()
+        s.page.serverText = "gw.example.com"; s.page.checkServer()
+        tryCompare(s.page, "gwPhase", "waiting", 3000)
+        s.session.gatewayDecide("approved")
+        tryCompare(s.page, "gwPhase", "approved", 2000)
+        compare(s.page.step, 2)
+        verify(has(s, "Approved. This device is connected through the gateway."), "message visible during the pause")
+        verify(btn(s, "Continue to sign in"), "Continue stays as fallback")
+        tryCompare(s.page, "step", 3, 4000)
+        // Back from the approved screen before the pause ends: stays put
+        var b = scene()
+        b.page.serverText = "gw.example.com"; b.page.checkServer()
+        tryCompare(b.page, "gwPhase", "waiting", 3000)
+        b.session.gatewayDecide("approved")
+        tryCompare(b.page, "gwPhase", "approved", 2000)
+        b.page.back()
+        compare(b.page.step, 1)
+        wait(2200)
+        compare(b.page.step, 1, "timer cancelled by Back")
+    }
     function test_empty_unreachable_and_not_a_server() {
         var s = scene()
         s.page.checkServer()
