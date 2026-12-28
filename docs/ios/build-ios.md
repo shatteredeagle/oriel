@@ -10,7 +10,7 @@ Qt 6.12 ships iOS as separate kits (simulator arm64, simulator x86_64, device) a
 
     pip install aqtinstall                       # only for the host kit below
     aqt install-qt mac desktop 6.12.1 clang_64 -O ~/Qt -m qtmultimedia qtspeech qtwebsockets qtshadertools qtimageformats
-    python3 scripts/ios/fetch-qt-ios.py --kit simulator_arm64      # -> ~/Qt/_ex/simulator_arm64 (move it to ~/Qt/6.12.1-ios-sim)
+    python3 scripts/ios/fetch-qt-ios.py --kit simulator_arm64      # -> ~/Qt/_ex/simulator_arm64 (the kit root; move it to ~/Qt/6.12.1-ios-sim)
     python3 scripts/ios/fetch-qt-ios.py --kit device               # later, for a real iPhone
 
 The host kit (`~/Qt/6.12.1/macos`) must be the same version: it supplies moc, rcc, qsb and the QML tools. The iOS kit is about

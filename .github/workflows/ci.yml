@@ -144,14 +144,14 @@ jobs:
         if: steps.qtios.outputs.cache-hit != 'true'
         run: |
           python3 scripts/ios/fetch-qt-ios.py --version "$QT_VERSION" --kit simulator_arm64 --dest "$HOME/Qt-ios"
-          rm -rf "$HOME/Qt-ios/_dl" "$HOME/Qt-ios/_ex/simulator_arm64/$QT_VERSION/ios/doc"
+          rm -rf "$HOME/Qt-ios/_dl" "$HOME/Qt-ios/_ex/simulator_arm64/doc"
           du -sh "$HOME/Qt-ios/_ex"
 
       - name: Build for the iOS Simulator
         env:
           CONFIG: Release
         run: |
-          export QT_IOS_SIM="$HOME/Qt-ios/_ex/simulator_arm64/$QT_VERSION/ios"
+          export QT_IOS_SIM="$HOME/Qt-ios/_ex/simulator_arm64"
           export QT_HOST="$QT_ROOT_DIR"
           scripts/ios/build-sim.sh "$RUNNER_TEMP/build-ios"
 
