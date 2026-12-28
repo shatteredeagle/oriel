@@ -3,7 +3,7 @@
 # Builds dist/oriel-<version>-macos-<arch>.dmg (unsigned unless MACOS_SIGN_IDENTITY is set).
 # Usage: packaging/macos/build-dmg.sh [version]
 # Needs: Xcode command line tools, cmake, ninja, Qt 6 for macOS (QT_ROOT=/path/to/Qt/6.x/macos) and QtKeychain
-# (QTKEYCHAIN_ROOT=/path/to/prefix when it is not under QT_ROOT).
+# (QTKEYCHAIN_ROOT=/path/to/prefix when it is not under QT_ROOT) and dmgbuild (pip install dmgbuild==1.6.7).
 # Releases use Qt's OFFICIAL macOS binaries (scripts/ci/install-qt-macos.sh, aqtinstall into ~/Qt-ci): their minos is 14.4, so the
 # declared minimum (CMakePresets.json, Info.plist.in) is a true 14.4. Homebrew Qt (QT_ROOT=/opt/homebrew) still works for a local
 # build, but its bottles carry the minos of the macOS they were poured on; run it with STRICT_MINOS=0 and the declared minimum is raised.
@@ -116,14 +116,14 @@ else
   codesign --verify --deep --strict --verbose=2 "$app"
 fi
 
-mkdir -p dist; dmg="dist/oriel-$version-macos-$arch.dmg"; rm -f "$dmg"
-stage="$root/build/dmg-stage"; rm -rf "$stage"; mkdir -p "$stage"
-cp -R "$app" "$stage/"; cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.md" "$stage/"; ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Oriel $version" -srcfolder "$stage" -ov -format UDZO "$dmg"
+mkdir -p dist; dmg="dist/oriel-$version-macos-$arch.dmg"
+# dmgbuild (pip, pinned in the workflows) lays out the installer window without Finder; the dmg itself is signed afterwards
+# (release.yml, with notarization) or left ad hoc. The app inside carries its own signature from above.
+"$root/packaging/macos/dmg/make-dmg.sh" "$app" "$dmg" "Oriel $version"
 ls -la dist
 # The packed dmg is mounted and started offscreen (no window server needed); always on.
 "$root/packaging/macos/check-dmg.sh" "$dmg" "$version"
 # The real-window smoke test needs a window server (a logged-in session); SKIP_SMOKE=1 skips it.
 if [[ "${SKIP_SMOKE:-0}" != 1 ]]; then
-  "$root/packaging/macos/smoke-test.sh" "$stage/oriel.app"
+  "$root/packaging/macos/smoke-test.sh" "$app"
 fi

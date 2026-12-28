@@ -35,7 +35,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then echo native=true >> "$GITHUB_OUTPUT"; exit 0; fi
           base="${{ github.event.pull_request.base.sha }}"
-          if git diff --name-only "$base"...HEAD | grep -Eq '^(src/|qml/|tests/|third_party/|cmake/|CMakeLists\.txt|CMakePresets\.json|mockups/|\.github/workflows/ci\.yml)'; then
+          if git diff --name-only "$base"...HEAD | grep -Eq '^(src/|qml/|tests/|third_party/|cmake/|CMakeLists\.txt|CMakePresets\.json|mockups/|packaging/macos/|\.github/workflows/ci\.yml)'; then
             echo native=true >> "$GITHUB_OUTPUT"
           else
             echo native=false >> "$GITHUB_OUTPUT"
@@ -166,6 +166,13 @@ jobs:
           ctest --test-dir build/ci --output-on-failure --timeout 300 -R '^remote_contract$' --repeat until-pass:3
       - name: QML suites
         run: QMLTESTRUNNER="$QT_ROOT_DIR/bin/qmltestrunner" bash mockups/tests/run.sh
+
+      # The release dmg window is built by dmgbuild; pack a stub app and check the layout files so a break shows up here, not at a tag.
+      - name: dmg installer layout (dmgbuild, stub app)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgvenv"
+          "$RUNNER_TEMP/dmgvenv/bin/pip" install dmgbuild==1.6.7
+          PATH="$RUNNER_TEMP/dmgvenv/bin:$PATH" packaging/macos/dmg/test-dmg.sh
 
       - name: Upload test logs
         if: failure()
