@@ -21,7 +21,8 @@ namespace abp {
 
 struct DownloadInfo {
     enum State { Queued, Downloading, Paused, Done, Failed };
-    QString bookId, title, author;
+    QString bookId, title, author, narrator;
+    double durationSec = 0;     // sum of the planned tracks, 0 when unknown
     State state = Queued;
     double progress = 0;        // 0..1
     qint64 bytesDone = 0;

@@ -268,6 +268,33 @@ private slots:
         QCOMPARE(fin.pct, 1000); QCOMPARE(fin.state, 2);
         QCOMPARE(s.nodes["list:series"].items[0].count, 2);
     }
+    void snapshotDownloadsWithoutCatalog()
+    {
+        // Offline start / failed sync: the catalog is empty, the downloads still list (sorted by title, "The" ignored).
+        SnapshotInput in; in.generatedAt = 1;
+        BookSummary z = bk("z", "Zed", "Zoe"); BookSummary t = bk("t", "The Beta", "Bo");
+        in.downloaded = {"z", "t"};
+        in.downloadedExtra = {z, t};
+        const Snapshot s = buildSnapshot(in);
+        QStringList ids; for (const auto &i : s.nodes["tab:downloads"].items) ids << i.id;
+        QCOMPARE(ids, (QStringList{"book:t", "book:z"}));
+        QVERIFY(s.nodes["tab:downloads"].items[0].downloaded);
+        QCOMPARE(s.nodes["root"].items[3].count, 2);
+        QCOMPARE(s.nodes["tab:recent"].items.size(), 0);               // catalog-only tabs stay catalog-only
+    }
+    void snapshotDownloadsExtraMergesWithCatalog()
+    {
+        SnapshotInput in = sampleInput();                              // downloaded: a ("The Alpha"), c ("Gamma")
+        BookSummary dup = bk("a", "Stale Title", "Nobody");            // the catalog knows "a": it wins, no duplicate
+        BookSummary m = bk("m", "Midway", "Mia");
+        BookSummary notDl = bk("q", "Quiet", "Quin");                  // not in `downloaded`: ignored
+        in.downloadedExtra = {dup, m, notDl};
+        in.downloaded << "m";
+        const Snapshot s = buildSnapshot(in);
+        QStringList ids; for (const auto &i : s.nodes["tab:downloads"].items) ids << i.id;
+        QCOMPARE(ids, (QStringList{"book:a", "book:c", "book:m"}));    // sorted by title across both sources
+        QCOMPARE(s.nodes["tab:downloads"].items[0].title, QString("The Alpha"));
+    }
     void snapshotCapsAndBuckets()
     {
         SnapshotInput in; in.generatedAt = 1;

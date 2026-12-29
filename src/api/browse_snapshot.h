@@ -23,6 +23,9 @@ struct SnapshotInput {
     QVector<BookSummary> books;                 // the merged catalog (ebook-only entries are skipped)
     QHash<QString, qint64> lastListened;        // bookId -> ms since epoch (server lastUpdate), for Continue Listening
     QStringList downloaded;                     // bookIds with a finished audio download
+    // Downloaded books the catalog does not know (offline start, failed sync, a cached copy without them), built from what the
+    // download itself kept. They appear in Downloads only; an entry whose id is in `books` is ignored (the catalog wins).
+    QVector<BookSummary> downloadedExtra;
     qint64 generatedAt = 0;                     // ms since epoch, written verbatim
 };
 
