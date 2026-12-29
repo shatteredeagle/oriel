@@ -852,6 +852,44 @@ private slots:
         pc->togglePlay();
         QVERIFY(!out->playing);
     }
+
+    void eqPresetIsPushedPersistedAndRestored()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("eq.ini"));
+        QCOMPARE(pc->eqPreset(), QStringLiteral("off"));
+        QCOMPARE(pc->eqPresets().size(), abp::eq::builtinPresets().size());
+        QCOMPARE(pc->eqPresets().at(1).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("car"));   // Car is second
+        QSignalSpy spy(pc, &PlayerController::eqPresetChanged);
+        {
+            QSettings st(path, QSettings::IniFormat);
+            pc->setSettings(&st);
+            out->eqProfiles.clear();
+            pc->setEqPreset(QStringLiteral("car"));
+            QCOMPARE(pc->eqPreset(), QStringLiteral("car"));
+            QCOMPARE(out->eqProfiles.size(), 1);
+            QCOMPARE(out->eqProfiles.last().id, QStringLiteral("car"));
+            const int n = spy.count();
+            pc->setEqPreset(QStringLiteral("car"));              // no change, no push
+            QCOMPARE(out->eqProfiles.size(), 1);
+            QCOMPARE(spy.count(), n);
+            pc->setEqPreset(QStringLiteral("no-such-preset"));   // unknown: Off
+            QCOMPARE(pc->eqPreset(), QStringLiteral("off"));
+            QVERIFY(out->eqProfiles.last().isOff());
+            pc->setEqPreset(QStringLiteral("voice"));
+            st.sync();
+        }
+        // A new controller and output (the service came back): the saved preset reaches the new output.
+        cleanup();
+        build(true);
+        QSettings st(path, QSettings::IniFormat);
+        pc->setSettings(&st);
+        QCOMPARE(pc->eqPreset(), QStringLiteral("voice"));
+        QVERIFY(!out->eqProfiles.isEmpty());
+        QCOMPARE(out->eqProfiles.last().id, QStringLiteral("voice"));
+        load(0);                                                 // a new book hands the profile over again
+        QCOMPARE(out->eqProfiles.last().id, QStringLiteral("voice"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstPlayer)

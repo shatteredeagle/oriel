@@ -12,6 +12,7 @@ Item {
     property QtObject player
     property QtObject prefs
     property var win: null
+    property var soundOpener: null            // opens the Sound sheet (Now Playing); the row is hidden without it
     signal closeRequested()
 
     readonly property real minRate: 0.5
@@ -19,6 +20,11 @@ Item {
     readonly property var presets: prefs ? prefs.rates.concat(prefs.extraRates) : [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
     readonly property real current: player ? player.rate : 1
     readonly property real defaultRate: prefs ? prefs.defaultRate : 1
+    readonly property string eqName: {
+        var l = player && player.eqPresets ? player.eqPresets : []
+        for (var i = 0; i < l.length; ++i) if (l[i].id === player.eqPreset) return l[i].name
+        return qsTr("Off")
+    }
 
     function round05(r) { return Math.round(Math.max(minRate, Math.min(maxRate, r)) * 20) / 20 }
     // set the speed now and remember it for this book
@@ -82,6 +88,19 @@ Item {
                     onClicked: root.apply(modelData)
                 }
             }
+        }
+        // the Sound (EQ) picker is one tap away from here as well: on a phone with the ebook and Finished tiles shown, the
+        // action row has no room for a Sound tile
+        Button {
+            objectName: "speedSoundRow"
+            visible: root.soundOpener !== null && root.player && root.player.eqSupported
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            flat: true
+            hoverEnabled: false
+            text: qsTr("Sound: %1").arg(root.eqName) // plain-ok: preset name
+            Accessible.name: qsTr("Sound, %1. Open the sound presets").arg(root.eqName)
+            onClicked: { root.closeRequested(); root.soundOpener() }
         }
         RowLayout {
             Layout.fillWidth: true

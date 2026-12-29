@@ -18,6 +18,12 @@ find_package(Qt6 QUIET OPTIONAL_COMPONENTS DBus)
 
 set(CMAKE_AUTOMOC ON)
 
+# The EQ model and RBJ maths: Qt Core only, so every target (and the unit tests) can use it.
+add_library(abp_eq STATIC eq/eqprofile.h eq/eqprofile.cpp)
+target_compile_features(abp_eq PUBLIC cxx_std_17)
+target_include_directories(abp_eq PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+target_link_libraries(abp_eq PUBLIC Qt6::Core)
+
 add_library(abp_audio STATIC
     audiooutput.h
     playercontroller.h playercontroller.cpp
@@ -29,7 +35,7 @@ target_compile_features(abp_audio PUBLIC cxx_std_17)
 target_include_directories(abp_audio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>)
-target_link_libraries(abp_audio PUBLIC Qt6::Core)
+target_link_libraries(abp_audio PUBLIC Qt6::Core abp_eq)
 if(IOS)
     target_compile_definitions(abp_audio PUBLIC ABP_NO_QT_MULTIMEDIA=1)
 else()

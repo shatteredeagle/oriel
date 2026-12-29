@@ -172,6 +172,59 @@ TestCase {
         verify(!byText(s.sheet, qsTr("Read Along")))
     }
 
+    // ---- sound (audiobook EQ) -----------------------------------------------------
+    function test_sound_tile_opens_the_presets_and_picks_one() {
+        var s = scene(), p = s.player
+        s.player.loadBook(s.library.get(0).bookId)
+        waitForRendering(s)
+        s.library.withEbookIds = []         // no Read tile: room for the Sound tile
+        tryVerify(function () { return byName(s.sheet, "readTile") === null && byName(s.sheet, "eqTile") !== null })
+        var tile = byName(s.sheet, "eqTile")
+        verify(tile, "Sound tile")
+        verify(tile.height >= 48 && tile.width >= 48, "touch size")
+        compare(p.eqPreset, "off")
+        waitForRendering(s)                  // the row has settled after the book loaded
+        tap(tile)
+        verify(localOpen(s), "the sound sheet opened")
+        tryVerify(function () { return byName(s.sheet, "eqPresetList") !== null }, 3000, "preset list")
+        var names = ["off", "car", "voice", "muffled", "warm", "fast"]
+        for (var i = 0; i < names.length; ++i) {
+            var row = byName(s.sheet, "eqPreset_" + names[i])
+            verify(row, "row " + names[i])
+            verify(row.height >= 48, "row " + names[i] + " is touch sized")
+        }
+        // Car is second, right under Off
+        verify(byName(s.sheet, "eqPreset_car").mapToItem(s.sheet, 0, 0).y > byName(s.sheet, "eqPreset_off").mapToItem(s.sheet, 0, 0).y)
+        tap(byName(s.sheet, "eqPreset_car"))
+        compare(p.eqPreset, "car")
+        tryVerify(function () { return !localOpen(s) }, 2000)   // picking closes the sheet
+        verify(tile.lit, "the tile lights while a preset is active")
+        compare(tile.caption, "Car")
+    }
+    function test_speed_sheet_reaches_the_sound_sheet() {
+        var s = scene()
+        s.library.withEbookIds = [s.library.get(0).bookId]   // Read and Finished both shown: no room for the tile
+        s.player.loadBook(s.library.get(0).bookId)
+        tryVerify(function () { return byName(s.sheet, "readTile") !== null })
+        verify(!byName(s.sheet, "eqTile"), "no Sound tile with seven actions")
+        s.player.eqPreset = "voice"
+        waitForRendering(s)
+        tap(byName(s.sheet, "speedTile"))
+        verify(localOpen(s))
+        var row = byName(s.sheet, "speedSoundRow")
+        verify(row, "Sound row in the speed sheet")
+        compare(row.text, qsTr("Sound: %1").arg("Voice clarity"))
+        tap(row)
+        tryVerify(function () { return byName(s.sheet, "eqPresetList") !== null }, 2000)
+    }
+    function test_no_sound_ui_without_an_eq() {
+        var s = scene()
+        s.player.eqSupported = false
+        verify(!byName(s.sheet, "eqTile"), "no tile")
+        tap(byName(s.sheet, "speedTile"))
+        verify(!byName(s.sheet, "speedSoundRow"), "no row")
+    }
+
     function test_read_tile_only_with_an_ebook() {
         var s = scene()
         s.library.withEbookIds = []

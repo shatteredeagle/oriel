@@ -42,6 +42,17 @@ QtObject {
     property bool pauseOnUnplug: true
     property double defaultRate: 0
     property int defaultSleepMinutes: 30
+    // audiobook EQ (PlayerController::eqPreset): the mock keeps the choice, like the real core does for the output
+    property string eqPreset: "off"
+    property bool eqSupported: true
+    property var eqPresets: [
+        { id: "off", name: "Off", description: "No processing. The book sounds as recorded." },
+        { id: "car", name: "Car", description: "Cuts road rumble and lifts speech above the noise, for the car and Android Auto." },
+        { id: "voice", name: "Voice clarity", description: "Thins out muddiness and brings the narrator forward." },
+        { id: "muffled", name: "Muffled recording", description: "Rescue for dull or boxy recordings: stronger mud cut and presence lift." },
+        { id: "warm", name: "Warm narrator", description: "Adds body to thin voices and softens a harsh top end." },
+        { id: "fast", name: "Fast listening", description: "Keeps consonants crisp at 2x speed and above." }
+    ]
 
     property ListModel chapters: ListModel {}      // roles: title startSec endSec index
     property ListModel bookmarks: ListModel {}     // roles: title timeSec  (contract request: + addBookmark removeBookmark renameBookmark)

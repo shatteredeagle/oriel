@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Added
+
+- Audiobook EQ on Android: six presets (Off, Car, Voice clarity, Muffled recording, Warm narrator, Fast listening) chosen under Settings > Playback > Sound or from the Sound tile on Now Playing. It applies to the phone, the notification and Android Auto alike, changes live without a click, and each preset lowers the level enough that a full-scale tone cannot clip. The presets are untuned starting points and have not been heard on a device yet; iOS follows. See [docs/eq.md](docs/eq.md).
+
 ### Fixed
 
 - Android Auto: the Downloads list shows downloaded books even when the library catalog is empty or does not know them (an offline start, or a sync that failed), so the car no longer says "No items" while a downloaded book plays. The browse file is also rewritten in that state.

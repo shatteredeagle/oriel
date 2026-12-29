@@ -102,6 +102,11 @@ void Media3AudioOutput::setMuted(bool muted)
     QJniObject::callStaticMethod<void>(kBridge, "setMuted", "(Z)V", jboolean(muted));
 }
 
+void Media3AudioOutput::setEqProfile(const eq::EqProfile &profile)
+{
+    callString("setEq", eq::toWire(profile));
+}
+
 void Media3AudioOutput::stop()
 {
     positionMs_ = 0;

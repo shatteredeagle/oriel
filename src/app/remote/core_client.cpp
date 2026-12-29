@@ -3,6 +3,7 @@
 #include "api/request_gate.h"
 #include "api/catalog_search.h"
 #include "downloads/download_source.h"
+#include "eq/eqprofile.h"
 #include <QJsonDocument>
 
 namespace abp::remote {
@@ -104,6 +105,7 @@ bool ProxyBase::setRemote(const QString &prop, const QJsonValue &v) { return m_c
 
 RemotePlayer::RemotePlayer(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("player"), parent) {}
 QAbstractItemModel *RemotePlayer::chapters() const { return m_client->model(QStringLiteral("chapters")); }
+QVariantList RemotePlayer::eqPresets() const { return abp::eq::presetsForUi(); }   // the presets are built in: no round trip
 QAbstractItemModel *RemotePlayer::bookmarks() const { return m_client->model(QStringLiteral("bookmarks")); }
 QUrl RemotePlayer::coverUrl() const { return withToken(QUrl(str("coverUrl"), QUrl::TolerantMode), m_client->authToken()); }
 
@@ -138,6 +140,7 @@ ABP_REMOTE_SET(RemotePlayer, skipBackSec, SkipBackSec, int, skipSecondsChanged)
 ABP_REMOTE_SET(RemotePlayer, skipForwardSec, SkipForwardSec, int, skipSecondsChanged)
 ABP_REMOTE_SET(RemotePlayer, pauseOnUnplug, PauseOnUnplug, bool, pauseOnUnplugChanged)
 ABP_REMOTE_SET(RemotePlayer, defaultRate, DefaultRate, double, defaultRateChanged)
+ABP_REMOTE_SET(RemotePlayer, eqPreset, EqPreset, const QString &, eqPresetChanged)
 ABP_REMOTE_SET(RemoteDownloads, wifiOnly, WifiOnly, bool, wifiOnlyChanged)
 #undef ABP_REMOTE_SET
 
@@ -165,6 +168,7 @@ void RemotePlayer::propsChanged(const QSet<QString> &s)
     if (any(s, {"skipBackSec", "skipForwardSec"})) emit skipSecondsChanged();
     if (any(s, {"pauseOnUnplug"})) emit pauseOnUnplugChanged();
     if (any(s, {"defaultRate"})) emit defaultRateChanged();
+    if (any(s, {"eqPreset", "eqSupported"})) emit eqPresetChanged();
 }
 
 // ---- RemoteSession -----------------------------------------------------------------------------------------------

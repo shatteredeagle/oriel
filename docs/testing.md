@@ -42,7 +42,7 @@ None of them is a hidden failure: each is gated on something the test machine ma
 How skips show up in ctest: the audio binaries exit 77 when everything was skipped (`SKIP_RETURN_CODE 77`), and the live
 tests carry `SKIP_REGULAR_EXPRESSION "SKIP *:[^\n]*set ABP_"`, so a run that did nothing prints "Skipped" instead of
 "Passed". `tst_android_java_logic` runs through `src/audio/android_java_logic.cmake`: it needs `run.sh` to exit 0 and a
-completion line from each of the ten suites, and it prints "Skipped" when only `LogTest` could not run (no `android.jar`).
+completion line from each of the eleven suites, and it prints "Skipped" when only `LogTest` could not run (no `android.jar`).
 
 Clock skew: `AbsClient::noteServerDate` estimates the server clock from the `Date` header (whole seconds) with the middle of
 the second and of the round trip, keeps the sample with the shortest round trip and reports anything under 2 s as zero.

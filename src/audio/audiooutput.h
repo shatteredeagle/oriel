@@ -4,6 +4,7 @@
 #pragma once
 #include <QObject>
 #include <QUrl>
+#include "eq/eqprofile.h"
 
 namespace abp {
 
@@ -28,6 +29,11 @@ public:
     virtual void setMuted(bool muted) = 0;       // silences without touching the gain
     virtual void stop() = 0;                     // release the source
     virtual qint64 positionMs() const = 0;
+    // The audiobook EQ (docs/eq.md). Called with the saved profile when the output is attached and on every change;
+    // an Off profile (EqProfile::isOff) must switch the processing off. The default does nothing: QtAudioOutput (desktop)
+    // has no EQ, and the iOS output will override it later.
+    virtual void setEqProfile(const eq::EqProfile &profile) { Q_UNUSED(profile) }
+    virtual bool supportsEq() const { return false; }   // true where setEqProfile does something (the UI hides the EQ otherwise)
 
 signals:
     void positionChanged(qint64 ms);             // within the current source

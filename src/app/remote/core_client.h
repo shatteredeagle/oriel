@@ -110,6 +110,9 @@ class RemotePlayer : public ProxyBase {
     Q_PROPERTY(int skipForwardSec READ skipForwardSec WRITE setSkipForwardSec NOTIFY skipSecondsChanged)
     Q_PROPERTY(bool pauseOnUnplug READ pauseOnUnplug WRITE setPauseOnUnplug NOTIFY pauseOnUnplugChanged)
     Q_PROPERTY(double defaultRate READ defaultRate WRITE setDefaultRate NOTIFY defaultRateChanged)
+    Q_PROPERTY(QString eqPreset READ eqPreset WRITE setEqPreset NOTIFY eqPresetChanged)   // see PlayerController
+    Q_PROPERTY(QVariantList eqPresets READ eqPresets CONSTANT)
+    Q_PROPERTY(bool eqSupported READ eqSupported NOTIFY eqPresetChanged)
 public:
     RemotePlayer(CoreClient *c, QObject *parent = nullptr);
     bool hasBook() const { return flag("hasBook"); }
@@ -145,6 +148,10 @@ public:
     int skipForwardSec() const { return m_p.contains("skipForwardSec") ? integer("skipForwardSec") : 30; }
     bool pauseOnUnplug() const { return m_p.contains("pauseOnUnplug") ? flag("pauseOnUnplug") : true; }
     double defaultRate() const { return num("defaultRate"); }
+    QString eqPreset() const { return m_p.contains("eqPreset") ? str("eqPreset") : QStringLiteral("off"); }
+    QVariantList eqPresets() const;
+    bool eqSupported() const { return flag("eqSupported"); }
+    void setEqPreset(const QString &id);
     void setHeadsetMode(const QString &mode);
     void setSkipBackSec(int s);
     void setSkipForwardSec(int s);
@@ -199,6 +206,7 @@ signals:
     void skipSecondsChanged();
     void pauseOnUnplugChanged();
     void defaultRateChanged();
+    void eqPresetChanged();
     void seeked(double sec);
     void bookFinished();
 protected:
