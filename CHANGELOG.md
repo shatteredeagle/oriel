@@ -10,6 +10,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 - Audiobook EQ on Android: six presets (Off, Car, Voice clarity, Muffled recording, Warm narrator, Fast listening) chosen under Settings > Playback > Sound or from the Sound tile on Now Playing. It applies to the phone, the notification and Android Auto alike, changes live without a click, and each preset lowers the level enough that a full-scale tone cannot clip. The presets are untuned starting points and have not been heard on a device yet; iOS follows. See [docs/eq.md](docs/eq.md).
 
+### Fixed
+
+- Android Auto: the Downloads list shows downloaded books even when the library catalog is empty or does not know them (an offline start, or a sync that failed), so the car no longer says "No items" while a downloaded book plays. The browse file is also rewritten in that state.
+
 ## [0.3.2-rc.2] - 2026-12-28
 
 Second release candidate: the first one failed in the macOS dmg check and the TestFlight upload (both fixed below). Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.2.0 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
