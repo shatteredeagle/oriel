@@ -1,4 +1,4 @@
-# Runs packaging/android/test/run.sh and judges it by its exit code AND by a completion line from each of its ten suites
+# Runs packaging/android/test/run.sh and judges it by its exit code AND by a completion line from each of its eleven suites
 # (a suite that is dropped from run.sh, or never reached, must not pass silently). Variables: RUN_SH, OUT_DIR, JAVAC_DIR.
 # LogTest needs android.jar; without it run.sh says so and this script prints ORIEL-SKIP as its last line (SKIP_REGULAR_EXPRESSION: ctest shows "Skipped", never "Passed").
 if(JAVAC_DIR)
@@ -15,7 +15,7 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "run.sh exited with ${rc}")
 endif()
 set(markers "ALL PASSED" "ALL OK" "DownloadLogicTest ok" "UnplugSettingTest ok" "VaultErrorsTest passed"
-            "AccessPolicyTest ok" "ApiLevelLintTest ok" "StreamsTest ok")
+            "AccessPolicyTest ok" "ApiLevelLintTest ok" "StreamsTest ok" "EqDspTest ok")
 foreach(m IN LISTS markers)
     if(NOT out MATCHES "${m}")
         message(FATAL_ERROR "suite completion line missing: '${m}'")
@@ -34,7 +34,7 @@ if(out MATCHES "LogTest OK")
     return()
 endif()
 if(out MATCHES "LogTest skipped")
-    message("ORIEL-SKIP: LogTest skipped (no android.jar); the other nine suites passed")
+    message("ORIEL-SKIP: LogTest skipped (no android.jar); the other ten suites passed")
     return()
 endif()
 message(FATAL_ERROR "LogTest neither passed nor was skipped")

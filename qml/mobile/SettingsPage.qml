@@ -359,6 +359,30 @@ Rectangle {
                 onFlipped: v => { if (root.win.cross) root.win.cross.enabled = v }
             }
 
+            // Sound: the audiobook EQ (docs/eq.md). Playback settings, so it sits inside the Playback group; hidden where
+            // the output has no EQ (iOS until its processor lands).
+            Hairline { visible: root.player.eqSupported }
+            Label {
+                visible: root.player.eqSupported
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
+                Layout.topMargin: 16; Layout.bottomMargin: 4
+                textFormat: Text.PlainText
+                text: qsTr("Sound")
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
+            EqPresetList {
+                objectName: "soundPresets"
+                visible: root.player.eqSupported
+                Layout.fillWidth: true
+                player: root.player
+            }
+            Note {
+                visible: root.player.eqSupported
+                text: qsTr("Applies to every book, also in the car. The presets are a starting point.")
+            }
+
             // -------------------------------------------------------------- downloads
             Section { text: qsTr("Downloads") }
             SwitchRow {

@@ -57,6 +57,7 @@ public:
         if (zeroOnReset) { posMs = 0; emit positionChanged(0); }   // ... and when it is stopped
     }
     qint64 positionMs() const override { return posMs; }
+    void setEqProfile(const abp::eq::EqProfile &p) override { eqProfiles.append(p); }
 
     // Move media time by wallMs of real time (book time moves rate times faster).
     void advance(qint64 wallMs)
@@ -83,6 +84,7 @@ public:
     QVector<QPair<QUrl, qint64>> sources;
     QVector<QUrl> preloads;
     QVector<qint64> seeks;
+    QList<abp::eq::EqProfile> eqProfiles;   // every setEqProfile call, in order
     QStringList trace;          // "setSource" / "play" in the order the output received them
 };
 

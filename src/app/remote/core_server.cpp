@@ -107,12 +107,12 @@ void CoreServer::setupMirrors()
         {"hasBook", "title", "author", "narrator", "coverUrl", "chapterTitle", "chapterIndex", "chapterCount", "positionSec",
          "durationSec", "chapterStartSec", "chapterEndSec", "rate", "volume", "muted", "playing", "buffering",
          "sleepRemainingSec", "error", "notice", "loading", "bookId", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec",
-         "pauseOnUnplug", "defaultRate", "serverPositionSec", "serverDevice"},
+         "pauseOnUnplug", "defaultRate", "serverPositionSec", "serverDevice", "eqPreset", "eqSupported"},
         {"positionSec"},
         {"loadBook", "togglePlay", "play", "pause", "seek", "skip", "setRate", "toggleMute", "nextChapter", "prevChapter",
          "seekToChapter", "startSleep", "startSleepEndOfChapter", "cancelSleep", "addBookmark", "removeBookmark",
          "renameBookmark", "stop", "loadBookParked", "adoptPosition", "undoAdoption"},
-        {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate"}};
+        {"volume", "muted", "defaultSleepMinutes", "headsetMode", "skipBackSec", "skipForwardSec", "pauseOnUnplug", "defaultRate", "eqPreset"}};
     PropMirror session{"session", m_core->session(),
         {"serverUrl", "username", "loggedIn", "error", "busy", "ready", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
          "remoteAccessBlocked", "remoteAccessError", "gatewayJson", "probeJson"}, {},

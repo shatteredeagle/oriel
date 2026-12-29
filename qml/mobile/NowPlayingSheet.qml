@@ -67,6 +67,13 @@ Rectangle {
         if (hasWin && win.finishedActions) win.finishedActions.toggle(id, title)
         else library.markFinished(id, !bookFinished)
     }
+    function openSound() { root.openSub(eqSheetC, { player: root.player, prefs: root.p, win: root.win }) }
+    // the name of the selected EQ preset, for the tile
+    readonly property string eqName: {
+        var l = player.eqPresets || []
+        for (var i = 0; i < l.length; ++i) if (l[i].id === player.eqPreset) return l[i].name
+        return ""
+    }
     readonly property real dragThreshold: 96
     property real dragY: 0
     Prefs { id: ownPrefs }
@@ -120,6 +127,7 @@ Rectangle {
 
     Component { id: speedSheetC; SpeedSheet {} }
     Component { id: sleepSheetC; SleepSheet {} }
+    Component { id: eqSheetC; EqSheet {} }
     Component { id: chapterSheetC; ChapterSheet {} }
 
     // ---- one tile of the action row --------------------------------------------
@@ -341,7 +349,17 @@ Rectangle {
                 caption: qsTr("Speed")
                 lit: Math.abs(root.player.rate - 1) > 0.001
                 Accessible.name: qsTr("Playback speed %1").arg(valueText)
-                onClicked: root.openSub(speedSheetC, { player: root.player, prefs: root.p, win: root.win })
+                onClicked: root.openSub(speedSheetC, { player: root.player, prefs: root.p, win: root.win, soundOpener: root.openSound })
+            }
+            ActionTile {
+                id: eqTile
+                objectName: "eqTile"
+                visible: root.player.eqSupported && !(readTile.visible && finishedTile.visible)   // 7 tiles would be under 48 dp wide; the speed sheet has a Sound row too
+                glyph: "sliders"
+                caption: root.player.eqPreset === "off" ? qsTr("Sound") : root.eqName
+                lit: root.player.eqPreset !== "off"
+                Accessible.name: root.player.eqPreset === "off" ? qsTr("Sound, equalizer off") : qsTr("Sound, %1 equalizer").arg(root.eqName)
+                onClicked: root.openSound()
             }
             ActionTile {
                 id: sleepTile

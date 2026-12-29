@@ -21,6 +21,7 @@
 #include <QAbstractItemModel>
 #include <QPointer>
 #include <QSettings>
+#include <QVariantList>
 #include <QUrl>
 #include <functional>
 
@@ -48,6 +49,12 @@ class PlayerController : public QObject {
     // User volume, 0..1, a linear slider position. The output gets it through a perceptual
     // (logarithmic) curve, so half the slider sounds about half as loud. Remembered in the settings.
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    // Audiobook EQ (docs/eq.md): the id of the selected preset ("off", "car", ...), remembered under player/eqPreset. The
+    // output applies it where it can (Android today); eqPresets lists id, name and description for the pickers.
+    Q_PROPERTY(QString eqPreset READ eqPreset WRITE setEqPreset NOTIFY eqPresetChanged)
+    Q_PROPERTY(QVariantList eqPresets READ eqPresets CONSTANT)
+    // False when the output has no EQ (desktop, iOS for now): the UI hides the Sound settings then.
+    Q_PROPERTY(bool eqSupported READ eqSupported CONSTANT)
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
     Q_PROPERTY(bool buffering READ buffering NOTIFY bufferingChanged)
@@ -115,6 +122,10 @@ public:
     double chapterEndSec() const;
     double rate() const { return rate_; }
     double volume() const { return volume_; }
+    QString eqPreset() const { return eqPreset_; }
+    void setEqPreset(const QString &id);                  // an unknown id selects Off
+    QVariantList eqPresets() const;
+    bool eqSupported() const { return out_ && out_->supportsEq(); }
     bool muted() const { return muted_; }
     bool playing() const { return wantPlay_; }
     bool buffering() const { return buffering_; }
@@ -216,6 +227,7 @@ signals:
     void durationChanged();
     void rateChanged();
     void volumeChanged();
+    void eqPresetChanged();
     void mutedChanged();
     void playingChanged();
     void bufferingChanged();
@@ -286,6 +298,7 @@ private:
     double positionSec_ = 0;
     double rate_ = 1.0;
     double volume_ = 1.0;
+    QString eqPreset_ = QStringLiteral("off");
     bool muted_ = false;
     bool wantPlay_ = false;
     bool parkOnLoad_ = false;       // the session being started is a parked load: do not play when it arrives

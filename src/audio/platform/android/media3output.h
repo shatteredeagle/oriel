@@ -25,6 +25,9 @@ public:
     // Pause when the audio route turns noisy (headphones, Bluetooth or USB audio unplugged): Media3 does it, see PlayerBridge.
     void setPauseOnUnplug(bool on);
     void setMuted(bool muted) override;
+    // The audiobook EQ: the profile in wire form to PlayerBridge.setEq, applied live in the Java AudioProcessor (docs/eq.md).
+    void setEqProfile(const eq::EqProfile &profile) override;
+    bool supportsEq() const override { return true; }
     void stop() override;
     qint64 positionMs() const override { return positionMs_; }
 

@@ -501,6 +501,22 @@ TestCase {
         tryVerify(function () { return a.sheetHost.entries.length === 0 })
     }
 
+    function test_settings_sound_presets() {
+        var a = app()
+        a.selectTab(3)
+        var st = a.currentStack.currentItem
+        var list = find(st, function (x) { return x.objectName === "soundPresets" })
+        verify(list, "Sound presets in Settings > Playback")
+        var car = find(list, function (x) { return x.objectName === "eqPreset_car" })
+        verify(car && car.height >= 48, "Car row, touch sized")
+        verify(car.Accessible.name.indexOf("Car, ") === 0, "reads name and description")
+        compare(a.player.eqPreset, "off")
+        car.clicked()
+        compare(a.player.eqPreset, "car")
+        a.player.eqSupported = false
+        verify(!list.visible, "hidden where the output has no EQ")
+    }
+
     function test_settings_switch_rows() {
         var a = app()
         a.selectTab(3)

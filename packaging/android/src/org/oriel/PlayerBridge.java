@@ -39,6 +39,8 @@ public final class PlayerBridge {
     // the reason to start it (a foreground service with a placeholder notification for nothing). Main thread only.
     private static Float pendingVolume, pendingRate;
     private static Boolean pendingMuted;
+    // The audiobook EQ (docs/eq.md), kept across the service's life like the settings above; a new player starts with it.
+    private static volatile EqSpec eqSpec = EqSpec.OFF;
     private static PlayerBridge instance;                        // main thread only
     private static Context appContext;
     private static boolean startRequested;
@@ -59,6 +61,7 @@ public final class PlayerBridge {
     }
 
     private final ExoPlayer player;
+    private final EqAudioProcessor eq = new EqAudioProcessor();
     private final SameOriginDataSource.Factory http;
     private boolean lastBuffering;
     private final StallDetector stall = new StallDetector(STALL_BEATS);
@@ -142,6 +145,18 @@ public final class PlayerBridge {
         OrielLog.i(TAG, "pause on unplug " + on);
         // A setting (R3P-13): UnplugSetting already holds the value for a service created later; starts nothing.
         postSetting(NOOP, new Cmd() { public void run(PlayerBridge b) { b.player.setHandleAudioBecomingNoisy(on); } });
+    }
+    /**
+     * The audiobook EQ, in the wire form of abp::eq::toWire. Applied live (a ~20 ms crossfade, no player rebuild) when the
+     * service runs and remembered for one created later; starts nothing. A malformed string is ignored.
+     */
+    public static void setEq(final String wire) {
+        final EqSpec spec = EqSpec.parse(wire);
+        if (spec == null) { OrielLog.w(TAG, "ignoring a malformed EQ profile"); return; }
+        eqSpec = spec;
+        MAIN.post(new Runnable() {
+            @Override public void run() { if (instance != null) instance.eq.setSpec(spec); }
+        });
     }
     public static void setVolume(final float v) { postSetting(new Runnable() { public void run() { pendingVolume = v; } }, new Cmd() { public void run(PlayerBridge b) { b.applyUserVolume(v); } }); }
     public static void setMuted(final boolean m) { postSetting(new Runnable() { public void run() { pendingMuted = m; } }, new Cmd() { public void run(PlayerBridge b) { b.applyMuted(m); } }); }
@@ -230,7 +245,9 @@ public final class PlayerBridge {
     private PlayerBridge(Context ctx) {
         // Not DefaultHttpDataSource (R3S-2): it follows a redirect to any host and re-sends the token headers there.
         http = new SameOriginDataSource.Factory();
-        player = new ExoPlayer.Builder(ctx)
+        eq.setSpec(eqSpec);
+        // The EQ is an AudioProcessor in the audio sink (EqRenderersFactory). Offload is never enabled: it would bypass it.
+        player = new ExoPlayer.Builder(ctx, new EqRenderersFactory(ctx, eq))
             .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx, http)))
             .setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)

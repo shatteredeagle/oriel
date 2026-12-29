@@ -78,6 +78,9 @@ void PlayerController::setSettings(QSettings *settings)
         out_->setRate(r);
         emit rateChanged();
     }
+    eqPreset_ = eq::presetById(settings_->value(QStringLiteral("player/eqPreset"), eqPreset_).toString()).id;
+    out_->setEqProfile(eq::presetById(eqPreset_));
+    emit eqPresetChanged();
     const double v = std::clamp(settings_->value(QStringLiteral("player/volume"), volume_).toDouble(), 0.0, 1.0);
     const bool m = settings_->value(QStringLiteral("player/muted"), muted_).toBool();
     const bool vc = !qFuzzyCompare(v + 1.0, volume_ + 1.0), mc = m != muted_;
@@ -87,6 +90,18 @@ void PlayerController::setSettings(QSettings *settings)
     if (vc) emit volumeChanged();
     if (mc) emit mutedChanged();
 }
+
+void PlayerController::setEqPreset(const QString &id)
+{
+    const eq::EqProfile p = eq::presetById(id);   // unknown ids fall back to Off
+    if (p.id == eqPreset_) return;
+    eqPreset_ = p.id;
+    if (settings_) settings_->setValue(QStringLiteral("player/eqPreset"), eqPreset_);
+    out_->setEqProfile(p);
+    emit eqPresetChanged();
+}
+
+QVariantList PlayerController::eqPresets() const { return eq::presetsForUi(); }
 
 void PlayerController::setDefaultSleepMinutes(int m)
 {
@@ -252,6 +267,7 @@ void PlayerController::onSessionStarted(const PlaybackSession &s)
     const bool newRate = defaultRate_ > 0 && !qFuzzyCompare(rate_, defaultRate_);
     if (newRate) rate_ = defaultRate_;       // a book starts at the default speed (not remembered as the last used one)
     out_->setRate(rate_);
+    out_->setEqProfile(eq::presetById(eqPreset_));   // the output may have been recreated since (Android: service restart)
     if (newRate) emit rateChanged();
 
     if (bookmarks_) bookmarks_->setBookId(session_.bookId);
