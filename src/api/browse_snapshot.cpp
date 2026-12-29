@@ -133,6 +133,11 @@ Snapshot buildSnapshot(const SnapshotInput &in)
     QVector<const BookSummary *> down;
     for (const BookSummary *b : audio)
         if (dl.contains(b->bookId)) down.push_back(b);
+    QSet<QString> known;
+    for (const BookSummary &b : in.books) known.insert(b.bookId);
+    for (const BookSummary &b : in.downloadedExtra)
+        if (b.hasAudio && dl.contains(b.bookId) && !known.contains(b.bookId)) { known.insert(b.bookId); down.push_back(&b); }
+    std::sort(down.begin(), down.end(), [](const BookSummary *a, const BookSummary *b) { return titleLess(*a, *b); });
 
     // Series (volume order) and authors.
     QMap<QString, QVector<const BookSummary *>> bySeries, byAuthor;

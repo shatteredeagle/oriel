@@ -820,8 +820,25 @@ Snapshot OrielCore::buildBrowseSnapshot() const
         const qint64 t = std::max(m_client->progressFor(b.bookId).lastUpdate, b.lastUpdate);
         if (t > 0) in.lastListened.insert(b.bookId, t);
     }
-    for (const QString &id : m_dlManager->bookIds())
-        if (m_dlManager->isDownloaded(id)) in.downloaded << id;
+    QSet<QString> inCatalog;
+    for (const BookSummary &b : std::as_const(in.books)) inCatalog.insert(b.bookId);
+    for (const QString &id : m_dlManager->bookIds()) {
+        if (!m_dlManager->isDownloaded(id)) continue;
+        in.downloaded << id;
+        if (inCatalog.contains(id)) continue;
+        // Offline-first: the catalog may be empty or stale (failed sync, offline start); the download kept what the car list needs.
+        const DownloadInfo d = m_dlManager->info(id);
+        BookSummary b;
+        b.bookId = id;
+        b.title = d.title.isEmpty() ? id : d.title;
+        b.author = d.author;
+        b.narrator = d.narrator;
+        b.durationSec = d.durationSec;
+        b.hasAudio = true;
+        const double known = std::max(m_client->progressFor(id).currentSec, 0.0);
+        if (b.durationSec > 0 && known > 0) b.progress = std::min(1.0, known / b.durationSec);
+        in.downloadedExtra.push_back(b);
+    }
     in.generatedAt = QDateTime::currentMSecsSinceEpoch();
     return buildSnapshot(in);
 }
@@ -830,7 +847,12 @@ bool OrielCore::writeBrowseSnapshot()
 {
     if (!m_opts.browseSnapshot || !mayWrite("browse.json")) return false;
     // Never replace a snapshot that has a tree with an empty one (signed out, or before the first load).
-    if (m_library->totalCount() == 0 && QFile::exists(snapshotPath())) return false;
+    auto anyDownloaded = [this] {
+        for (const QString &id : m_dlManager->bookIds()) if (m_dlManager->isDownloaded(id)) return true;
+        return false;
+    };
+    // Downloaded books keep it worth writing: the Downloads tab lists them without the catalog.
+    if (m_library->totalCount() == 0 && QFile::exists(snapshotPath()) && !anyDownloaded()) return false;
     const Snapshot s = buildBrowseSnapshot();
     if (!writeSnapshotFile(snapshotPath(), snapshotToJson(s))) return false;
     m_lastSnapshotKey = snapshotStructureKey(s);

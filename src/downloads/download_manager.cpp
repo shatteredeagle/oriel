@@ -127,7 +127,8 @@ DownloadInfo DownloadManager::infoOf(const Book &b) const
 {
     DownloadInfo i;
     i.valid = true;
-    i.bookId = b.id; i.title = b.title; i.author = b.author;
+    i.bookId = b.id; i.title = b.title; i.author = b.author; i.narrator = b.narrator;
+    for (const Track &t : b.tracks) i.durationSec = qMax(i.durationSec, t.startOffsetSec + t.durationSec);
     i.state = b.state; i.error = b.error;
     i.bytesTotal = bytesTotal(b);
     i.bytesDone = bytesDone(b);
