@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Changed
+
+- The Android release file is now named `oriel-X.Y.Z-android-arm64.apk` (no `-upload-key`), and the Play-only `.aab` is no longer attached to the GitHub release. The in-app updater accepts both name shapes, but versions already installed only know the old shape, so they need one manual install of the new file before in-app updates work again.
+
 ### Added
 
 - Audiobook EQ on Android: six presets (Off, Car, Voice clarity, Muffled recording, Warm narrator, Fast listening) chosen under Settings > Playback > Sound or from the Sound tile on Now Playing. It applies to the phone, the notification and Android Auto alike, changes live without a click, and each preset lowers the level enough that a full-scale tone cannot clip. The presets are untuned starting points and have not been heard on a device yet; iOS follows. See [docs/eq.md](docs/eq.md).

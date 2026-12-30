@@ -149,7 +149,7 @@ Asset selectAsset(const Release &r, Target target)
     switch (target) {
     case Target::LinuxAppImage: re.setPattern(QStringLiteral("^oriel-.+-x86_64\\.AppImage$")); break;
     case Target::MacOS:         re.setPattern(QStringLiteral("^oriel-.+-macos-.+\\.dmg$")); break;
-    case Target::Android:       re.setPattern(QStringLiteral("^oriel-.+-android-arm64-.+\\.apk$")); break;
+    case Target::Android:       re.setPattern(QStringLiteral("^oriel-.+-android-arm64(-.+)?\\.apk$")); break;
     default: return Asset();   // Windows has no installer asset yet; Linux outside an AppImage and iOS cannot self-install
     }
     re.setPatternOptions(QRegularExpression::CaseInsensitiveOption);

@@ -60,7 +60,7 @@ The runner plist now has `ProcessType` `Interactive`, a run was green, and the `
 
 5. `checksums`: `SHA256SUMS.txt` over every uploaded asset. The owner reviews the draft and publishes it ([releasing.md](releasing.md)).
 
-Android signing is decided on the host: when `~/.oriel/keystore.properties` exists on the Linux runner (see [play/signing.md](play/signing.md)) the APK and AAB are signed with the upload key and named `...-upload-key...`; otherwise they get a throw-away key and `...-debug-signed...` names (not for Play) and the job log says so. The keystore is read from the host by Gradle and is never copied, printed or uploaded.
+Android signing is decided on the host: when `~/.oriel/keystore.properties` exists on the Linux runner (see [play/signing.md](play/signing.md)) the APK and AAB are signed with the upload key and named `oriel-X.Y.Z-android-arm64.apk` and `oriel-X.Y.Z-android.aab`; otherwise they get a throw-away key and `...-debug-signed...` names (not for Play) and the job log says so. The keystore is read from the host by Gradle and is never copied, printed or uploaded.
 
 **Windows** is never part of a Forgejo tag run. Manual run only: Actions, `release`, Run workflow, tick `windows`. It runs on the Windows runner, a shared PC: start it only when its owner agrees. It builds the installer and portable zip and prints their checksums (the files stay in `dist/` on the machine, so the Forgejo release has no Windows files; the GitHub release does, see [releasing.md](releasing.md)). The Windows packaging has been built in CI but never started on a desktop ([build-windows.md](build-windows.md)). Optional repository variable `WINDOWS_QT_ROOT` points at the Qt kit.
 
@@ -111,7 +111,7 @@ Tests that need a network or a live server are opt-in already and are not enable
 
 Files are labelled by what they are:
 - macOS dmg: `...-unsigned.dmg`. Ad-hoc signed only, not notarized. The owner signs and notarizes locally (`MACOS_SIGN_IDENTITY`, see [build-macos.md](build-macos.md)) and replaces the asset.
-- Android: `...-debug-signed.apk/.aab` unless the keystore secrets below exist (`...-upload-key...`). A debug-signed AAB cannot go to Play.
+- Android: `...-debug-signed.apk/.aab` unless the keystore secrets below exist (then the names carry no suffix). A debug-signed AAB cannot go to Play.
 
 Dry run: Actions, release, Run workflow, keep `dry_run` ticked (optionally set `tag`). It runs every build and uploads the artifacts to the run page, and creates no release. The `release` job only runs for a real tag push.
 
