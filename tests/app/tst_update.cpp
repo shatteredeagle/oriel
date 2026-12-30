@@ -161,7 +161,7 @@ private slots:
         auto asset = [](const QString &n, const QString &u) { return QJsonObject{{"name", n}, {"size", 1}, {"browser_download_url", u}}; };
         const QByteArray j = QJsonDocument(QJsonObject{{"tag_name", "v1.0.0"}, {"html_url", "http://evil.example/x"}, {"assets", QJsonArray{
             asset("../evil.apk", base + "evil.apk"),
-            asset("oriel-1.0.0-android-arm64-upload-key.apk", "http://example.invalid/a.apk"),
+            asset("oriel-1.0.0-android-arm64.apk", "http://example.invalid/a.apk"),
             asset("oriel-1.0.0-x86_64.AppImage", "https://evil.example/a.AppImage"),
             asset("ok.txt", base + "ok.txt")}}}).toJson();
         Release r;
@@ -175,10 +175,10 @@ private slots:
     {
         Release r;
         QVERIFY(parseRelease(releaseJson("v0.2.1", {"oriel-0.2.1-x86_64.AppImage", "oriel-0.2.1-macos-arm64-unsigned.dmg",
-                                                     "oriel-0.2.1-android-arm64-upload-key.apk", "oriel-0.2.1-android-upload-key.aab", "SHA256SUMS.txt"}), &r));
+                                                     "oriel-0.2.1-android-arm64.apk", "oriel-0.2.1-android.aab", "SHA256SUMS.txt"}), &r));
         QCOMPARE(selectAsset(r, Target::LinuxAppImage).name, QString("oriel-0.2.1-x86_64.AppImage"));
         QCOMPARE(selectAsset(r, Target::MacOS).name, QString("oriel-0.2.1-macos-arm64-unsigned.dmg"));
-        QCOMPARE(selectAsset(r, Target::Android).name, QString("oriel-0.2.1-android-arm64-upload-key.apk"));   // never the .aab
+        QCOMPARE(selectAsset(r, Target::Android).name, QString("oriel-0.2.1-android-arm64.apk"));   // never the .aab
         Release n;   // a notarized release names the dmg without "-unsigned"
         QVERIFY(parseRelease(releaseJson("v0.2.3", {"oriel-0.2.3-macos-arm64.dmg", "SHA256SUMS.txt"}), &n));
         QCOMPARE(selectAsset(n, Target::MacOS).name, QString("oriel-0.2.3-macos-arm64.dmg"));
@@ -369,7 +369,7 @@ private slots:
     void androidDownloadsVerifiesInstalls()
     {
         auto r = make(Target::Android);
-        const QString name = "oriel-0.3.0-android-arm64-upload-key.apk";
+        const QString name = "oriel-0.3.0-android-arm64.apk";
         offer(*r, name, "APKDATA");
         r->u->checkNow();
         QCOMPARE(r->u->actionText(), QString("Update"));
@@ -383,7 +383,7 @@ private slots:
     void androidNeedsPermissionThenRetries()
     {
         auto r = make(Target::Android);
-        offer(*r, "oriel-0.3.0-android-arm64-upload-key.apk", "APKDATA");
+        offer(*r, "oriel-0.3.0-android-arm64.apk", "APKDATA");
         r->installKind = InstallOutcome::NeedsPermission;
         r->u->checkNow(); r->u->update();
         QCOMPARE(r->u->state(), QString("available"));
@@ -397,7 +397,7 @@ private slots:
     void androidInstallerFailure()
     {
         auto r = make(Target::Android);
-        offer(*r, "oriel-0.3.0-android-arm64-upload-key.apk", "APKDATA");
+        offer(*r, "oriel-0.3.0-android-arm64.apk", "APKDATA");
         r->installKind = InstallOutcome::Failed;
         r->u->checkNow(); r->u->update();
         QCOMPARE(r->u->state(), QString("failed"));
@@ -406,7 +406,7 @@ private slots:
     void checksumMismatchIsRefused()
     {
         auto r = make(Target::Android);
-        const QString name = "oriel-0.3.0-android-arm64-upload-key.apk";
+        const QString name = "oriel-0.3.0-android-arm64.apk";
         offer(*r, name, "APKDATA", sha("SOMETHING ELSE"));
         r->u->checkNow(); r->u->update();
         QCOMPARE(r->u->state(), QString("failed"));
@@ -417,7 +417,7 @@ private slots:
     void missingChecksumFileIsRefused()
     {
         auto r = make(Target::Android);
-        offer(*r, "oriel-0.3.0-android-arm64-upload-key.apk", "APKDATA", QString(), false);
+        offer(*r, "oriel-0.3.0-android-arm64.apk", "APKDATA", QString(), false);
         r->u->checkNow(); r->u->update();
         QCOMPARE(r->u->state(), QString("failed"));
         QVERIFY(r->u->message().contains("no SHA256SUMS.txt"));
@@ -429,7 +429,7 @@ private slots:
     void checksumListWithoutTheFileIsRefused()
     {
         auto r = make(Target::Android);
-        const QString name = "oriel-0.3.0-android-arm64-upload-key.apk";
+        const QString name = "oriel-0.3.0-android-arm64.apk";
         offer(*r, name, "APKDATA");
         r->f->answers[QString::fromLatin1(kBase) + "v0.3.0/SHA256SUMS.txt"] = ok(QString(64, 'a').toUtf8() + "  other.apk\n");
         r->u->checkNow(); r->u->update();
@@ -439,7 +439,7 @@ private slots:
     void downloadFailureIsReported()
     {
         auto r = make(Target::Android);
-        const QString name = "oriel-0.3.0-android-arm64-upload-key.apk";
+        const QString name = "oriel-0.3.0-android-arm64.apk";
         offer(*r, name, "APKDATA");
         r->f->answers[QString::fromLatin1(kBase) + "v0.3.0/" + name] = http(404);
         r->u->checkNow(); r->u->update();
@@ -575,7 +575,7 @@ private slots:
     void cancelRemovesThePartialDownload()
     {
         auto r = make(Target::Android);
-        const QString name = "oriel-0.3.0-android-arm64-upload-key.apk";
+        const QString name = "oriel-0.3.0-android-arm64.apk";
         offer(*r, name, "APKDATA");
         r->u->checkNow();
         r->f->holdDownload = true;
