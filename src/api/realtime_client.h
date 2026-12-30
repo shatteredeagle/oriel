@@ -10,6 +10,7 @@
 // and never logs the token. The handshake carries AbsClient's extra headers.
 #pragma once
 #include "abs_client.h"
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QUrl>
 #include <QWebSocket>
@@ -36,6 +37,13 @@ public:
     // While the gateway in front of the server refuses us (Cloudflare Access), reconnects wait at least this long.
     void setBlockedBackoff(int ms) { m_blockedBackoff = ms; }
     int reconnects() const { return m_reconnects; }
+    // One line about the current (or last) socket for the log: handshake timings, frame counts, age of the last frame, worst event-loop
+    // stall, app state. It tells a dead network path (no frames, loop fine) from a starved app (loop stalled) when a link keeps dropping.
+    QString linkSummary() const;
+    int framesReceived() const { return m_framesRx; }
+    int pingsReceived() const { return m_pingsRx; }
+    int pingIntervalMs() const { return m_pingInterval; }
+    int pingTimeoutMs() const { return m_pingTimeout; }
 
     // Pure: the packet layer, public for tests.
     struct Packet { QChar type; QChar sub; QString payload; };   // engine.io type, socket.io sub-type (message packets only)
@@ -67,6 +75,11 @@ private:
     bool m_revokedClose = false;   // the last socket closed with 4401 (Oriel gateway: device revoked)
     int m_pingInterval = 25000, m_pingTimeout = 20000;
     bool m_triedRefresh = false;
+    // Per-socket diagnostics, reset in connectNow().
+    QElapsedTimer m_sinceConnect, m_sinceLastRx, m_beat;
+    QTimer m_heartbeat;
+    int m_framesRx = 0, m_pingsRx = 0, m_pongsTx = 0, m_maxLagMs = 0;
+    qint64 m_bytesRx = 0;
 };
 
 } // namespace abp
