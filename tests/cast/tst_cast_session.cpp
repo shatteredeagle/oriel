@@ -131,8 +131,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(media.isEmpty() ? QString() : media.last().state, QStringLiteral("PAUSED"), 3000);
         media.clear();
         s->seek(1800.25);
-        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
-        QVERIFY(qAbs(media.last().currentTime - 1800.25) < 0.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty() && qAbs(media.last().currentTime - 1800.25) < 0.5, 3000);
         QCOMPARE(rx->last(QStringLiteral("SEEK")).value("currentTime").toDouble(), 1800.25);
         media.clear();
         s->play();
