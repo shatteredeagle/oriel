@@ -28,6 +28,7 @@
 #include "downloads/download_manager.h"
 #include "downloads_controller.h"
 #include "offline_backend.h"
+#include "cast/cast_controller.h"
 #include <memory>
 #include <QObject>
 #include <QSet>
@@ -57,6 +58,9 @@ struct CoreOptions {
     QString downloadsDir;                    // empty: DownloadManager::defaultRootDir()
     QString coversDir;                       // empty: CoverCache default
     QString dataDir;                         // catalog.json, browse.json, writer lock; empty: downloadsDir when set, else the app data dir
+    // Casting (docs/cast-design.md): the player's output becomes a routing output over `output` and a Cast device. The writer core only.
+    bool cast = false;
+    cast::ICastDiscovery *castDiscovery = nullptr;   // null: "add by IP" only; the core does not own it
     INetworkMonitor *networkMonitor = nullptr;   // metered-network source for the Wi-Fi-only policy; null: the platform one (createNetworkMonitor); the caller keeps ownership
     IDownloadSource *downloadSource = nullptr;   // null: AbsItemSource against the signed-in server
     qint64 minFreeBytes = 0;                 // headroom DownloadManager keeps free on top of a book; 0: the manager's default (64 MB)
@@ -88,6 +92,7 @@ public:
     DownloadsController *downloads() const { return m_downloads; }
     OfflineBackend *backend() const { return m_backend; }
     PlayerController *player() const { return m_player; }
+    cast::CastController *cast() const { return m_cast; }   // null unless CoreOptions::cast
     EbookPendingStore *ebookPositions() const { return m_pending; }
     FinishedMarks *finishedMarks() const { return m_marks; }       // "Mark as finished" choices the server has not accepted yet (docs/sync.md)
     // Sends the queued "mark as finished / not finished" requests now (also runs from syncPendingEbookPositions: sign-in, 60 s, network regained).
@@ -193,6 +198,8 @@ private:
     OfflineBackend *m_backend;
     IPlaybackBackend *m_playBackend;          // m_backend for the writer, a guard around it otherwise
     PlayerController *m_player;
+    cast::CastController *m_cast = nullptr;
+    cast::RoutingAudioOutput *m_routing = nullptr;
     EbookPendingStore *m_pending = nullptr;
     FinishedMarks *m_marks = nullptr;
     QHash<QString, qint64> m_finInflight;     // item id -> setAt of the mark being sent

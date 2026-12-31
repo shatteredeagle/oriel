@@ -30,6 +30,7 @@ The merged manifest has exactly these:
 | `FOREGROUND_SERVICE_DATA_SYNC` | `DownloadService` |
 | `POST_NOTIFICATIONS` | playback and download notifications (Android 13+) |
 | `WAKE_LOCK` | ExoPlayer wake mode while playing |
+| `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Casting: NsdManager browses `_googlecast._tcp` for the device picker (normal permissions, no prompt) |
 | `RECEIVE_BOOT_COMPLETED` | required by `JobInfo.setPersisted(true)` of `DownloadResumeJob` (no boot receiver exists) |
 | `org.oriel.client.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | added by androidx.core for non-exported receivers; app-private |
 

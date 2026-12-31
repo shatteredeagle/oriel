@@ -8,6 +8,7 @@
 #include "api/audio_sync.h"
 #include "api/request_gate.h"
 #include "api/stream_proxy.h"
+#include "cast/cast_audio_output.h"
 #include "cross_format_service.h"
 #include "audio/platform/mediasession.h"
 #ifdef Q_OS_ANDROID
@@ -253,7 +254,32 @@ OrielCore::OrielCore(const CoreOptions &o, QObject *parent) : QObject(parent), m
         connect(m_client, &AbsClient::tokenRefreshed, m3, [m3] { m3->refreshHeaders(); });
     }
 #endif
+    cast::CastAudioOutput *castOut = nullptr;
+    if (o.cast && m_writer) {
+        // The player sees one output that is either this device's or the cast device's (docs/cast-design.md 5.5).
+        castOut = new cast::CastAudioOutput(this);
+        m_routing = new cast::RoutingAudioOutput(out, castOut, this);
+        out = m_routing;
+    }
     m_player = new PlayerController(m_playBackend, out, o.player, this);
+    if (castOut) {
+        PlayerController *pl = m_player;
+        // The device gets the public url of the file and nothing else; the token url the player holds is only a key to find it.
+        castOut->setMapper([pl](const QUrl &u, cast::CastTrackInfo *info) {
+            if (!pl->publicTrackFor(u, &info->publicUrl, &info->mime)) return false;
+            info->title = pl->title();
+            info->author = pl->author();
+            return true;
+        });
+        m_cast = new cast::CastController(m_routing, o.castDiscovery, this);
+        m_cast->setPlayer(m_player);
+        // The server forgot the session and opened a new one: its id is in the public urls, so the device loads again.
+        connect(m_client, &AbsClient::sessionReopened, m_player, [this](const QString &playerId, const QString &newId) {
+            if (m_player->sessionIdForCast() != playerId) return;
+            m_player->refreshPublicUrls([this, newId](int index) { return m_client->publicTrackUrl(newId, index); });
+            if (m_routing->casting()) m_player->rebindOutput();
+        });
+    }
     // Removing the download of the loaded book deletes the files the player was handed: let go of them first (R3P-18).
     connect(m_dlManager, &DownloadManager::aboutToRemove, m_player, [this](const QString &id) {
         if (m_player->bookId() == id) { qInfo("downloads: removing the loaded book, stopping playback first"); m_player->stop(); }
@@ -423,6 +449,7 @@ bool OrielCore::mayWrite(const char *what) const
 void OrielCore::shutdown()
 {
     if (!m_player) return;
+    if (m_cast) m_cast->shutdown();
     m_player->shutdown();
     if (m_writer) {
         m_catalog->saveNow();

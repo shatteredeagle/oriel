@@ -172,6 +172,17 @@ public:
     // The audio route became noisy (the output reports it): pauses when pauseOnUnplug is on.
     void audioBecomingNoisy();
 
+    // Casting (docs/cast-design.md 5.5). The output hands a remote device the token-free public URL of the file it was given:
+    // this finds it by the track's path. False when the url is not one of this session's tracks or has no public form (offline).
+    QString sessionIdForCast() const { return hasSession_ ? session_.sessionId : QString(); }   // the id AbsClient aliases on a reopen
+    bool publicTrackFor(const QUrl &trackUrl, QUrl *publicUrl, QString *mime) const;
+    // The server opened a new session for the book (the old one was forgotten): the public urls carry the session id, so they
+    // change. `builder(index)` returns the public url of the track with that ABS index in the new session.
+    void refreshPublicUrls(const std::function<QUrl(int)> &builder);
+    // Hands the current file to whatever output is active now, at the current position, and resumes when playing. Used after the
+    // route changes (this phone, a cast device) and after refreshPublicUrls().
+    void rebindOutput();
+
     // Bookmarks are served by the ABS client (GET/POST/PATCH/DELETE /api/me/item/{id}/bookmark).
     void setBookmarkClient(AbsClient *client);
     // R3P-2: the stream urls carry the token of the time the book was loaded. `refresher` returns a url with the current one; it is
@@ -255,6 +266,9 @@ private:
     void onOutputFinished();
     void onOutputError(const QString &msg);
     void onOutputBuffering(bool b);
+    void onExternalPlayState(bool playing);
+    void onRouteChanged(qint64 positionMs, bool keepPlaying);
+    void clampRateToOutput();
 
     void accrue();                          // fold elapsed wall time into listened_
     void sync(bool close);

@@ -22,6 +22,7 @@ QtObject {
     readonly property QtObject rdr: typeof reader !== "undefined" ? reader : null
     readonly property QtObject crs: typeof cross !== "undefined" ? cross : null
     readonly property QtObject syn: typeof sync !== "undefined" ? sync : null
+    readonly property QtObject cst: typeof cast !== "undefined" ? cast : null   // null in a core without casting
     readonly property QtObject plat: typeof platform !== "undefined" ? platform : null
     readonly property QtObject inf: typeof appInfo !== "undefined" ? appInfo : null
     readonly property QtObject upd: typeof updates !== "undefined" ? updates : null   // abp::UpdateChecker (UI process); null in mock mode of older harnesses
@@ -51,6 +52,7 @@ QtObject {
             reader: root.rdr
             cross: root.crs
             sync: root.syn
+            cast: root.cst
             platform: root.plat
             appInfo: root.inf
             updater: root.upd

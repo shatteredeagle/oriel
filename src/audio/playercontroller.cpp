@@ -40,6 +40,10 @@ PlayerController::PlayerController(IPlaybackBackend *backend, IAudioOutput *outp
     connect(out_, &IAudioOutput::finished, this, &PlayerController::onOutputFinished);
     connect(out_, &IAudioOutput::errorOccurred, this, &PlayerController::onOutputError);
     connect(out_, &IAudioOutput::bufferingChanged, this, &PlayerController::onOutputBuffering);
+    connect(out_, &IAudioOutput::playStateChangedExternally, this, &PlayerController::onExternalPlayState);
+    connect(out_, &IAudioOutput::routeChanged, this, &PlayerController::onRouteChanged);
+    connect(out_, &IAudioOutput::notice, this, &PlayerController::postNotice);
+    connect(out_, &IAudioOutput::capabilitiesChanged, this, &PlayerController::clampRateToOutput);
 
     if (opts_.tickIntervalMs > 0) {
         timer_ = new QTimer(this);
@@ -369,7 +373,7 @@ void PlayerController::skip(double sec)
 void PlayerController::setRate(double r)
 {
     if (std::isnan(r)) return;
-    r = std::clamp(r, 0.5, 3.0);
+    r = std::clamp(r, 0.5, std::min(3.0, out_->maxRate()));   // a cast device may be slower than the 3.0 the phone does
     if (qFuzzyCompare(r, rate_)) return;
     accrue();
     rate_ = r;
@@ -391,6 +395,7 @@ void PlayerController::setVolume(double v)
             if (settings_) settings_->setValue(QStringLiteral("player/muted"), false);
         }
         applyOutputGain();
+        out_->userVolumeChanged(v);
         emit volumeChanged();
         if (unmute) emit mutedChanged();
     } else if (unmute) {
@@ -855,6 +860,82 @@ QString PlayerController::sanitize(const QString &msg)
     m.replace(QRegularExpression(QStringLiteral("Bearer\\s+\\S+"), QRegularExpression::CaseInsensitiveOption),
               QStringLiteral("Bearer <redacted>"));
     return m;
+}
+
+
+// ---- casting ---------------------------------------------------------------
+
+bool PlayerController::publicTrackFor(const QUrl &trackUrl, QUrl *publicUrl, QString *mime) const
+{
+    if (!hasSession_) return false;
+    for (const AudioTrack &t : session_.tracks) {
+        if (t.url.host() == trackUrl.host() && t.url.port(-1) == trackUrl.port(-1) && t.url.path() == trackUrl.path()) {
+            if (t.publicUrl.isEmpty()) return false;
+            if (publicUrl) *publicUrl = t.publicUrl;
+            if (mime) *mime = t.mime;
+            return true;
+        }
+    }
+    return false;
+}
+
+void PlayerController::refreshPublicUrls(const std::function<QUrl(int)> &builder)
+{
+    if (!hasSession_) return;
+    for (AudioTrack &t : session_.tracks) t.publicUrl = builder(t.index);
+}
+
+void PlayerController::rebindOutput()
+{
+    if (!hasSession_ || !out_ || trackIdx_ < 0 || trackIdx_ >= session_.tracks.size()) return;
+    out_->setRate(rate_);
+    applyOutputGain();
+    out_->setEqProfile(eq::presetById(eqPreset_));
+    reloadCurrentFile();
+}
+
+void PlayerController::clampRateToOutput()
+{
+    if (!out_) return;
+    const double mx = std::min(3.0, out_->maxRate());
+    if (rate_ > mx + 1e-9) {
+        accrue();
+        rate_ = mx;
+        out_->setRate(rate_);
+        emit rateChanged();
+        postNotice(tr("Speed limited to %1x on this device.").arg(mx, 0, 'g', 3));
+    }
+}
+
+// The device was paused or resumed by someone else (its remote, another app): follow it, and stop or start the listening clock.
+void PlayerController::onExternalPlayState(bool playing)
+{
+    if (!hasSession_ || playing == wantPlay_) return;
+    accrue();
+    if (playing) adopted_ = false;
+    setPlaying(playing);
+    if (!playing) sync(false);
+}
+
+// The active output changed. positionMs is the old output's position in the current file; keepPlaying is false when the old one
+// went away on its own (a lost device): never start sound on the phone by surprise.
+void PlayerController::onRouteChanged(qint64 positionMs, bool keepPlaying)
+{
+    if (!hasSession_) return;
+    accrue();
+    if (positionMs >= 0 && trackIdx_ >= 0 && trackIdx_ < session_.tracks.size()) {
+        positionSec_ = std::clamp(session_.tracks[trackIdx_].startOffsetSec + positionMs / 1000.0, 0.0, std::max(0.0, session_.durationSec));
+        accruePos_ = positionSec_;
+        lastEmitPos_ = positionSec_;
+        updateChapter();
+        emit positionChanged();
+    }
+    if (!keepPlaying && wantPlay_) {
+        setPlaying(false);
+        sync(false);
+    }
+    clampRateToOutput();
+    rebindOutput();
 }
 
 } // namespace abp

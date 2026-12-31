@@ -132,12 +132,19 @@ void CoreServer::setupMirrors()
     // Sync now (docs/sync.md): one user-triggered pass in the core; the phone UI shows its state and starts it.
     PropMirror syncNow{"sync", m_core->syncNow(), {"state", "busy", "lastSyncedMs", "error", "pendingCount", "heldQueues"}, {}, {"syncNow"}, {}};
     m_objs = {player, session, downloads, catalog, library, cross, syncNow};
+    // Casting (docs/cast-design.md 5.6): additive, only when the core was built with it. No command takes a URL: the UI cannot ask
+    // the core to cast anything but the book that is loaded.
+    if (m_core->cast())
+        m_objs.append(PropMirror{"cast", m_core->cast(),
+            {"available", "discoveryAvailable", "discovering", "state", "deviceName", "deviceId", "error"}, {},
+            {"startDiscovery", "stopDiscovery", "connectDevice", "connectHost", "stopCasting", "clearError"}, {}});
     for (const PropMirror &o : std::as_const(m_objs)) watch(o.obj, o.props);
 
     m_models = {{"chapters", pl->chapters(), false, true, {}},
                 {"bookmarks", pl->bookmarks(), false, true, {}},
                 {"libraries", m_core->session()->libraries(), false, true, {}},
                 {"downloads", m_core->downloads()->model(), true, true, {}}};
+    if (m_core->cast()) m_models.append(ModelMirror{"castDevices", m_core->cast()->devices(), false, true, {}});
     for (ModelMirror &m : m_models) {
         if (!m.model) continue;
         auto mark = [this, &m] { m.dirty = true; scheduleFlush(); };

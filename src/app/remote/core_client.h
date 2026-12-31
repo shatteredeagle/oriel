@@ -367,6 +367,40 @@ protected:
     void propsChanged(const QSet<QString> &s) override;
 };
 
+// The core's CastController (docs/cast-design.md 5.6): replicated state, the device list as a model, and commands. A core without
+// casting never sends any of it: `available` stays false and the UI hides the cast button.
+class RemoteCast : public ProxyBase {
+    Q_OBJECT
+    Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(bool discoveryAvailable READ discoveryAvailable NOTIFY changed)
+    Q_PROPERTY(bool discovering READ discovering NOTIFY changed)
+    Q_PROPERTY(QString state READ state NOTIFY changed)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY changed)
+    Q_PROPERTY(QString deviceId READ deviceId NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QAbstractItemModel *devices READ devices CONSTANT)
+public:
+    RemoteCast(CoreClient *c, QObject *parent = nullptr);
+    bool available() const { return flag("available"); }
+    bool discoveryAvailable() const { return flag("discoveryAvailable"); }
+    bool discovering() const { return flag("discovering"); }
+    QString state() const { return m_p.contains("state") ? str("state") : QStringLiteral("idle"); }
+    QString deviceName() const { return str("deviceName"); }
+    QString deviceId() const { return str("deviceId"); }
+    QString error() const { return str("error"); }
+    QAbstractItemModel *devices() const;
+    Q_INVOKABLE void startDiscovery() { call("startDiscovery"); }
+    Q_INVOKABLE void stopDiscovery() { call("stopDiscovery"); }
+    Q_INVOKABLE void connectDevice(const QString &id) { call("connectDevice", {id}); }
+    Q_INVOKABLE void connectHost(const QString &host) { call("connectHost", {host}); }
+    Q_INVOKABLE void stopCasting() { call("stopCasting"); }
+    Q_INVOKABLE void clearError() { call("clearError"); }
+signals:
+    void changed();
+protected:
+    void propsChanged(const QSet<QString> &) override { emit changed(); }
+};
+
 class RemoteCatalog : public ProxyBase {
     Q_OBJECT
     Q_PROPERTY(QString currentLibraryId READ currentLibraryId NOTIFY currentChanged)
@@ -427,6 +461,7 @@ public:
     RemoteCatalog *catalog() const { return m_catalog; }
     RemoteCross *cross() const { return m_cross; }
     RemoteSync *sync() const { return m_sync; }
+    RemoteCast *cast() const { return m_cast; }
 
     void start();                           // connect, and keep reconnecting until stop()
     void stop();
@@ -491,6 +526,7 @@ private:
     RemoteCatalog *m_catalog;
     RemoteCross *m_cross;
     RemoteSync *m_sync;
+    RemoteCast *m_cast;
     QHash<QString, RowsModel *> m_models;
     QVector<BookSummary> m_books;               // as replicated, without tokens
     friend class RemotePlayer;

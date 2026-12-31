@@ -93,6 +93,12 @@ QUrl AbsClient::resolveMediaUrl(const QUrl &relative) const
     return u;
 }
 
+QUrl AbsClient::publicTrackUrl(const QString &sessionId, int trackIndex) const
+{
+    if (sessionId.isEmpty() || m_base.isEmpty()) return {};
+    return endpoint(QStringLiteral("/public/session/%1/track/%2").arg(QString::fromLatin1(QUrl::toPercentEncoding(sessionId))).arg(trackIndex));
+}
+
 QUrl AbsClient::withCurrentToken(const QUrl &url) const
 {
     if (m_token.isEmpty() || !url.hasQuery()) return url;
@@ -834,8 +840,10 @@ void AbsClient::startSessionWithin(const QString &bookId, int timeoutMs)
         if (s.bookId.isEmpty())
             s.bookId = bookId;
         s.coverUrl = coverUrl(s.bookId);
-        for (auto &t : s.tracks)
+        for (auto &t : s.tracks) {
             t.url = resolveMediaUrl(t.url);
+            if (!t.url.isEmpty()) t.publicUrl = publicTrackUrl(s.sessionId, t.index);
+        }
         s.tracks.erase(std::remove_if(s.tracks.begin(), s.tracks.end(), [](const AudioTrack &t) { return t.url.isEmpty(); }), s.tracks.end());
         if (s.tracks.isEmpty())
             return emit sessionFailed(bookId, QStringLiteral("Server returned no playable audio"));

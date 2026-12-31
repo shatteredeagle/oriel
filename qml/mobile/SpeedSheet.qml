@@ -12,12 +12,15 @@ Item {
     property QtObject player
     property QtObject prefs
     property var win: null
+    property QtObject cast: null              // while casting the device limits the speed to 2x
     property var soundOpener: null            // opens the Sound sheet (Now Playing); the row is hidden without it
     signal closeRequested()
 
     readonly property real minRate: 0.5
-    readonly property real maxRate: 3.0
-    readonly property var presets: prefs ? prefs.rates.concat(prefs.extraRates) : [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    readonly property bool casting: cast !== null && cast !== undefined && cast.state === "connected"
+    readonly property real maxRate: casting ? 2.0 : 3.0
+    readonly property var allPresets: prefs ? prefs.rates.concat(prefs.extraRates) : [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    readonly property var presets: allPresets.filter(function (r) { return r <= maxRate + 0.001 })
     readonly property real current: player ? player.rate : 1
     readonly property real defaultRate: prefs ? prefs.defaultRate : 1
     readonly property string eqName: {
@@ -88,6 +91,16 @@ Item {
                     onClicked: root.apply(modelData)
                 }
             }
+        }
+        Label {
+            objectName: "castSpeedNote"
+            visible: root.casting
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            text: qsTr("Speed is limited to 2x while casting.")
+            color: Theme.secondaryText
+            font.pointSize: Theme.smallPt
+            wrapMode: Text.Wrap
         }
         // the Sound (EQ) picker is one tap away from here as well: on a phone with the ebook and Finished tiles shown, the
         // action row has no room for a Sound tile

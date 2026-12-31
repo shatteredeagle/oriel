@@ -46,6 +46,9 @@ Item {
         "home":     { d: "M4 11 L12 4 L20 11 M6 9.5 V20 H10 V14 H14 V20 H18 V9.5" },
         "shelf":    { d: "M4.5 4 H9 V20 H4.5 Z M10.5 4 H15 V20 H10.5 Z M16.5 5.5 L20.5 4.5 L23 19 L18.8 20 Z" },
         "sliders":  { d: "M4 7 H20 M4 17 H20 M9 4.5 V9.5 M15 14.5 V19.5" },
+        // a screen with the cast waves in its corner (the Cast button), and a phone outline ("This device")
+        "cast":     { d: "M3.5 8 V6 A1.5 1.5 0 0 1 5 4.5 H19 A1.5 1.5 0 0 1 20.5 6 V18 A1.5 1.5 0 0 1 19 19.5 H14 M3.5 12 A7.5 7.5 0 0 1 11 19.5 M3.5 15.8 A3.7 3.7 0 0 1 7.2 19.5 M3.5 19.5 H3.6" },
+        "phone":    { d: "M8 3.5 H16 A1.5 1.5 0 0 1 17.5 5 V19 A1.5 1.5 0 0 1 16 20.5 H8 A1.5 1.5 0 0 1 6.5 19 V5 A1.5 1.5 0 0 1 8 3.5 Z M11 17.5 H13" },
         "arrow-left": { d: "M19 12 H5 M11 6 L5 12 L11 18" },
         "chevron-right": { d: "M9 6 L15 12 L9 18" },
         "wifi":     { d: "M2.5 9 A14 14 0 0 1 21.5 9 M5.5 12.5 A9.5 9.5 0 0 1 18.5 12.5 M8.7 16 A5 5 0 0 1 15.3 16 M12 19.5 H12.1" },

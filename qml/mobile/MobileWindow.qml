@@ -28,6 +28,7 @@ ApplicationWindow {
     property QtObject downloads
     property QtObject reader
     property QtObject cross                 // continue between listening and reading (CrossFormatService); null when absent
+    property QtObject cast: null            // Cast (CastController in the core, RemoteCast in the UI process): devices, state, connect; null where casting is not built in
     property QtObject sync: null            // Sync now (SyncNow in the core, RemoteSync in the UI process): state, busy, error, syncNow(); null when absent
     readonly property alias continuity: continuityObj
     // `platform` (PlatformServices; null in mock mode): the system font scale and the app-info page

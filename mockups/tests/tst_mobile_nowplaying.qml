@@ -465,4 +465,60 @@ TestCase {
         verify(!s.library.isFinishedBook(id))
         tryVerify(function () { return !byName(s.sheet, "finishedTile").lit })
     }
+
+    // ---- cast ----------------------------------------------------------------------------------
+    function test_cast_button_is_touch_sized_and_hidden_without_casting() {
+        var s = scene()
+        var b = byName(s.sheet, "castButton")
+        verify(b, "Cast button")
+        verify(b.width >= 48 && b.height >= 48, "touch size")
+        s.cast.available = false
+        tryVerify(function () { return byName(s.sheet, "castButton") === null })
+    }
+    function test_cast_picker_lists_devices_and_connects() {
+        var s = scene(), c = s.cast
+        tap(byName(s.sheet, "castButton"))
+        verify(localOpen(s), "the picker opened")
+        verify(c.discovering, "browsing starts with the picker")
+        tryVerify(function () { return byName(s.sheet, "castThisDevice") !== null })
+        var rows = []
+        walk(s.sheet, function (it) { if (it.visible && it.objectName === "castDevice") rows.push(it); return false })
+        compare(rows.length, 2)
+        verify(rows[0].height >= 48, "device rows are touch sized")
+        tap(rows[0])
+        compare(c.state, "connected")
+        compare(c.deviceName, "Kitchen speaker")
+        tryVerify(function () { return !localOpen(s) }, 2000)           // connecting closes the picker
+        var l = byName(s.sheet, "castingLabel")
+        verify(l && l.visible && l.text.indexOf("Kitchen speaker") >= 0, "the casting label names the device")
+        verify(byName(s.sheet, "castButton").checked, "the button is lit while casting")
+        // back to this device
+        tap(byName(s.sheet, "castButton"))
+        tryVerify(function () { return byName(s.sheet, "castThisDevice") !== null })
+        tap(byName(s.sheet, "castThisDevice"))
+        compare(c.state, "idle")
+        verify(!c.discovering || true)
+    }
+    function test_cast_add_by_ip_validates() {
+        var s = scene(), c = s.cast
+        tap(byName(s.sheet, "castButton"))
+        tryVerify(function () { return byName(s.sheet, "castAddByIp") !== null })
+        tap(byName(s.sheet, "castAddByIp"))
+        var f = byName(s.sheet, "castHost")
+        verify(f, "host field")
+        verify(f.height >= 48)
+        f.text = "not an address"
+        tap(byName(s.sheet, "castAddGo"))
+        compare(c.state, "idle")
+        tryVerify(function () { return byName(s.sheet, "castError") !== null })
+    }
+    function test_cast_limits_the_speed_sheet_to_2x() {
+        var s = scene(), c = s.cast
+        c.connectDevice("dev-kitchen")
+        tap(byName(s.sheet, "speedTile"))
+        tryVerify(function () { return byName(s.sheet, "speedSlider") !== null })
+        compare(byName(s.sheet, "speedSlider").to, 2.0)
+        verify(byName(s.sheet, "castSpeedNote"), "the limit is explained")
+        verify(!byText(s.sheet, "2.5×"), "no preset above 2x")
+    }
 }

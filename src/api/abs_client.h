@@ -93,6 +93,9 @@ public:
     // URLs that embed the token as ?token= (what ABS expects for <img>/audio loaders that cannot send headers).
     QUrl coverUrl(const QString &bookId, int width = 0) const;
     QUrl resolveMediaUrl(const QUrl &relative) const;
+    // The token-free url a cast device fetches: /public/session/{sessionId}/track/{index} (docs/cast-design.md 2.2). The session id
+    // is the only secret in it and it stops working when the session closes.
+    QUrl publicTrackUrl(const QString &sessionId, int trackIndex) const;
     // A media url made earlier, with the token it carries replaced by the current one (only for our own server; a url without
     // ?token= is returned as it is). The players ask this at every load, so a refreshed token reaches them (R3P-2).
     QUrl withCurrentToken(const QUrl &url) const;
