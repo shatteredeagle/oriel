@@ -17,6 +17,7 @@ Kept on purpose, because they assert absence or depend on real time:
 - Request gate and gateway backoff produce no extra requests: `tests/app/tst_remote_access.cpp:462`, `tests/api/tst_gateway.cpp:452,461` (1.2 s against a 2 s backoff start), `tests/app/tst_core_sync.cpp:503,524` ("every trigger has had its chance").
 - Late replies must not set shared state: `tests/remote/tst_remote.cpp:165`; a stopped process reads nothing: `tests/remote/tst_remote.cpp:496-497` (`qSleep`).
 - Real-time timers in the code under test: autosave pause (`tests/reader/tst_continue.cpp:202`, `tests/reader/tst_ebook.cpp:228`), 30 s "same time" window in the live continue tests (`tests/app/tst_continue_live.cpp`, 32 s, live servers only), distinct file mtimes (`tests/api/tst_extras.cpp:430`, 1.1 s for filesystem timestamp granularity).
+- Cast: `tests/cast/tst_cast_player.cpp` waits 1.2 to 1.7 s so a status arrives after the 1.5 s command grace period (a pause from outside is told apart from our own), and the session tests run short heartbeat and reconnect windows against a fake TLS receiver on 127.0.0.1 (`tests/cast/fake_cast_receiver.h`, built from the C0 spike's notes, not from a real device).
 - Audio backend settles before the position is read: `tests/audio/tst_qtoutput.cpp` and `tst_avplayeroutput.cpp` (1.2 to 1.5 s; skipped without an audio device).
 
 Not audited one by one: the short settle waits (50 to 500 ms) in `tests/downloads/tst_manager.cpp`,
