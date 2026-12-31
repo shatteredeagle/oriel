@@ -79,6 +79,7 @@ class TstRemote : public QObject {
     QTemporaryDir dir;
     MemoryStore store;
     int serial = 0;
+    bool castHosts = false;        // the core is built with casting (CoreOptions::cast)
     bool parkHosts = false;        // the Android service core: autoPlayOnLoad off
 
     struct Host {                 // one core plus its server
@@ -108,6 +109,7 @@ class TstRemote : public QObject {
         o.mediaSession = false;
         o.player.tickIntervalMs = 0;
         o.player.autoPlayOnLoad = !parkHosts;
+        o.cast = castHosts;
         h->core = std::make_unique<OrielCore>(o);
         h->server = std::make_unique<CoreServer>(h->core.get());
         return h;
@@ -360,6 +362,44 @@ private slots:
         QTRY_COMPARE(host->core->player()->positionSec(), 1200.0);
         QTRY_COMPARE(p->serverPositionSec(), -1.0);                        // now there: the marker is gone, in the core and in the UI
         QTRY_COMPARE(host->core->player()->serverPositionSec(), -1.0);
+    }
+
+    // Casting over the IPC (docs/cast-design.md 5.6): the `cast` object and the device model are replicated, commands are a whitelist,
+    // and a core without casting reports it as unavailable.
+    void castIsReplicatedAndItsCommandsAreWhitelisted()
+    {
+        castHosts = true;
+        auto host = startHost("a");
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        QVERIFY(host->core->cast());
+        QTRY_VERIFY(ui->cast()->available());
+        QCOMPARE(ui->cast()->state(), QStringLiteral("idle"));
+        QVERIFY(ui->cast()->devices());
+        QCOMPARE(ui->cast()->devices()->rowCount(), 0);
+        // a bad address is answered with an error text, nothing is connected
+        ui->cast()->connectHost(QStringLiteral("not an address"));
+        QTRY_VERIFY(!ui->cast()->error().isEmpty());
+        QCOMPARE(ui->cast()->state(), QStringLiteral("idle"));
+        ui->cast()->connectHost(QStringLiteral("127.0.0.1"));      // loopback is refused too
+        QTRY_VERIFY(!ui->cast()->error().isEmpty());
+        // nothing that takes a URL exists, and unknown commands are refused
+        const int rejected = host->server->rejectedCommands();
+        QVERIFY(ui->sendRaw({{"t", "call"}, {"o", "cast"}, {"m", "loadUrl"}, {"a", QJsonArray{QStringLiteral("http://x.invalid/a.mp3")}}}));
+        QVERIFY(ui->sendRaw({{"t", "set"}, {"o", "cast"}, {"p", "state"}, {"v", "connected"}}));
+        QTRY_COMPARE(host->server->rejectedCommands() - rejected, 2);
+        QCOMPARE(host->core->cast()->state(), QStringLiteral("idle"));
+        castHosts = false;
+    }
+    void aCoreWithoutCastingReportsItUnavailable()
+    {
+        auto host = startHost("a");
+        auto ui = makeClient();
+        ui->start();
+        QTRY_VERIFY(ui->isConnected());
+        QVERIFY(!host->core->cast());
+        QVERIFY(!ui->cast()->available());
     }
 
     void uiListenPlaysAfterTheSourceIsSet()
