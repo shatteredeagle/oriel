@@ -36,7 +36,7 @@ endif()
 set_target_properties(oriel_core PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(oriel_core PUBLIC cxx_std_17)
 target_include_directories(oriel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(oriel_core PUBLIC abp_api abp_audio abp_downloads Qt6::Core Qt6::Network)
+target_link_libraries(oriel_core PUBLIC abp_api abp_audio abp_cast abp_downloads Qt6::Core Qt6::Network)
 
 add_library(abp_app STATIC
     app_context.h app_context.cpp

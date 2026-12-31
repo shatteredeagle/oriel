@@ -261,6 +261,19 @@ void RemoteSync::syncNow()
     call("syncNow");
 }
 
+// ---- RemoteCast ---------------------------------------------------------------------------------------------------
+
+RemoteCast::RemoteCast(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("cast"), parent)
+{
+    // A core that has no casting refuses the commands: show it as an error rather than nothing.
+    connect(c, &CoreClient::commandFailed, this, [this](const QString &obj, const QString &, const QString &) {
+        if (obj != QLatin1String("cast")) return;
+        m_p["error"] = tr("Casting is not available in this version of the Oriel service.");
+        emit changed();
+    });
+}
+QAbstractItemModel *RemoteCast::devices() const { return m_client->model(QStringLiteral("castDevices")); }
+
 // ---- RemoteCatalog -----------------------------------------------------------------------------------------------
 
 RemoteCatalog::RemoteCatalog(CoreClient *c, QObject *parent) : ProxyBase(c, QStringLiteral("catalog"), parent) {}
@@ -297,7 +310,8 @@ CoreClient::CoreClient(const Options &opts, QObject *parent) : QObject(parent), 
     m_catalog = new RemoteCatalog(this, this);
     m_cross = new RemoteCross(this, this);
     m_sync = new RemoteSync(this, this);
-    for (const char *n : {"chapters", "bookmarks", "libraries", "downloads"})
+    m_cast = new RemoteCast(this, this);
+    for (const char *n : {"chapters", "bookmarks", "libraries", "downloads", "castDevices"})
         m_models.insert(QString::fromLatin1(n), new RowsModel(this, this));
     connect(m_models["chapters"], &RowsModel::countChanged, m_player, &RemotePlayer::chaptersChanged);
     // The replicated `library` has the same extras as the in-process one: its requests become commands to the core.
@@ -358,6 +372,7 @@ ProxyBase *CoreClient::proxy(const QString &name) const
     if (name == QLatin1String("catalog")) return m_catalog;
     if (name == QLatin1String("cross")) return m_cross;
     if (name == QLatin1String("sync")) return m_sync;
+    if (name == QLatin1String("cast")) return m_cast;
     return nullptr;
 }
 
@@ -472,6 +487,7 @@ void CoreClient::resetAll()
     m_catalog->resetState();
     m_cross->resetState();
     m_sync->resetState();
+    m_cast->resetState();
     for (RowsModel *m : std::as_const(m_models)) m->clear();
     m_books.clear();
     m_library->setBooks({});

@@ -22,6 +22,7 @@
 #include <memory>
 #ifdef Q_OS_ANDROID
 #include "api/platform/android/token_store_android.h"
+#include "cast/android/android_cast_discovery.h"
 #include "audio/platform/android/platform_android.h"
 #include <QJniEnvironment>
 #include <QJniObject>
@@ -86,6 +87,8 @@ CoreOptions serviceCoreOptions(const QString &dataDir, const CoreParts &parts, Q
     o.output = parts.output;
     o.tokenStore = parts.tokenStore;
     o.mediaSessionImpl = parts.mediaSession;
+    o.cast = parts.cast;
+    o.castDiscovery = parts.castDiscovery;
     o.mediaSession = parts.mediaSession != nullptr;
     o.settings = appSettings;
     o.sessionSettings = sessionSettings;
@@ -180,6 +183,8 @@ int startCore(const QString &dataDir)
     seedDevToken(p.tokenStore, dataDir.isEmpty() ? defaultDataDir() : dataDir);
 #endif
     p.mediaSession = createAndroidMediaSession(QCoreApplication::instance());
+    p.cast = true;
+    p.castDiscovery = new cast::AndroidCastDiscovery(QCoreApplication::instance());   // NsdManager, no Google Play services
     const int rc = startCoreWith(dataDir, p);
     if (rc == 0) { installDownloadNotifier(core()); registerAutoBridge(); }   // org.oriel.auto.CoreBridge natives (search, load book) for the car browse side
     return rc;

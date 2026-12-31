@@ -35,11 +35,22 @@ public:
     virtual void setEqProfile(const eq::EqProfile &profile) { Q_UNUSED(profile) }
     virtual bool supportsEq() const { return false; }   // true where setEqProfile does something (the UI hides the EQ otherwise)
 
+    // Casting (docs/cast-design.md 5.5). Defaults describe a local output, which never emits the signals below.
+    virtual double maxRate() const { return 3.0; }        // the fastest speed this output can do; the controller clamps to it
+    // The user moved the volume slider (not the sleep-timer fade, not a book load). A remote output sets the DEVICE volume
+    // from it; local outputs ignore it and use setVolume().
+    virtual void userVolumeChanged(double linear) { Q_UNUSED(linear) }
+
 signals:
     void positionChanged(qint64 ms);             // within the current source
     void finished();                             // current source reached its end
     void bufferingChanged(bool buffering);
     void errorOccurred(const QString &message);  // may contain urls: caller sanitises
+    // A remote output only:
+    void playStateChangedExternally(bool playing);   // someone else paused or resumed the device (remote, another app)
+    void routeChanged(qint64 positionMs, bool keepPlaying);   // the active output changed: reload the file here at positionMs
+    void notice(const QString &text);                // a one-line message for the user (never an error)
+    void capabilitiesChanged();                      // maxRate() changed
 };
 
 } // namespace abp

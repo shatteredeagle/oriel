@@ -61,7 +61,7 @@ endif()
 
 # Lane libraries. Each lane owns its own CMakeLists.txt and must define the target
 # named here; a missing lane is reported, and the app still configures.
-foreach(lane api audio downloads reader)
+foreach(lane api audio cast downloads reader)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/${lane}/CMakeLists.txt")
         add_subdirectory(src/${lane})
     else()
@@ -76,7 +76,7 @@ else()
 endif()
 
 if(ABP_BUILD_TESTS)
-    foreach(lane api audio downloads reader qa e2e app remote)
+    foreach(lane api audio cast downloads reader qa e2e app remote)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${lane}/CMakeLists.txt")
             add_subdirectory(tests/${lane})
         endif()

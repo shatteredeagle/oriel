@@ -20,6 +20,7 @@ struct AudioTrack {        // an ABS book is one or many audio files
     double startOffsetSec = 0;  // where this file starts in the whole book
     double durationSec = 0;
     QUrl url;                   // fully resolved, auth included as ABS expects
+    QUrl publicUrl;             // /public/session/{id}/track/{index}: no token, only for a cast device (docs/cast-design.md 2.2); empty offline
     QString mime;
 };
 

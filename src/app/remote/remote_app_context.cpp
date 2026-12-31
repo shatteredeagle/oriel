@@ -113,6 +113,7 @@ void RemoteAppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("reader"), m_reader);
     ctx->setContextProperty(QStringLiteral("cross"), m_core->cross());
     ctx->setContextProperty(QStringLiteral("sync"), m_core->sync());
+    ctx->setContextProperty(QStringLiteral("cast"), m_core->cast());
 }
 
 } // namespace abp::remote

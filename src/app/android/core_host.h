@@ -10,6 +10,7 @@
 #pragma once
 #include "app/android/last_played.h"
 #include "app/oriel_core.h"
+#include "cast/cast_discovery.h"
 #include <QString>
 #include <functional>
 
@@ -29,6 +30,8 @@ struct CoreParts {
     IAudioOutput *output = nullptr;
     ITokenStore *tokenStore = nullptr;
     IPlatformMediaSession *mediaSession = nullptr;   // may be null (no session published)
+    bool cast = false;                               // route playback to Cast devices (docs/cast-design.md)
+    cast::ICastDiscovery *castDiscovery = nullptr;   // null: add by IP only; the core does not own it
 };
 
 // The options of the service core, given the parts and settings. Pure: used by startCore and by the desktop test.

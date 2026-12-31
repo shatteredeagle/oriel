@@ -44,6 +44,7 @@ void AppContext::publish(QQmlContext *ctx)
     ctx->setContextProperty(QStringLiteral("reader"), m_reader);
     ctx->setContextProperty(QStringLiteral("cross"), m_core->cross());
     ctx->setContextProperty(QStringLiteral("sync"), m_core->syncNow());
+    ctx->setContextProperty(QStringLiteral("cast"), m_core->cast());   // null where the core has no casting: QML checks it
 }
 
 void AppContext::setupReader(const AppOptions &o)
