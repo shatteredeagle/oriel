@@ -119,6 +119,62 @@ private slots:
         QCOMPARE(media.last().duration, 3600.0);
         QVERIFY(!QString::fromUtf8(rx->wire).contains(QLatin1String("token")));
     }
+
+    void transportCommandsAnswerWithStatus()
+    {
+        connectAndWait();
+        loadAndWait(req(0));
+        media.clear();
+        s->pause();
+        QTRY_COMPARE_WITH_TIMEOUT(media.isEmpty() ? QString() : media.last().state, QStringLiteral("PAUSED"), 3000);
+        media.clear();
+        s->seek(1800.25);
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
+        QVERIFY(qAbs(media.last().currentTime - 1800.25) < 0.5);
+        QCOMPARE(rx->last(QStringLiteral("SEEK")).value("currentTime").toDouble(), 1800.25);
+        media.clear();
+        s->play();
+        QTRY_COMPARE_WITH_TIMEOUT(media.isEmpty() ? QString() : media.last().state, QStringLiteral("PLAYING"), 3000);
+        media.clear();
+        s->setRate(1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
+        QCOMPARE(media.last().rate, 1.5);
+        QCOMPARE(rateBad, 0);
+    }
+    void commandsBeforeTheLoadAnswersJoinTheLoad()
+    {
+        connectAndWait();
+        s->load(req(5, false));
+        s->play();            // same turn: becomes autoplay
+        s->seek(42);          // and the start position
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 5000);
+        const QJsonObject l = rx->last(QStringLiteral("LOAD"));
+        QVERIFY(l.value("autoplay").toBool());
+        QCOMPARE(l.value("currentTime").toDouble(), 42.0);
+        QCOMPARE(rx->count(QStringLiteral("LOAD")), 1);
+    }
+    void rateTheDeviceIgnoresIsReported()
+    {
+        rx->ignoreRate = true;
+        connectAndWait();
+        loadAndWait(req(0));
+        s->setRate(1.5);
+        QTRY_COMPARE_WITH_TIMEOUT(rateBad, 1, 3000);
+    }
+    void volumeAndMuteAreSeparateMessages()
+    {
+        connectAndWait();
+        s->setDeviceVolume(0.2);
+        s->setDeviceMuted(true);
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("SET_VOLUME")), 2, 3000);
+        for (const QJsonObject &o : rx->received) {
+            if (o.value("type").toString() != QLatin1String("SET_VOLUME")) continue;
+            const QJsonObject v = o.value("volume").toObject();
+            QVERIFY(v.contains("level") != v.contains("muted"));
+        }
+        QCOMPARE(rx->volume, 0.2);
+        QVERIFY(rx->muted);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCastSession)
