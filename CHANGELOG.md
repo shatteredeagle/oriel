@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Fixed
+
+- Casting: a slow reconnect to a cast device is no longer aborted and restarted by the retry timer, so one dropped connection no longer produces several connection attempts to the device.
+
 ## [0.3.2-rc.4] - 2026-12-31
 
 Fourth release candidate: the first with Chromecast casting from the Android app (found devices, add by IP, speed capped at 2x while casting). It has only been tested against a fake receiver so far, so treat it as a test build. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.3 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).

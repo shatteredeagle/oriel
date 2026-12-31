@@ -123,6 +123,7 @@ private:
     After m_after;
     bool m_playing = false;                     // last known receiver state is PLAYING (for the drift check only)
     bool m_closing = false;
+    bool m_attempt = false;                     // a reconnect attempt is under way: the retry timer must not abort it
     qint64 m_reconnectDeadline = 0;
     int m_reconnectDelay = 0;
     QTimer m_phase, m_drift, m_retry;           // phase: connect status, launch or load timeout
