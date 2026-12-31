@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.5] - 2026-12-31
+
+Fifth release candidate: rc.4 plus the Chromecast reconnect fix. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Fixed
 
 - Casting: a slow reconnect to a cast device is no longer aborted and restarted by the retry timer, so one dropped connection no longer produces several connection attempts to the device.
