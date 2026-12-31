@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+#include "cast_session.h"
+#include "fake_cast_receiver.h"
+#include <QSignalSpy>
+#include <QtTest>
+
+using namespace abp::cast;
+using casttest::FakeCastReceiver;
+
+namespace {
+CastSession::Options fast()
+{
+    CastSession::Options o;
+    o.channel.pingMs = 200;
+    o.channel.silenceMs = 800;
+    o.channel.connectTimeoutMs = 1500;
+    o.requestTimeoutMs = 2000;
+    o.launchTimeoutMs = 1000;
+    o.loadTimeoutMs = 1000;
+    o.reconnectWindowMs = 1500;
+    o.reconnectDelayMs = 100;
+    o.driftCheckMs = 200;
+    return o;
+}
+LoadRequest req(double start = 0, bool autoplay = true)
+{
+    LoadRequest r;
+    r.url = QUrl(QStringLiteral("http://abs.example.test/public/session/abc/track/1"));
+    r.contentType = QStringLiteral("audio/mp4");
+    r.title = QStringLiteral("A Book");
+    r.artist = QStringLiteral("An Author");
+    r.startSec = start;
+    r.autoplay = autoplay;
+    return r;
+}
+}
+
+class TstCastSession : public QObject {
+    Q_OBJECT
+    FakeCastReceiver *rx = nullptr;
+    CastSession *s = nullptr;
+    QVector<CastMedia> media;
+    QStringList failures, losses;
+    int reconnecting = 0, reconnected = 0, ready = 0, rateBad = 0;
+
+    void make(const CastSession::Options &o = fast())
+    {
+        s = new CastSession(o, this);
+        connect(s, &CastSession::mediaStatus, this, [this](const CastMedia &m) { media.append(m); });
+        connect(s, &CastSession::loadFailed, this, [this](const QString &w, bool) { failures << w; });
+        connect(s, &CastSession::lost, this, [this](const QString &w) { losses << w; });
+        connect(s, &CastSession::reconnecting, this, [this] { ++reconnecting; });
+        connect(s, &CastSession::reconnected, this, [this] { ++reconnected; });
+        connect(s, &CastSession::deviceReady, this, [this] { ++ready; });
+        connect(s, &CastSession::rateUnsupported, this, [this] { ++rateBad; });
+    }
+    void connectAndWait()
+    {
+        s->open(QStringLiteral("127.0.0.1"), rx->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->state(), CastSession::State::Connected, 5000);
+    }
+    void loadAndWait(const LoadRequest &r)
+    {
+        s->load(r);
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 5000);
+    }
+
+private slots:
+    void init()
+    {
+        rx = new FakeCastReceiver(this);
+        QVERIFY(rx->listen());
+        media.clear(); failures.clear(); losses.clear();
+        reconnecting = reconnected = ready = rateBad = 0;
+        make();
+    }
+    void cleanup() { delete s; delete rx; s = nullptr; rx = nullptr; }
+
+    void handshakeConnectsAndTouchesNothing()
+    {
+        connectAndWait();
+        QCOMPARE(ready, 1);
+        QCOMPARE(rx->count(QStringLiteral("CONNECT")), 1);
+        QCOMPARE(rx->count(QStringLiteral("GET_STATUS")), 1);
+        QCOMPARE(rx->received.first().value("_dst").toString(), QStringLiteral("receiver-0"));
+        QCOMPARE(rx->count(QStringLiteral("LAUNCH")), 0);      // nothing starts until something is loaded
+        QCOMPARE(rx->count(QStringLiteral("SET_VOLUME")), 0);  // and the device volume is never touched on connect
+        // heartbeat runs on its own
+        QTRY_VERIFY_WITH_TIMEOUT(rx->count(QStringLiteral("PING")) >= 1, 3000);
+    }
+    void connectFailureIsReported()
+    {
+        const quint16 port = rx->port();
+        rx->closeServer();
+        s->open(QStringLiteral("127.0.0.1"), port);
+        QTRY_COMPARE_WITH_TIMEOUT(losses.size(), 1, 5000);
+        QCOMPARE(s->state(), CastSession::State::Disconnected);
+    }
+    void loadLaunchesTheDefaultReceiverAndLoadsThePublicUrl()
+    {
+        connectAndWait();
+        loadAndWait(req(12.5));
+        QCOMPARE(rx->count(QStringLiteral("LAUNCH")), 1);
+        QCOMPARE(rx->last(QStringLiteral("LAUNCH")).value("appId").toString(), QStringLiteral("CC1AD845"));
+        // the transport is connected before media messages go to it
+        bool sawTransportConnect = false;
+        for (const QJsonObject &o : rx->received)
+            if (o.value("type").toString() == QLatin1String("CONNECT") && o.value("_dst").toString() == QLatin1String("T1")) sawTransportConnect = true;
+        QVERIFY(sawTransportConnect);
+        const QJsonObject l = rx->last(QStringLiteral("LOAD"));
+        QCOMPARE(l.value("_dst").toString(), QStringLiteral("T1"));
+        QCOMPARE(l.value("media").toObject().value("contentId").toString(), req().url.toString());
+        QCOMPARE(l.value("media").toObject().value("contentType").toString(), QStringLiteral("audio/mp4"));
+        QCOMPARE(l.value("media").toObject().value("streamType").toString(), QStringLiteral("BUFFERED"));
+        QCOMPARE(l.value("currentTime").toDouble(), 12.5);
+        QVERIFY(l.value("autoplay").toBool());
+        QCOMPARE(media.last().state, QStringLiteral("PLAYING"));
+        QVERIFY(qAbs(media.last().currentTime - 12.5) < 1.0);
+        QCOMPARE(media.last().duration, 3600.0);
+        QVERIFY(!QString::fromUtf8(rx->wire).contains(QLatin1String("token")));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstCastSession)
+#include "tst_cast_session.moc"
