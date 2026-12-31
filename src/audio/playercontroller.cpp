@@ -862,7 +862,6 @@ QString PlayerController::sanitize(const QString &msg)
     return m;
 }
 
-} // namespace abp
 
 // ---- casting ---------------------------------------------------------------
 
@@ -938,3 +937,5 @@ void PlayerController::onRouteChanged(qint64 positionMs, bool keepPlaying)
     clampRateToOutput();
     rebindOutput();
 }
+
+} // namespace abp

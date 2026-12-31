@@ -18,6 +18,7 @@
 #include <QSslSocket>
 
 namespace casttest {
+namespace cast = ::abp::cast;
 
 class FakeCastReceiver : public QObject {
     Q_OBJECT
