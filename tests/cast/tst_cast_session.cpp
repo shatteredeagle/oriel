@@ -139,8 +139,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(media.isEmpty() ? QString() : media.last().state, QStringLiteral("PLAYING"), 3000);
         media.clear();
         s->setRate(1.5);
-        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
-        QCOMPARE(media.last().rate, 1.5);
+        // the periodic status check may answer first with the old rate: wait for the one that carries the new rate
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty() && media.last().rate == 1.5, 3000);
         QCOMPARE(rateBad, 0);
     }
     void commandsBeforeTheLoadAnswersJoinTheLoad()
