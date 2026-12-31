@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// TEST ONLY: test_key.pem and test_cert.pem next to this file are a throwaway self-signed pair that protects nothing.
 // A fake Cast device for ctest: a TLS server (self-signed test certificate) that speaks the Cast v2 channel the way the C0 spike saw a
 // real speaker do it (docs/cast-design.md, "C0 result"). Scripted behaviours cover the error paths. Nothing here has been checked against
 // a real device: it is built from the spike's notes and the protocol write-ups.
