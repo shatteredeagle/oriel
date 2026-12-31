@@ -15,9 +15,11 @@ QtObject {
     property bool holdConnecting: false
     property int connectCalls: 0
     property string lastHost: ""
-    property ListModel devices: ListModel {
-        ListElement { id: "dev-kitchen"; name: "Kitchen speaker"; model: "Speaker"; host: "192.0.2.10" }
-        ListElement { id: "dev-lounge"; name: "Lounge display"; model: "Display"; host: "192.0.2.11" }
+    // roles id, name, model, host like the real model (a ListElement cannot have a role called id, so it is filled from script)
+    property ListModel devices: ListModel {}
+    Component.onCompleted: {
+        devices.append({ id: "dev-kitchen", name: "Kitchen speaker", model: "Speaker", host: "192.0.2.10" })
+        devices.append({ id: "dev-lounge", name: "Lounge display", model: "Display", host: "192.0.2.11" })
     }
     function startDiscovery() { discovering = true }
     function stopDiscovery() { discovering = false }
