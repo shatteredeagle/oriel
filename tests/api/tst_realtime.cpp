@@ -73,6 +73,25 @@ private slots:
         QTRY_COMPARE(fake->pongs, 2);
     }
 
+    void linkSummaryReportsHandshakeAndFrameCounts()
+    {
+        fake->pingIntervalMs = 12345;
+        fake->pingTimeoutMs = 6789;
+        rt->start();
+        QTRY_VERIFY(rt->isOnline());
+        QCOMPARE(rt->pingIntervalMs(), 12345);   // the handshake values drive the watchdog, and the log shows them
+        QCOMPARE(rt->pingTimeoutMs(), 6789);
+        const int before = rt->framesReceived();
+        fake->sendRaw(QStringLiteral("2"));
+        QTRY_COMPARE(rt->pingsReceived(), 1);
+        QTRY_COMPARE(fake->pongs, 1);
+        QVERIFY(rt->framesReceived() > before);
+        const QString sum = rt->linkSummary();
+        QVERIFY2(sum.contains(QStringLiteral("ping 12345/6789 ms")), qPrintable(sum));
+        QVERIFY2(sum.contains(QStringLiteral("pings 1, pongs sent 1")), qPrintable(sum));
+        QVERIFY2(sum.contains(QStringLiteral("last frame ")) && !sum.contains(QStringLiteral("last frame - ")), qPrintable(sum));
+    }
+
     void progressEventIsParsed()
     {
         rt->start();

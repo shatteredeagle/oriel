@@ -70,11 +70,12 @@ The public release is the draft that `.github/workflows/release.yml` creates on 
 | `oriel-X.Y.Z-x86_64.AppImage` | yes | yes, but built on a host that may have a system Qt: do not publish it (round 3 review R3B-2) |
 | `oriel-X.Y.Z-macos-arm64.dmg` | yes, when the Apple signing secrets are set (see below): Developer ID signed, notarized and stapled | no (not signed there) |
 | `oriel-X.Y.Z-macos-arm64-unsigned.dmg` | yes, instead of the file above when the secrets are missing: ad-hoc signed only; replace it with a signed and notarized one by hand | yes |
-| `oriel-X.Y.Z-android-arm64-<mode>.apk` and `.aab` | yes | yes |
+| `oriel-X.Y.Z-android-arm64.apk` (`-debug-signed` before `.apk` for a throw-away key) | yes | yes |
+| `oriel-X.Y.Z-android.aab` (Play upload only; same `-debug-signed` rule) | no: sideloaders do not need it | yes, built on the maintainer's host for the Play upload |
 | Windows `...-setup.exe` and `...-portable.zip` | yes, experimental, from a job that may fail without failing the release | never: manual run only, the files stay on the machine |
 | `SHA256SUMS.txt` | yes, covers the files of the GitHub draft | yes, covers the Forgejo draft only |
 
-`<mode>` is `upload-key` when a release keystore was available to the job and `debug-signed` for a throw-away key. A `debug-signed` APK can only be installed fresh and cannot be updated by the next release; say so in the notes, and do not offer one as the first public APK ([github-settings checklist below](#github-settings-checklist)).
+The names carry no suffix when a release keystore was available to the job, and `-debug-signed` for a throw-away key. A `debug-signed` APK can only be installed fresh and cannot be updated by the next release; say so in the notes, and do not offer one as the first public APK ([github-settings checklist below](#github-settings-checklist)).
 
 The GitHub release has to be checked by hand after the files are on it: they are not started by CI. Download the AppImage on a clean Linux that is not the build machine, start it, and do the same for the dmg and the APK (an emulator or a phone). Windows files have never been started by anyone; mark them experimental in the notes.
 

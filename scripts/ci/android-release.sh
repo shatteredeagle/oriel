@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Release APK + AAB into dist/, named for the signing mode. Wraps scripts/build-android-release.sh.
+# Release APK + AAB into dist/. Upload-key builds are plain oriel-<v>-android-arm64.apk; throw-away-key builds end in -debug-signed. Wraps scripts/build-android-release.sh.
 #   scripts/ci/android-release.sh <version> [build-dir]
 # Signing: the upload key from ~/.oriel/keystore.properties (or $ORIEL_KEYSTORE_PROPERTIES / ORIEL_KEYSTORE_* variables,
 # docs/play/signing.md) when it exists on this host, otherwise a throw-away key (ORIEL_DEBUG_SIGN_AAB=1) and file names
@@ -11,14 +11,14 @@ version="${1:?usage: android-release.sh <version> [build-dir]}"; version="${vers
 build="$(realpath -m "${2:-build/android-release}")"   # absolute: Gradle resolves the throw-away keystore path from another directory
 props="${ORIEL_KEYSTORE_PROPERTIES:-$HOME/.oriel/keystore.properties}"
 if [ -f "$props" ] || [ -n "${ORIEL_KEYSTORE_FILE:-}" ]; then
-  mode=upload-key
+  mode=upload-key; suffix=""
   # the properties file names the keystore; check that it exists without reading the secrets
   if [ -f "$props" ]; then
     ks="$(sed -n 's/^storeFile=//p' "$props" | head -1)"
     [ -f "${ks/#\~/$HOME}" ] || { echo "keystore.properties points at a missing storeFile" >&2; exit 1; }
   fi
 else
-  mode=debug-signed
+  mode=debug-signed; suffix="-debug-signed"
   export ORIEL_DEBUG_SIGN_AAB=1
   echo "NOTICE: no upload keystore on this host: APK and AAB are signed with a throw-away key (not for Play)."
 fi
@@ -33,7 +33,7 @@ JOBS="${JOBS:-4}" scripts/build-android-release.sh "$build"
 out="$build/android-build/build/outputs"
 mkdir -p dist
 apk="$(find "$out/apk/release" -name '*.apk' | head -1)"
-cp "$apk" "dist/oriel-$version-android-arm64-$mode.apk"
-packaging/android/check-apk.sh "dist/oriel-$version-android-arm64-$mode.apk" "$version"   # R3B-7: badging, native libs, signature
-cp "$out/bundle/release/android-build-release.aab" "dist/oriel-$version-android-$mode.aab"
+cp "$apk" "dist/oriel-$version-android-arm64$suffix.apk"
+packaging/android/check-apk.sh "dist/oriel-$version-android-arm64$suffix.apk" "$version"   # R3B-7: badging, native libs, signature
+cp "$out/bundle/release/android-build-release.aab" "dist/oriel-$version-android$suffix.aab"
 ls -l dist

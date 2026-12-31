@@ -2,8 +2,8 @@
 # and these assets (the owner reviews the draft and publishes it, as docs/releasing.md describes):
 #   oriel-X.Y.Z-x86_64.AppImage                       orion
 #   oriel-X.Y.Z-macos-arm64-unsigned.dmg              macmini (ad-hoc signed, not notarized)
-#   oriel-X.Y.Z-android-arm64-<mode>.apk / .aab       orion; <mode> is upload-key when ~/.oriel/keystore.properties exists on
-#                                                     the host, otherwise debug-signed (throw-away key, not for Play)
+#   oriel-X.Y.Z-android-arm64.apk / oriel-X.Y.Z-android.aab   orion; signed with the upload key when ~/.oriel/keystore.properties exists on
+#                                                     the host, otherwise named ...-debug-signed (throw-away key, not for Play)
 #   SHA256SUMS.txt
 #   Windows (setup.exe and portable zip, venus): ONLY from a manual run with `windows` ticked, never on a tag push.
 #

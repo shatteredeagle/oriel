@@ -14,9 +14,14 @@ RealtimeClient::RealtimeClient(AbsClient *client, QObject *parent) : QObject(par
 {
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &RealtimeClient::connectNow);
+    m_heartbeat.setInterval(1000);   // measures how late the event loop wakes us: a stalled app looks like a dead link from outside
+    connect(&m_heartbeat, &QTimer::timeout, this, [this] {
+        if (m_beat.isValid()) m_maxLagMs = std::max(m_maxLagMs, int(m_beat.elapsed()) - 1000);
+        m_beat.restart();
+    });
     m_watchdog.setSingleShot(true);
     connect(&m_watchdog, &QTimer::timeout, this, [this] {
-        qInfo("realtime: no ping from the server, reconnecting");
+        qInfo("realtime: no ping from the server, reconnecting (%s)", qPrintable(linkSummary()));
         teardown();
         scheduleReconnect();
     });
@@ -79,9 +84,18 @@ void RealtimeClient::reconnectNow()
     connectNow();
 }
 
+QString RealtimeClient::linkSummary() const
+{
+    const auto ms = [](const QElapsedTimer &t) { return t.isValid() ? QString::number(t.elapsed()) : QStringLiteral("-"); };
+    return QStringLiteral("up %1 ms, ping %2/%3 ms, frames %4 (%5 bytes), pings %6, pongs sent %7, last frame %8 ms ago, max loop lag %9 ms, pending write %10, ws state %11")
+        .arg(ms(m_sinceConnect)).arg(m_pingInterval).arg(m_pingTimeout).arg(m_framesRx).arg(m_bytesRx).arg(m_pingsRx).arg(m_pongsTx)
+        .arg(ms(m_sinceLastRx)).arg(m_maxLagMs).arg(m_ws ? m_ws->bytesToWrite() : 0).arg(m_ws ? int(m_ws->state()) : -1);
+}
+
 void RealtimeClient::teardown()
 {
     m_watchdog.stop();
+    m_heartbeat.stop();
     if (!m_ws) return;
     QWebSocket *ws = m_ws;
     m_ws = nullptr;
@@ -97,17 +111,28 @@ void RealtimeClient::connectNow()
         return;
     }
     teardown();
+    m_framesRx = m_pingsRx = m_pongsTx = m_maxLagMs = 0;
+    m_bytesRx = 0;
+    m_sinceConnect.restart();
+    m_sinceLastRx = QElapsedTimer();
+    m_beat.restart();
+    m_heartbeat.start();
     m_ws = new QWebSocket(QStringLiteral("oriel"), QWebSocketProtocol::VersionLatest, this);
     setState(State::Connecting);
     connect(m_ws, &QWebSocket::connected, this, [this] { setState(State::Handshake); armWatchdog(); });
     connect(m_ws, &QWebSocket::textMessageReceived, this, [this](const QString &t) {
+        ++m_framesRx;
+        m_bytesRx += t.size();
+        m_sinceLastRx.restart();
         const Packet p = parsePacket(t);
         if (p.type == QLatin1Char('0')) return onOpen(p.payload);
         if (p.type == QLatin1Char('2')) {            // ping
-            if (m_ws) m_ws->sendTextMessage(QStringLiteral("3"));
+            ++m_pingsRx;
+            if (m_ws) { m_ws->sendTextMessage(QStringLiteral("3")); ++m_pongsTx; }
             return armWatchdog();
         }
         if (p.type == QLatin1Char('1')) {            // the server closes the transport
+            qInfo("realtime: the server closed the transport (%s)", qPrintable(linkSummary()));
             teardown();
             return scheduleReconnect();
         }
@@ -124,7 +149,7 @@ void RealtimeClient::connectNow()
     });
     connect(m_ws, &QWebSocket::disconnected, this, [this] {
         if (m_state == State::Stopped || !m_ws) return;
-        qInfo("realtime: disconnected");
+        qInfo("realtime: disconnected, close code %d \"%s\" (%s)", int(m_ws->closeCode()), qPrintable(m_client->scrub(m_ws->closeReason())), qPrintable(linkSummary()));
         // The Oriel gateway closes a socket of a revoked device with 4401 `device_revoked`: stop knocking, let the gateway session
         // say what is true (a revoked device then shows the re-pair screen) and come back only if it still has access.
         const bool revoked = int(m_ws->closeCode()) == 4401;
@@ -134,7 +159,7 @@ void RealtimeClient::connectNow()
     });
     connect(m_ws, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
         if (!m_ws || m_state == State::Stopped) return;
-        qInfo("realtime: connection error: %s", qPrintable(m_client->scrub(m_ws->errorString())));
+        qInfo("realtime: connection error: %s (%s)", qPrintable(m_client->scrub(m_ws->errorString())), qPrintable(linkSummary()));
         teardown();
         scheduleReconnect();
     });
@@ -151,6 +176,7 @@ void RealtimeClient::onOpen(const QString &payload)
     const QJsonObject o = QJsonDocument::fromJson(payload.toUtf8()).object();
     m_pingInterval = o.value("pingInterval").toInt(25000);
     m_pingTimeout = o.value("pingTimeout").toInt(20000);
+    qInfo("realtime: handshake pingInterval %d ms, pingTimeout %d ms", m_pingInterval, m_pingTimeout);
     armWatchdog();
     if (m_ws) m_ws->sendTextMessage(QStringLiteral("40"));
 }
@@ -181,7 +207,7 @@ void RealtimeClient::onEvent(const QString &payload)
     if (name == QLatin1String("init")) {
         m_attempt = 0;
         m_triedRefresh = false;
-        qInfo("realtime: online");
+        qInfo("realtime: online (%s)", qPrintable(linkSummary()));
         setState(State::Online);
     } else if (name == QLatin1String("auth_failed")) {
         failAuth();
