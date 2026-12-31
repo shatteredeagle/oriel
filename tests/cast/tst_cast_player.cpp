@@ -230,6 +230,32 @@ private slots:
         QCOMPARE(rx->last(QStringLiteral("LOAD")).value("media").toObject().value("contentId").toString(),
                  publicUrl(QStringLiteral("sess1"), 2).toString());
     }
+
+    void playAfterALoadErrorLoadsTheFileAgain()
+    {
+        rx->failLoad = true;
+        startBook(100);
+        castAndWait();
+        QTRY_VERIFY_WITH_TIMEOUT(!pc->error().isEmpty(), 5000);
+        QVERIFY(!pc->playing());
+        rx->failLoad = false;
+        pc->play();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        QVERIFY(qAbs(rx->position() - 100.0) < 3.0);
+    }
+    void aFinishedBookPlaysAgainFromTheTop()
+    {
+        startBook(0);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        const int loads = rx->count(QStringLiteral("LOAD"));
+        rx->finishMedia();                                   // file 1 ends: file 2 loads
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")), loads + 1, 5000);
+        pc->seek(10);                                        // back into file 1 after it ended: a new load
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")), loads + 2, 5000);
+        QCOMPARE(rx->last(QStringLiteral("LOAD")).value("media").toObject().value("contentId").toString(),
+                 publicUrl(QStringLiteral("sess1"), 1).toString());
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCastPlayer)

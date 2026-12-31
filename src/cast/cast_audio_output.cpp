@@ -81,9 +81,13 @@ void CastAudioOutput::fail(const QString &message)
 void CastAudioOutput::setSource(const QUrl &url, qint64 startMs)
 {
     m_loaded = false;
+    m_ended = false;
     m_playing = false;
     m_want = false;
     m_seekPending = false;
+    m_lastUrl.clear();
+    m_durationSec = 0;
+    anchor(startMs / 1000.0, m_rate);       // the position survives a refusal: the way back to this device starts from it
     CastTrackInfo info;
     if (!m_mapper || !m_mapper(url, &info)) {
         fail(tr("This book is not available to cast. Books played from a download on this device cannot be cast."));
@@ -92,8 +96,7 @@ void CastAudioOutput::setSource(const QUrl &url, qint64 startMs)
     const QString problem = castUrlProblem(info.publicUrl);
     if (!problem.isEmpty()) { fail(problem); return; }
     m_loaded = true;
-    m_durationSec = 0;
-    anchor(startMs / 1000.0, m_rate);
+    m_lastUrl = url;
     m_graceUntil = now() + m_opts.commandGraceMs;
     setBuffering(true);
     LoadRequest r;
@@ -106,10 +109,20 @@ void CastAudioOutput::setSource(const QUrl &url, qint64 startMs)
     m_session.load(r);
 }
 
+// The same file again: after a load error (a retry with Play) or when the media ended (play again, seek back).
+void CastAudioOutput::reload(qint64 startMs)
+{
+    const QUrl u = m_lastUrl;
+    const bool want = m_want;
+    setSource(u, startMs);
+    m_want = want;
+}
+
 void CastAudioOutput::play()
 {
-    m_want = true;
     m_graceUntil = now() + m_opts.commandGraceMs;
+    if ((!m_loaded || m_ended) && m_lastUrl.isValid() && !m_lastUrl.isEmpty()) reload(positionMs());
+    m_want = true;
     if (m_loaded) m_session.play();
 }
 
@@ -124,6 +137,7 @@ void CastAudioOutput::pause()
 
 void CastAudioOutput::seek(qint64 ms)
 {
+    if (m_ended && m_lastUrl.isValid() && !m_lastUrl.isEmpty()) { reload(ms); return; }
     anchor(ms / 1000.0, m_rate);
     m_seekPending = true;                    // report the requested position until the device confirms it
     m_seekDeadline = now() + 2500;
@@ -152,7 +166,8 @@ void CastAudioOutput::userVolumeChanged(double linear)
 
 void CastAudioOutput::stop()
 {
-    m_loaded = false; m_playing = false; m_want = false; m_seekPending = false;
+    m_loaded = false; m_ended = false; m_playing = false; m_want = false; m_seekPending = false;
+    m_lastUrl.clear();
     setBuffering(false);
     m_session.stopMedia();
 }
@@ -189,6 +204,7 @@ void CastAudioOutput::onStatus(const CastMedia &m)
         if (m.idleReason == QLatin1String("FINISHED")) {
             m_playing = false;
             m_want = false;
+            m_ended = true;
             anchor(m_durationSec > 0 ? m_durationSec : m.currentTime, m_rate);
             setBuffering(false);
             emit finished();

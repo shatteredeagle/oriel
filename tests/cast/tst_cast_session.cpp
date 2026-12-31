@@ -274,6 +274,26 @@ private slots:
         QCOMPARE(media.last().state, QStringLiteral("IDLE"));
         QCOMPARE(media.last().idleReason, QStringLiteral("FINISHED"));
     }
+
+    void aNewLoadKeepsTheChosenSpeed()
+    {
+        connectAndWait();
+        loadAndWait(req(0));
+        s->setRate(1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(rx->rate == 1.5, 3000);
+        media.clear();
+        s->load(req(0));                                     // the receiver starts a new media at 1x
+        QTRY_VERIFY_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")) == 2, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(rx->rate == 1.5, 3000);
+    }
+    void stoppingBeforeTheLoadAnswerStopsTheMediaWhenItArrives()
+    {
+        connectAndWait();
+        s->load(req(0));
+        QTRY_VERIFY_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")) == 1, 5000);
+        s->stopMedia();                                      // possibly before the answer is here
+        QTRY_VERIFY_WITH_TIMEOUT(rx->state == QLatin1String("IDLE") || rx->count(QStringLiteral("STOP")) >= 1, 3000);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCastSession)

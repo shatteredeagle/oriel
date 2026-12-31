@@ -154,6 +154,7 @@ void CastController::connectHost(const QString &host)
 void CastController::connectTo(const QString &id, const QString &name, const QString &host, quint16 port)
 {
     if (m_routing->casting()) m_routing->routeToLocal(true);   // moving from one device to another passes through this one
+    if (m_state != QLatin1String("idle")) m_routing->cast()->session()->close(true);   // the old device is told to stop before the new session opens
     m_error.clear();
     m_deviceId = id;
     m_deviceName = name;

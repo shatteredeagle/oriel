@@ -63,6 +63,7 @@ private:
     void setBuffering(bool b);
     void anchor(double sec, double rate);
     void fail(const QString &message);
+    void reload(qint64 startMs);          // the same source again at startMs (after an error or when the media has ended)
     qint64 now() const { return m_opts.clock(); }
 
     Options m_opts;
@@ -71,6 +72,8 @@ private:
     QTimer m_tick;
     bool m_active = false;
     bool m_loaded = false;
+    bool m_ended = false;                // the receiver finished the media: it must be loaded again before it can play
+    QUrl m_lastUrl;                      // the source last handed to setSource() that could be cast (kept to retry after an error)
     bool m_want = false;                 // what PlayerController asked for
     bool m_playing = false;              // receiver state PLAYING
     bool m_buffering = false;

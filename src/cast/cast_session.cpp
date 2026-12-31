@@ -50,6 +50,8 @@ void CastSession::resetMedia()
     m_mediaSessionId = 0;
     m_loading = false;
     m_pendingLoad.reset();
+    m_lastLoad.reset();
+    m_stopOnLoad = false;
     m_after = {};
     m_playing = false;
     m_drift.stop();
@@ -181,12 +183,14 @@ void CastSession::onReceiverStatus(const QJsonObject &j)
         if (m_sessionId.isEmpty()) {
             setState(State::Connected);
             emit reconnected();
+            resumeAfterReconnect();
         } else if (!sid.isEmpty() && sid == m_sessionId && !tid.isEmpty()) {
             m_transportId = tid;
             m_chan.send(m_transportId, kNsConnection, {{"type", "CONNECT"}});
             setState(State::Ready);
             emit reconnected();
             requestStatus();
+            resumeAfterReconnect();
         } else {
             giveUp(QStringLiteral("The device is no longer playing from this app."));
         }
@@ -199,6 +203,14 @@ void CastSession::onReceiverStatus(const QJsonObject &j)
         break;
     default: break;
     }
+}
+
+// A load that was waiting, or whose answer the lost connection swallowed, goes out again (and its timeout runs again).
+void CastSession::resumeAfterReconnect()
+{
+    if (!m_loading) return;
+    if (!m_pendingLoad && m_lastLoad) m_pendingLoad = m_lastLoad;
+    if (m_pendingLoad) ensureApp();
 }
 
 void CastSession::attach(const QString &sessionId, const QString &transportId)
@@ -224,8 +236,11 @@ void CastSession::load(const LoadRequest &req)
 {
     m_pendingLoad = req;
     m_loading = true;                  // statuses of the previous media are ignored from here on
+    if (m_mediaSessionId) m_prevMediaSessionId = m_mediaSessionId;
     m_mediaSessionId = 0;
+    m_stopOnLoad = false;
     m_after = {};
+    if (std::abs(m_rateAsked - 1.0) > 1e-9) m_after.rate = m_rateAsked;   // a new media starts at 1x: the chosen speed goes with it
     m_drift.stop();
     switch (m_state) {
     case State::Ready: scheduleLoad(); break;
@@ -246,6 +261,7 @@ void CastSession::sendLoad()
 {
     if (!m_pendingLoad || m_state != State::Ready) return;
     const LoadRequest r = *m_pendingLoad;
+    m_lastLoad = r;
     m_pendingLoad.reset();
     QJsonObject meta{{"metadataType", 3}, {"title", r.title}};   // 3 = music track
     if (!r.artist.isEmpty()) meta.insert("artist", r.artist);
@@ -268,6 +284,8 @@ void CastSession::failLoad(const QString &why, bool refused)
     const bool had = m_loading || m_pendingLoad;
     m_loading = false;
     m_pendingLoad.reset();
+    m_lastLoad.reset();
+    m_stopOnLoad = false;
     m_after = {};
     m_phase.stop();
     if (had) emit loadFailed(why, refused);
@@ -313,6 +331,11 @@ void CastSession::setRate(double rate)
 
 void CastSession::stopMedia()
 {
+    if (m_loading && !m_pendingLoad) {   // the LOAD is out and its answer is not here: stop it when it arrives, or it would start playing
+        m_stopOnLoad = true;
+        m_after = {};
+        return;
+    }
     if (m_mediaSessionId) sendMedia({{"type", "STOP"}});
     resetMedia();
 }
@@ -366,8 +389,17 @@ void CastSession::onMediaStatus(const QJsonObject &j)
             if (cm.idleReason == QLatin1String("ERROR")) failLoad(QStringLiteral("The device could not play this audio."), true);
             return;                                               // CANCELLED or INTERRUPTED: the old media going away
         }
+        // The answer to our LOAD echoes its request id; a status that does not may only complete the load when it is not the media of
+        // the load before (its late statuses would otherwise start the new book with the old book's position).
+        if (j.value("requestId").toInt() != m_loadRequestId && cm.mediaSessionId == m_prevMediaSessionId) return;
         m_mediaSessionId = cm.mediaSessionId;
         finishLoad();
+        if (m_stopOnLoad) {
+            m_stopOnLoad = false;
+            sendMedia({{"type", "STOP"}});
+            resetMedia();
+            return;
+        }
         const After a = m_after;
         m_after = {};
         if (a.rate) setRate(*a.rate);

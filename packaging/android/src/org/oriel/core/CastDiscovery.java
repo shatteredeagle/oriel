@@ -4,6 +4,7 @@ package org.oriel.core;
 import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.net.wifi.WifiManager;
 import android.util.Log;
 
 import java.net.Inet4Address;
@@ -28,6 +29,7 @@ public final class CastDiscovery {
     private static final ArrayDeque<NsdServiceInfo> queue = new ArrayDeque<>();
     private static final Map<String, String> idByServiceName = new HashMap<>();
     private static boolean resolving;
+    private static WifiManager.MulticastLock multicastLock;
 
     private CastDiscovery() {}
 
@@ -37,11 +39,19 @@ public final class CastDiscovery {
         try {
             manager = (NsdManager) ctx.getApplicationContext().getSystemService(Context.NSD_SERVICE);
             if (manager == null) { nativeAvailability(false); return; }
+            // Before Android 13 (and on some later builds) the platform delivers mDNS answers to an app only while it holds a
+            // multicast lock; the permission alone does not acquire it.
+            WifiManager wifi = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi != null) {
+                multicastLock = wifi.createMulticastLock("oriel-cast");
+                multicastLock.setReferenceCounted(false);
+                multicastLock.acquire();
+            }
             listener = new NsdManager.DiscoveryListener() {
                 @Override public void onDiscoveryStarted(String t) { nativeAvailability(true); }
                 @Override public void onStartDiscoveryFailed(String t, int code) {
                     Log.w(TAG, "discovery start failed " + code);
-                    synchronized (CastDiscovery.class) { listener = null; }
+                    synchronized (CastDiscovery.class) { listener = null; releaseLock(); }
                     nativeAvailability(false);
                 }
                 @Override public void onStopDiscoveryFailed(String t, int code) { }
@@ -57,14 +67,21 @@ public final class CastDiscovery {
         } catch (RuntimeException e) {   // SecurityException when the local network permission is missing, IllegalArgumentException ...
             Log.w(TAG, "discovery not started: " + e.getClass().getSimpleName());
             listener = null;
+            releaseLock();
             nativeAvailability(false);
         }
+    }
+
+    private static void releaseLock() {
+        try { if (multicastLock != null && multicastLock.isHeld()) multicastLock.release(); } catch (RuntimeException ignored) { }
+        multicastLock = null;
     }
 
     public static synchronized void stop() {
         if (listener == null || manager == null) return;
         try { manager.stopServiceDiscovery(listener); } catch (RuntimeException ignored) { }
         listener = null;
+        releaseLock();
         queue.clear();
         resolving = false;
     }

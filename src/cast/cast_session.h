@@ -102,6 +102,7 @@ private:
     void tryReconnect();
     void giveUp(const QString &why);
     void resetMedia();
+    void resumeAfterReconnect();
 
     Options m_opts;
     CastChannel m_chan;
@@ -111,6 +112,9 @@ private:
     QString m_sessionId, m_transportId;
     int m_nextId = 1;
     int m_mediaSessionId = 0;
+    int m_prevMediaSessionId = 0;               // the media of the load before this one: its late statuses must not complete the new load
+    std::optional<LoadRequest> m_lastLoad;      // the LOAD in flight, kept to send it again after a reconnect
+    bool m_stopOnLoad = false;                  // stopMedia() came while the LOAD reply was still on its way
     std::optional<LoadRequest> m_pendingLoad;   // not sent yet (waiting for the app, or for the next event loop turn)
     bool m_loadScheduled = false;
     bool m_loading = false;                     // LOAD sent, no answer yet
