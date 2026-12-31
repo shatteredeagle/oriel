@@ -27,6 +27,7 @@ public:
 
     // baseUrl like "http://host:5758/koreader". Empty or invalid disables the client.
     void configure(const QUrl &baseUrl, const QString &user, const QString &password);
+    void rebase(const QUrl &baseUrl);   // same login, another address (home network versus the gateway); the cached manifest is dropped
     // Same server and credentials as `o` (the key is already hashed; the password is never held here).
     void configureLike(const BookBridgeClient &o) { m_base = o.m_base; m_user = o.m_user; m_key = o.m_key; m_books.clear(); }
     bool isConfigured() const { return m_base.isValid() && !m_base.host().isEmpty() && !m_user.isEmpty() && !m_key.isEmpty(); }

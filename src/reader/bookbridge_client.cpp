@@ -44,6 +44,13 @@ void BookBridgeClient::configure(const QUrl &baseUrl, const QString &user, const
     m_books.clear();
 }
 
+void BookBridgeClient::rebase(const QUrl &baseUrl)
+{
+    const QString user = m_user, key = m_key;
+    configure(baseUrl, user, QString());
+    m_key = key;
+}
+
 QUrl BookBridgeClient::endpoint(const QString &path) const
 {
     QUrl u = m_base;

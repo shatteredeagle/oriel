@@ -85,6 +85,7 @@ private slots:
     void bookBridgeLoginDoesNotPassToAnotherAccount();
     void profileFillsAddressOnlyWhenNothingIsSaved();
     void signInIsTriedAgainstTheProfileAddress();
+    void profileHasOneAddressForTheGatewayAndOneForHome();
     void signInThatTheServerRejectsLeavesTheAddress();
     void bookBridgeLoginFromBeforeAccountsIsAdopted();
     void probeFindsBookAndMap();
@@ -177,6 +178,29 @@ void TstController::signInIsTriedAgainstTheProfileAddress()
     QCOMPARE(m_r->user(), QStringLiteral("alice"));
     QCOMPARE(m_settings->value(QStringLiteral("bookbridge/user")).toString(), QStringLiteral("alice"));
     QVERIFY(!m_store.data.isEmpty());                                  // kept like a saved password
+}
+
+void TstController::profileHasOneAddressForTheGatewayAndOneForHome()
+{
+    m_store.data.clear();
+    makeReader(false);
+    // the gateway address does not exist in the test; the home address is the mock server
+    m_r->applyProfile(QStringLiteral("https://gw.example/koreader"), QString(), m_srv->base().toString());
+    QCOMPARE(m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString(), m_srv->base().toString());
+    m_r->setViaGateway(false);                                         // reaching Audiobookshelf directly at home
+    QSignalSpy ok(m_r.get(), &ReaderController::credentialsAccepted);
+    m_r->offerCredentials(QStringLiteral("alice"), QStringLiteral("pw"));
+    QTRY_COMPARE(ok.count(), 1);                                       // the trial used the home address
+    QCOMPARE(m_r->serverUrl(), QStringLiteral("https://gw.example/koreader"));   // Settings still shows the gateway one
+    QCOMPARE(m_r->client()->baseUrl().toString(), m_srv->base().toString());
+    m_r->setViaGateway(true);                                          // now through the gateway
+    QCOMPARE(m_r->client()->baseUrl().toString(), QStringLiteral("https://gw.example/koreader"));
+    QVERIFY(m_r->configured());                                        // same login, no new password
+    m_r->setViaGateway(false);
+    QCOMPARE(m_r->client()->baseUrl().toString(), m_srv->base().toString());
+    m_r->saveServer(QStringLiteral("https://typed.example/koreader"), QStringLiteral("alice"), QStringLiteral("pw"));   // a typed address stands alone
+    m_r->setViaGateway(true); m_r->setViaGateway(false);
+    QCOMPARE(m_r->client()->baseUrl().toString(), QStringLiteral("https://typed.example/koreader"));
 }
 
 void TstController::signInThatTheServerRejectsLeavesTheAddress()

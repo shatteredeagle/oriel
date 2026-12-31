@@ -131,7 +131,10 @@ public:
     bool needsPassword() const { return !m_url.isEmpty() && !m_client->isConfigured() && m_testing != QLatin1String("auto"); }
     // Defaults from the gateway profile (/session `profile`): fills the address and user name when nothing is saved yet. Never touches a
     // saved server, never carries a password. http(s) only.
-    Q_INVOKABLE void applyProfile(const QString &url, const QString &user);
+    // `lanUrl` (optional) is the address to use while Audiobookshelf is reached directly on the home network; `url` is used through the gateway.
+    Q_INVOKABLE void applyProfile(const QString &url, const QString &user, const QString &lanUrl = QString());
+    // How Audiobookshelf is reached right now: through the gateway (the profile's `url`) or directly (its `lanUrl`, when it has one).
+    void setViaGateway(bool viaGateway);
     // At sign-in: the Audiobookshelf user name and password are tried once against the filled-in address (the profile user name when
     // there is one). Works when both use the same login; on success the password is kept like a saved one, on failure nothing changes
     // and the user is asked once. The password is not kept anywhere here.
@@ -457,7 +460,9 @@ private:
     QSettings *m_settings;
     ITokenStore *m_store;
     BookBridgeClient *m_client;
-    QString m_url, m_user, m_connection;
+    QString m_url, m_lanUrl, m_user, m_connection;
+    bool m_viaGateway = true;
+    QString effectiveUrl() const { return (!m_viaGateway && !m_lanUrl.isEmpty()) ? m_lanUrl : m_url; }
     QString m_account;   // the signed-in account that owns the BookBridge login
 
     QString m_absId, m_testing;

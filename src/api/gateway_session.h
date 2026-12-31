@@ -47,7 +47,7 @@ signals:
     void changed();
     void sessionRefreshed(qint64 expiresAt);
     void revoked();
-    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser);   // /session carried the owner's defaults (profile.bookbridge)
+    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser, const QString &bookbridgeLanUrl);   // /session carried the owner's defaults (profile.bookbridge)
 
 private:
     void fetch();

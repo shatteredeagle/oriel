@@ -126,7 +126,7 @@ void GatewaySession::onReply(const GwReply &r, int)
         emit sessionRefreshed(m_expiresAt);
         const QJsonObject bb = r.body.value(QStringLiteral("profile")).toObject().value(QStringLiteral("bookbridge")).toObject();
         if (!bb.value(QStringLiteral("url")).toString().isEmpty())
-            emit profileReceived(bb.value(QStringLiteral("url")).toString(), bb.value(QStringLiteral("user")).toString());
+            emit profileReceived(bb.value(QStringLiteral("url")).toString(), bb.value(QStringLiteral("user")).toString(), bb.value(QStringLiteral("lanUrl")).toString());
         return;
     }
     const QString e = r.error;

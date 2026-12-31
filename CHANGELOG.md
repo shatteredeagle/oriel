@@ -8,7 +8,7 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ### Added
 
-- Ebook sync set up by the gateway: when the gateway owner sets a profile, a phone that pairs with it gets the ebook sync (BookBridge) address and user name filled in by itself. At sign-in Oriel tries your Audiobookshelf login against that address and keeps it if it works, so ebook sync is on without typing anything again. If the server wants a different password, a note after sign-in points to Settings, where the address and user are already filled in. The profile never carries a password and a server you saved yourself is never replaced.
+- Ebook sync set up by the gateway: when the gateway owner sets a profile, a phone that pairs with it gets the ebook sync (BookBridge) address and user name filled in by itself. At sign-in Oriel tries your Audiobookshelf login against that address and keeps it if it works, so ebook sync is on without typing anything again. The profile can hold two addresses, one for the gateway and one for the home network, and Oriel uses the one that matches how it is reaching Audiobookshelf right now. If the server wants a different password, a note after sign-in points to Settings, where the address and user are already filled in. The profile never carries a password and a server you saved yourself is never replaced.
 
 ## [0.3.2-rc.5] - 2026-12-31
 
