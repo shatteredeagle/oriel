@@ -76,14 +76,18 @@ Item {
         Repeater {
             model: root.cast ? root.cast.devices : null
             delegate: SheetRow {
+                id: dev
                 required property var model
+                // a delegate that is being removed sees an undefined model for a moment
+                readonly property string devName: dev.model && dev.model.name ? dev.model.name : ""
+                readonly property string devId: dev.model && dev.model.id ? dev.model.id : ""
                 objectName: "castDevice"
                 Layout.fillWidth: true
                 glyph: "cast"
-                text: model.name
-                selected: root.cast !== null && root.cast.deviceId === model.id && (root.connected || root.busy)
-                Accessible.name: selected ? qsTr("%1, %2").arg(model.name).arg(root.connected ? qsTr("connected") : qsTr("connecting")) : model.name
-                onClicked: root.pick(model.id)
+                text: devName
+                selected: root.cast !== null && devId.length > 0 && root.cast.deviceId === devId && (root.connected || root.busy)
+                Accessible.name: selected ? qsTr("%1, %2").arg(devName).arg(root.connected ? qsTr("connected") : qsTr("connecting")) : devName
+                onClicked: root.pick(devId)
             }
         }
         Label {
