@@ -123,6 +123,112 @@ private slots:
         QCOMPARE(rx->count(QStringLiteral("SET_VOLUME")), 0);               // connecting never touches the device volume
         QCOMPARE(cc->deviceName(), QStringLiteral("Kitchen speaker"));
     }
+
+    void aPauseFromOutsideStopsTheListeningClock()
+    {
+        startBook(100);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        QTest::qWait(1700);                                  // past the command grace period
+        const int syncs = be->of(BackendCall::Sync).size();
+        rx->externalPause();
+        QTRY_VERIFY_WITH_TIMEOUT(!pc->playing(), 3000);
+        QVERIFY(be->of(BackendCall::Sync).size() > syncs);   // the position was reported when it paused
+        QVERIFY(qAbs(be->of(BackendCall::Sync).last().current - rx->position()) < 2.0);
+        rx->externalPlay();
+        QTRY_VERIFY_WITH_TIMEOUT(pc->playing(), 3000);
+    }
+    void speedIsLimitedToWhatTheDeviceDoes()
+    {
+        startBook(0);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        pc->setRate(2.5);
+        QCOMPARE(pc->rate(), 2.0);
+        QTRY_COMPARE_WITH_TIMEOUT(rx->rate, 2.0, 3000);
+    }
+    void aDeviceThatIgnoresSpeedDropsTheLimitAndSaysSo()
+    {
+        rx->ignoreRate = true;
+        startBook(0);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        pc->setRate(1.5);
+        QTRY_COMPARE_WITH_TIMEOUT(pc->rate(), 1.0, 3000);
+        QVERIFY(!pc->notice().isEmpty());
+    }
+    void volumeSliderSetsTheDeviceVolumeOnlyWhenMoved()
+    {
+        startBook(0);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        QCOMPARE(rx->count(QStringLiteral("SET_VOLUME")), 0);
+        pc->setVolume(0.3);
+        QTRY_COMPARE_WITH_TIMEOUT(rx->volume, 0.3, 3000);
+        QVERIFY(!rx->muted);
+    }
+    void stoppingHandsBackAtTheDevicePosition()
+    {
+        startBook(100);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        QTest::qWait(1200);
+        const double devicePos = rx->position();
+        local->sources.clear();
+        cc->stopCasting();
+        QCOMPARE(cc->state(), QStringLiteral("idle"));
+        QVERIFY(!local->sources.isEmpty());
+        QVERIFY(qAbs(local->sources.last().second / 1000.0 - devicePos) < 2.0);
+        QVERIFY(local->playing);                              // it was playing: it keeps playing, now on the phone
+        QVERIFY(pc->playing());
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("STOP")) >= 1, true, 3000);
+    }
+    void aLostDevicePausesOnThePhoneAtTheLastPosition()
+    {
+        startBook(100);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->state, QStringLiteral("PLAYING"), 5000);
+        QTest::qWait(500);
+        local->sources.clear();
+        rx->closeServer();
+        rx->dropConnection();
+        QTRY_COMPARE_WITH_TIMEOUT(cc->state(), QStringLiteral("idle"), 8000);
+        QVERIFY(!cc->error().isEmpty());
+        QVERIFY(!pc->playing());
+        QVERIFY(!local->playing);                             // never starts sound on the phone by surprise
+        QVERIFY(!local->sources.isEmpty());
+        QVERIFY(qAbs(local->sources.last().second / 1000.0 - 100.5) < 3.0);
+    }
+    void aReopenedServerSessionLoadsTheNewPublicUrl()
+    {
+        startBook(100);
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")), 1, 5000);
+        pc->refreshPublicUrls([](int i) { return publicUrl(QStringLiteral("sess2"), i); });
+        pc->rebindOutput();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")), 2, 5000);
+        QCOMPARE(rx->last(QStringLiteral("LOAD")).value("media").toObject().value("contentId").toString(),
+                 publicUrl(QStringLiteral("sess2"), 1).toString());
+    }
+    void aBookWithoutAPublicUrlIsRefusedNotSentWithItsToken()
+    {
+        startBook(0, false);                                  // played from a download: no public form
+        castAndWait();
+        QTRY_VERIFY_WITH_TIMEOUT(!pc->error().isEmpty(), 3000);
+        QCOMPARE(rx->count(QStringLiteral("LOAD")), 0);
+        QVERIFY(!QString::fromUtf8(rx->wire).contains(QLatin1String(kToken)));
+        QVERIFY(!pc->playing());
+    }
+    void movingToFollowingFileLoadsItOnTheDevice()
+    {
+        startBook(595);                                       // 5 s before the end of file 1
+        castAndWait();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")), 1, 5000);
+        rx->finishMedia();
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("LOAD")), 2, 5000);
+        QCOMPARE(rx->last(QStringLiteral("LOAD")).value("media").toObject().value("contentId").toString(),
+                 publicUrl(QStringLiteral("sess1"), 2).toString());
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCastPlayer)
