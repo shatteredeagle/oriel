@@ -6,9 +6,17 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.4] - 2026-12-31
+
+Fourth release candidate: the first with Chromecast casting from the Android app (found devices, add by IP, speed capped at 2x while casting). It has only been tested against a fake receiver so far, so treat it as a test build. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.3 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Added
 
 - Chromecast casting on Android: a Cast button in Now Playing opens a device picker (devices found on the network, or add one by IP address). Playback moves to the device at the same position and the phone stays the remote: chapters, sleep timer, bookmarks, progress sync, lock screen, notification and Android Auto keep working. The device plays the book from your server through its token-free session address, so your account token never leaves the phone. Speed is limited to 2x while casting. No Google Play services needed. Shared Cast sender in the core, so desktop casting can follow. Verified against a fake receiver only, not yet on a real device.
+
+### Fixed
+
+- The Windows release zip job no longer fails at its first step: the build script passed the release flag to CMake one character at a time (a PowerShell splatting slip), so the configure step always rejected it.
 
 ## [0.3.2-rc.3] - 2026-12-30
 

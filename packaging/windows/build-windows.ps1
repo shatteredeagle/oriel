@@ -14,7 +14,8 @@ $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\..\.."
 Set-Location $root
 # A version argument means a release build: -DORIEL_RELEASE=ON keeps the "+<hash>" dev build id out of the version.
-$releaseFlag = if ($Version) { @("-DORIEL_RELEASE=ON") } else { @() }
+# @(...) around the whole `if` keeps this an array: a one-item result would unroll to a plain string, and splatting a string passes one argument per character.
+$releaseFlag = @(if ($Version) { "-DORIEL_RELEASE=ON" })
 if (-not $Version) {   # the single source of truth: project(oriel VERSION X.Y.Z) in CMakeLists.txt
   $Version = (Select-String -Path "$root\CMakeLists.txt" -Pattern '^project\(oriel VERSION ([0-9.]+)').Matches[0].Groups[1].Value
 }
