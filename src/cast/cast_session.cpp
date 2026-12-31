@@ -30,7 +30,11 @@ CastSession::CastSession(const Options &opts, QObject *parent) : QObject(parent)
         case State::Ready:
             if (m_loading) failLoad(QStringLiteral("The device took too long to start playing."), false);
             break;
-        default: break;   // Reconnecting: the retry timer decides
+        case State::Reconnecting:   // this attempt connected but got no status in time: end it, the retry timer starts the next
+            m_chan.close();
+            m_attempt = false;
+            break;
+        default: break;
         }
     });
 }
@@ -64,6 +68,7 @@ void CastSession::open(const QString &host, quint16 port)
     m_host = host;
     m_port = port;
     m_closing = false;
+    m_attempt = false;
     m_sessionId.clear(); m_transportId.clear();
     resetMedia();
     setState(State::Connecting);
@@ -112,7 +117,8 @@ void CastSession::onClosed(const QString &reason)
         giveUp(reason);
         break;
     case State::Reconnecting:
-        break;   // the retry timer tries again until the window ends
+        m_attempt = false;   // that attempt failed; the retry timer tries again until the window ends
+        break;
     default:
         m_reconnectDeadline = QDateTime::currentMSecsSinceEpoch() + m_opts.reconnectWindowMs;
         m_reconnectDelay = m_opts.reconnectDelayMs;
@@ -127,14 +133,19 @@ void CastSession::tryReconnect()
 {
     if (m_state != State::Reconnecting) return;
     if (QDateTime::currentMSecsSinceEpoch() > m_reconnectDeadline) { giveUp(QStringLiteral("Lost the connection to the device.")); return; }
-    m_chan.connectTo(m_host, m_port);
     m_reconnectDelay = std::min(m_reconnectDelay * 2, 2000);
     m_retry.start(m_reconnectDelay);
+    // An attempt still connecting (a slow handshake) is left alone: connectTo() would abort it and start over, and the device
+    // would see two connections for one drop.
+    if (m_attempt) return;
+    m_attempt = true;
+    m_chan.connectTo(m_host, m_port);
 }
 
 void CastSession::giveUp(const QString &why)
 {
     m_retry.stop(); m_phase.stop(); m_drift.stop();
+    m_attempt = false;
     m_closing = true;
     m_chan.close();
     m_sessionId.clear(); m_transportId.clear();
@@ -180,6 +191,7 @@ void CastSession::onReceiverStatus(const QJsonObject &j)
         break;
     case State::Reconnecting:
         m_phase.stop(); m_retry.stop();
+        m_attempt = false;
         if (m_sessionId.isEmpty()) {
             setState(State::Connected);
             emit reconnected();

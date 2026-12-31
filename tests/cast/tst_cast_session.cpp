@@ -220,6 +220,23 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
         QVERIFY(losses.isEmpty());
     }
+
+    // The retry timer must not abort an attempt that is still connecting: with a retry delay far shorter than a TLS handshake
+    // the device used to see several connections for one drop.
+    void aSlowReconnectIsNotAbortedByTheRetryTimer()
+    {
+        delete s;
+        CastSession::Options o = fast();
+        o.reconnectDelayMs = 1;
+        o.reconnectWindowMs = 5000;
+        make(o);
+        connectAndWait();
+        loadAndWait(req(10));
+        rx->dropConnection();
+        QTRY_COMPARE_WITH_TIMEOUT(reconnected, 1, 6000);
+        QCOMPARE(rx->connections, 2);
+        QVERIFY(losses.isEmpty());
+    }
     void deviceGoneEndsTheSession()
     {
         connectAndWait();
