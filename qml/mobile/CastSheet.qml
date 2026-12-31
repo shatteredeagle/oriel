@@ -77,10 +77,11 @@ Item {
             model: root.cast ? root.cast.devices : null
             delegate: SheetRow {
                 id: dev
-                required property var model
-                // a delegate that is being removed sees an undefined model for a moment
-                readonly property string devName: dev.model && dev.model.name ? dev.model.name : ""
-                readonly property string devId: dev.model && dev.model.id ? dev.model.id : ""
+                required property int index
+                // the row's fields through the model's get(): a role called id cannot be a delegate property
+                readonly property var row: { var d = root.cast ? root.cast.devices : null; return d && d.count > dev.index && dev.index >= 0 ? d.get(dev.index) : null }
+                readonly property string devName: row && row.name ? row.name : ""
+                readonly property string devId: row && row.id ? row.id : ""
                 objectName: "castDevice"
                 Layout.fillWidth: true
                 glyph: "cast"
