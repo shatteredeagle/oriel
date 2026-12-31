@@ -15,4 +15,4 @@ endfunction()
 
 abp_cast_test(tst_cast_codec)
 abp_cast_test(tst_cast_session)
-#abp_cast_test(tst_cast_player)
+abp_cast_test(tst_cast_player)
