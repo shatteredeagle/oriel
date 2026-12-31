@@ -57,7 +57,8 @@ class TstCastSession : public QObject {
     void connectAndWait()
     {
         s->open(QStringLiteral("127.0.0.1"), rx->port());
-        QTRY_COMPARE_WITH_TIMEOUT(s->state(), CastSession::State::Connected, 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(s->state() == CastSession::State::Connected || !losses.isEmpty(), "no answer", 5000);
+        QVERIFY2(losses.isEmpty(), qPrintable(losses.join(QLatin1Char('|'))));
     }
     void loadAndWait(const LoadRequest &r)
     {

@@ -108,6 +108,7 @@ void CastChannel::onReadyRead()
 
 void CastChannel::onSocketError()
 {
+    qInfo("cast: socket error: %s", qPrintable(m_sock.errorString()));
     down(m_wasUp ? QStringLiteral("The connection to the device was lost.") : QStringLiteral("Could not connect to the device."));
 }
 

@@ -33,7 +33,12 @@ public:
             cfg.setPrivateKey(QSslKey(k.readAll(), QSsl::Rsa, QSsl::Pem));
         }
         cfg.setPeerVerifyMode(QSslSocket::VerifyNone);
+        if (cfg.localCertificate().isNull() || cfg.privateKey().isNull())
+            qWarning("fake cast receiver: the test certificate or key did not load (cert null: %d, key null: %d)", cfg.localCertificate().isNull(), cfg.privateKey().isNull());
         m_server.setSslConfiguration(cfg);
+        connect(&m_server, &QSslServer::errorOccurred, this, [](QSslSocket *, QAbstractSocket::SocketError e) { qWarning() << "fake cast receiver: socket error" << e; });
+        connect(&m_server, &QSslServer::sslErrors, this, [](QSslSocket *, const QList<QSslError> &errs) { for (const auto &e : errs) qWarning() << "fake cast receiver: ssl error" << e.errorString(); });
+        connect(&m_server, &QSslServer::handshakeInterruptedOnError, this, [](QSslSocket *, const QSslError &e) { qWarning() << "fake cast receiver: handshake interrupted" << e.errorString(); });
         connect(&m_server, &QSslServer::pendingConnectionAvailable, this, [this] { onConnection(); });
         m_clock.start();
     }
