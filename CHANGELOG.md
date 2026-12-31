@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Added
+
+- Ebook sync set up by the gateway: when the gateway owner sets a profile, a phone that pairs with it gets the ebook sync (BookBridge) address and user name filled in by itself. At sign-in Oriel tries your Audiobookshelf login against that address and keeps it if it works, so ebook sync is on without typing anything again. If the server wants a different password, a note after sign-in points to Settings, where the address and user are already filled in. The profile never carries a password and a server you saved yourself is never replaced.
+
 ## [0.3.2-rc.5] - 2026-12-31
 
 Fifth release candidate: rc.4 plus the Chromecast reconnect fix. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).

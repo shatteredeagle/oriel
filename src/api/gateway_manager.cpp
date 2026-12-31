@@ -36,6 +36,7 @@ void GatewayManager::build()
     connect(m_pairing, &PairingClient::changed, this, &GatewayManager::syncPendingRecord);
     connect(m_pairing, &PairingClient::approved, this, &GatewayManager::onApproved);
     connect(m_session, &GatewaySession::changed, this, &GatewayManager::changed);
+    connect(m_session, &GatewaySession::profileReceived, this, &GatewayManager::profileReceived);
     connect(m_session, &GatewaySession::sessionRefreshed, this, [this] {   // an admin-approved device learns its privilege here, when the gateway says so
         if (m_session->canApproveKnown() && m_session->canApprove() != m_canApprove) setCanApprove(m_session->canApprove());
         else if (canApprove()) refreshDevices();   // a fresh session: refresh what the owner may have changed meanwhile

@@ -83,6 +83,9 @@ private slots:
     void hiddenUntilConfigured();
     void credentialsGoToTheKeychainNotTheSettings();
     void bookBridgeLoginDoesNotPassToAnotherAccount();
+    void profileFillsAddressOnlyWhenNothingIsSaved();
+    void signInIsTriedAgainstTheProfileAddress();
+    void signInThatTheServerRejectsLeavesTheAddress();
     void bookBridgeLoginFromBeforeAccountsIsAdopted();
     void probeFindsBookAndMap();
     void probeUnknownBook();
@@ -134,6 +137,62 @@ void TstController::credentialsGoToTheKeychainNotTheSettings()
     QVERIFY(!again.configured());
     QVERIFY(m_store.data.isEmpty());
     QVERIFY(m_settings->value(QStringLiteral("bookbridge/url")).toString().isEmpty());
+}
+
+// The gateway profile fills in the address (and user); it never overrides a saved server and refuses odd URLs.
+void TstController::profileFillsAddressOnlyWhenNothingIsSaved()
+{
+    m_store.data.clear();
+    makeReader(false);
+    m_r->applyProfile(QStringLiteral("file:///etc/passwd"), QStringLiteral("x"));
+    m_r->applyProfile(QStringLiteral("https://u:p@bb.example/koreader"), QStringLiteral("x"));
+    QVERIFY(m_r->serverUrl().isEmpty());
+    QSignalSpy applied(m_r.get(), &ReaderController::profileApplied);
+    m_r->applyProfile(QStringLiteral("https://bb.example/koreader/"), QStringLiteral("jesse"));
+    QCOMPARE(applied.count(), 1);
+    QCOMPARE(m_r->serverUrl(), QStringLiteral("https://bb.example/koreader"));
+    QCOMPARE(m_r->user(), QStringLiteral("jesse"));
+    QVERIFY(m_r->needsPassword());
+    QVERIFY(!m_r->configured());
+    QCOMPARE(m_settings->value(QStringLiteral("bookbridge/url")).toString(), QStringLiteral("https://bb.example/koreader"));
+    QVERIFY(m_store.data.isEmpty());                                   // no password anywhere
+    m_r->applyProfile(QStringLiteral("https://other.example/koreader"), QStringLiteral("eve"));   // a filled-in address is kept
+    QCOMPARE(m_r->serverUrl(), QStringLiteral("https://bb.example/koreader"));
+    makeReader(true);                                                  // a saved, working server is never replaced
+    const QString saved = m_r->serverUrl();
+    m_r->applyProfile(QStringLiteral("https://other.example/koreader"), QStringLiteral("eve"));
+    QCOMPARE(m_r->serverUrl(), saved);
+}
+
+void TstController::signInIsTriedAgainstTheProfileAddress()
+{
+    makeReader(false);
+    m_r->applyProfile(m_srv->base().toString(), QString());
+    QVERIFY(m_r->needsPassword());
+    QSignalSpy ok(m_r.get(), &ReaderController::credentialsAccepted);
+    m_r->offerCredentials(QStringLiteral("alice"), QStringLiteral("pw"));
+    QVERIFY(!m_r->needsPassword());                                    // the trial is running: not asked yet
+    QTRY_COMPARE(ok.count(), 1);
+    QVERIFY(m_r->configured());
+    QCOMPARE(m_r->user(), QStringLiteral("alice"));
+    QCOMPARE(m_settings->value(QStringLiteral("bookbridge/user")).toString(), QStringLiteral("alice"));
+    QVERIFY(!m_store.data.isEmpty());                                  // kept like a saved password
+}
+
+void TstController::signInThatTheServerRejectsLeavesTheAddress()
+{
+    m_store.data.clear();   // the store outlives the tests: the one before kept a password
+    makeReader(false);
+    m_srv->routes["GET /koreader/device-sync/manifest"].prepend({401, "{}"});
+    m_r->applyProfile(m_srv->base().toString(), QStringLiteral("jesse"));
+    QSignalSpy ok(m_r.get(), &ReaderController::credentialsAccepted);
+    m_r->offerCredentials(QStringLiteral("alice"), QStringLiteral("nope"));
+    QTRY_VERIFY(m_r->needsPassword());                                 // asked once, with the address and user still filled in
+    QCOMPARE(ok.count(), 0);
+    QVERIFY(!m_r->configured());
+    QCOMPARE(m_r->user(), QStringLiteral("jesse"));                    // the profile's user, not the Audiobookshelf one
+    QVERIFY(!m_r->serverUrl().isEmpty());
+    QVERIFY(m_store.data.isEmpty());
 }
 
 // R3S-13: the BookBridge login belongs to the account that saved it.

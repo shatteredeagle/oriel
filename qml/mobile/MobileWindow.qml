@@ -55,7 +55,7 @@ ApplicationWindow {
     readonly property bool loggedIn: (session ? session.loggedIn : false) || offlineMode
     // Signed out (expired session, Sign Out): no sheet may stay over the sign-in page, and after the next sign-in no page of the
     // previous account is left (R3U-10)
-    onLoggedInChanged: { if (loggedIn) signInChosen = false; else resetNavigation() }
+    onLoggedInChanged: { if (loggedIn) { signInChosen = false; Qt.callLater(askEbookSyncPassword) } else resetNavigation() }
     // The saved session is still being restored (core start, keychain, first /api/me): neither the sign-in page nor the
     // library yet. Sessions without a `ready` property (mocks) are always ready.
     readonly property bool sessionReady: session ? session.ready !== false : true
@@ -151,6 +151,20 @@ ApplicationWindow {
         function onDefaultRateChanged() { win.pushSetting(win.player, "defaultRate", prefsObj.defaultRate) }
         function onSleepMinutesChanged() { if (prefsObj.sleepMinutes > 0) win.pushSetting(win.player, "defaultSleepMinutes", prefsObj.sleepMinutes) }
         function onWifiOnlyChanged() { win.pushSetting(win.downloads, "wifiOnly", prefsObj.wifiOnly) }
+    }
+    // Ebook sync (BookBridge): the gateway profile filled in the address. The sign-in was tried against it (reader.offerCredentials); when
+    // that did not work the password is the one thing left, asked once per launch through the Settings fields that are already filled in.
+    property bool ebookSyncAsked: false
+    function askEbookSyncPassword() {
+        if (ebookSyncAsked || !loggedIn || !reader || !reader.needsPassword) return
+        ebookSyncAsked = true
+        showSnackbar(qsTr("Ebook sync: the server address is filled in. Add your ebook sync password in Settings."), qsTr("Settings"), function () { win.selectTab(3) })
+    }
+    Connections {
+        target: win.reader
+        ignoreUnknownSignals: true
+        function onCredentialsAccepted() { win.showSnackbar(qsTr("Ebook sync is on."), "", null) }
+        function onServerChanged() { Qt.callLater(win.askEbookSyncPassword) }
     }
     // "Position updated from <device>": another device moved the book that is parked here (docs/sync.md)
     Connections {
@@ -431,6 +445,7 @@ ApplicationWindow {
             id: loginPage
             anchors.fill: parent
             platform: win.platform
+            reader: win.reader
             visible: !win.loggedIn && !win.restoring
             session: win.session
             restoreGaveUp: win.restoreGaveUp

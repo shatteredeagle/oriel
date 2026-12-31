@@ -41,6 +41,7 @@ class ReaderController : public QObject {
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY serverChanged)
     Q_PROPERTY(QString user READ user NOTIFY serverChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY serverChanged)
+    Q_PROPERTY(bool needsPassword READ needsPassword NOTIFY serverChanged)   // address (and maybe user) are filled in, there is no working password yet
     Q_PROPERTY(QString connectionStatus READ connectionStatus NOTIFY connectionStatusChanged)
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)       // word map ready for the loaded audiobook
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)             // progress / error text for the reader
@@ -127,6 +128,14 @@ public:
     QString connectionStatus() const { return m_connection; }
     Q_INVOKABLE void saveServer(const QString &url, const QString &user, const QString &password);
     Q_INVOKABLE void clearServer();
+    bool needsPassword() const { return !m_url.isEmpty() && !m_client->isConfigured() && m_testing != QLatin1String("auto"); }
+    // Defaults from the gateway profile (/session `profile`): fills the address and user name when nothing is saved yet. Never touches a
+    // saved server, never carries a password. http(s) only.
+    Q_INVOKABLE void applyProfile(const QString &url, const QString &user);
+    // At sign-in: the Audiobookshelf user name and password are tried once against the filled-in address (the profile user name when
+    // there is one). Works when both use the same login; on success the password is kept like a saved one, on failure nothing changes
+    // and the user is asked once. The password is not kept anywhere here.
+    Q_INVOKABLE void offerCredentials(const QString &absUser, const QString &password);
     // The Audiobookshelf account ("user@server") that is signed in. The BookBridge login belongs to the account that saved it: when
     // another account signs in, it is cleared instead of being used for the new one (R3S-13). A login saved before accounts were
     // recorded is adopted by the first account that signs in.
@@ -331,6 +340,8 @@ public slots:
 signals:
     void serverChanged();
     void connectionStatusChanged();
+    void profileApplied();                  // the address was filled in from the gateway profile
+    void credentialsAccepted();             // offerCredentials worked: ebook sync is on
     void availableChanged();
     void statusChanged();
     void warningChanged();
@@ -450,6 +461,7 @@ private:
     QString m_account;   // the signed-in account that owns the BookBridge login
 
     QString m_absId, m_testing;
+    QString m_autoPw;                       // offerCredentials: the password under trial (m_testing == "auto"), cleared on the answer
     QString m_playerBook;                   // what the player has loaded, kept while a plain ebook is open
     bool m_ebookOnly = false;
     bool m_formatRefused = false;       // a PDF and the like: no point in Retry

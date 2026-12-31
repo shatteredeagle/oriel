@@ -62,6 +62,7 @@ public:
     DeviceIdentity *identity() const { return m_identity.get(); }
 
 signals:
+    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser);   // the gateway's owner profile, forwarded from the session
     void changed();
 
 private:
