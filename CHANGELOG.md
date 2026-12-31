@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.3] - 2026-12-30
+
+Third release candidate: the first one that carries the audiobook EQ (Android), the Android Auto downloads fix, the new Android file name and the realtime-connection diagnostics. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.2 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Changed
 
 - The Android release file is now named `oriel-X.Y.Z-android-arm64.apk` (no `-upload-key`), and the Play-only `.aab` is no longer attached to the GitHub release. The in-app updater accepts both name shapes, but versions already installed only know the old shape, so they need one manual install of the new file before in-app updates work again.
