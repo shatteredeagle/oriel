@@ -12,6 +12,7 @@ MobileWindow {
     reader: MockReader {}
     cross: MockCross {}
     sync: MockSync {}
+    cast: MockCast {}
     platform: MockPlatform {}
     appInfo: MockAppInfo {}
     updater: MockUpdates {}

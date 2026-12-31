@@ -14,6 +14,7 @@ Item {
     property alias sheet: np
     property alias prefs: prefs
     property alias reader: reader
+    property alias cast: cast
     property alias library: lib
     property int closed: 0
     property var shell: null          // optional stand-in for MobileWindow
@@ -23,6 +24,7 @@ Item {
     Prefs { id: prefs }
     MockLibrary { id: lib; libraryId: "books" }
     MockReader { id: reader }
+    MockCast { id: cast }
     MockPlayer {
         id: player
         library: lib
@@ -44,6 +46,7 @@ Item {
         library: lib
         prefs: prefs
         reader: reader
+        cast: cast
         win: scene.shell
         onCloseRequested: scene.closed++
     }

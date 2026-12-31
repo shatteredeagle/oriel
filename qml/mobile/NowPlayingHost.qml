@@ -25,6 +25,7 @@ BottomSheet {
         session: root.session
         downloads: root.downloads
         reader: root.reader
+        cast: root.win && root.win.cast ? root.win.cast : null
         prefs: root.win && root.win.prefs ? root.win.prefs : null
         win: root.win
         onCloseRequested: root.close()

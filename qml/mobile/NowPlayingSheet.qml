@@ -22,6 +22,7 @@ Rectangle {
     property QtObject library
     property QtObject downloads
     property QtObject session
+    property QtObject cast            // the core's cast object (null where casting is not built in)
     property var win: null
     signal closeRequested()
     signal readAlongRequested()
@@ -67,6 +68,10 @@ Rectangle {
         if (hasWin && win.finishedActions) win.finishedActions.toggle(id, title)
         else library.markFinished(id, !bookFinished)
     }
+    // Cast (docs/cast-design.md): the button in the handle row opens the device picker; it shows while casting is available
+    readonly property bool castAvailable: cast !== null && cast !== undefined && cast.available
+    readonly property bool casting: castAvailable && cast.state === "connected"
+    function openCast() { root.openSub(castSheetC, { player: root.player, prefs: root.p, cast: root.cast, win: root.win }) }
     function openSound() { root.openSub(eqSheetC, { player: root.player, prefs: root.p, win: root.win }) }
     // the name of the selected EQ preset, for the tile
     readonly property string eqName: {
@@ -128,6 +133,7 @@ Rectangle {
     Component { id: speedSheetC; SpeedSheet {} }
     Component { id: sleepSheetC; SleepSheet {} }
     Component { id: eqSheetC; EqSheet {} }
+    Component { id: castSheetC; CastSheet {} }
     Component { id: chapterSheetC; ChapterSheet {} }
 
     // ---- one tile of the action row --------------------------------------------
@@ -195,6 +201,16 @@ Rectangle {
             anchors.centerIn: parent
             width: 40; height: 4; radius: 2
             color: Theme.separator
+        }
+        GlyphButton {
+            objectName: "castButton"
+            visible: root.castAvailable
+            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+            touch: true
+            glyph: "cast"; glyphSize: 22
+            checkable: true; checked: root.casting      // lit while casting
+            tip: root.casting ? qsTr("Casting to %1. Choose another device or stop casting").arg(root.cast.deviceName) : qsTr("Cast to a device")
+            onClicked: root.openCast()
         }
         GlyphButton {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -265,6 +281,19 @@ Rectangle {
             color: Theme.secondaryText
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
+        }
+        Label {
+            objectName: "castingLabel"
+            visible: root.castAvailable && (root.cast.state !== "idle")
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            text: root.cast && root.cast.state === "connecting" ? qsTr("Connecting to %1...").arg(root.cast.deviceName)
+                : root.cast && root.cast.state === "reconnecting" ? qsTr("Reconnecting to %1...").arg(root.cast.deviceName)
+                : root.cast ? qsTr("Casting to %1").arg(root.cast.deviceName) : ""
+            color: Theme.highlight
+            elide: Text.ElideRight; maximumLineCount: 1
+            horizontalAlignment: Text.AlignHCenter
+            font.weight: Font.DemiBold
         }
     }
     // the whole-book bar: the same width as the chapter track above it, its own times underneath (quieter than the chapter's)
@@ -349,7 +378,7 @@ Rectangle {
                 caption: qsTr("Speed")
                 lit: Math.abs(root.player.rate - 1) > 0.001
                 Accessible.name: qsTr("Playback speed %1").arg(valueText)
-                onClicked: root.openSub(speedSheetC, { player: root.player, prefs: root.p, win: root.win, soundOpener: root.openSound })
+                onClicked: root.openSub(speedSheetC, { player: root.player, prefs: root.p, win: root.win, cast: root.cast, soundOpener: root.openSound })
             }
             ActionTile {
                 id: eqTile
