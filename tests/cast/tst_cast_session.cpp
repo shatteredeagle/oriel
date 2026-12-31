@@ -175,6 +175,104 @@ private slots:
         QCOMPARE(rx->volume, 0.2);
         QVERIFY(rx->muted);
     }
+
+    void loadErrorsAreReported()
+    {
+        rx->failLoad = true;
+        connectAndWait();
+        s->load(req());
+        QTRY_COMPARE_WITH_TIMEOUT(failures.size(), 1, 5000);
+        QCOMPARE(s->state(), CastSession::State::Ready);     // the session stays usable
+        rx->failLoad = false;
+        rx->errorOnLoad = true;                               // idle with reason ERROR
+        s->load(req());
+        QTRY_COMPARE_WITH_TIMEOUT(failures.size(), 2, 5000);
+        rx->errorOnLoad = false;
+        rx->silentLoad = true;                                // no answer at all: times out
+        s->load(req());
+        QTRY_COMPARE_WITH_TIMEOUT(failures.size(), 3, 5000);
+    }
+    void launchErrorsAreReported()
+    {
+        rx->refuseLaunch = true;
+        connectAndWait();
+        s->load(req());
+        QTRY_COMPARE_WITH_TIMEOUT(failures.size(), 1, 5000);
+        QCOMPARE(s->state(), CastSession::State::Connected);
+        rx->refuseLaunch = false;
+        rx->silentLaunch = true;
+        s->load(req());
+        QTRY_COMPARE_WITH_TIMEOUT(failures.size(), 2, 5000);
+    }
+    void droppedConnectionReconnectsToTheSameApp()
+    {
+        connectAndWait();
+        loadAndWait(req(10));
+        rx->dropConnection();
+        QTRY_COMPARE_WITH_TIMEOUT(reconnected, 1, 6000);
+        QCOMPARE(reconnecting, 1);
+        QCOMPARE(rx->connections, 2);
+        QCOMPARE(s->state(), CastSession::State::Ready);
+        QCOMPARE(rx->count(QStringLiteral("LOAD")), 1);       // no second load: the app and its media were still there
+        media.clear();
+        s->pause();
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
+        QVERIFY(losses.isEmpty());
+    }
+    void deviceGoneEndsTheSession()
+    {
+        connectAndWait();
+        loadAndWait(req());
+        rx->closeServer();
+        rx->dropConnection();
+        QTRY_COMPARE_WITH_TIMEOUT(losses.size(), 1, 8000);
+        QCOMPARE(s->state(), CastSession::State::Disconnected);
+    }
+    void anotherSenderTakingOverEndsTheSession()
+    {
+        connectAndWait();
+        loadAndWait(req());
+        rx->otherAppTakesOver();
+        QTRY_COMPARE_WITH_TIMEOUT(losses.size(), 1, 3000);
+    }
+    void closedPlayerEndsTheSession()
+    {
+        connectAndWait();
+        loadAndWait(req());
+        rx->closeTransport();
+        QTRY_COMPARE_WITH_TIMEOUT(losses.size(), 1, 3000);
+    }
+    void silentDeviceIsDetected()
+    {
+        connectAndWait();
+        loadAndWait(req());
+        rx->stallHeartbeat = true;                            // stops answering everything
+        QTRY_VERIFY_WITH_TIMEOUT(reconnecting >= 1, 6000);
+    }
+    void closeStopsTheAppAndHangsUp()
+    {
+        connectAndWait();
+        loadAndWait(req());
+        s->close(true);
+        QTRY_COMPARE_WITH_TIMEOUT(rx->count(QStringLiteral("STOP")), 1, 3000);
+        QCOMPARE(rx->last(QStringLiteral("STOP")).value("sessionId").toString(), QStringLiteral("S1"));
+        QCOMPARE(s->state(), CastSession::State::Disconnected);
+        QVERIFY(losses.isEmpty());                            // our own close is not a loss
+    }
+    void externalChangesArriveAsStatus()
+    {
+        connectAndWait();
+        loadAndWait(req());
+        media.clear();
+        rx->externalPause();
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
+        QCOMPARE(media.last().state, QStringLiteral("PAUSED"));
+        media.clear();
+        rx->finishMedia();
+        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
+        QCOMPARE(media.last().state, QStringLiteral("IDLE"));
+        QCOMPARE(media.last().idleReason, QStringLiteral("FINISHED"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCastSession)
