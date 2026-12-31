@@ -37,6 +37,7 @@ public:
         if (cfg.localCertificate().isNull() || cfg.privateKey().isNull())
             qWarning("fake cast receiver: the test certificate or key did not load (cert null: %d, key null: %d)", cfg.localCertificate().isNull(), cfg.privateKey().isNull());
         m_server.setSslConfiguration(cfg);
+        connect(&m_server, &QSslServer::startedEncryptionHandshake, this, [this](QSslSocket *) { ++attempts; });
         connect(&m_server, &QSslServer::errorOccurred, this, [](QSslSocket *, QAbstractSocket::SocketError e) { qWarning() << "fake cast receiver: socket error" << e; });
         connect(&m_server, &QSslServer::sslErrors, this, [](QSslSocket *, const QList<QSslError> &errs) { for (const auto &e : errs) qWarning() << "fake cast receiver: ssl error" << e.errorString(); });
         connect(&m_server, &QSslServer::handshakeInterruptedOnError, this, [](QSslSocket *, const QSslError &e) { qWarning() << "fake cast receiver: handshake interrupted" << e.errorString(); });
@@ -65,7 +66,8 @@ public:
     // ---- what the device saw ----
     QVector<QJsonObject> received;    // every JSON payload, with "_ns" and "_dst" added
     QByteArray wire;                  // every byte received (for "no token on the wire")
-    int connections = 0;
+    int connections = 0;              // sockets that finished their TLS handshake
+    int attempts = 0;                 // sockets that started it, including attempts the sender aborted half way
     int count(const QString &type) const
     {
         int n = 0;

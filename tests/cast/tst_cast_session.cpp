@@ -213,6 +213,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(reconnected, 1, 6000);
         QCOMPARE(reconnecting, 1);
         QCOMPARE(rx->connections, 2);
+        QCOMPARE(rx->attempts, 2);                              // and none was started and abandoned on the way
         QCOMPARE(s->state(), CastSession::State::Ready);
         QCOMPARE(rx->count(QStringLiteral("LOAD")), 1);       // no second load: the app and its media were still there
         media.clear();
@@ -235,6 +236,7 @@ private slots:
         rx->dropConnection();
         QTRY_COMPARE_WITH_TIMEOUT(reconnected, 1, 6000);
         QCOMPARE(rx->connections, 2);
+        QCOMPARE(rx->attempts, 2);
         QVERIFY(losses.isEmpty());
     }
     void deviceGoneEndsTheSession()
