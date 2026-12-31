@@ -63,6 +63,7 @@ class TstCastPlayer : public QObject {
     void build()
     {
         rx = new FakeCastReceiver(this);
+        if (!FakeCastReceiver::available()) QSKIP("the openssl command line tool is needed to make a test certificate");
         QVERIFY(rx->listen());
         be = new FakeBackend(this);
         local = new FakeOutput(this);

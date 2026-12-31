@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// TEST ONLY: test_key.pem and test_cert.pem next to this file are a throwaway self-signed pair that protects nothing.
+// The TLS identity is a throwaway self-signed pair made with the `openssl` command line when the first receiver starts (the repo
+// never holds key material); without that tool the cast tests skip.
 // A fake Cast device for ctest: a TLS server (self-signed test certificate) that speaks the Cast v2 channel the way the C0 spike saw a
 // real speaker do it (docs/cast-design.md, "C0 result"). Scripted behaviours cover the error paths. Nothing here has been checked against
 // a real device: it is built from the spike's notes and the protocol write-ups.
@@ -8,6 +9,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QPointer>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -27,12 +30,9 @@ public:
     explicit FakeCastReceiver(QObject *parent = nullptr) : QObject(parent)
     {
         QSslConfiguration cfg = QSslConfiguration::defaultConfiguration();
-        QFile c(QStringLiteral(ABP_CAST_TEST_DIR "/test_cert.pem")), k(QStringLiteral(ABP_CAST_TEST_DIR "/test_key.pem"));
-        if (c.open(QIODevice::ReadOnly) && k.open(QIODevice::ReadOnly)) {
-            const auto certs = QSslCertificate::fromData(c.readAll(), QSsl::Pem);
-            if (!certs.isEmpty()) cfg.setLocalCertificate(certs.first());
-            cfg.setPrivateKey(QSslKey(k.readAll(), QSsl::Rsa, QSsl::Pem));
-        }
+        const Identity &id = identity();
+        if (!id.cert.isNull()) cfg.setLocalCertificate(id.cert);
+        if (!id.key.isNull()) cfg.setPrivateKey(id.key);
         cfg.setPeerVerifyMode(QSslSocket::VerifyNone);
         if (cfg.localCertificate().isNull() || cfg.privateKey().isNull())
             qWarning("fake cast receiver: the test certificate or key did not load (cert null: %d, key null: %d)", cfg.localCertificate().isNull(), cfg.privateKey().isNull());
@@ -43,7 +43,9 @@ public:
         connect(&m_server, &QSslServer::pendingConnectionAvailable, this, [this] { onConnection(); });
         m_clock.start();
     }
-    bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
+    // False when no identity could be made (no openssl tool): the caller skips.
+    static bool available() { const Identity &i = identity(); return !i.cert.isNull() && !i.key.isNull(); }
+    bool listen() { return available() && m_server.listen(QHostAddress::LocalHost, 0); }
     quint16 port() const { return m_server.serverPort(); }
     void closeServer() { m_server.close(); }
     bool listening() const { return m_server.isListening(); }
@@ -96,6 +98,28 @@ public:
     void sendRaw(const QByteArray &b) { if (m_sock) m_sock->write(b); }
 
 private:
+    struct Identity { QSslCertificate cert; QSslKey key; };
+    static const Identity &identity()
+    {
+        static const Identity id = [] {
+            Identity r;
+            QTemporaryDir dir;
+            if (!dir.isValid()) return r;
+            const QString k = dir.filePath(QStringLiteral("k.pem")), c = dir.filePath(QStringLiteral("c.pem"));
+            QProcess p;
+            p.start(QStringLiteral("openssl"), {QStringLiteral("req"), QStringLiteral("-x509"), QStringLiteral("-newkey"), QStringLiteral("rsa:2048"),
+                QStringLiteral("-nodes"), QStringLiteral("-keyout"), k, QStringLiteral("-out"), c, QStringLiteral("-days"), QStringLiteral("30"),
+                QStringLiteral("-subj"), QStringLiteral("/CN=cast-test.invalid")});
+            if (!p.waitForFinished(30000) || p.exitCode() != 0) return r;
+            QFile cf(c), kf(k);
+            if (!cf.open(QIODevice::ReadOnly) || !kf.open(QIODevice::ReadOnly)) return r;
+            const auto certs = QSslCertificate::fromData(cf.readAll(), QSsl::Pem);
+            if (!certs.isEmpty()) r.cert = certs.first();
+            r.key = QSslKey(kf.readAll(), QSsl::Rsa, QSsl::Pem);
+            return r;
+        }();
+        return id;
+    }
     void onConnection()
     {
         while (auto *s = qobject_cast<QSslSocket *>(m_server.nextPendingConnection())) {
