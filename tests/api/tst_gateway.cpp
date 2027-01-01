@@ -232,6 +232,19 @@ private slots:
         const QString red = redactLogText("opened oriel://invite?u=https://gw.example&t=" + tok + " and https://gw.example/i/" + tok + " /i/" + tok);
         QVERIFY2(!red.contains(tok), qPrintable(red));
     }
+    void invite_for_another_gateway_keeps_the_pairing()
+    {
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "correct horse battery");
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        const QString dev = settings->value("gateway/deviceId").toString();
+        const int seenBefore = gw->seen.size();
+        mgr->redeemInvite("https://evil.example.com", "OTHERTOKEN12345xy", "correct horse battery");
+        QVERIFY(mgr->paired());
+        QCOMPARE(settings->value("gateway/deviceId").toString(), dev);   // the key and the pairing are still there
+        QCOMPARE(gw->seen.size(), seenBefore);                           // nothing was sent anywhere
+        QVERIFY(!js().value("invite").toObject().value("message").toString().isEmpty() || !mgr->json().isEmpty());
+    }
     void invite_without_confirmation_finishes_at_once()
     {
         gw->inviteNoConfirm = true;

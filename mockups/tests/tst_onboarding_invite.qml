@@ -35,6 +35,7 @@ TestCase {
     function test_link_fills_the_address_and_asks_for_a_password() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         compare(s.page.inviteMode, true)
         compare(s.page.step, 2)
         compare(s.page.serverText, "https://gw.example.com")
@@ -45,9 +46,30 @@ TestCase {
         compare(s.session.probeCalls, 0, "the invite skips the probe")
         compare(s.invites.pending, false, "taken")
     }
+    function test_confirm_step_sends_nothing_and_keeps_the_pairing() {
+        var s = scene()
+        s.session.gwSet({ paired: true, phase: "approved", url: "https://home.example.org" })
+        s.invites.deliver(tc.link)
+        compare(s.page.step, 2); compare(s.page.inviteConfirm, true)
+        verify(has(s, "gw.example.com"), "host shown")
+        verify(has(s, "Join this server?"))
+        verify(has(s, "You are connected to home.example.org. Joining gw.example.com replaces that connection."))
+        verify(btn(s, "Join gw.example.com").height >= 48); verify(btn(s, "This is not my server: drop the invite").height >= 48)
+        verify(!field(s, "New password"), "no password before the confirmation")
+        compare(s.session.probeCalls, 0)
+        compare(s.session.gw.paired, true, "the stored pairing is untouched")
+        btn(s, "This is not my server: drop the invite").clicked()
+        compare(s.page.step, 1); compare(s.page.inviteMode, false); compare(s.page.inviteToken, "")
+        compare(s.session.gw.paired, true)
+        s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
+        verify(field(s, "New password"))
+        compare(s.session.gw.paired, true, "still paired until the password step is sent")
+    }
     function test_password_fields_are_accessible_and_validated() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         var p = field(s, "New password"), c = field(s, "Confirm new password")
         compare(p.echoMode, TextInput.Password); compare(c.echoMode, TextInput.Password)
         verify(p.inputMethodHints & Qt.ImhSensitiveData); verify(p.inputMethodHints & Qt.ImhNoPredictiveText)
@@ -65,6 +87,7 @@ TestCase {
     function test_password_goes_to_the_session_once_and_is_cleared() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         tc.choose(s, "correct horse battery")
         compare(s.session.inviteCalls.length, 1)
         compare(s.session.inviteCalls[0].url, "https://gw.example.com")
@@ -82,6 +105,7 @@ TestCase {
     function test_waiting_then_approved_then_signed_in() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         tc.choose(s, "correct horse battery")
         s.session.inviteSet("finishing", "")
         tryVerify(function () { return has(s, "Approved. Setting up your account…") }, 2000)
@@ -107,6 +131,7 @@ TestCase {
     function test_finish_failure_offers_try_again() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         tc.choose(s, "correct horse battery")
         s.session.inviteSet("retry", qsTr("The server could not create your account just now. Nothing was lost; try again in a moment."))
         verify(has(s, "The server could not create your account just now. Nothing was lost; try again in a moment."))
@@ -171,9 +196,11 @@ TestCase {
     function test_back_from_the_password_step_and_from_waiting() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         btn(s, "Back to step 1, change the invite or server").clicked()
         compare(s.page.step, 1); compare(s.page.inviteMode, false)
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         tc.choose(s, "correct horse battery")
         btn(s, "Cancel and go back to step 1").clicked()
         compare(s.page.step, 1); compare(s.page.inviteMode, false)
@@ -182,6 +209,7 @@ TestCase {
     function test_sign_in_myself_after_a_failed_automatic_sign_in() {
         var s = scene()
         s.invites.deliver(tc.link)
+        btn(s, "Join gw.example.com").clicked()
         tc.choose(s, "correct horse battery")
         s.session.inviteSet("signingIn", "")
         s.session.gwSet({ invite: undefined })          // the invite is over; the sign-in then failed

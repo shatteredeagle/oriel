@@ -36,6 +36,10 @@ Rectangle {
     property string inviteToken: ""              // what the link or code gave; kept only until /invite/redeem has been asked
     property string inviteGateway: ""
     property string inviteUserName: ""
+    property bool inviteConfirm: false           // an invite arrived: "Join <host>?" comes first; nothing is sent and no stored pairing is touched until Join
+    readonly property string inviteHost: inviteGateway.replace(/^[a-z]+:\/\//i, "").replace(/[\/?#].*$/, "")
+    readonly property string pairedHost: gw.paired && gw.url ? String(gw.url).replace(/^[a-z]+:\/\//i, "").replace(/[\/?#].*$/, "") : ""
+    readonly property bool replacesPairing: pairedHost.length > 0 && pairedHost.toLowerCase() !== inviteHost.toLowerCase()
     property bool inviteOpen: false              // step 1: the "I have an invite" field is open
     property string inviteError: ""
     property var reader: null                    // the ebook reader: gets the sign-in to try against the ebook sync address the gateway filled in
@@ -118,17 +122,34 @@ Rectangle {
         if (invites.pending) {
             inviteMode = true; resumePassword = false
             inviteGateway = invites.gateway; inviteToken = invites.token
-            urlField.text = invites.gateway
             invites.clear()
             localError = ""; inviteError = ""; passText = ""; confirmField.text = ""
-            session.probeReset()
-            step = 2
-            announce(qsTr("Step 2 of 3. Choose a password"))
+            // Same server as the current pairing: nothing to ask. Otherwise the person confirms the host first (no probe, no request yet).
+            if (pairedHost.length > 0 && !replacesPairing) joinInvite()
+            else {
+                inviteConfirm = true
+                step = 2
+                announce(qsTr("Step 2 of 3. Join %1?").arg(inviteHost))
+            }
         } else if (invites.error && invites.error.length) {
             inviteError = invites.error; inviteOpen = true
             invites.clear()
             step = 1; announce(inviteError)
         }
+    }
+    // "Join <host>": the only point where the invite address is taken over.
+    function joinInvite() {
+        inviteConfirm = false
+        urlField.text = inviteGateway
+        session.probeReset()
+        step = 2
+        announce(qsTr("Step 2 of 3. Choose a password"))
+    }
+    // "No, this is not my server": the invite is dropped, the stored pairing stays as it was.
+    function declineInvite() {
+        inviteConfirm = false; inviteMode = false; inviteToken = ""; inviteGateway = ""; inviteError = ""; localError = ""
+        step = 1
+        announce(qsTr("Invite dropped. Step 1 of 3"))
     }
     // The paste field on step 1.
     function useInvite() {
@@ -147,7 +168,11 @@ Rectangle {
         if (confirmField.text !== pw) { localError = qsTr("The two passwords are not the same."); confirmField.forceActiveFocus(); return }
         releaseInput()
         if (resumePassword) session.gatewayInvitePassword(pw)
-        else session.gatewayRedeemInvite(inviteGateway, inviteToken, pw)
+        else if (inviteConfirm) return
+        else {
+            if (replacesPairing) session.gatewayForget()   // the person confirmed "Join <host>" and the password: only now the old pairing goes
+            session.gatewayRedeemInvite(inviteGateway, inviteToken, pw)
+        }
         resumePassword = false
         inviteToken = ""                      // burned by the redeem: it is of no use any more
         passField2.text = ""; confirmField.text = ""; showPw2.checked = false
@@ -230,6 +255,7 @@ Rectangle {
         if (inviteMode) {
             if (step === 3 && (invStep === "finishing" || invStep === "signingIn")) return true   // the account is being made: nothing to go back to
             if (step === 3 || (step === 2 && resumePassword)) { leaveInvite(); return true }
+            if (step === 2 && inviteConfirm) { declineInvite(); return true }
             if (step === 2) { inviteMode = false; inviteToken = ""; passField2.text = ""; confirmField.text = ""; localError = ""; step = 1; return true }
         }
         if (step === 3) { step = 2; return true }
@@ -242,7 +268,7 @@ Rectangle {
         session.probeReset()
         step = 1
     }
-    function resetInvite() { if (!inv) { inviteMode = false; inviteToken = "" } inviteError = ""; passField2.text = ""; confirmField.text = "" }
+    function resetInvite() { if (!inv) { inviteMode = false; inviteToken = ""; inviteConfirm = false } inviteError = ""; passField2.text = ""; confirmField.text = "" }
     // Drops the focus from the text fields and hides the keyboard. A field that keeps (or is given) the focus while the page
     // is not on screen made Android show the keyboard over Home right after signing in.
     function releaseInput() {
@@ -490,9 +516,38 @@ Rectangle {
                 }
             }
 
+            // ========================================================== step 2, invite: join this server?
+            ColumnLayout {
+                visible: root.step === 2 && root.inviteMode && root.inviteConfirm
+                Layout.fillWidth: true; spacing: 12
+                Heading { text: qsTr("Join this server?") }
+                Label {
+                    objectName: "inviteHost"
+                    Layout.fillWidth: true
+                    wrapMode: Text.WrapAnywhere
+                    font.pointSize: Theme.titlePt
+                    font.bold: true
+                    color: Theme.text
+                    text: root.inviteHost
+                    Accessible.name: qsTr("Server: %1").arg(root.inviteHost)
+                }
+                Body { text: qsTr("This invite wants to set up your account on %1. Only continue if you know this server and the person who invited you.").arg(root.inviteHost) }
+                Notice { bad: true; visible: root.replacesPairing; message: qsTr("You are connected to %1. Joining %2 replaces that connection.").arg(root.pairedHost).arg(root.inviteHost) }
+                Action {
+                    text: qsTr("Join %1").arg(root.inviteHost)
+                    Accessible.name: qsTr("Join %1").arg(root.inviteHost)
+                    onClicked: root.joinInvite()
+                }
+                Action {
+                    text: qsTr("This is not my server")
+                    Accessible.name: qsTr("This is not my server: drop the invite")
+                    onClicked: root.declineInvite()
+                }
+            }
+
             // ========================================================== step 2, invite: choose a password
             ColumnLayout {
-                visible: root.step === 2 && root.inviteMode
+                visible: root.step === 2 && root.inviteMode && !root.inviteConfirm
                 Layout.fillWidth: true; spacing: 12
                 Heading { text: root.resumePassword ? qsTr("Choose your password again") : qsTr("Choose a password") }
                 Notice { message: qsTr("Invited to %1").arg(root.hostName) }

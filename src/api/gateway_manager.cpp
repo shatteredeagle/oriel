@@ -556,7 +556,16 @@ void GatewayManager::redeemInvite(const QString &gatewayUrl, const QString &toke
     if (!validInvitePassword(password)) { m_keyError = tr("Choose a password with 8 to 200 characters."); emit changed(); return; }
     m_keyError.clear();
     if (m_storeWait) { m_keyError = tr("Waiting for the password store. Try again once it is available."); emit changed(); return; }
-    if (paired()) forget();   // a new invite replaces the old pairing (and its key)
+    if (paired()) {
+        // An invite for the same gateway starts over. One for another gateway never drops the stored pairing on its own: the person
+        // confirmed it in the UI ("Join <host>?") and leaves the old server first (forget()) before the redeem is asked for.
+        if (QUrl(url).host().compare(QUrl(m_url).host(), Qt::CaseInsensitive) != 0) {
+            m_keyError = tr("This device is already connected to %1. Leave that server first to join another one.").arg(QUrl(m_url).host());
+            emit changed();
+            return;
+        }
+        forget();
+    }
     clearInvite();
     m_inviteActive = true;
     m_invitePassword = password;
