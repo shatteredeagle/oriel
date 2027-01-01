@@ -155,6 +155,30 @@ TestCase {
         compare(a.undoNotice.action, "Settings")
     }
 
+    function test_desktop_release_candidates_switch_is_off_and_toggles() {
+        var a = desk()
+        var cb = byName(a.contentItem, "includePrereleasesSwitch")
+        verify(cb.visible)
+        compare(cb.checked, false)
+        verify(accName(cb).length > 0 && cb.Accessible.description.length > 0)
+        cb.toggle(); cb.toggled()
+        compare(a.updater.includePrereleases, true)
+        cb.toggle(); cb.toggled()
+        compare(a.updater.includePrereleases, false)
+    }
+    function test_phone_release_candidates_switch_is_off_and_toggles() {
+        var a = phone()
+        var st = a.currentStack.currentItem
+        var sw = byName(st, "includePrereleasesSwitch")
+        verify(sw.visible)
+        verify(sw.Accessible.name.indexOf("Include release candidates") === 0)
+        compare(sw.on, false)
+        sw.flipped(true)
+        compare(a.updater.includePrereleases, true)
+        sw.flipped(false)
+        compare(a.updater.includePrereleases, false)
+    }
+
     // ---------------------------------------------------------------- phone
     function test_phone_switch_check_now_and_update() {
         var a = phone()

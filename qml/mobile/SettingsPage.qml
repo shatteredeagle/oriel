@@ -649,6 +649,7 @@ Rectangle {
                 readonly property string notes: ""
                 readonly property string actionText: ""
                 readonly property double progress: 0
+                property bool includePrereleases: false
                 function checkNow() {}
                 function update() {}
                 function cancel() {}
@@ -662,6 +663,15 @@ Rectangle {
                 note: qsTr("Contacts github.com (api.github.com, and its download hosts when you tap Update). It is the only built-in network address in Oriel, it is used for nothing else, and nothing is sent but the request itself.")
                 on: root.win.prefs.checkUpdates
                 onFlipped: v => root.win.prefs.checkUpdates = v
+            }
+            Hairline { visible: col.upd.supported }
+            SwitchRow {
+                objectName: "includePrereleasesSwitch"
+                visible: col.upd.supported
+                label: qsTr("Include release candidates")
+                note: qsTr("Also offers test builds (release candidates). They may be less stable. Off by default.")
+                on: col.upd.includePrereleases
+                onFlipped: v => col.upd.includePrereleases = v
             }
             Hairline { visible: col.upd.supported }
             Row56 {

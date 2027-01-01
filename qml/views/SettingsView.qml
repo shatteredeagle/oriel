@@ -31,6 +31,7 @@ Rectangle {
         readonly property string notes: ""
         readonly property string actionText: ""
         readonly property double progress: 0
+        property bool includePrereleases: false
         function checkNow() {}
         function update() {}
         function cancel() {}
@@ -577,6 +578,19 @@ Rectangle {
                     Accessible.description: qsTr("Asks github.com once at start whether a newer release exists")
                 }
                 Note { text: qsTr("Contacts github.com (api.github.com, and its download hosts when you press Update). It is the only built-in network address in Oriel, it is used for nothing else, and nothing is sent but the request itself.") }
+            }
+            FormRow {
+                visible: root.upd.supported
+                label: qsTr("Channel")
+                CheckBox {
+                    objectName: "includePrereleasesSwitch"
+                    text: qsTr("Include release candidates")
+                    checked: root.upd.includePrereleases
+                    onToggled: root.upd.includePrereleases = checked
+                    Accessible.name: qsTr("Include release candidates")
+                    Accessible.description: qsTr("Also offers test builds (release candidates). They may be less stable. Off by default.")
+                }
+                Note { text: qsTr("Also offers test builds (release candidates). They may be less stable. Off by default.") }
             }
             FormRow {
                 visible: root.upd.supported
