@@ -6,12 +6,20 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.6] - 2027-01-01
+
+Sixth release candidate: the first with joining a gateway by invite and with ebook sync set up by the gateway. It also carries the Chromecast reconnect fix from the unpublished rc.5. Invite links do not open the app directly yet (they open a small page with an "Open in Oriel" button); typing the invite code on the first sign-in screen always works. Verified only against test servers and a live gateway without a phone, so treat it as a test build. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Added
 
 - Ebook sync set up by the gateway: when the gateway owner sets a profile, a phone that pairs with it gets the ebook sync (BookBridge) address and user name filled in by itself. At sign-in Oriel tries your Audiobookshelf login against that address and keeps it if it works, so ebook sync is on without typing anything again. The profile can hold two addresses, one for the gateway and one for the home network, and Oriel uses the one that matches how it is reaching Audiobookshelf right now. If the server wants a different password, a note after sign-in points to Settings, where the address and user are already filled in. The profile never carries a password and a server you saved yourself is never replaced.
 
 - Join by invite: the owner of a gateway can send you a link (or a short code). Open it, or paste it on the first sign-in screen, and Oriel fills in the server address, asks you to choose a password, waits while the owner approves you once, and then creates your account and signs you in by itself. There is no pairing code to read out and no second password to type. Ebook sync is set up in the same step: the server hands Oriel its own login, which is kept in the system keychain and never in a settings file. Settings, Ebook sync then says "Set up by your server" with a Refetch button (for a changed login) and a way to use your own settings instead. Links also work as `oriel://invite?...`. Your password is kept in memory only: if you close the app before the account is made, Oriel asks for it again. Direct sign-in and the pairing-code flow are unchanged. Opening a link straight into the app from a web page needs the owner's setup (see docs/remote-access.md); pasting always works. Scanning a QR code is not in this release.
 - A phone now also applies the gateway's ebook sync address and user itself, as the desktop app already did.
+
+### Fixed
+
+- Casting: a slow reconnect to a cast device is no longer aborted and restarted by the retry timer, so one dropped connection no longer produces several connection attempts to the device (from the unpublished rc.5).
 
 ## [0.3.2-rc.5] - 2026-12-31
 
