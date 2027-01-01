@@ -8,7 +8,7 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [0.3.2-rc.7] - 2027-01-01
 
-Seventh release candidate: a phone the owner has linked to your account on the gateway now sets up its own ebook sync login. Casting to a speaker or TV through the gateway needs a gateway update (it works with this build once the gateway has it). Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+Seventh release candidate: a phone the owner has linked to your account on the gateway now sets up its own ebook sync login. Joining by invite no longer waits up to ten seconds for the first full session after the account is created. Casting to a speaker or TV through the gateway needs a gateway update (it works with this build once the gateway has it). Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
 
 ### Added
 

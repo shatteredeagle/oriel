@@ -61,6 +61,7 @@ private:
     QString m_error, m_deviceId;
     qint64 m_expiresAt = 0;
     bool m_canApprove = false, m_canApproveKnown = false, m_inflight = false, m_clockRetried = false;
+    bool m_retryWanted = false;   // retryNow() arrived while a request was in flight: fetch again as soon as its answer is in
     int m_nonceRetries = 0;   // replayed_nonce / bad_nonce answers retried at once (at most two in a row)
     int m_failures = 0, m_gen = 0, m_minRetryMs = 2000, m_maxRetryMs = 60000, m_forcedGapMs = 5000, m_leadMs = 0;
     qint64 m_lastFetchMs = 0;
