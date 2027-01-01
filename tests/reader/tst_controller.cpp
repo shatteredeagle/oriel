@@ -276,7 +276,9 @@ void TstController::signInThatTheServerRejectsLeavesTheAddress()
 {
     m_store.data.clear();   // the store outlives the tests: the one before kept a password
     makeReader(false);
-    m_srv->routes["GET /koreader/device-sync/manifest"].prepend({401, "{}"});
+    const auto manifestKey = QByteArray("GET /koreader/device-sync/manifest");
+    const auto savedManifest = m_srv->routes[manifestKey];   // the server is shared by the tests: put it back afterwards
+    m_srv->routes[manifestKey].prepend({401, "{}"});
     m_r->applyProfile(m_srv->base().toString(), QStringLiteral("jesse"));
     QSignalSpy ok(m_r.get(), &ReaderController::credentialsAccepted);
     m_r->offerCredentials(QStringLiteral("alice"), QStringLiteral("nope"));
@@ -286,6 +288,7 @@ void TstController::signInThatTheServerRejectsLeavesTheAddress()
     QCOMPARE(m_r->user(), QStringLiteral("jesse"));                    // the profile's user, not the Audiobookshelf one
     QVERIFY(!m_r->serverUrl().isEmpty());
     QVERIFY(m_store.data.isEmpty());
+    m_srv->routes[manifestKey] = savedManifest;
 }
 
 // R3S-13: the BookBridge login belongs to the account that saved it.
@@ -666,7 +669,9 @@ void TstController::rejectedManagedLoginAsksForRefetchOnce()
     m_r->applyProfile(m_srv->base().toString(), QStringLiteral("chuck"));
     QVERIFY(m_r->setCredentials(QStringLiteral("chuck"), QStringLiteral("old-key")));
     QSignalSpy asked(m_r.get(), &ReaderController::managedLoginRejected);
-    m_srv->routes["GET /koreader/device-sync/manifest"] = {{401, "{}"}};
+    const auto manifestKey = QByteArray("GET /koreader/device-sync/manifest");
+    const auto savedManifest = m_srv->routes[manifestKey];   // the mock server is shared by every test: restore it at the end
+    m_srv->routes[manifestKey] = {{401, "{}"}};
     m_r->testConnection();
     QTRY_COMPARE(asked.count(), 1);
     m_r->testConnection();
@@ -678,4 +683,5 @@ void TstController::rejectedManagedLoginAsksForRefetchOnce()
     m_r->testConnection();
     QTest::qWait(200);
     QCOMPARE(asked.count(), 1);
+    m_srv->routes[manifestKey] = savedManifest;
 }
