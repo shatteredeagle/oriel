@@ -186,6 +186,12 @@ void TstUiPage::realViewScrollsAndAnswersKeys()
     QTRY_VERIFY(view.grabWindow() != top);                              // the window shows the scrolled text
     QCOMPARE(reader.page() >= 0, true);
 
+    // let the wheel scroll finish before measuring: on a slow runner it is still animating here, and that is not the click's doing
+    {
+        double last = -1; int stable = 0;
+        for (int i = 0; i < 100 && stable < 6; ++i) { QTest::qWait(50); const double p = reader.scrollPosition(); stable = (p == last) ? stable + 1 : 0; last = p; }
+    }
+
     // a click does nothing in scroll mode (it would turn the page in the others)
     const int startBefore = reader.viewStart();
     QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(view.width() * 3 / 4, view.height() / 2));
