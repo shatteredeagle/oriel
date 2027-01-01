@@ -73,7 +73,8 @@ void GatewaySession::refreshNow()
 // The user's "Try again": ask for a session now, whatever the state (a Revoked verdict may be temporary or mistaken; the answer decides again).
 void GatewaySession::retryNow()
 {
-    if (m_deviceId.isEmpty() || m_inflight) return;
+    if (m_deviceId.isEmpty()) return;
+    if (m_inflight) { m_retryWanted = true; return; }   // not lost: the answer below asks again at once instead of waiting out a long retry
     m_timer.stop();
     m_failures = 0;
     m_nonceRetries = 0;
@@ -106,6 +107,10 @@ void GatewaySession::fetch()
         if (gen != m_gen) return;
         m_inflight = false;
         onReply(r, gen);
+        if (m_retryWanted) {   // a nudge (for example the invite finish) came in while this request was out: its answer may be stale
+            m_retryWanted = false;
+            if (m_state != State::Active && m_state != State::Revoked) { m_failures = 0; m_timer.start(0); }
+        }
     });
 }
 
