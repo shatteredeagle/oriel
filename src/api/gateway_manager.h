@@ -74,7 +74,7 @@ signals:
     void inviteFinished(const QString &absUrl, const QString &user, const QString &password);
     // The ebook sync login from /invite/finish or /device/credentials. The key is the plain KOSync secret: straight to the keychain, never a settings file.
     void bookbridgeReceived(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
-    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser, const QString &bookbridgeLanUrl);   // the gateway's owner profile, forwarded from the session
+    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser, const QString &bookbridgeLanUrl, bool personal = false);   // the gateway's owner profile, forwarded from the session (personal: see GatewaySession)
     void changed();
 
 private:

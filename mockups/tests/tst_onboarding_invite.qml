@@ -256,6 +256,19 @@ TestCase {
         tryVerify(function () { return field(st, "Ebook sync password") !== null }, 2000)
         verify(!managed.visible)
     }
+    function test_adopted_account_login_arrives_silently() {
+        // an existing account linked by the owner: the login is stored by the app itself, Settings shows only the quiet "Set up by your server"
+        var a = createTemporaryObject(appC, null); verify(a)
+        a.width = 360; a.height = 800
+        a.reader.serverUrl = "https://gw.example.com/koreader"; a.reader.user = "chuck"; a.reader.managedByServer = true
+        var st = settingsPage(a)
+        var managed = null
+        tryVerify(function () { managed = byObj(st, "bbManaged"); return managed !== null && managed.visible }, 3000)
+        var msg = byObj(st, "bbRefetchMessage"); verify(msg)
+        verify(!msg.visible, "no message, no banner: nothing extra on success")
+        compare(a.session.refetchCalls, 0)
+        verify(!field(st, "Ebook sync password"))
+    }
     function test_settings_without_a_server_login_shows_the_fields() {
         var a = createTemporaryObject(appC, null); verify(a)
         a.width = 360; a.height = 800

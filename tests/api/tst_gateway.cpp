@@ -179,6 +179,7 @@ private slots:
         // /session of an invite device carries profile.user: the reader's user name comes from it
         QVERIFY(waitFor([&] { return prof.count() >= 1; }));
         QCOMPARE(prof.first().at(1).toString(), QString("chuck"));
+        QVERIFY(prof.first().at(3).toBool());   // a device linked to a person: the app may fetch its ebook sync login on its own
         // nothing secret was kept: not in the settings, not in the key store, not in the status document
         for (const QString &k : settings->allKeys()) { QVERIFY2(!settings->value(k).toString().contains(pw), qPrintable(k)); QVERIFY2(!settings->value(k).toString().contains(gw->bbKey), qPrintable(k)); }
         for (const QString &v : store.map) { QVERIFY(!v.contains(pw)); QVERIFY(!v.contains(gw->bbKey)); }

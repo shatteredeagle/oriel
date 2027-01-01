@@ -47,7 +47,7 @@ signals:
     void changed();
     void sessionRefreshed(qint64 expiresAt);
     void revoked();
-    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser, const QString &bookbridgeLanUrl);   // /session carried the owner's defaults (profile.bookbridge)
+    void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser, const QString &bookbridgeLanUrl, bool personal = false);   // /session carried the owner's defaults (profile.bookbridge). personal: profile.user is set (a device linked to a person) and no shared bookbridge.user
 
 private:
     void fetch();

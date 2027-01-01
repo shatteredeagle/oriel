@@ -273,7 +273,7 @@ signals:
     void gatewayChanged();
     void probeChanged();
     // Events from the core (its gateway manager): the UI process owns the ebook reader, so the profile and the ebook sync login travel here.
-    void profileReceived(const QString &url, const QString &user, const QString &lanUrl);
+    void profileReceived(const QString &url, const QString &user, const QString &lanUrl, bool personal = false);
     void bookbridgeReceived(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
     void currentLibraryChanged();
 protected:

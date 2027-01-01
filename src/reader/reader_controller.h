@@ -145,6 +145,10 @@ public:
     Q_INVOKABLE void applyInvite(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
     Q_PROPERTY(bool managedByServer READ managedByServer NOTIFY serverChanged)   // the login came from the gateway (Settings shows "Set up by your server")
     // Tests only: lets a profile carry plain http addresses to any host, which the app otherwise refuses.
+    // The /session profile: applyProfile, then, for a device linked to a person (`personal`) that has no ebook sync login at all,
+    // asks for the login once per launch (adoptLoginWanted -> POST /device/credentials, the Refetch path). After a failure it asks once
+    // more at the next refresh. A login the person typed (or any working one) is never replaced.
+    Q_INVOKABLE void gatewayProfile(const QString &url, const QString &user, const QString &lanUrl, bool personal = false);
     void setAllowPlainProfileForTests(bool on) { m_allowPlainProfile = on; }
     bool managedByServer() const { return m_managed && configured(); }
     Q_INVOKABLE void offerCredentials(const QString &absUser, const QString &password);
@@ -353,6 +357,7 @@ signals:
     void serverChanged();
     void connectionStatusChanged();
     void profileApplied();                  // the address was filled in from the gateway profile
+    void adoptLoginWanted();                // a person-linked device has no ebook sync login: fetch it from the gateway (silent)
     void managedLoginRejected();            // the server refused the login it gave us (rotated key): fetch it again from the gateway, once
     void credentialsAccepted();             // offerCredentials worked: ebook sync is on
     void availableChanged();
@@ -478,6 +483,7 @@ private:
     QString m_account;   // the signed-in account that owns the BookBridge login
 
     QString m_absId, m_testing;
+    int m_adoptAsks = 0;                    // adoptLoginWanted sent this launch (at most 2: the first, and one retry after a failure)
     bool m_refetchAsked = false;            // managedLoginRejected was sent since the last working answer
     bool m_allowPlainProfile = false;       // tests only: a profile address may be plain http to any host (the test server is on 127.0.0.1)
     bool m_managed = false;                 // bookbridge/managed: set by setCredentials, cleared by a manual save or Remove
