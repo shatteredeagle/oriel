@@ -110,14 +110,11 @@ bool isAllowedUrl(const QUrl &u)
     return hosts.contains(u.host().toLower());
 }
 
-bool parseRelease(const QByteArray &json, Release *out, QString *error)
+// One release object (shared by /releases/latest and the list). `allowPre` lets a pre-release through; a draft never passes.
+static bool parseReleaseObject(const QJsonObject &o, bool allowPre, Release *out, QString *error)
 {
     auto bad = [&](const QString &why) { if (error) *error = why; if (out) *out = Release(); return false; };
-    QJsonParseError pe;
-    const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
-    if (pe.error != QJsonParseError::NoError || !doc.isObject()) return bad(QStringLiteral("not a JSON object"));
-    const QJsonObject o = doc.object();
-    if (o.value(QLatin1String("draft")).toBool() || o.value(QLatin1String("prerelease")).toBool()) return bad(QStringLiteral("draft or pre-release"));
+    if (o.value(QLatin1String("draft")).toBool() || (!allowPre && o.value(QLatin1String("prerelease")).toBool())) return bad(QStringLiteral("draft or pre-release"));
     Release r;
     r.tag = o.value(QLatin1String("tag_name")).toString();
     const Version v = parseVersion(r.tag);
@@ -140,6 +137,37 @@ bool parseRelease(const QByteArray &json, Release *out, QString *error)
     }
     r.valid = true;
     if (out) *out = r;
+    return true;
+}
+
+bool parseRelease(const QByteArray &json, Release *out, QString *error)
+{
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (error) *error = QStringLiteral("not a JSON object");
+        if (out) *out = Release();
+        return false;
+    }
+    return parseReleaseObject(doc.object(), false, out, error);
+}
+
+bool parseReleaseList(const QByteArray &json, Release *out, QString *error)
+{
+    if (out) *out = Release();
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isArray()) { if (error) *error = QStringLiteral("not a JSON array"); return false; }
+    const QJsonArray arr = doc.array();
+    Release best;
+    const int n = qMin(int(arr.size()), kMaxListEntries);
+    for (int i = 0; i < n; ++i) {
+        if (!arr.at(i).isObject()) continue;
+        Release r;
+        if (!parseReleaseObject(arr.at(i).toObject(), true, &r, nullptr)) continue;   // drafts, odd tags, odd shapes: skipped one by one
+        if (!best.valid || compareVersions(r.version, best.version) > 0) best = r;
+    }
+    if (out) *out = best;
     return true;
 }
 
@@ -347,10 +375,24 @@ Env defaultEnv()
 
 // ====================================================================== UpdateChecker
 const char *UpdateChecker::kReleasesApi = "https://api.github.com/repos/shatteredeagle/oriel/releases/latest";
+const char *UpdateChecker::kReleasesListApi = "https://api.github.com/repos/shatteredeagle/oriel/releases?per_page=15";
 const char *UpdateChecker::kReleasePage = "https://github.com/shatteredeagle/oriel/releases/latest";
 
 namespace {
 const char *kLastCheckKey = "update/lastCheckMs";
+const char *kIncludePreKey = "updates/includePrereleases";
+}
+
+bool UpdateChecker::includePrereleases() const
+{
+    return m_store && m_store->value(QLatin1String(kIncludePreKey), false).toBool();
+}
+
+void UpdateChecker::setIncludePrereleases(bool on)
+{
+    if (includePrereleases() == on) return;
+    if (m_store) m_store->setValue(QLatin1String(kIncludePreKey), on);
+    emit changed();
 }
 
 UpdateChecker::UpdateChecker(QObject *parent) : QObject(parent)
@@ -410,9 +452,10 @@ void UpdateChecker::runCheck(bool startup)
     m_pageOnly = false;   // a pending restart (m_restartable) is deliberately kept: the new file is on disk whatever the next check says
     if (m_store) m_store->setValue(QLatin1String(kLastCheckKey), qint64(m_env.nowMs()));   // the attempt counts from its start, so a quit mid-request still holds the interval
     setState(QStringLiteral("checking"), tr("Checking for updates..."));
-    m_fetcher->getBytes(QUrl(QString::fromLatin1(kReleasesApi)), 1 << 20, [this, gen, startup](const update::FetchResult &r) {
+    const bool list = includePrereleases();   // read once: the answer is parsed the way it was asked for
+    m_fetcher->getBytes(QUrl(QString::fromLatin1(list ? kReleasesListApi : kReleasesApi)), list ? (4 << 20) : (1 << 20), [this, gen, startup, list](const update::FetchResult &r) {
         if (gen != m_gen) return;
-        onRelease(r, startup);
+        onRelease(r, startup, list);
     });
 }
 
@@ -428,14 +471,15 @@ QString UpdateChecker::errorFor(const update::FetchResult &r) const
     return tr("GitHub answered with an unexpected status (HTTP %1).").arg(r.status);
 }
 
-void UpdateChecker::onRelease(const update::FetchResult &r, bool startup)
+void UpdateChecker::onRelease(const update::FetchResult &r, bool startup, bool list)
 {
     m_release = update::Release();
     m_notes.clear();
     if (r.status != 200 || !r.error.isEmpty()) { setState(QStringLiteral("error"), errorFor(r)); return; }
     update::Release rel;
-    if (!update::parseRelease(r.body, &rel)) { setState(QStringLiteral("error"), tr("GitHub sent an answer Oriel could not read.")); return; }
-    if (update::compareVersions(rel.version, m_env.currentVersion) <= 0) {
+    const bool ok = list ? update::parseReleaseList(r.body, &rel) : update::parseRelease(r.body, &rel);
+    if (!ok) { setState(QStringLiteral("error"), tr("GitHub sent an answer Oriel could not read.")); return; }
+    if (!rel.valid || update::compareVersions(rel.version, m_env.currentVersion) <= 0) {
         setState(QStringLiteral("upToDate"), tr("You are on the latest version %1").arg(m_env.currentVersion));
         return;
     }
