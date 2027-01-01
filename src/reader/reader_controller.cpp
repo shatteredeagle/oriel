@@ -59,7 +59,16 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
 
     connect(m_client, &BookBridgeClient::manifestReady, this, [this] {
         m_manifestAt = QDateTime::currentMSecsSinceEpoch();
-        if (!m_testing.isEmpty()) {
+        if (m_testing == QLatin1String("auto")) {   // offerCredentials worked: keep the password like a saved one
+            const QString pw = m_autoPw;
+            m_autoPw.clear();
+            m_testing.clear();
+            m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
+            if (!m_account.isEmpty()) m_settings->setValue(QStringLiteral("bookbridge/account"), m_account);
+            m_store->write(QString::fromLatin1(kAccountPrefix) + m_user, pw, [](const QString &) {});
+            emit serverChanged();
+            emit credentialsAccepted();
+        } else if (!m_testing.isEmpty()) {
             { const int n = m_client->bookCount(); m_connection = n == 1 ? tr("Connected. 1 book has an ebook.") : tr("Connected. %1 books have an ebook.").arg(n); }
             m_testing.clear();
             emit connectionStatusChanged();
@@ -75,7 +84,13 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     connect(m_client, &BookBridgeClient::epubReady, this, &ReaderController::onEpub);
     connect(m_client, &BookBridgeClient::noEbook, this, [this](const QString &id) { if (id == m_absId) { setStatus({}, false); setAvailable(false); } });
     connect(m_client, &BookBridgeClient::failed, this, [this](const QString &op, const QString &id, const QString &err, bool auth) {
-        if (!m_testing.isEmpty() && op == QLatin1String("manifest")) {
+        if (m_testing == QLatin1String("auto") && op == QLatin1String("manifest")) {   // not the same login: undo quietly, the user is asked once
+            m_autoPw.clear();
+            m_testing.clear();
+            m_client->configure(QUrl(), QString(), QString());
+            m_conv->client()->configureLike(*m_client);
+            emit serverChanged();
+        } else if (!m_testing.isEmpty() && op == QLatin1String("manifest")) {
             m_connection = auth ? tr("The server rejected the user name or password.") : err;
             m_testing.clear();
             emit connectionStatusChanged();
@@ -107,6 +122,7 @@ void ReaderController::loadServerSettings()
 {
     m_url = m_settings->value(QStringLiteral("bookbridge/url")).toString();
     m_user = m_settings->value(QStringLiteral("bookbridge/user")).toString();
+    m_lanUrl = m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString();
     if (m_url.isEmpty() || m_user.isEmpty()) return;
     const QString user = m_user;
     m_store->read(QString::fromLatin1(kAccountPrefix) + user, [this, user](const QString &pw, const QString &) {
@@ -130,7 +146,7 @@ void ReaderController::setAccount(const QString &accountTag)
 
 void ReaderController::applyConfig(const QString &password)
 {
-    m_client->configure(QUrl(m_url), m_user, password);
+    m_client->configure(QUrl(effectiveUrl()), m_user, password);
     m_conv->client()->configureLike(*m_client);
     m_manifestAt = 0;
     emit serverChanged();
@@ -143,6 +159,8 @@ void ReaderController::saveServer(const QString &url, const QString &user, const
     if (u.isEmpty() || name.isEmpty()) { clearServer(); return; }
     m_url = u;
     m_user = name;
+    m_lanUrl.clear();   // a typed address stands alone
+    m_settings->remove(QStringLiteral("bookbridge/lanUrl"));
     m_settings->setValue(QStringLiteral("bookbridge/url"), m_url);
     m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
     if (!m_account.isEmpty()) m_settings->setValue(QStringLiteral("bookbridge/account"), m_account);
@@ -157,13 +175,67 @@ void ReaderController::saveServer(const QString &url, const QString &user, const
     }
 }
 
+namespace {
+// An address a profile may carry: http(s) with a host, no credentials, no fragment. Empty when it is anything else.
+QString profileAddress(const QString &raw)
+{
+    const QUrl u(raw.trimmed());
+    if (!u.isValid() || (u.scheme() != QLatin1String("http") && u.scheme() != QLatin1String("https")) || u.host().isEmpty()
+        || !u.userInfo().isEmpty() || u.hasFragment())
+        return {};
+    return u.toString(QUrl::StripTrailingSlash);
+}
+}
+
+void ReaderController::applyProfile(const QString &url, const QString &user, const QString &lanUrl)
+{
+    if (!m_url.isEmpty() || !m_client || m_client->isConfigured()) return;   // a saved server wins
+    const QString addr = profileAddress(url);
+    if (addr.isEmpty()) return;
+    m_url = addr;
+    m_lanUrl = profileAddress(lanUrl);
+    m_user = user.trimmed();
+    m_settings->setValue(QStringLiteral("bookbridge/url"), m_url);
+    if (m_lanUrl.isEmpty()) m_settings->remove(QStringLiteral("bookbridge/lanUrl")); else m_settings->setValue(QStringLiteral("bookbridge/lanUrl"), m_lanUrl);
+    if (!m_user.isEmpty()) m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
+    emit serverChanged();
+    emit profileApplied();
+}
+
+void ReaderController::setViaGateway(bool viaGateway)
+{
+    if (viaGateway == m_viaGateway) return;
+    m_viaGateway = viaGateway;
+    if (m_lanUrl.isEmpty() || !m_client->isConfigured()) return;
+    m_client->rebase(QUrl(effectiveUrl()));
+    m_conv->client()->configureLike(*m_client);
+    m_manifestAt = 0;
+    emit serverChanged();
+}
+
+void ReaderController::offerCredentials(const QString &absUser, const QString &password)
+{
+    if (!needsPassword() || password.isEmpty() || !m_testing.isEmpty()) return;
+    const QString name = m_user.isEmpty() ? absUser.trimmed() : m_user;
+    if (name.isEmpty()) return;
+    m_user = name;
+    m_autoPw = password;
+    m_testing = QStringLiteral("auto");
+    m_client->configure(QUrl(effectiveUrl()), name, password);
+    m_conv->client()->configureLike(*m_client);
+    m_manifestAt = 0;
+    m_client->fetchManifest();
+}
+
 void ReaderController::clearServer()
 {
     if (!m_user.isEmpty()) m_store->remove(QString::fromLatin1(kAccountPrefix) + m_user, [](const QString &) {});
     m_settings->remove(QStringLiteral("bookbridge/url"));
+    m_settings->remove(QStringLiteral("bookbridge/lanUrl"));
     m_settings->remove(QStringLiteral("bookbridge/user"));
     m_settings->remove(QStringLiteral("bookbridge/account"));
     m_url.clear();
+    m_lanUrl.clear();
     m_user.clear();
     m_connection.clear();
     m_client->configure(QUrl(), QString(), QString());

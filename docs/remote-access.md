@@ -139,3 +139,7 @@ Settings already has **Ebook sync server (BookBridge)** with an address field (s
 ## 7. Tests
 
 `tests/app/tst_remote_access.cpp` runs a fake gateway (the mock server refuses any request without exact headers) against every request family: login, API calls, refresh, cover, ebook, sessions, downloads, BookBridge, the websocket handshake, the audio relay, and a manager built by `makeNam`. It also checks the gateway signatures, the offline back-off, that the secret is absent from settings and logs, and **fails when a source file creates a bare `QNetworkAccessManager`, a `QWebSocket` without the headers, or a Java HTTP client that would bypass them.**
+
+## Settings profile (ebook sync)
+
+The gateway can hand an approved device defaults for its settings. Set `DEVICE_PROFILE` in `wrangler.toml [vars]` (a JSON string), for example `{"bookbridge":{"url":"https://books.example.com/koreader","user":"alice"}}`. `/session` returns it as `profile`; the app applies it when no ebook sync server is saved yet (address and user name only, never a password), and tries the Audiobookshelf sign-in against it once. Only the keys above are read; a URL with credentials or a scheme other than http(s) is ignored on both sides. See the gateway's `docs/API.md`.

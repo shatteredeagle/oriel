@@ -27,6 +27,7 @@ Rectangle {
     property bool restoreGaveUp: false
     property string note: ""             // why this page is showing (the restore gave up); shown above the title, inside the scrolling form
     property bool submitted: false
+    property var reader: null                    // the ebook reader: gets the sign-in to try against the ebook sync address the gateway filled in
     readonly property bool busy: session ? (session.busy && (!restoreGaveUp || submitted)) : false
     Connections { target: root.session; ignoreUnknownSignals: true; function onBusyChanged() { if (!root.session.busy) root.submitted = false } }
 
@@ -123,6 +124,7 @@ Rectangle {
         if (!passField.text.length) { localError = qsTr("Enter your password."); passField.forceActiveFocus(); return }
         releaseInput()
         submitted = true
+        if (reader) reader.offerCredentials(userField.text.trim(), passField.text)   // tried once against the profile's BookBridge address; kept only if it works
         session.login(root.probe.address || url, userField.text.trim(), passField.text)
         if (session.serverUrl.length) urlField.text = session.serverUrl      // Session normalises the address; show what it kept
     }
