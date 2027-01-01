@@ -21,7 +21,10 @@ QString normalizeInviteCode(const QString &text)
         if (!((ch >= QLatin1Char('A') && ch <= QLatin1Char('Z')) || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')))) return {};
         c.append(ch);
     }
-    return c.size() == 8 ? c.left(4) + QLatin1Char('-') + c.mid(4) : QString();
+    // 8 symbols (codes issued before the gateway moved to 12) or 12, shown in groups of four
+    if (c.size() == 8) return c.left(4) + QLatin1Char('-') + c.mid(4);
+    if (c.size() == 12) return c.left(4) + QLatin1Char('-') + c.mid(4, 4) + QLatin1Char('-') + c.mid(8);
+    return QString();
 }
 
 static InviteLink fail(const QString &why)
@@ -74,7 +77,7 @@ InviteLink parseInvite(const QString &textIn, const QString &address)
     } else {
         // a code or a bare token: the address is typed next to it
         const QString code = normalizeInviteCode(text);
-        static const QRegularExpression codeShape(QStringLiteral("^[A-Za-z0-9]{4}[- ]?[A-Za-z0-9]{4}$"));
+        static const QRegularExpression codeShape(QStringLiteral("^[A-Za-z0-9]{4}[- ]?[A-Za-z0-9]{4}([- ]?[A-Za-z0-9]{4})?$"));
         if (codeShape.match(text).hasMatch() && !code.isEmpty()) { out.isCode = true; tok = code; }
         else if (validInviteToken(text) && text.size() >= 9) tok = text;
         else return fail(bad);

@@ -38,6 +38,11 @@ private slots:
         QCOMPARE(l.token, QString("ABCD-EFGH"));
         QCOMPARE(l.gateway, QString("https://gw.example.com"));
         QCOMPARE(parseInvite("ABCDEFGH", "https://gw.example.com/").token, QString("ABCD-EFGH"));
+        const auto l12 = parseInvite("abcd efgh jkmn", "gw.example.com");   // the 12-symbol codes of the current gateway
+        QVERIFY(l12.ok);
+        QVERIFY(l12.isCode);
+        QCOMPARE(l12.token, QString("ABCD-EFGH-JKMN"));
+        QCOMPARE(parseInvite("ABCDEFGHJKMN", "gw.example.com").token, QString("ABCD-EFGH-JKMN"));
         QVERIFY(!parseInvite("ABCD-EFG", "gw.example.com").ok);     // 7 characters
         QVERIFY(!parseInvite("ABCD-EF!H", "gw.example.com").ok);
     }
