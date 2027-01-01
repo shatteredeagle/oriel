@@ -144,6 +144,8 @@ public:
     // applyProfile + setCredentials for a person who just joined by invite: an older, different ebook sync server or user is replaced first.
     Q_INVOKABLE void applyInvite(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
     Q_PROPERTY(bool managedByServer READ managedByServer NOTIFY serverChanged)   // the login came from the gateway (Settings shows "Set up by your server")
+    // Tests only: lets a profile carry plain http addresses to any host, which the app otherwise refuses.
+    void setAllowPlainProfileForTests(bool on) { m_allowPlainProfile = on; }
     bool managedByServer() const { return m_managed && configured(); }
     Q_INVOKABLE void offerCredentials(const QString &absUser, const QString &password);
     // The Audiobookshelf account ("user@server") that is signed in. The BookBridge login belongs to the account that saved it: when
@@ -351,6 +353,7 @@ signals:
     void serverChanged();
     void connectionStatusChanged();
     void profileApplied();                  // the address was filled in from the gateway profile
+    void managedLoginRejected();            // the server refused the login it gave us (rotated key): fetch it again from the gateway, once
     void credentialsAccepted();             // offerCredentials worked: ebook sync is on
     void availableChanged();
     void statusChanged();
@@ -382,6 +385,8 @@ signals:
     void highlightActivated(const QString &id);
 
 private:
+    QString profileAddress(const QString &raw) const;      // https only
+    QString profileLanAddress(const QString &raw) const;   // http(s) to a private-range host only
     void setStatus(const QString &text, bool busy);
     void setAvailable(bool a);
     void loadServerSettings();
@@ -473,6 +478,8 @@ private:
     QString m_account;   // the signed-in account that owns the BookBridge login
 
     QString m_absId, m_testing;
+    bool m_refetchAsked = false;            // managedLoginRejected was sent since the last working answer
+    bool m_allowPlainProfile = false;       // tests only: a profile address may be plain http to any host (the test server is on 127.0.0.1)
     bool m_managed = false;                 // bookbridge/managed: set by setCredentials, cleared by a manual save or Remove
     QString m_autoPw;                       // offerCredentials: the password under trial (m_testing == "auto"), cleared on the answer
     QString m_playerBook;                   // what the player has loaded, kept while a plain ebook is open

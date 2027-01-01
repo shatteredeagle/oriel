@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QHostAddress>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QPainter>
@@ -58,6 +59,7 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
     m_tts = new TtsReader(this, m_settings, std::unique_ptr<TtsEngine>(o.ttsEngine));   // BEGIN/END tts: one line, the rest is in tts_reader.cpp
 
     connect(m_client, &BookBridgeClient::manifestReady, this, [this] {
+        m_refetchAsked = false;   // a working login re-arms the one-shot refetch
         m_manifestAt = QDateTime::currentMSecsSinceEpoch();
         if (m_testing == QLatin1String("auto")) {   // offerCredentials worked: keep the password like a saved one
             const QString pw = m_autoPw;
@@ -95,6 +97,8 @@ ReaderController::ReaderController(const Options &o, QObject *parent) : QObject(
             m_testing.clear();
             emit connectionStatusChanged();
         }
+        // The server rotated the ebook sync key: ask the gateway for the current one, once (a second refusal is left to the person; no loop).
+        if (auth && m_managed && m_testing.isEmpty() && !m_refetchAsked && !m_url.isEmpty()) { m_refetchAsked = true; emit managedLoginRejected(); }
         if (op == QLatin1String("manifest") && m_probing) { m_probing = false; setStatus(auth ? tr("Ebook sync: the server rejected the user name or password.") : tr("Ebook sync: %1").arg(err), false); }
         if ((op == QLatin1String("wordmap") || op == QLatin1String("epub")) && id == m_absId) { m_wantOpen = false; setStatus(tr("Ebook sync: %1").arg(err), false); }
     });
@@ -122,7 +126,7 @@ void ReaderController::loadServerSettings()
 {
     m_url = m_settings->value(QStringLiteral("bookbridge/url")).toString();
     m_user = m_settings->value(QStringLiteral("bookbridge/user")).toString();
-    m_lanUrl = m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString();
+    m_lanUrl = profileLanAddress(m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString());   // an old, odd value is dropped
     m_managed = m_settings->value(QStringLiteral("bookbridge/managed")).toBool();
     if (m_url.isEmpty() || m_user.isEmpty()) return;
     const QString user = m_user;
@@ -179,15 +183,44 @@ void ReaderController::saveServer(const QString &url, const QString &user, const
 }
 
 namespace {
-// An address a profile may carry: http(s) with a host, no credentials, no fragment. Empty when it is anything else.
-QString profileAddress(const QString &raw)
+bool plainUrl(const QUrl &u)
+{
+    return u.isValid() && (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https")) && !u.host().isEmpty()
+           && u.userInfo().isEmpty() && !u.hasFragment();
+}
+
+// A host that only exists on a home network: localhost, *.lan, *.local, or a private / loopback / link-local IP address.
+bool privateHost(const QString &hostIn)
+{
+    QString h = hostIn.toLower();
+    if (h.endsWith(QLatin1Char('.'))) h.chop(1);
+    if (h == QLatin1String("localhost") || h.endsWith(QLatin1String(".lan")) || h.endsWith(QLatin1String(".local"))) return true;
+    QHostAddress ip;
+    if (!ip.setAddress(h)) return false;
+    if (ip.isLoopback()) return true;
+    if (ip.protocol() == QAbstractSocket::IPv4Protocol)
+        return ip.isInSubnet(QHostAddress(QStringLiteral("10.0.0.0")), 8) || ip.isInSubnet(QHostAddress(QStringLiteral("172.16.0.0")), 12)
+               || ip.isInSubnet(QHostAddress(QStringLiteral("192.168.0.0")), 16) || ip.isInSubnet(QHostAddress(QStringLiteral("169.254.0.0")), 16);
+    return ip.isInSubnet(QHostAddress(QStringLiteral("fc00::")), 7) || ip.isInSubnet(QHostAddress(QStringLiteral("fe80::")), 10);
+}
+}
+
+// The ebook sync address a profile may carry: https with a host, no credentials, no fragment (the ABS password hash goes there). Empty otherwise.
+QString ReaderController::profileAddress(const QString &raw) const
 {
     const QUrl u(raw.trimmed());
-    if (!u.isValid() || (u.scheme() != QLatin1String("http") && u.scheme() != QLatin1String("https")) || u.host().isEmpty()
-        || !u.userInfo().isEmpty() || u.hasFragment())
-        return {};
+    if (!plainUrl(u)) return {};
+    if (u.scheme() != QLatin1String("https") && !m_allowPlainProfile) return {};
     return u.toString(QUrl::StripTrailingSlash);
 }
+
+// The home-network address: http(s), but only to a private-range host (.lan, .local, localhost, RFC 1918). Anything else is ignored.
+QString ReaderController::profileLanAddress(const QString &raw) const
+{
+    const QUrl u(raw.trimmed());
+    if (!plainUrl(u)) return {};
+    if (!privateHost(u.host()) && !m_allowPlainProfile) return {};
+    return u.toString(QUrl::StripTrailingSlash);
 }
 
 void ReaderController::applyProfile(const QString &url, const QString &user, const QString &lanUrl)
@@ -196,7 +229,7 @@ void ReaderController::applyProfile(const QString &url, const QString &user, con
     const QString addr = profileAddress(url);
     if (addr.isEmpty()) return;
     m_url = addr;
-    m_lanUrl = profileAddress(lanUrl);
+    m_lanUrl = profileLanAddress(lanUrl);
     m_user = user.trimmed();
     m_settings->setValue(QStringLiteral("bookbridge/url"), m_url);
     if (m_lanUrl.isEmpty()) m_settings->remove(QStringLiteral("bookbridge/lanUrl")); else m_settings->setValue(QStringLiteral("bookbridge/lanUrl"), m_lanUrl);
@@ -237,7 +270,7 @@ void ReaderController::applyInvite(const QString &url, const QString &user, cons
     const QString addr = profileAddress(url), name = user.trimmed();
     if (addr.isEmpty() || name.isEmpty() || key.isEmpty()) return;
     // a different person's (or a different server's) saved login does not carry over to the new account
-    if (!m_url.isEmpty() && (m_user != name || profileAddress(m_url) != addr)) clearServer();
+    if (!m_url.isEmpty() && (m_user != name || QUrl(m_url).toString(QUrl::StripTrailingSlash) != addr)) clearServer();
     applyProfile(addr, name, lanUrl);
     setCredentials(name, key);
 }

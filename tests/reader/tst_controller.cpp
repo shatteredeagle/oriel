@@ -55,6 +55,7 @@ class TstController : public QObject {
         o.tokenStore = &m_store;
         o.cacheDir = m_dir.filePath(QStringLiteral("cache"));
         m_r = std::make_unique<ReaderController>(o);
+        m_r->setAllowPlainProfileForTests(true);   // the mock server is plain http on 127.0.0.1; the strict rules have their own test
         if (configure) m_r->saveServer(m_srv->base().toString(), QStringLiteral("alice"), QStringLiteral("pw"));
     }
     void openOnFixture()
@@ -89,6 +90,8 @@ private slots:
     void profileHasOneAddressForTheGatewayAndOneForHome();
     void setCredentialsStoresTheKeyLikeASavedPassword();
     void inviteReplacesAnOlderAccountsServer();
+    void profileAddressRules();
+    void rejectedManagedLoginAsksForRefetchOnce();
     void signInThatTheServerRejectsLeavesTheAddress();
     void bookBridgeLoginFromBeforeAccountsIsAdopted();
     void probeFindsBookAndMap();
@@ -615,3 +618,64 @@ void TstController::fallbackByTitle()
 
 QTEST_MAIN(TstController)
 #include "tst_controller.moc"
+
+// M4: the ebook sync address must be https; the home address only http(s) to a private-range, .lan, .local or localhost host. Anything else is ignored.
+void TstController::profileAddressRules()
+{
+    m_store.data.clear();
+    makeReader(false);
+    m_r->setAllowPlainProfileForTests(false);
+    m_r->applyProfile(QStringLiteral("http://bb.example/koreader"), QStringLiteral("x"));               // plain http to a public host
+    QVERIFY(m_r->serverUrl().isEmpty());
+    m_r->applyProfile(QStringLiteral("http://192.168.1.5/koreader"), QStringLiteral("x"));              // the main address is https only, even at home
+    QVERIFY(m_r->serverUrl().isEmpty());
+    const QStringList ok = {QStringLiteral("http://192.168.1.5:8080/k"), QStringLiteral("http://10.1.2.3/k"), QStringLiteral("https://172.20.0.9/k"),
+                            QStringLiteral("http://bookbridge.lan/k"), QStringLiteral("http://nas.local:3000"), QStringLiteral("http://localhost:3000"),
+                            QStringLiteral("http://[fd00::5]/k"), QStringLiteral("http://127.0.0.1:9/k")};
+    const QStringList bad = {QStringLiteral("http://8.8.8.8/k"), QStringLiteral("http://172.32.0.1/k"), QStringLiteral("https://bb.example/k"),
+                             QStringLiteral("http://evil.example.lan.evil.com/k"), QStringLiteral("http://lan/k"), QStringLiteral("ftp://192.168.1.5/k"),
+                             QStringLiteral("http://user:pw@192.168.1.5/k"), QStringLiteral("http://[2001:db8::1]/k")};
+    for (const QString &u : ok) {
+        makeReader(false);
+        m_r->setAllowPlainProfileForTests(false);
+        m_r->applyProfile(QStringLiteral("https://gw.example/koreader"), QString(), u);
+        QVERIFY2(!m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString().isEmpty(), qPrintable(u));
+    }
+    for (const QString &u : bad) {
+        makeReader(false);
+        m_r->setAllowPlainProfileForTests(false);
+        m_r->applyProfile(QStringLiteral("https://gw.example/koreader"), QString(), u);
+        QVERIFY2(m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString().isEmpty(), qPrintable(u));
+    }
+    // applyInvite follows the same rules
+    makeReader(false);
+    m_r->setAllowPlainProfileForTests(false);
+    m_r->applyInvite(QStringLiteral("http://bb.example/k"), QStringLiteral("chuck"), QString(), QStringLiteral("key"));
+    QVERIFY(m_r->serverUrl().isEmpty());
+    QVERIFY(m_store.data.isEmpty());
+    m_r->applyInvite(QStringLiteral("https://bb.example/k"), QStringLiteral("chuck"), QStringLiteral("http://8.8.8.8/k"), QStringLiteral("key"));
+    QCOMPARE(m_r->serverUrl(), QStringLiteral("https://bb.example/k"));
+    QVERIFY(m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString().isEmpty());
+}
+
+// A managed login the server rejects (rotated key): ask for a refetch once, not in a loop; a working answer re-arms it.
+void TstController::rejectedManagedLoginAsksForRefetchOnce()
+{
+    m_store.data.clear();
+    makeReader(false);
+    m_r->applyProfile(m_srv->base().toString(), QStringLiteral("chuck"));
+    QVERIFY(m_r->setCredentials(QStringLiteral("chuck"), QStringLiteral("old-key")));
+    QSignalSpy asked(m_r.get(), &ReaderController::managedLoginRejected);
+    m_srv->routes["GET /koreader/device-sync/manifest"] = {{401, "{}"}};
+    m_r->testConnection();
+    QTRY_COMPARE(asked.count(), 1);
+    m_r->testConnection();
+    QTRY_VERIFY(m_r->connectionStatus().contains(QStringLiteral("rejected")));
+    QTest::qWait(100);
+    QCOMPARE(asked.count(), 1);                                        // once, not a loop
+    // a manual setup is the person's own: never refetched
+    m_r->saveServer(m_srv->base().toString(), QStringLiteral("chuck"), QStringLiteral("typed"));
+    m_r->testConnection();
+    QTest::qWait(200);
+    QCOMPARE(asked.count(), 1);
+}
