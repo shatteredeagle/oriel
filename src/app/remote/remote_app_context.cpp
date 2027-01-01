@@ -11,6 +11,10 @@ RemoteAppContext::RemoteAppContext(const CoreClient::Options &opts, QObject *par
     m_abs = new AbsClient(this);
     m_reader = new ReaderController(ReaderController::Options{}, this);
 
+    // The gateway's ebook sync profile and the login an invite or Refetch delivered (the core has no reader).
+    connect(m_core->session(), &RemoteSession::profileReceived, m_reader, &ReaderController::applyProfile);
+    connect(m_core->session(), &RemoteSession::bookbridgeReceived, m_reader, &ReaderController::applyInvite);
+
     // The UI's own AbsClient never signs in and never refreshes: it holds what the core handed over.
     connect(m_core->session(), &RemoteSession::changed, this, &RemoteAppContext::configureAbs);
     connect(m_core, &CoreClient::tokenReceived, this, &RemoteAppContext::configureAbs);

@@ -256,6 +256,10 @@ public:
     Q_INVOKABLE void gatewayClaim(const QString &code) { call("gatewayClaim", {code}); }
     Q_INVOKABLE void gatewayForget() { call("gatewayForget"); }
     Q_INVOKABLE void gatewayRetry() { call("gatewayRetry"); }
+    Q_INVOKABLE void gatewayRedeemInvite(const QString &url, const QString &token, const QString &password) { call("gatewayRedeemInvite", {url, token, password}); }
+    Q_INVOKABLE void gatewayInvitePassword(const QString &password) { call("gatewayInvitePassword", {password}); }
+    Q_INVOKABLE void gatewayInviteRetry() { call("gatewayInviteRetry"); }
+    Q_INVOKABLE void gatewayRefetchCredentials() { call("gatewayRefetchCredentials"); }
     Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { call("gatewayApprove", {linkOrId, code}); }
     Q_INVOKABLE void gatewayRefreshDevices() { call("gatewayRefreshDevices"); }
     Q_INVOKABLE void gatewayDeny(const QString &deviceId) { call("gatewayDeny", {deviceId}); }
@@ -268,6 +272,9 @@ signals:
     void accessChanged();
     void gatewayChanged();
     void probeChanged();
+    // Events from the core (its gateway manager): the UI process owns the ebook reader, so the profile and the ebook sync login travel here.
+    void profileReceived(const QString &url, const QString &user, const QString &lanUrl);
+    void bookbridgeReceived(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
     void currentLibraryChanged();
 protected:
     void propsChanged(const QSet<QString> &s) override;

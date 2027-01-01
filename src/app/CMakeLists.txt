@@ -42,6 +42,7 @@ add_library(abp_app STATIC
     app_context.h app_context.cpp
     platform_services.h platform_services.cpp
     update_checker.h update_checker.cpp
+    invite_intake.h invite_intake.cpp
 )
 # -DORIEL_PLAY_BUILD=ON: the Google Play build; Settings, Updates is hidden and nothing is ever fetched from GitHub (docs/updates.md)
 option(ORIEL_PLAY_BUILD "Google Play build: no in-app update check" OFF)

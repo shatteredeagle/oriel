@@ -54,6 +54,34 @@ Device-signed `POST /device/pending`, `/device/devices`, `/device/deny`, `/devic
 
 ---
 
+## Invites (join with a link)
+
+An owner can invite a person instead of pairing a code and handing out an Audiobookshelf password. The gateway (oriel-gateway, `docs/API.md` "Invites") creates a single-use invite for a user name; the person opens the link in Oriel and finishes on their own phone. Nothing is created on the server until the owner has approved the person's device.
+
+**What the person does.** Open the link (or paste it, or type the short code next to the server address), choose a password (8 to 200 characters, typed twice), wait for the owner to approve, done. Oriel then signs in to Audiobookshelf through the gateway with that user name and password, and sets up ebook sync with the login the server made for them.
+
+**What the app does** (`GatewayApi`, `PairingClient::redeem`, `GatewayManager::redeemInvite`):
+
+1. `POST /invite/redeem`: the app makes the device key, and signs `redeem|<token as sent>|<nonce>|<ts>` with it (proof of possession). The token is burned. The answer is `pending` (or `approved` for a "no confirmation" invite) with the user name and key fingerprint. The owner gets a push with the name, platform, country and fingerprint.
+2. The existing `/pair/poll` loop waits for the owner's tap. The request is saved in `gateway/pending` (with `invite: true`, no secret) so an app restart resumes the same request without a second redeem.
+3. When approved, `POST /invite/finish` sends the chosen password once (signed `finish|<deviceId>|<nonce>|<ts>`). The password is kept in memory only: it is not written to the settings, the keychain or the log. If the app is closed between approval and finish, it asks for the password again (the marker `gateway/invite` only says "approved, account not made yet").
+4. The answer has the ebook sync login (`bookbridge.user`, `bookbridge.key`, and the addresses). The app signs in to Audiobookshelf with the chosen user and password, calls `ReaderController::applyInvite` (`applyProfile` + `setCredentials`): the key is stored in the keychain like a saved password, the settings hold only the address, the user and a `bookbridge/managed` flag. An older, different ebook sync login is replaced.
+5. `POST /device/credentials` (Settings, Ebook sync, Refetch) gets the login again, for a key the owner changed. It works only for a device made by an invite.
+
+Failures are named: `bad_invite` (wrong, used or expired: ask for a new link), `provision_failed` and `frontdoor_unavailable` (try again, the account was not made), `provision_cap` (the owner's daily limit), `user_disabled`. A reply that got lost after the account was made is recovered: the retry meets `already_finished`, the app fetches the credentials and carries on. One case cannot be recovered by the app: if the connection drops during `/invite/redeem` itself, the token may already be burned; the app says so and the owner sends a new invite.
+
+**Link formats** (`src/api/invite_link.*`, tested in `tests/api/tst_invite.cpp`): `https://<gateway>/i/<token>` (token `[A-Za-z0-9_-]{8,64}`), `oriel://invite?u=<gateway url>&t=<token>` (what the gateway's web landing page offers), the typed code `ABCD-EFGH` together with the address, or a bare token together with the address. A link whose host differs from an address already typed is refused. A plain `http` gateway is accepted only on the local network, as elsewhere.
+
+**Owner setup for links that open the app** (not part of the app build; pasting and `oriel://` links need none of it):
+
+- Android App Link: set `oriel_invite_host` in `packaging/android/res/values/oriel_invite.xml` to the gateway host for the build that goes to your people (the default `gateway.invalid` claims nothing), and have the gateway serve `https://<host>/.well-known/assetlinks.json` (`application/json`, no redirect) with the package `org.oriel.client` and the SHA-256 fingerprint of the release signing certificate (`check-apk.sh` prints it). Until then a link opens in the browser, whose landing page has an "Open in Oriel" button using the `oriel://` form. The Worker does not serve `assetlinks.json` yet.
+- iOS universal link: add the Associated Domains entitlement `applinks:<gateway host>` to the owner's build (this repo has no such entitlements file; the CarPlay one is separate) and serve `/.well-known/apple-app-site-association` on the gateway host for the app id. The `oriel://` scheme is declared in `Info.plist.in` and needs nothing else.
+- Both phones hand the URL to Qt, which calls the handlers in `src/app/invite_intake.cpp` (`oriel` everywhere, `https` on Android and iOS; an https URL that is not an invite is passed on to the system browser).
+
+**Not done: QR scanning.** The app has no camera path (no camera permission in the manifest, no Qt Multimedia, and `docs/play/data-safety.md` promises none), so an invite arrives by link or paste only. TODO: a scan button next to the paste field, behind an opt-in camera permission, that feeds the same `InviteIntake::submit`.
+
+**Not verified on a real device:** the Android and iOS link delivery (cold start and while running), the manifest with a real host, and a run against a real gateway. The tests use a fake gateway that follows the Worker's API document and its signing strings.
+
 ## Advanced (legacy): Cloudflare Access service token
 
 Use this when Audiobookshelf (and the BookBridge ebook server) sit behind a Cloudflare Tunnel whose Access policy only accepts a **service token**. Oriel then sends the token with every request, so the same address works at home and away with no mode switch. If your server is not behind Cloudflare Access, ignore this page: with no token set, Oriel adds nothing.

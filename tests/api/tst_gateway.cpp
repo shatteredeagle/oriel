@@ -137,6 +137,211 @@ private slots:
         QVERIFY(!ks.exists());                    // and an unreadable store never leaves a half-loaded key behind
     }
 
+
+    // ---------------------------------------------------------------- invites
+    QJsonObject inv() const { return js().value("invite").toObject(); }
+    QString invStep() const { return inv().value("step").toString(); }
+    void restartManager()
+    {
+        delete mgr;
+        mgr = new GatewayManager(&store, settings, nam, this);
+        fastTimers();
+        bool done = false;
+        mgr->restore([&] { done = true; });
+        QVERIFY(waitFor([&] { return done; }));
+    }
+    void invite_redeem_approve_finish_and_sign_in()
+    {
+        const QString pw = "correct horse battery";
+        gw->pollsBeforeApproval = 1;
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished), bb(mgr, &GatewayManager::bookbridgeReceived), prof(mgr, &GatewayManager::profileReceived);
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", pw);
+        QVERIFY(waitFor([&] { return invStep() == "waiting"; }));
+        QCOMPARE(js().value("userCode").toString(), QString());   // no pairing code on the invite path
+        QVERIFY(!js().value("claimable").toBool());
+        QCOMPARE(inv().value("user").toString(), QString("chuck"));
+        const auto red = gw->seen.first();
+        QCOMPARE(red.path, QString("/invite/redeem"));
+        QVERIFY(!red.body.value("publicKey").toObject().contains("d"));
+        QVERIFY(!red.body.contains("password"));   // the password does not go to the gateway before the owner approved
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QVERIFY(mgr->paired());
+        QCOMPARE(fin.first().at(0).toString(), gw->url().toString());
+        QCOMPARE(fin.first().at(1).toString(), QString("chuck"));
+        QCOMPARE(fin.first().at(2).toString(), pw);
+        QCOMPARE(gw->lastPassword, pw);
+        QCOMPARE(gw->finishes, 1);
+        QCOMPARE(bb.count(), 1);
+        QCOMPARE(bb.first().at(0).toString(), gw->bbUrl);
+        QCOMPARE(bb.first().at(1).toString(), QString("chuck"));
+        QCOMPARE(bb.first().at(2).toString(), gw->bbLanUrl);
+        QCOMPARE(bb.first().at(3).toString(), gw->bbKey);
+        // /session of an invite device carries profile.user: the reader's user name comes from it
+        QVERIFY(waitFor([&] { return prof.count() >= 1; }));
+        QCOMPARE(prof.first().at(1).toString(), QString("chuck"));
+        // nothing secret was kept: not in the settings, not in the key store, not in the status document
+        for (const QString &k : settings->allKeys()) { QVERIFY2(!settings->value(k).toString().contains(pw), qPrintable(k)); QVERIFY2(!settings->value(k).toString().contains(gw->bbKey), qPrintable(k)); }
+        for (const QString &v : store.map) { QVERIFY(!v.contains(pw)); QVERIFY(!v.contains(gw->bbKey)); }
+        QVERIFY(!mgr->json().contains(pw));
+        QVERIFY(!mgr->json().contains(gw->bbKey));
+        QVERIFY(!settings->contains("gateway/invite"));   // the unfinished marker is gone
+        QVERIFY(!js().contains("invite"));
+        QCOMPARE(settings->value("gateway/deviceId").toString(), gw->lastDeviceId);
+        // the burned token and the code from the same invite do not work a second time
+        QCOMPARE(gw->invites.size(), 0);
+    }
+    void invite_without_confirmation_finishes_at_once()
+    {
+        gw->inviteNoConfirm = true;
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        mgr->redeemInvite(gw->url().toString(), "ABCD-EFGH", "password-one");   // the typed code form
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QCOMPARE(gw->polls, 0);
+        QCOMPARE(gw->seen.first().body.value("token").toString(), QString("ABCD-EFGH"));
+    }
+    void invite_errors_are_named()
+    {
+        mgr->redeemInvite(gw->url().toString(), "WRONGTOKEN12345", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "failed"; }));
+        QVERIFY(inv().value("message").toString().contains("wrong, already used or has expired"));
+        QVERIFY(!mgr->paired());
+        QVERIFY(!settings->contains("gateway/pending"));
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "short");   // refused locally, nothing sent
+        QVERIFY(mgr->json().contains("8 to 200"));
+        QCOMPARE(gw->redeems, 1);
+        mgr->redeemInvite("   ", "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(mgr->json().contains("gateway address"));
+        QCOMPARE(gw->redeems, 1);
+        gw->pollsBeforeApproval = 0;
+        gw->approveAs = "denied";   // the owner says no
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "failed" && inv().value("message").toString().contains("declined"); }));
+        QVERIFY(!mgr->paired());
+    }
+    void invite_finish_failure_is_retried_and_the_password_kept_in_memory()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->finishFailures = 2;
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "retry"; }));
+        QVERIFY(inv().value("canRetry").toBool());
+        QVERIFY(inv().value("message").toString().contains("could not create your account"));   // a 502 from the gateway is not "unreachable"
+        QVERIFY(mgr->paired());   // approved; only the account step is left
+        mgr->retryInviteFinish();
+        QVERIFY(waitFor([&] { return gw->finishes == 2 && invStep() == "retry"; }));
+        mgr->retryInviteFinish();
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QCOMPARE(gw->finishes, 3);
+        QCOMPARE(fin.first().at(2).toString(), QString("password-one"));
+    }
+    void invite_finish_whose_answer_was_lost_recovers_through_credentials()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->finishCreatesButAnswerLost = true;
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished), bb(mgr, &GatewayManager::bookbridgeReceived);
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "retry"; }));
+        mgr->retryInviteFinish();   // 409 already_finished -> /device/credentials
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QCOMPARE(gw->credentialFetches, 1);
+        QCOMPARE(fin.first().at(1).toString(), QString("chuck"));
+        QCOMPARE(bb.first().at(3).toString(), gw->bbKey);
+    }
+    void invite_survives_a_restart_while_waiting_and_asks_for_the_password_again()
+    {
+        gw->pollsBeforeApproval = -1;   // the owner has not answered yet
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "waiting"; }));
+        const QString id = gw->lastDeviceId;
+        const QJsonObject rec = QJsonDocument::fromJson(settings->value("gateway/pending").toString().toUtf8()).object();
+        QCOMPARE(rec.value("deviceId").toString(), id);
+        QVERIFY(rec.value("invite").toBool());
+        QVERIFY(!settings->value("gateway/pending").toString().contains("password-one"));
+        restartManager();
+        QVERIFY(waitFor([&] { return invStep() == "waiting"; }));   // polling again, same device, no new redeem
+        QCOMPARE(gw->redeems, 1);
+        QCOMPARE(inv().value("user").toString(), QString("chuck"));
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        gw->devices[id].status = "approved";
+        QVERIFY(waitFor([&] { return mgr->paired() && invStep() == "password"; }));   // the password was not kept: asked for again
+        QCOMPARE(gw->finishes, 0);
+        mgr->setInvitePassword("short");
+        QVERIFY(inv().value("message").toString().contains("8 to 200"));
+        QCOMPARE(gw->finishes, 0);
+        mgr->setInvitePassword("password-two");
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QCOMPARE(fin.first().at(2).toString(), QString("password-two"));
+        QCOMPARE(gw->lastPassword, QString("password-two"));
+    }
+    void invite_approved_but_unfinished_survives_a_restart()
+    {
+        gw->pollsBeforeApproval = 0;
+        gw->finishFailures = 1;
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "retry"; }));
+        QVERIFY(settings->contains("gateway/invite"));
+        restartManager();
+        QVERIFY(mgr->paired());
+        QCOMPARE(invStep(), QString("password"));
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        mgr->setInvitePassword("password-two");
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QVERIFY(!settings->contains("gateway/invite"));
+    }
+    void invite_cancel_while_waiting_forgets_it()
+    {
+        gw->pollsBeforeApproval = -1;
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return invStep() == "waiting"; }));
+        mgr->cancel();
+        QVERIFY(!settings->contains("gateway/pending"));
+        QVERIFY(!js().contains("invite"));
+    }
+    void credentials_are_refetched_and_errors_named()
+    {
+        gw->pollsBeforeApproval = 0;
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished), bb(mgr, &GatewayManager::bookbridgeReceived);
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "password-one");
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QCOMPARE(bb.count(), 1);
+        mgr->refetchCredentials();
+        QVERIFY(waitFor([&] { return bb.count() == 2; }));
+        QVERIFY(js().value("cred").toObject().value("ok").toBool());
+        QCOMPARE(bb.at(1).at(3).toString(), gw->bbKey);
+        gw->bbKey = "rotated-secret-0123456789";   // the owner rotated it: Refetch gets the new one
+        mgr->refetchCredentials();
+        QVERIFY(waitFor([&] { return bb.count() == 3; }));
+        QCOMPARE(bb.at(2).at(3).toString(), QString("rotated-secret-0123456789"));
+        gw->noCredentials = true;
+        mgr->refetchCredentials();
+        QVERIFY(waitFor([&] { return js().value("cred").toObject().value("message").toString().contains("no ebook sync login"); }));
+        QVERIFY(!js().value("cred").toObject().value("ok").toBool());
+        QCOMPARE(bb.count(), 3);
+    }
+    void credentials_refused_for_a_device_that_is_not_an_invite_device()
+    {
+        gw->pollsBeforeApproval = 0;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        QSignalSpy bb(mgr, &GatewayManager::bookbridgeReceived);
+        mgr->refetchCredentials();
+        QVERIFY(waitFor([&] { return js().value("cred").toObject().value("message").toString().contains("not set up with an invite"); }));
+        QCOMPARE(bb.count(), 0);
+    }
+    void code_pairing_is_unchanged_by_the_invite_path()
+    {
+        gw->pollsBeforeApproval = 1;
+        mgr->requestAccess(gw->url().toString());
+        QVERIFY(waitFor([&] { return js().value("phase").toString() == "waiting"; }));
+        QCOMPARE(js().value("userCode").toString(), QString("ABCD-2F7K"));
+        QVERIFY(js().value("claimable").toBool());
+        QVERIFY(!js().contains("invite"));
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        QVERIFY(!js().contains("invite"));
+        QCOMPARE(gw->redeems, 0);
+    }
+
     // ---------------------------------------------------------------- pairing
     void pairing_waits_then_approved()
     {

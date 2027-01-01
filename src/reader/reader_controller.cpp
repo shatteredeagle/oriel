@@ -123,6 +123,7 @@ void ReaderController::loadServerSettings()
     m_url = m_settings->value(QStringLiteral("bookbridge/url")).toString();
     m_user = m_settings->value(QStringLiteral("bookbridge/user")).toString();
     m_lanUrl = m_settings->value(QStringLiteral("bookbridge/lanUrl")).toString();
+    m_managed = m_settings->value(QStringLiteral("bookbridge/managed")).toBool();
     if (m_url.isEmpty() || m_user.isEmpty()) return;
     const QString user = m_user;
     m_store->read(QString::fromLatin1(kAccountPrefix) + user, [this, user](const QString &pw, const QString &) {
@@ -160,6 +161,8 @@ void ReaderController::saveServer(const QString &url, const QString &user, const
     m_url = u;
     m_user = name;
     m_lanUrl.clear();   // a typed address stands alone
+    m_managed = false;  // a manual save is the person's own setting, whatever the server said before
+    m_settings->remove(QStringLiteral("bookbridge/managed"));
     m_settings->remove(QStringLiteral("bookbridge/lanUrl"));
     m_settings->setValue(QStringLiteral("bookbridge/url"), m_url);
     m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
@@ -213,6 +216,32 @@ void ReaderController::setViaGateway(bool viaGateway)
     emit serverChanged();
 }
 
+bool ReaderController::setCredentials(const QString &userIn, const QString &key)
+{
+    const QString user = userIn.trimmed();
+    if (m_url.isEmpty() || user.isEmpty() || key.isEmpty() || !m_client) return false;
+    if (!m_user.isEmpty() && m_user != user) m_store->remove(QString::fromLatin1(kAccountPrefix) + m_user, [](const QString &) {});
+    m_user = user;
+    m_managed = true;
+    m_settings->setValue(QStringLiteral("bookbridge/user"), m_user);
+    m_settings->setValue(QStringLiteral("bookbridge/managed"), true);
+    m_connection.clear();
+    emit connectionStatusChanged();
+    m_store->write(QString::fromLatin1(kAccountPrefix) + user, key, [](const QString &) {});
+    applyConfig(key);
+    return true;
+}
+
+void ReaderController::applyInvite(const QString &url, const QString &user, const QString &lanUrl, const QString &key)
+{
+    const QString addr = profileAddress(url), name = user.trimmed();
+    if (addr.isEmpty() || name.isEmpty() || key.isEmpty()) return;
+    // a different person's (or a different server's) saved login does not carry over to the new account
+    if (!m_url.isEmpty() && (m_user != name || profileAddress(m_url) != addr)) clearServer();
+    applyProfile(addr, name, lanUrl);
+    setCredentials(name, key);
+}
+
 void ReaderController::offerCredentials(const QString &absUser, const QString &password)
 {
     if (!needsPassword() || password.isEmpty() || !m_testing.isEmpty()) return;
@@ -234,6 +263,8 @@ void ReaderController::clearServer()
     m_settings->remove(QStringLiteral("bookbridge/lanUrl"));
     m_settings->remove(QStringLiteral("bookbridge/user"));
     m_settings->remove(QStringLiteral("bookbridge/account"));
+    m_settings->remove(QStringLiteral("bookbridge/managed"));
+    m_managed = false;
     m_url.clear();
     m_lanUrl.clear();
     m_user.clear();

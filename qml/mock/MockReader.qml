@@ -262,7 +262,8 @@ QtObject {
     function jumpToAudio() { following = true; chapterSpine = audioChapter; page = audioPage; ++revision }
     function playFromHere() { requestedSeeks = requestedSeeks.concat([chapterSpine * 1000 + page]); following = true; audioChapter = chapterSpine; audioPage = page; seekRequested(chapterSpine * 1000 + page) }
     function stepFont(d) { fontSize = Math.max(8, Math.min(40, fontSize + d)) }
-    function saveServer(u, name, pw) { serverUrl = u; user = name }
-    function clearServer() { serverUrl = ""; user = ""; available = false }
+    property bool managedByServer: false
+    function saveServer(u, name, pw) { serverUrl = u; user = name; managedByServer = false }
+    function clearServer() { serverUrl = ""; user = ""; available = false; managedByServer = false }
     function testConnection() { connectionStatus = qsTr("Connected.") }
 }

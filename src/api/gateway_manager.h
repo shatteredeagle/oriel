@@ -41,6 +41,14 @@ public:
     QString json() const;
 
     void requestAccess(const QString &gatewayUrl);
+    // Invite path. `token` is the link token or the code as "ABCD-EFGH" (see invite_link.h); the password is held in memory only, never stored:
+    // it is sent with /invite/finish once the owner approved, and dropped after the sign-in. After an app restart between redeem and finish
+    // the gateway panel asks for it again (invite step "password"; answer with setInvitePassword).
+    void redeemInvite(const QString &gatewayUrl, const QString &token, const QString &password);
+    void setInvitePassword(const QString &password);
+    void retryInviteFinish();                     // after a failed finish (the gateway says it is safe to repeat)
+    void refetchCredentials();                    // POST /device/credentials: the ebook sync login again (Settings, Refetch)
+    static bool validInvitePassword(const QString &pw);   // 8..200 characters, no control characters (the gateway's rule)
     void cancel();                                // stop an open request (before approval)
     void claim(const QString &code);              // first device: one-time code from `npm run claim`
     void forget();                                // leave gateway mode: forget the device and delete the key
@@ -62,6 +70,10 @@ public:
     DeviceIdentity *identity() const { return m_identity.get(); }
 
 signals:
+    // Invite finished: sign in to Audiobookshelf at `absUrl` as `user` with the password the person chose (connected to Session::login).
+    void inviteFinished(const QString &absUrl, const QString &user, const QString &password);
+    // The ebook sync login from /invite/finish or /device/credentials. The key is the plain KOSync secret: straight to the keychain, never a settings file.
+    void bookbridgeReceived(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
     void profileReceived(const QString &bookbridgeUrl, const QString &bookbridgeUser, const QString &bookbridgeLanUrl);   // the gateway's owner profile, forwarded from the session
     void changed();
 
@@ -78,6 +90,13 @@ private:
     void manage(const QString &what, const std::function<DeviceIdentity::Signed()> &sign,
                 const std::function<void(const DeviceIdentity::Signed &, GatewayApi::Reply)> &call, const std::function<void(const GwReply &)> &ok);
     void setCanApprove(bool b);
+    void inviteFinish();
+    void onProvisioned(const InviteProvisioned &p);
+    void completeInvite();
+    void clearInvite();
+    void fetchCredentials(const std::function<void(const GwReply &, const InviteProvisioned &)> &done);
+    QString inviteStep() const;
+    QJsonObject inviteJson() const;
     QString phase() const;
     ITokenStore *m_tokens;
     QSettings *m_settings;
@@ -95,6 +114,10 @@ private:
     QJsonArray m_pendingRows, m_deviceRows;
     QString m_devicesMsg, m_savedPendingId;
     QString m_keyError;
+    // invite path
+    bool m_inviteActive = false, m_finishBusy = false, m_finishRetryable = true, m_resultReady = false, m_credBusy = false, m_credOk = false, m_finishClockRetried = false;
+    QString m_inviteUser, m_invitePassword, m_finishError, m_credMsg;   // the password lives here and nowhere else
+    InviteProvisioned m_result;
 };
 
 } // namespace abp

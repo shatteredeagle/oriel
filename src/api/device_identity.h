@@ -72,6 +72,10 @@ public:
     Signed signPoll(const QString &deviceId, qint64 ts) const { return finish({QStringLiteral("poll"), deviceId}, newNonce(), ts); }
     Signed signSession(const QString &deviceId, qint64 ts) const { return finish({QStringLiteral("session"), deviceId}, newNonce(), ts); }
     Signed signClaim(const QString &deviceId, qint64 ts) const { return finish({QStringLiteral("claim"), deviceId}, newNonce(), ts); }
+    // Invite path (oriel-gateway docs/API.md "Invites"): redeem|token (exactly as sent)|nonce|ts, finish|deviceId|nonce|ts, credentials|deviceId|nonce|ts
+    Signed signRedeem(const QString &token, qint64 ts) const { return finish({QStringLiteral("redeem"), token}, newNonce(), ts); }
+    Signed signFinish(const QString &deviceId, qint64 ts) const { return finish({QStringLiteral("finish"), deviceId}, newNonce(), ts); }
+    Signed signCredentials(const QString &deviceId, qint64 ts) const { return finish({QStringLiteral("credentials"), deviceId}, newNonce(), ts); }
     // approve|approverId|targetId|userCode (exactly as sent)|nonce|ts
     Signed signApprove(const QString &approverId, const QString &targetId, const QString &userCode, qint64 ts) const
     {

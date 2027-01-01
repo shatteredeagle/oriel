@@ -23,6 +23,7 @@ QtObject {
     readonly property QtObject crs: typeof cross !== "undefined" ? cross : null
     readonly property QtObject syn: typeof sync !== "undefined" ? sync : null
     readonly property QtObject cst: typeof cast !== "undefined" ? cast : null   // null in a core without casting
+    readonly property QtObject inv: typeof invites !== "undefined" ? invites : null   // abp::InviteIntake: invite links and the paste field
     readonly property QtObject plat: typeof platform !== "undefined" ? platform : null
     readonly property QtObject inf: typeof appInfo !== "undefined" ? appInfo : null
     readonly property QtObject upd: typeof updates !== "undefined" ? updates : null   // abp::UpdateChecker (UI process); null in mock mode of older harnesses
@@ -56,6 +57,7 @@ QtObject {
             platform: root.plat
             appInfo: root.inf
             updater: root.upd
+            invites: root.inv
         }
     }
 }

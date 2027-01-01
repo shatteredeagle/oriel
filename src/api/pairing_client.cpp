@@ -52,6 +52,8 @@ void PairingClient::start(const QUrl &gateway, const QString &name, const QStrin
     m_claiming = false;
     m_canApprove = false;
     m_resumed = false;
+    m_invite = false;
+    m_inviteUser.clear();
     m_deviceId.clear();
     m_userCode.clear();
     m_fingerprint = m_identity->fingerprint();
@@ -86,8 +88,88 @@ void PairingClient::start(const QUrl &gateway, const QString &name, const QStrin
     });
 }
 
+void PairingClient::redeem(const QUrl &gateway, const QString &token, const QString &name, const QString &platform, const QString &appVersion)
+{
+    ++m_gen;
+    m_pollTimer.stop();
+    m_expiryTimer.stop();
+    m_claiming = false;
+    m_canApprove = false;
+    m_resumed = false;
+    m_invite = true;
+    m_inviteUser.clear();
+    m_deviceId.clear();
+    m_userCode.clear();
+    m_fingerprint = m_identity->fingerprint();
+    if (!m_identity->ready() || !gateway.isValid() || gateway.host().isEmpty()) {
+        setState(State::Failed, tr("Enter the gateway address (for example https://oriel.example.com)."));
+        return;
+    }
+    m_api->setBaseUrl(gateway);
+    setState(State::Starting);
+    sendRedeem(token, name, platform, appVersion, m_gen, false);
+}
+
+void PairingClient::sendRedeem(const QString &token, const QString &name, const QString &platform, const QString &appVersion, int gen, bool clockRetried)
+{
+    const auto s = m_identity->signRedeem(token, m_api->serverNow());
+    if (!s.ok) { setState(State::Failed, tr("Could not sign with the device key.")); return; }
+    m_api->inviteRedeem(m_identity->publicJwk(), token, name, platform, appVersion, s, [this, gen, token, name, platform, appVersion, clockRetried](const GwReply &r) {
+        if (gen != m_gen) return;
+        if (!r.ok && r.error == QLatin1String("bad_timestamp") && !clockRetried) { sendRedeem(token, name, platform, appVersion, gen, true); return; }   // the reply taught us the gateway's clock
+        InviteRedeemed ir;
+        if (!GatewayApi::parseInviteRedeemed(r, &ir)) {
+            QString why = GatewayApi::describe(r);
+            // The token is burned before the answer is sent: after a dropped connection or a 5xx we cannot tell whether it was used.
+            if (r.network) why += QLatin1Char(' ') + tr("If you already tried this invite, it may have been used up; ask the owner for a new one.");
+            setState(State::Failed, why);
+            return;
+        }
+        if (ir.fingerprint != m_identity->fingerprint()) {
+            setState(State::Failed, tr("The gateway reported a different key fingerprint than this device holds. Do not approve this request."));
+            return;
+        }
+        m_deviceId = ir.deviceId;
+        m_inviteUser = ir.username;
+        m_fingerprint = ir.fingerprint;
+        m_expiresAt = QDateTime::currentSecsSinceEpoch() + ir.expiresIn;
+        m_failures = 0;
+        m_clockRetried = false;
+        m_nonceRetries = 0;
+        m_expiryTimer.start(qMin<qint64>(qint64(ir.expiresIn) * 1000, 2000000000));
+        if (ir.status == QLatin1String("approved")) {   // a noConfirm invite: nobody has to tap
+            setState(State::Approved);
+            emit approved(m_deviceId, false);
+            return;
+        }
+        setState(State::Waiting);
+        schedulePoll(m_pollMs);
+    });
+}
+
+void PairingClient::resumeInvite(const QUrl &gateway, const QString &deviceId, qint64 expiresAt, const QString &username)
+{
+    ++m_gen;
+    m_claiming = false;
+    m_canApprove = false;
+    m_resumed = true;
+    m_invite = true;
+    m_inviteUser = username;
+    m_deviceId = deviceId;
+    m_userCode.clear();
+    m_fingerprint = m_identity->fingerprint();
+    m_expiresAt = expiresAt;
+    m_api->setBaseUrl(gateway);
+    m_failures = 0;
+    m_expiryTimer.start(int(qBound<qint64>(1000, (expiresAt - QDateTime::currentSecsSinceEpoch()) * 1000, qint64(2000000000))));
+    setState(State::Waiting);
+    schedulePoll(0);
+}
+
 void PairingClient::cancel()
 {
+    m_invite = false;
+    m_inviteUser.clear();
     ++m_gen;
     m_claiming = false;
     m_polling = false;

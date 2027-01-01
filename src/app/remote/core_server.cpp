@@ -117,7 +117,7 @@ void CoreServer::setupMirrors()
         {"serverUrl", "username", "loggedIn", "error", "busy", "ready", "currentLibraryId", "remoteAccessConfigured", "remoteAccessHint",
          "remoteAccessBlocked", "remoteAccessError", "gatewayJson", "probeJson"}, {},
         {"login", "logout", "restore", "cancelRestore", "selectLibrary", "setRemoteAccess", "clearRemoteAccess", "gatewayRequestAccess", "gatewayCancel",
-         "gatewayClaim", "gatewayForget", "gatewayRetry", "gatewayApprove", "gatewayRefreshDevices", "gatewayDeny", "gatewayRevoke", "probeServer", "probeReset"}, {}};
+         "gatewayClaim", "gatewayForget", "gatewayRetry", "gatewayRedeemInvite", "gatewayInvitePassword", "gatewayInviteRetry", "gatewayRefetchCredentials", "gatewayApprove", "gatewayRefreshDevices", "gatewayDeny", "gatewayRevoke", "probeServer", "probeReset"}, {}};
     PropMirror downloads{"downloads", m_core->downloads(),
         {"count", "totalBytes", "activeCount", "revision", "cacheBytes", "cacheLimitMB", "freeBytes", "deviceBytes", "wifiOnly", "waitingForWifi"}, {},
         {"download", "cancel", "pause", "resume", "pauseAll", "retryFailed", "remove", "removeAll", "clearCache"}, {"cacheLimitMB", "wifiOnly"}};
@@ -184,6 +184,13 @@ void CoreServer::setupMirrors()
         if (clientCount() == 0) return false;
         broadcast({{"t", "event"}, {"o", "cross"}, {"n", "convertRequest"}, {"a", QJsonArray{tag, bookId, cfi}}});
         return true;
+    });
+    // The gateway's ebook sync profile and the login an invite or a Refetch delivered: the reader lives in the UI process (local socket only).
+    connect(m_core->session()->gateway(), &GatewayManager::profileReceived, this, [this](const QString &u, const QString &user, const QString &lan) {
+        broadcast({{"t", "event"}, {"o", "session"}, {"n", "profile"}, {"a", QJsonArray{u, user, lan}}});
+    });
+    connect(m_core->session()->gateway(), &GatewayManager::bookbridgeReceived, this, [this](const QString &u, const QString &user, const QString &lan, const QString &key) {
+        broadcast({{"t", "event"}, {"o", "session"}, {"n", "bookbridge"}, {"a", QJsonArray{u, user, lan, key}}});
     });
     connect(pl, &PlayerController::bookFinished, this, [this] { broadcast({{"t", "event"}, {"o", "player"}, {"n", "bookFinished"}, {"a", QJsonArray{}}}); });
     connect(m_core->client(), &AbsClient::tokenRefreshed, this, [this] { noteTokenChanged(); });

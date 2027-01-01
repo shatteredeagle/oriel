@@ -40,6 +40,14 @@ public:
     void claim(const QString &claimCode);
     bool claiming() const { return m_claiming; }
 
+    // Invite path: the owner's invite replaces the pairing code. redeem() burns the token at the gateway (POST /invite/redeem, signed with
+    // the new key) and then waits for the owner exactly like start() (same polling, no user code); a noConfirm invite is Approved at once.
+    // resumeInvite() picks a redeemed-but-unapproved request up again after an app restart (the token is gone; only the device id is needed).
+    void redeem(const QUrl &gateway, const QString &token, const QString &name, const QString &platform, const QString &appVersion);
+    void resumeInvite(const QUrl &gateway, const QString &deviceId, qint64 expiresAt, const QString &username);
+    bool invite() const { return m_invite; }
+    QString inviteUser() const { return m_inviteUser; }   // the account the invite is for
+
     // Test seams: poll cadence and backoff ceiling.
     void setIntervals(int pollMs, int maxBackoffMs) { m_pollMs = pollMs; m_maxBackoffMs = maxBackoffMs; }
 
@@ -53,13 +61,14 @@ private:
     void poll();
     void onPoll(const GwReply &r);
     void backoff(int retryAfterSec = 0);
+    void sendRedeem(const QString &token, const QString &name, const QString &platform, const QString &appVersion, int gen, bool clockRetried);
     GatewayApi *m_api;
     DeviceIdentity *m_identity;
     QTimer m_pollTimer, m_expiryTimer;
     State m_state = State::Idle;
-    QString m_userCode, m_fingerprint, m_deviceId, m_error;
+    QString m_userCode, m_fingerprint, m_deviceId, m_error, m_inviteUser;
     qint64 m_expiresAt = 0;       // local epoch seconds
-    bool m_resumed = false, m_canApprove = false, m_claiming = false, m_polling = false, m_clockRetried = false;
+    bool m_resumed = false, m_canApprove = false, m_claiming = false, m_polling = false, m_clockRetried = false, m_invite = false;
     int m_nonceRetries = 0;   // replayed_nonce / bad_nonce answers retried at once (at most two in a row)
     int m_pollMs = 3000, m_maxBackoffMs = 30000, m_failures = 0, m_gen = 0;
 };

@@ -11,6 +11,7 @@ Item {
     property alias session: session
     property alias page: page
     property alias platform: platform
+    property alias invites: invites
     // the phone uses the colour tokens (Theme.useTokens), so the scene does too; the renderer sets "light" or "dark"
     property string scheme: "light"
     onSchemeChanged: Theme.schemeOverride = scheme
@@ -18,13 +19,16 @@ Item {
     onWidthChanged: Theme.windowWidth = width
     MockSession { id: session; loggedIn: false }
     MockPlatform { id: platform }
-    OnboardingPage { id: page; anchors.fill: parent; session: session; platform: platform }
+    MockInvites { id: invites }
+    OnboardingPage { id: page; anchors.fill: parent; session: session; platform: platform; invites: invites }
 
     readonly property string addr: "https://books.example.com"
     function reset() {
         session.probeReset(); session.gatewayForget(); session.error = ""; session.busy = false
         page.step = 1; page.serverText = ""; page.userText = ""; page.passText = ""; page.localError = ""
         page.copied = false; page.claimOpen = false; page.awaitingProbe = false
+        invites.clear(); session.inviteCalls = []; session.refetchCalls = 0
+        page.inviteMode = false; page.inviteToken = ""; page.inviteGateway = ""; page.inviteOpen = false; page.inviteError = ""; page.resumePassword = false
     }
     function gw(phase) {
         page.serverText = addr

@@ -124,9 +124,12 @@ void GatewaySession::onReply(const GwReply &r, int)
         const int delayMs = m_leadMs > 0 ? qMax(100, g.expiresIn * 1000 - m_leadMs) : qMax(5, g.expiresIn - qBound(15, g.expiresIn / 5, 300)) * 1000;
         m_timer.start(delayMs);
         emit sessionRefreshed(m_expiresAt);
-        const QJsonObject bb = r.body.value(QStringLiteral("profile")).toObject().value(QStringLiteral("bookbridge")).toObject();
+        const QJsonObject prof = r.body.value(QStringLiteral("profile")).toObject();
+        const QJsonObject bb = prof.value(QStringLiteral("bookbridge")).toObject();
+        // a device that belongs to a person carries profile.user (the Audiobookshelf user name) instead of a shared bookbridge.user
+        const QString user = bb.value(QStringLiteral("user")).toString().isEmpty() ? prof.value(QStringLiteral("user")).toString() : bb.value(QStringLiteral("user")).toString();
         if (!bb.value(QStringLiteral("url")).toString().isEmpty())
-            emit profileReceived(bb.value(QStringLiteral("url")).toString(), bb.value(QStringLiteral("user")).toString(), bb.value(QStringLiteral("lanUrl")).toString());
+            emit profileReceived(bb.value(QStringLiteral("url")).toString(), user, bb.value(QStringLiteral("lanUrl")).toString());
         return;
     }
     const QString e = r.error;

@@ -68,6 +68,8 @@ void AppContext::setupReader(const AppOptions &o)
     });
     // The gateway's owner profile fills in the ebook sync address; the Audiobookshelf login is tried against it at sign-in (qml: offerCredentials)
     connect(session()->gateway(), &GatewayManager::profileReceived, m_reader, &ReaderController::applyProfile);
+    // An invite (or Refetch) delivered the ebook sync login: address, user and key (keychain), no password typing
+    connect(session()->gateway(), &GatewayManager::bookbridgeReceived, m_reader, &ReaderController::applyInvite);
     connect(player(), &PlayerController::chaptersChanged, m_reader, [this] {
         QVector<AudioChapter> chs;
         const auto *cm = qobject_cast<ChapterModel *>(player()->chapters());

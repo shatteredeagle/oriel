@@ -9,6 +9,10 @@ import "../../components"
 // Step 1 asks the session what is at the address (session.probeServer, answers in session.probeJson); step 2 shows the pairing
 // (session.gatewayJson, the gateway* calls); step 3 is the sign-in (session.login). Back is on steps 2 and 3. Every state change is
 // also read aloud (platform.announce) because TalkBack does not follow a live region in Qt.
+//
+// Invite variant (docs/remote-access.md, "Invites"): an owner's invite link, or its code typed next to the address, replaces step 2's
+// pairing code and step 3's Audiobookshelf password. 1 Server (address filled in from the link)  ->  2 Choose a password  ->  3 Waiting for
+// the owner, then the account is made and Oriel signs in by itself. The password is sent to the session once and never kept here.
 Rectangle {
     id: root
     property QtObject session
@@ -27,6 +31,13 @@ Rectangle {
     property bool restoreGaveUp: false
     property string note: ""             // why this page is showing (the restore gave up); shown above the title, inside the scrolling form
     property bool submitted: false
+    property QtObject invites: null              // InviteIntake: links the system opened the app with, and the paste field; null in tests without it
+    property bool inviteMode: false              // the invite variant is running (steps 2 and 3 above)
+    property string inviteToken: ""              // what the link or code gave; kept only until /invite/redeem has been asked
+    property string inviteGateway: ""
+    property string inviteUserName: ""
+    property bool inviteOpen: false              // step 1: the "I have an invite" field is open
+    property string inviteError: ""
     property var reader: null                    // the ebook reader: gets the sign-in to try against the ebook sync address the gateway filled in
     readonly property bool busy: session ? (session.busy && (!restoreGaveUp || submitted)) : false
     Connections { target: root.session; ignoreUnknownSignals: true; function onBusyChanged() { if (!root.session.busy) root.submitted = false } }
@@ -37,6 +48,9 @@ Rectangle {
     readonly property string probeState: probe.state || "idle"
     readonly property bool gateway: probeState === "gateway"
     readonly property string gwPhase: gw.phase || "none"
+    readonly property var inv: gw.invite || null
+    readonly property string invStep: inv ? (inv.step || "") : ""
+    readonly property string hostName: probe.host || serverText.replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "")
     property bool awaitingProbe: false           // the user pressed Continue and the answer has not come yet
     property bool copied: false
     property bool claimOpen: false
@@ -71,6 +85,89 @@ Rectangle {
         onTriggered: { root.step = 3; root.announce(qsTr("Step 3 of 3. Sign in")) }
     }
     onGwStatusChanged: if (step === 2 && gateway && gwStatus.length) announce(gwStatus)
+
+    // ---- invite variant
+    readonly property var inviteTexts: ({
+        "redeeming": qsTr("Contacting the server…"),
+        "waiting": qsTr("Waiting for the owner. Oriel checks by itself and moves on as soon as the owner approves."),
+        "finishing": qsTr("Approved. Setting up your account…"),
+        "signingIn": qsTr("Your account is ready. Signing in…"),
+        "password": qsTr("You are approved. Choose your password again; Oriel does not keep it while the app is closed."),
+        "retry": qsTr("Your account could not be set up yet."),
+        "failed": qsTr("This invite cannot be used.") })
+    readonly property string inviteStatus: inv && inv.message && inv.message.length ? inv.message : (inviteTexts[invStep] || "")
+    onInvStepChanged: {
+        if (!inv) return
+        if (!inviteMode) { inviteMode = true; inviteGateway = gw.url || "" }   // the app was closed in the middle of an invite: pick it up
+        if (invStep === "password") { step = 2; resumePassword = true }
+        else if (invStep.length && step < 3) step = 3
+        if (inv.user) inviteUserName = inv.user
+        if (invStep !== "waiting" && invStep !== "redeeming") inviteToken = ""
+        var say = inv.message && inv.message.length ? inv.message : (inviteTexts[invStep] || "")   // not inviteStatus: that binding may not have followed yet
+        if (say.length) announce(say)
+    }
+    property bool resumePassword: false          // step 2 asks again after an app restart: the answer goes to gatewayInvitePassword
+    Connections {
+        target: root.invites
+        ignoreUnknownSignals: true
+        function onReceived() { root.acceptInvite() }
+    }
+    // A link opened the app (or arrived while it ran): its address fills step 1 and the password step comes next.
+    function acceptInvite() {
+        if (!invites || (session && session.loggedIn === true)) return   // signed in: the window tells the person to sign out first
+        if (invites.pending) {
+            inviteMode = true; resumePassword = false
+            inviteGateway = invites.gateway; inviteToken = invites.token
+            urlField.text = invites.gateway
+            invites.clear()
+            localError = ""; inviteError = ""; passText = ""; confirmField.text = ""
+            session.probeReset()
+            step = 2
+            announce(qsTr("Step 2 of 3. Choose a password"))
+        } else if (invites.error && invites.error.length) {
+            inviteError = invites.error; inviteOpen = true
+            invites.clear()
+            step = 1; announce(inviteError)
+        }
+    }
+    // The paste field on step 1.
+    function useInvite() {
+        inviteError = ""
+        if (!invites) return
+        if (!invites.submit(inviteField.text, urlField.text)) { inviteError = invites.error; announce(inviteError); inviteField.forceActiveFocus(); return }
+        inviteField.text = ""
+        acceptInvite()
+    }
+    // Step 2: the chosen password. Sent to the session (memory only on the other side); the fields are emptied at once.
+    function submitPassword() {
+        localError = ""
+        var pw = passField2.text
+        if (pw.length < 8) { localError = qsTr("Choose a password with at least 8 characters."); passField2.forceActiveFocus(); return }
+        if (pw.length > 200) { localError = qsTr("That password is too long. Use at most 200 characters."); passField2.forceActiveFocus(); return }
+        if (confirmField.text !== pw) { localError = qsTr("The two passwords are not the same."); confirmField.forceActiveFocus(); return }
+        releaseInput()
+        if (resumePassword) session.gatewayInvitePassword(pw)
+        else session.gatewayRedeemInvite(inviteGateway, inviteToken, pw)
+        resumePassword = false
+        inviteToken = ""                      // burned by the redeem: it is of no use any more
+        passField2.text = ""; confirmField.text = ""; showPw2.checked = false
+        step = 3
+    }
+    // Back out of the invite: the request (if one is open) is dropped here; the owner sees an unused device, the invite itself is spent.
+    function leaveInvite() {
+        if (gw.paired) session.gatewayForget(); else session.gatewayCancel()
+        inviteMode = false; resumePassword = false; inviteToken = ""; inviteError = ""; localError = ""
+        passField2.text = ""; confirmField.text = ""; showPw2.checked = false
+        step = 1
+    }
+    // The account exists but the automatic sign-in did not work: the normal sign-in step, with the user name filled in.
+    function signInMyself() {
+        inviteMode = false
+        userField.text = inviteUserName
+        session.error = ""
+        step = 3
+        focusLater.restart()
+    }
     onProbeStateChanged: {
         if (probeState === "refused") advanced = true
         if (!awaitingProbe) return
@@ -130,6 +227,11 @@ Rectangle {
     }
     // Back: one step, or true when there was nothing to go back to (the window's Back key uses this).
     function back() {
+        if (inviteMode) {
+            if (step === 3 && (invStep === "finishing" || invStep === "signingIn")) return true   // the account is being made: nothing to go back to
+            if (step === 3 || (step === 2 && resumePassword)) { leaveInvite(); return true }
+            if (step === 2) { inviteMode = false; inviteToken = ""; passField2.text = ""; confirmField.text = ""; localError = ""; step = 1; return true }
+        }
         if (step === 3) { step = 2; return true }
         if (step === 2) { changeServer(); return true }
         return false
@@ -140,6 +242,7 @@ Rectangle {
         session.probeReset()
         step = 1
     }
+    function resetInvite() { if (!inv) { inviteMode = false; inviteToken = "" } inviteError = ""; passField2.text = ""; confirmField.text = "" }
     // Drops the focus from the text fields and hides the keyboard. A field that keeps (or is given) the focus while the page
     // is not on screen made Android show the keyboard over Home right after signing in.
     function releaseInput() {
@@ -147,7 +250,9 @@ Rectangle {
         Qt.inputMethod.hide()
     }
     function fill() {
+        if (inviteMode && (inviteToken.length || inv)) return      // the page came back (restore finished) in the middle of an invite: keep it
         passField.text = ""; localError = ""; step = 1; copied = false; claimOpen = false; awaitingProbe = false
+        resetInvite()
         if (!session) return
         session.probeReset()
         urlField.text = session.serverUrl
@@ -238,12 +343,13 @@ Rectangle {
             id: backBtn
             objectName: "onboardingBack"
             x: (root.width - header.w) / 2 - 8; y: 4
-            visible: root.step > 1        // on step 1 there is nothing to go back to (first launch)
             implicitWidth: Math.max(Theme.touchMin, implicitContentWidth + 24)
             implicitHeight: Theme.touchMin
             flat: true
             text: qsTr("Back")
-            Accessible.name: root.step === 3 ? qsTr("Back to step 2, connect") : qsTr("Back to step 1, change the server")
+            visible: root.step > 1 && !(root.inviteMode && root.step === 3 && (root.invStep === "finishing" || root.invStep === "signingIn"))
+            Accessible.name: root.inviteMode ? (root.step === 3 ? qsTr("Cancel and go back to step 1") : qsTr("Back to step 1, change the invite or server"))
+                           : root.step === 3 ? qsTr("Back to step 2, connect") : qsTr("Back to step 1, change the server")
             onClicked: root.back()
         }
         Label {
@@ -341,6 +447,38 @@ Rectangle {
                     Accessible.description: root.advanced ? qsTr("Expanded") : qsTr("Collapsed. Only for servers behind Cloudflare Access with a service token")
                     onClicked: root.advanced = !root.advanced
                 }
+                LinkButton {
+                    id: inviteLink
+                    objectName: "inviteLink"
+                    visible: !!root.invites
+                    text: qsTr("Have an invite? Paste the link or type the code")
+                    Accessible.name: qsTr("Have an invite: paste the link or type the code")
+                    Accessible.description: root.inviteOpen ? qsTr("Expanded") : qsTr("Collapsed")
+                    onClicked: root.inviteOpen = !root.inviteOpen
+                }
+                ColumnLayout {
+                    visible: root.inviteOpen && !!root.invites
+                    Layout.fillWidth: true; spacing: 8
+                    Body { font.pointSize: Theme.smallPt; text: qsTr("Paste the whole link the owner sent. If you only have the code, enter the server address above and type the code here.") }
+                    TextField {
+                        id: inviteField
+                        Layout.fillWidth: true; Layout.minimumHeight: 56
+                        placeholderText: qsTr("Invite link or code")
+                        inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        EnterKey.type: Qt.EnterKeyGo
+                        Accessible.name: qsTr("Invite link or code")
+                        onAccepted: root.useInvite()
+                        onActiveFocusChanged: if (activeFocus) flick.reveal(inviteField)
+                    }
+                    Notice { bad: true; message: root.inviteError }
+                    Button {
+                        Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
+                        enabled: inviteField.text.trim().length > 0
+                        text: qsTr("Use this invite")
+                        Accessible.name: qsTr("Use this invite")
+                        onClicked: root.useInvite()
+                    }
+                }
                 RemoteAccessForm {
                     id: access
                     Layout.fillWidth: true
@@ -352,9 +490,107 @@ Rectangle {
                 }
             }
 
+            // ========================================================== step 2, invite: choose a password
+            ColumnLayout {
+                visible: root.step === 2 && root.inviteMode
+                Layout.fillWidth: true; spacing: 12
+                Heading { text: root.resumePassword ? qsTr("Choose your password again") : qsTr("Choose a password") }
+                Notice { message: qsTr("Invited to %1").arg(root.hostName) }
+                Body { text: root.resumePassword ? root.inviteTexts["password"] : qsTr("This is the password for your new account. Use at least 8 characters. Oriel sends it to the server once the owner has approved you.") }
+                FieldLabel { text: qsTr("New password") }
+                TextField {
+                    id: passField2
+                    Layout.fillWidth: true; Layout.minimumHeight: 56
+                    echoMode: showPw2.checked ? TextInput.Normal : TextInput.Password
+                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                    EnterKey.type: Qt.EnterKeyNext
+                    Accessible.name: qsTr("New password")
+                    Accessible.description: qsTr("At least 8 characters")
+                    onAccepted: confirmField.forceActiveFocus()
+                    onActiveFocusChanged: if (activeFocus) flick.reveal(passField2)
+                }
+                FieldLabel { text: qsTr("Type it again") }
+                TextField {
+                    id: confirmField
+                    Layout.fillWidth: true; Layout.minimumHeight: 56
+                    echoMode: showPw2.checked ? TextInput.Normal : TextInput.Password
+                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                    EnterKey.type: Qt.EnterKeyGo
+                    Accessible.name: qsTr("Confirm new password")
+                    onAccepted: root.submitPassword()
+                    onActiveFocusChanged: if (activeFocus) flick.reveal(confirmField)
+                }
+                CheckBox {
+                    id: showPw2
+                    Layout.minimumHeight: Theme.touchMin
+                    text: qsTr("Show password")
+                    Accessible.name: qsTr("Show password")
+                }
+                Notice { bad: true; message: root.step === 2 && root.inviteMode ? root.localError : "" }
+                Action {
+                    text: qsTr("Continue")
+                    Accessible.name: root.resumePassword ? qsTr("Continue: send this password") : qsTr("Continue: ask the owner to approve")
+                    onClicked: root.submitPassword()
+                }
+                Body { font.pointSize: Theme.smallPt; text: qsTr("Oriel does not keep this password. It signs you in once, then asks the server for a session token.") }
+            }
+
+            // ========================================================== step 3, invite: waiting for the owner, then the account
+            ColumnLayout {
+                id: invCol
+                visible: root.step === 3 && root.inviteMode
+                Layout.fillWidth: true; spacing: 12
+                readonly property string st: root.invStep.length ? root.invStep : (root.session && root.session.busy ? "signingIn" : (root.session && root.session.error.length ? "signinFailed" : "signingIn"))
+                Heading {
+                    text: invCol.st === "waiting" || invCol.st === "redeeming" ? qsTr("Waiting for the owner")
+                        : invCol.st === "failed" ? qsTr("This invite did not work")
+                        : invCol.st === "retry" ? qsTr("Almost there")
+                        : invCol.st === "signinFailed" ? qsTr("Your account is ready")
+                        : qsTr("Setting up your account")
+                }
+                Notice { message: invCol.st === "signinFailed" ? qsTr("Your account was created, but signing in did not work: %1").arg(root.session ? root.session.error : "") : root.inviteStatus; bad: invCol.st === "failed" || invCol.st === "retry" || invCol.st === "signinFailed" }
+                Body {
+                    visible: invCol.st === "waiting"
+                    text: qsTr("The owner got a message with your device and its key fingerprint and has to approve you once. Nothing is created on the server until then.")
+                }
+                Rectangle {
+                    visible: invCol.st === "waiting" && !!root.inv && !!root.inv.fingerprint
+                    Layout.fillWidth: true; implicitHeight: fpCol.implicitHeight + 24; radius: 8
+                    color: Theme.surface; border.width: 1; border.color: Theme.separator
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("Key fingerprint of this device") + ": " + (root.inv ? (root.inv.fingerprint || "") : "").replace(/-/g, " ")
+                    ColumnLayout {
+                        id: fpCol
+                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                        spacing: 4
+                        Label { textFormat: Text.PlainText; text: qsTr("Key fingerprint of this device"); color: Theme.secondaryText; font.pointSize: Theme.smallPt; Accessible.ignored: true }
+                        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: root.inv ? (root.inv.fingerprint || "") : ""; font.family: "monospace"; wrapMode: Text.WrapAnywhere
+                                color: Theme.text; Accessible.ignored: true }
+                    }
+                }
+                Action {
+                    visible: invCol.st === "retry"
+                    text: qsTr("Try again")
+                    Accessible.name: qsTr("Try again: set up the account")
+                    onClicked: root.session.gatewayInviteRetry()
+                }
+                Action {
+                    visible: invCol.st === "signinFailed"
+                    text: qsTr("Sign in myself")
+                    Accessible.name: qsTr("Sign in with your user name and password")
+                    onClicked: root.signInMyself()
+                }
+                Quiet {
+                    visible: invCol.st === "waiting" || invCol.st === "redeeming" || invCol.st === "retry" || invCol.st === "failed"
+                    text: invCol.st === "failed" ? qsTr("Start over") : qsTr("Cancel and start over")
+                    Accessible.name: invCol.st === "failed" ? qsTr("Start over: go back to the first step") : qsTr("Cancel this invite and go back to the first step")
+                    onClicked: root.leaveInvite()
+                }
+            }
+
             // ========================================================== step 2, direct server: the "Connected" moment
             ColumnLayout {
-                visible: root.step === 2 && !root.gateway
+                visible: root.step === 2 && !root.gateway && !root.inviteMode
                 Layout.fillWidth: true; spacing: 12
                 Heading { text: qsTr("Connected") }
                 Notice { message: qsTr("Connected to %1").arg(root.probe.host || "") }
@@ -366,7 +602,7 @@ Rectangle {
             // ========================================================== step 2, gateway: pairing
             ColumnLayout {
                 id: gwCol
-                visible: root.step === 2 && root.gateway
+                visible: root.step === 2 && root.gateway && !root.inviteMode
                 Layout.fillWidth: true; spacing: 12
                 readonly property string ph: root.gwPhase
                 readonly property bool live: ph === "waiting" || ph === "starting"
@@ -485,11 +721,11 @@ Rectangle {
 
             // ========================================================== step 3: sign in
             ColumnLayout {
-                visible: root.step === 3
+                visible: root.step === 3 && !root.inviteMode
                 Layout.fillWidth: true; spacing: 12
                 Heading { text: qsTr("Sign in") }
-                Notice { message: qsTr("Connected to %1").arg(root.probe.host || "") }
-                Body { text: qsTr("Your password is only sent to %1.").arg(root.probe.host || "") }
+                Notice { message: qsTr("Connected to %1").arg(root.hostName) }
+                Body { text: qsTr("Your password is only sent to %1.").arg(root.hostName) }
                 FieldLabel { text: qsTr("Username") }
                 TextField {
                     id: userField

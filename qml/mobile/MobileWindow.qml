@@ -33,6 +33,7 @@ ApplicationWindow {
     readonly property alias continuity: continuityObj
     // `platform` (PlatformServices; null in mock mode): the system font scale and the app-info page
     property QtObject platform: null
+    property QtObject invites: null            // abp::InviteIntake: an invite link opens the sign-in's invite steps; null in tests
     // `appInfo` (abp::AppInfo; MockAppInfo in mock mode): the version shown in Settings, About
     property QtObject appInfo: null
     // `updater` (UpdateChecker; MockUpdates in mock mode, null when absent): Settings, Updates (docs/updates.md)
@@ -151,6 +152,16 @@ ApplicationWindow {
         function onDefaultRateChanged() { win.pushSetting(win.player, "defaultRate", prefsObj.defaultRate) }
         function onSleepMinutesChanged() { if (prefsObj.sleepMinutes > 0) win.pushSetting(win.player, "defaultSleepMinutes", prefsObj.sleepMinutes) }
         function onWifiOnlyChanged() { win.pushSetting(win.downloads, "wifiOnly", prefsObj.wifiOnly) }
+    }
+    // An invite link while someone is signed in: it is for a new account, which needs this one signed out first.
+    Connections {
+        target: win.invites
+        ignoreUnknownSignals: true
+        function onReceived() {
+            if (!win.loggedIn) return
+            win.invites.clear()
+            win.showSnackbar(qsTr("That invite is for a new account. Sign out in Settings first, then open the link again."), "", null)
+        }
     }
     // Ebook sync (BookBridge): the gateway profile filled in the address. The sign-in was tried against it (reader.offerCredentials); when
     // that did not work the password is the one thing left, asked once per launch through the Settings fields that are already filled in.
@@ -446,6 +457,7 @@ ApplicationWindow {
             anchors.fill: parent
             platform: win.platform
             reader: win.reader
+            invites: win.invites
             visible: !win.loggedIn && !win.restoring
             session: win.session
             restoreGaveUp: win.restoreGaveUp

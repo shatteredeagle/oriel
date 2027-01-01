@@ -138,6 +138,13 @@ public:
     // At sign-in: the Audiobookshelf user name and password are tried once against the filled-in address (the profile user name when
     // there is one). Works when both use the same login; on success the password is kept like a saved one, on failure nothing changes
     // and the user is asked once. The password is not kept anywhere here.
+    // The server set the ebook sync login up (invite, or Refetch): `key` is the plain KOSync secret (BookBridgeClient sends its md5). It goes to
+    // the keychain like a saved password, never to a settings file. Needs the address (applyProfile / applyInvite). Returns false without one.
+    Q_INVOKABLE bool setCredentials(const QString &user, const QString &key);
+    // applyProfile + setCredentials for a person who just joined by invite: an older, different ebook sync server or user is replaced first.
+    Q_INVOKABLE void applyInvite(const QString &url, const QString &user, const QString &lanUrl, const QString &key);
+    Q_PROPERTY(bool managedByServer READ managedByServer NOTIFY serverChanged)   // the login came from the gateway (Settings shows "Set up by your server")
+    bool managedByServer() const { return m_managed && configured(); }
     Q_INVOKABLE void offerCredentials(const QString &absUser, const QString &password);
     // The Audiobookshelf account ("user@server") that is signed in. The BookBridge login belongs to the account that saved it: when
     // another account signs in, it is cleared instead of being used for the new one (R3S-13). A login saved before accounts were
@@ -466,6 +473,7 @@ private:
     QString m_account;   // the signed-in account that owns the BookBridge login
 
     QString m_absId, m_testing;
+    bool m_managed = false;                 // bookbridge/managed: set by setCredentials, cleared by a manual save or Remove
     QString m_autoPw;                       // offerCredentials: the password under trial (m_testing == "auto"), cleared on the answer
     QString m_playerBook;                   // what the player has loaded, kept while a plain ebook is open
     bool m_ebookOnly = false;

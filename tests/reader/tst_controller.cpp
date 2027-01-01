@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // ReaderController end to end on the fixture book: probe, open, follow mode, manual turns, play-from-here, highlight.
+#include <QCryptographicHash>
 #include "mock_bb.h"
 #include "reader_controller.h"
 #include <QDir>
@@ -86,6 +87,8 @@ private slots:
     void profileFillsAddressOnlyWhenNothingIsSaved();
     void signInIsTriedAgainstTheProfileAddress();
     void profileHasOneAddressForTheGatewayAndOneForHome();
+    void setCredentialsStoresTheKeyLikeASavedPassword();
+    void inviteReplacesAnOlderAccountsServer();
     void signInThatTheServerRejectsLeavesTheAddress();
     void bookBridgeLoginFromBeforeAccountsIsAdopted();
     void probeFindsBookAndMap();
@@ -201,6 +204,69 @@ void TstController::profileHasOneAddressForTheGatewayAndOneForHome()
     m_r->saveServer(QStringLiteral("https://typed.example/koreader"), QStringLiteral("alice"), QStringLiteral("pw"));   // a typed address stands alone
     m_r->setViaGateway(true); m_r->setViaGateway(false);
     QCOMPARE(m_r->client()->baseUrl().toString(), QStringLiteral("https://typed.example/koreader"));
+}
+
+// The invite path: the server hands over the ebook sync key; it goes to the keychain, the settings hold only the user and a flag.
+void TstController::setCredentialsStoresTheKeyLikeASavedPassword()
+{
+    m_store.data.clear();
+    makeReader(false);
+    QVERIFY(!m_r->setCredentials(QStringLiteral("chuck"), QStringLiteral("kosync-key")));   // no address yet: nothing happens
+    QVERIFY(m_store.data.isEmpty());
+    m_r->applyProfile(m_srv->base().toString(), QStringLiteral("chuck"));
+    QVERIFY(!m_r->setCredentials(QStringLiteral("chuck"), QString()));
+    QVERIFY(m_r->setCredentials(QStringLiteral("chuck"), QStringLiteral("kosync-key")));
+    QVERIFY(m_r->configured());
+    QVERIFY(m_r->managedByServer());
+    QCOMPARE(m_r->user(), QStringLiteral("chuck"));
+    QCOMPARE(m_store.data.value(QStringLiteral("bookbridge:chuck")), QStringLiteral("kosync-key"));
+    m_settings->sync();
+    QFile f(m_settings->fileName());
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QByteArray ini = f.readAll();
+    QVERIFY(ini.contains("chuck"));
+    QVERIFY(!ini.contains("kosync-key"));                                  // never in a settings file
+    QVERIFY(m_settings->value(QStringLiteral("bookbridge/managed")).toBool());
+    // the client sends md5(key) as x-auth-key, as for a typed password
+    m_srv->seen.clear();
+    m_r->testConnection();
+    QTRY_VERIFY(m_r->connectionStatus().startsWith(QStringLiteral("Connected")));   // the answer is in before the test ends (the mock's queue is shared)
+    QVERIFY(!m_srv->seen.isEmpty());
+    QCOMPARE(m_srv->seen.last().headers.value("x-auth-user"), QByteArray("chuck"));
+    QCOMPARE(m_srv->seen.last().headers.value("x-auth-key"), QCryptographicHash::hash("kosync-key", QCryptographicHash::Md5).toHex());
+    // a new controller on the same settings is still managed and reads the key back
+    ReaderController::Options o;
+    o.settings = m_settings.get();
+    o.tokenStore = &m_store;
+    o.cacheDir = m_dir.filePath(QStringLiteral("cache"));
+    ReaderController again(o);
+    QVERIFY(again.configured());
+    QVERIFY(again.managedByServer());
+    // a typed save is the person's own: no longer "set up by your server"
+    again.saveServer(m_srv->base().toString(), QStringLiteral("chuck"), QStringLiteral("typed"));
+    QVERIFY(!again.managedByServer());
+    QVERIFY(!m_settings->contains(QStringLiteral("bookbridge/managed")));
+    again.clearServer();
+}
+
+void TstController::inviteReplacesAnOlderAccountsServer()
+{
+    m_store.data.clear();
+    makeReader(true);                                                      // an older login for another user, working
+    QVERIFY(m_r->configured());
+    const QString oldUser = m_r->user();
+    m_r->applyInvite(m_srv->base().toString(), QStringLiteral("chuck"), QString(), QStringLiteral("kosync-key"));
+    QCOMPARE(m_r->user(), QStringLiteral("chuck"));
+    QVERIFY(m_r->configured());
+    QVERIFY(m_r->managedByServer());
+    QVERIFY(!m_store.data.contains(QStringLiteral("bookbridge:") + oldUser));   // the other person's password is gone
+    QCOMPARE(m_store.data.value(QStringLiteral("bookbridge:chuck")), QStringLiteral("kosync-key"));
+    // the same user again (Refetch): only the key changes
+    m_r->applyInvite(m_srv->base().toString(), QStringLiteral("chuck"), QString(), QStringLiteral("rotated"));
+    QCOMPARE(m_store.data.value(QStringLiteral("bookbridge:chuck")), QStringLiteral("rotated"));
+    QCOMPARE(m_store.data.size(), 1);
+    m_r->applyInvite(QStringLiteral("file:///etc/passwd"), QStringLiteral("eve"), QString(), QStringLiteral("k"));   // an odd address changes nothing
+    QCOMPARE(m_r->user(), QStringLiteral("chuck"));
 }
 
 void TstController::signInThatTheServerRejectsLeavesTheAddress()
