@@ -44,6 +44,7 @@ void GatewayManager::build()
     connect(m_session, &GatewaySession::sessionRefreshed, this, [this] {   // an admin-approved device learns its privilege here, when the gateway says so
         if (m_session->canApproveKnown() && m_session->canApprove() != m_canApprove) setCanApprove(m_session->canApprove());
         else if (canApprove()) refreshDevices();   // a fresh session: refresh what the owner may have changed meanwhile
+        if (m_resultReady) m_sessionAfterFinish = true;   // a session fetched after the account exists is a full one
         completeInvite();                          // an invite waiting for the gateway session to sign in
     });
     connect(m_pairing, &PairingClient::changed, this, [this] {
@@ -538,6 +539,7 @@ void GatewayManager::clearInvite()
     m_inviteActive = false;
     m_finishBusy = false;
     m_resultReady = false;
+    m_sessionAfterFinish = false;
     m_finishError.clear();
     m_finishRetryable = true;
     m_inviteUser.clear();
@@ -611,6 +613,7 @@ void GatewayManager::inviteFinish()
             fetchCredentials([this, dev](const GwReply &r2, const InviteProvisioned &c) {
                 if (dev != m_deviceId || !m_inviteActive) return;
                 m_finishBusy = false;
+                if (!r2.ok && r2.error == QLatin1String("not_finished")) { m_finishError = tr("The server has not finished setting up your account yet. Trying again."); m_finishRetryable = true; emit changed(); return; }
                 if (!r2.ok) { m_finishError = GatewayApi::describe(r2); m_finishRetryable = true; emit changed(); return; }
                 InviteProvisioned q = c;
                 q.absUser = m_inviteUser;
@@ -629,6 +632,8 @@ void GatewayManager::onProvisioned(const InviteProvisioned &p)
 {
     m_result = p;
     m_resultReady = true;
+    m_sessionAfterFinish = false;
+    m_session->retryNow();   // the session from before the finish may be the limited one: ask for the full one
     if (!p.bbUrl.isEmpty()) emit bookbridgeReceived(p.bbUrl, p.bbUser, p.bbLanUrl, p.bbKey);
     emit changed();
     completeInvite();
@@ -637,7 +642,7 @@ void GatewayManager::onProvisioned(const InviteProvisioned &p)
 // The sign-in goes through the gateway, so it waits for the gateway session (started when the device was approved).
 void GatewayManager::completeInvite()
 {
-    if (!m_resultReady || m_session->state() != GatewaySession::State::Active) return;
+    if (!m_resultReady || !m_sessionAfterFinish || m_session->state() != GatewaySession::State::Active) return;
     const QString pw = m_invitePassword;
     InviteProvisioned p = m_result;
     QString url = p.absUrl;
@@ -676,7 +681,8 @@ void GatewayManager::refetchCredentials()
             m_credOk = true;
             if (p.bbUrl.isEmpty()) m_credMsg = tr("The server sent a login but no address for ebook sync. Enter the address in the fields below.");
             else { m_credMsg = tr("Ebook sync login fetched from your server."); emit bookbridgeReceived(p.bbUrl, p.bbUser, p.bbLanUrl, p.bbKey); }
-        } else m_credMsg = r.error == QLatin1String("sign") ? tr("Could not sign with the device key.") : GatewayApi::describe(r);
+        } else if (r.error == QLatin1String("not_finished")) m_credMsg = tr("Your account is not set up yet. Finish the invite first, then fetch the ebook sync login.");
+        else m_credMsg = r.error == QLatin1String("sign") ? tr("Could not sign with the device key.") : GatewayApi::describe(r);
         emit changed();
     });
 }

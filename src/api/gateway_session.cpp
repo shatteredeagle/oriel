@@ -142,6 +142,8 @@ void GatewaySession::onReply(const GwReply &r, int)
         emit revoked();
         return;
     }
+    // An approved invite device that has not finished yet gets no full session (403 not_finished): wait, the finish step does not need one.
+    if (e == QLatin1String("not_finished")) { setState(State::Pending); scheduleRetry(10000); return; }
     // The gateway forgot us (swept after the grace period, database reset): same as revoked. Only the gateway's own answer counts: it marks
     // it with X-Oriel-Gateway-Error. Any other 404 (a wrong route, a proxy or host in front of the gateway having a bad moment) says nothing
     // about this device and gets the normal backoff below, so a pairing is never declared dead by something that is not the gateway.

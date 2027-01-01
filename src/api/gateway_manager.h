@@ -115,6 +115,7 @@ private:
     QString m_devicesMsg, m_savedPendingId;
     QString m_keyError;
     // invite path
+    bool m_sessionAfterFinish = false;   // a gateway session was fetched after /invite/finish answered (the one before may be the limited one)
     bool m_inviteActive = false, m_finishBusy = false, m_finishRetryable = true, m_resultReady = false, m_credBusy = false, m_credOk = false, m_finishClockRetried = false;
     QString m_inviteUser, m_invitePassword, m_finishError, m_credMsg;   // the password lives here and nowhere else
     InviteProvisioned m_result;

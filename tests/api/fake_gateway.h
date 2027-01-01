@@ -66,6 +66,7 @@ public:
     bool inviteNoConfirm = false;          // redeem answers approved
     int finishFailures = 0;                // the next N /invite/finish answer 502 provision_failed (nothing is created)
     bool finishCreatesButAnswerLost = false;   // the next finish creates the account and answers 502: the retry meets already_finished
+    bool sessionNeedsFinish = false;       // /session and /device/credentials of an approved invite device that has not finished answer 403 not_finished
     bool noCredentials = false;            // /device/credentials answers 404 no_credentials
     QString bbUrl = QStringLiteral("https://gw.example.com/koreader"), bbLanUrl = QStringLiteral("http://nas.lan:5758/koreader"), bbKey = QStringLiteral("kosync-secret-0123456789");
     QString lastPassword;                  // what /invite/finish received (the test checks it arrived and nothing else stored it)
@@ -226,6 +227,7 @@ private:
         if (path == "/session") {
             if (!check(s, d, id, "session", {}, b)) return;
             if (d.status != "approved") return err(s, 403, QStringLiteral("not_approved"), {{"status", d.status}});
+            if (sessionNeedsFinish && !d.user.isEmpty() && !d.provisioned) return err(s, 403, QStringLiteral("not_finished"));
             ++sessionCount;
             const qint64 exp = now() + sessionTtl;
             QJsonObject prof;
@@ -285,6 +287,7 @@ private:
             ++credentialFetches;
             if (d.status != "approved") return err(s, 403, QStringLiteral("not_approved"), {{"status", d.status}});
             if (d.user.isEmpty()) return err(s, 403, QStringLiteral("not_invite_device"));
+            if (sessionNeedsFinish && !d.provisioned) return err(s, 403, QStringLiteral("not_finished"));
             if (noCredentials) return err(s, 404, QStringLiteral("no_credentials"));
             return reply(s, 200, {{"bookbridge", bbJson(d.user)}}, hdr);
         }

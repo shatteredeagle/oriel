@@ -190,6 +190,31 @@ private slots:
         // the burned token and the code from the same invite do not work a second time
         QCOMPARE(gw->invites.size(), 0);
     }
+    void invite_finishes_while_session_says_not_finished()
+    {
+        gw->sessionNeedsFinish = true;   // the gateway gives an approved-but-unfinished invite device no session (403 not_finished)
+        const QString pw = "correct horse battery";
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", pw);
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));   // finish needed no session; the sign-in came after a full one
+        QCOMPARE(gw->finishes, 1);
+        QCOMPARE(fin.first().at(1).toString(), QString("chuck"));
+        QVERIFY(mgr->paired());
+        QVERIFY(js().value("phase").toString() != "revoked");
+    }
+    void credentials_refetch_before_finish_is_a_plain_message()
+    {
+        gw->sessionNeedsFinish = true;
+        gw->pollsBeforeApproval = 0;
+        mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "correct horse battery");
+        gw->finishFailures = 100;   // the account never gets created
+        QVERIFY(waitFor([&] { return mgr->paired(); }));
+        mgr->refetchCredentials();
+        QVERIFY(waitFor([&] { return gw->credentialFetches >= 1; }));
+        QVERIFY(waitFor([&] { return !js().value("cred").toObject().value("message").toString().isEmpty(); }));
+        QVERIFY(!js().value("cred").toObject().value("ok").toBool());
+        QVERIFY(mgr->paired());   // the pairing is untouched
+    }
     void invite_without_confirmation_finishes_at_once()
     {
         gw->inviteNoConfirm = true;
