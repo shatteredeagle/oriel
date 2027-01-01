@@ -324,6 +324,11 @@ QString redactLogText(QString m)
     // Audiobookshelf tokens in query strings and key=value text (Qt prints the whole url when an image or request fails).
     static const QRegularExpression tok(QStringLiteral("(?i)((?:access_?|refresh_?|api_?)?(?:token|key)|password|secret)(\\s*=\\s*)[^&\\s,;\"'<>)]+"));
     m.replace(tok, QStringLiteral("\\1\\2<redacted>"));
+    // An invite link (oriel://invite?u=..&t=<token>) or an invite landing path (/i/<token>) is a one-shot secret: gone from any log line.
+    static const QRegularExpression inviteLink(QStringLiteral("(?i)(oriel://invite)[^\\s'\"<>)]*"));
+    m.replace(inviteLink, QStringLiteral("\\1<redacted>"));
+    static const QRegularExpression invitePath(QStringLiteral("(?i)(/i/)[A-Za-z0-9_-]{16,}"));
+    m.replace(invitePath, QStringLiteral("\\1<redacted>"));
     static const QRegularExpression bearer(QStringLiteral("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+"));
     m.replace(bearer, QStringLiteral("\\1<redacted>"));
     static const QRegularExpression userinfo(QStringLiteral("(?i)(https?://)[^/\\s:@]+(?::[^/\\s@]*)?@"));

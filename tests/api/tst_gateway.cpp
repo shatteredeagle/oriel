@@ -215,6 +215,23 @@ private slots:
         QVERIFY(!js().value("cred").toObject().value("ok").toBool());
         QVERIFY(mgr->paired());   // the pairing is untouched
     }
+    void invite_token_never_reaches_logs_or_status()
+    {
+        static QStringList *sink = nullptr;
+        QStringList lines; sink = &lines;
+        const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &m) { if (sink) sink->append(m); });
+        const QString tok = "TOKENTOKEN12345xy";
+        QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
+        mgr->redeemInvite(gw->url().toString(), tok, "correct horse battery");
+        QVERIFY(waitFor([&] { return fin.count() == 1; }));
+        QString all = mgr->json() + lines.join('\n');
+        qInstallMessageHandler(prev); sink = nullptr;
+        QVERIFY(!all.contains(tok));
+        QVERIFY(!all.contains("correct horse battery"));
+        // the log redaction also covers a pasted invite link and the landing path
+        const QString red = redactLogText("opened oriel://invite?u=https://gw.example&t=" + tok + " and https://gw.example/i/" + tok + " /i/" + tok);
+        QVERIFY2(!red.contains(tok), qPrintable(red));
+    }
     void invite_without_confirmation_finishes_at_once()
     {
         gw->inviteNoConfirm = true;
