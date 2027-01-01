@@ -61,6 +61,11 @@ public:
     Q_INVOKABLE void gatewayClaim(const QString &code) { m_gateway->claim(code); }
     Q_INVOKABLE void gatewayForget() { m_gateway->forget(); }
     Q_INVOKABLE void gatewayRetry() { m_gateway->retry(); }   // Try again: re-read the key store / ask the gateway for a session now
+    // Invites (docs/remote-access.md): the password is held in memory by the gateway manager until the account exists, then used for the sign-in.
+    Q_INVOKABLE void gatewayRedeemInvite(const QString &gatewayUrl, const QString &token, const QString &password) { m_gateway->redeemInvite(gatewayUrl, token, password); }
+    Q_INVOKABLE void gatewayInvitePassword(const QString &password) { m_gateway->setInvitePassword(password); }
+    Q_INVOKABLE void gatewayInviteRetry() { m_gateway->retryInviteFinish(); }
+    Q_INVOKABLE void gatewayRefetchCredentials() { m_gateway->refetchCredentials(); }
     Q_INVOKABLE void gatewayApprove(const QString &linkOrId, const QString &code) { m_gateway->approveDevice(linkOrId, code); }
     Q_INVOKABLE void gatewayRefreshDevices() { m_gateway->refreshDevices(); }
     Q_INVOKABLE void gatewayDeny(const QString &deviceId) { m_gateway->denyDevice(deviceId); }

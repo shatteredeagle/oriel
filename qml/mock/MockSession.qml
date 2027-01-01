@@ -82,6 +82,25 @@ QtObject {
         else gwSet({ approveOk: false, approveMessage: qsTr("That code does not match. Check it on the other device.") })
     }
 
+    // Invites (GatewayManager::inviteJson): the token "bad..." is refused, anything else waits for the owner; tests move it on with inviteSet().
+    property var inviteCalls: []
+    property int refetchCalls: 0
+    function inviteSet(step, message, extra) {
+        var i = { active: true, step: step, user: "chuck", message: message || "", fingerprint: "E94A-16C0-30A4-2E35-7427", secondsLeft: 86000, canRetry: step === "retry" }
+        for (var k in (extra || {})) i[k] = extra[k]
+        gwSet({ invite: i, paired: step !== "redeeming" && step !== "waiting" && step !== "failed" && step !== "none", url: i.url || gw.url })
+    }
+    function gatewayRedeemInvite(url, token, password) {
+        inviteCalls = inviteCalls.concat([{ url: url, token: token, password: password }])
+        if (token.indexOf("bad") === 0) inviteSet("failed", qsTr("That invite is wrong, already used or has expired. Ask the owner for a new one."))
+        else inviteSet("waiting", "")
+    }
+    function gatewayInvitePassword(password) { inviteCalls = inviteCalls.concat([{ password: password }]); inviteSet("finishing", "") }
+    function gatewayInviteRetry() { inviteSet("finishing", "") }
+    // the invite is over: the account exists; the page signs in with what the person chose
+    function inviteDone(password) { var o = gw; gwSet({ invite: undefined, paired: true, phase: "approved" }); login(gw.url, "chuck", password) }
+    function gatewayRefetchCredentials() { refetchCalls++; gwSet({ cred: { busy: false, ok: true, message: qsTr("Ebook sync login fetched from your server.") } }) }
+
     // Step 1 of the phone sign-in (Session::probeServer): "down" in the address is unreachable, "gw" a gateway (pairing starts at once),
     // "bare" a refusal that is not a gateway, "html" something that is not Audiobookshelf, anything else a direct server. Tests can
     // also set the result with probeSet().

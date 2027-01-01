@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT
+     The gateway host whose https://<host>/i/<token> links open Oriel (the Android App Link in AndroidManifest.xml).
+     Replace the placeholder with the owner's GATEWAY_HOST in the build that goes to that owner's people (docs/remote-access.md, "Invites").
+     The placeholder is a reserved name that no server answers to, so a build that keeps it claims no links. -->
+<resources>
+    <string name="oriel_invite_host" translatable="false">gateway.invalid</string>
+</resources>

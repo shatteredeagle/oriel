@@ -474,12 +474,58 @@ Rectangle {
             // -------------------------------------------------------------- ebook sync
             Section { text: qsTr("Ebook sync server (BookBridge)"); visible: root.reader !== null }
             ColumnLayout {
+                id: bbCol
                 visible: root.reader !== null
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.gutter; Layout.rightMargin: Theme.gutter
                 spacing: 10
+                // The server set the ebook sync login up (an invite, or Refetch): no empty password fields; the manual fields stay one tap away.
+                property bool manual: false
+                readonly property bool managed: root.reader !== null && root.reader.managedByServer === true && !manual
+                readonly property var cred: { try { return JSON.parse(root.session ? root.session.gatewayJson || "{}" : "{}").cred || null } catch (e) { return null } }
+                ColumnLayout {
+                    objectName: "bbManaged"
+                    visible: bbCol.managed
+                    Layout.fillWidth: true; spacing: 8
+                    Label {
+                        textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; font.weight: Font.DemiBold
+                        text: qsTr("Set up by your server")
+                        Accessible.role: Accessible.Heading
+                    }
+                    Label {
+                        textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondaryText; font.pointSize: Theme.smallPt
+                        text: qsTr("Ebook sync uses the login your server made for %1 at %2. Nothing to type.").arg(root.reader ? root.reader.user : "").arg(root.reader ? root.reader.serverUrl : "")
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Button {
+                            objectName: "bbRefetch"
+                            text: bbCol.cred && bbCol.cred.busy ? qsTr("Fetching…") : qsTr("Refetch")
+                            height: Theme.touchMin
+                            enabled: !(bbCol.cred && bbCol.cred.busy) && root.session !== null
+                            onClicked: root.session.gatewayRefetchCredentials()
+                            Accessible.name: qsTr("Refetch the ebook sync login from your server")
+                        }
+                        Button {
+                            objectName: "bbManual"
+                            text: qsTr("Use my own settings"); height: Theme.touchMin
+                            onClicked: bbCol.manual = true
+                            Accessible.name: qsTr("Use my own ebook sync settings instead of the server's")
+                        }
+                    }
+                    Label {
+                        objectName: "bbRefetchMessage"
+                        textFormat: Text.PlainText
+                        visible: text.length > 0
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; font.pointSize: Theme.smallPt
+                        color: bbCol.cred && bbCol.cred.ok ? Theme.secondaryText : Theme.error
+                        text: bbCol.cred ? (bbCol.cred.message || "") : ""
+                    }
+                }
                 TextField {
                     id: bbUrl
+                    visible: !bbCol.managed
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
                     text: root.reader ? root.reader.serverUrl : ""
                     placeholderText: qsTr("https://host:5758/koreader")
@@ -487,9 +533,10 @@ Rectangle {
                     onActiveFocusChanged: if (activeFocus) scroller.ensureVisible(bbUrl)
                     Accessible.name: qsTr("Ebook sync server address")
                 }
-                PlainHttpWarning { address: bbUrl.text; touch: true }
+                PlainHttpWarning { visible: !bbCol.managed; address: bbUrl.text; touch: true }
                 TextField {
                     id: bbUser
+                    visible: !bbCol.managed
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
                     text: root.reader ? root.reader.user : ""
                     placeholderText: qsTr("User name")
@@ -499,6 +546,7 @@ Rectangle {
                 }
                 TextField {
                     id: bbPass
+                    visible: !bbCol.managed
                     Layout.fillWidth: true; Layout.minimumHeight: Theme.touchMin
                     echoMode: TextInput.Password
                     placeholderText: root.reader && root.reader.configured ? qsTr("Password (unchanged)") : qsTr("Password")
@@ -507,6 +555,7 @@ Rectangle {
                 }
                 Label {
                     textFormat: Text.PlainText
+                    visible: !bbCol.managed
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.secondaryText
@@ -517,11 +566,13 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 8
                     Button {
+                        visible: !bbCol.managed
                         text: qsTr("Save"); height: Theme.touchMin
-                        onClicked: { root.reader.saveServer(bbUrl.text, bbUser.text, bbPass.text); bbPass.text = "" }
+                        onClicked: { root.reader.saveServer(bbUrl.text, bbUser.text, bbPass.text); bbPass.text = ""; bbCol.manual = false }
                         Accessible.name: qsTr("Save ebook sync settings")
                     }
                     Button {
+                        visible: !bbCol.managed
                         text: qsTr("Test Connection"); height: Theme.touchMin
                         enabled: root.reader !== null && root.reader.configured
                         onClicked: root.reader.testConnection()
@@ -530,7 +581,7 @@ Rectangle {
                     Button {
                         text: qsTr("Remove"); height: Theme.touchMin
                         enabled: root.reader !== null && root.reader.configured
-                        onClicked: { root.reader.clearServer(); bbUrl.text = ""; bbUser.text = ""; bbPass.text = "" }
+                        onClicked: { root.reader.clearServer(); bbUrl.text = ""; bbUser.text = ""; bbPass.text = ""; bbCol.manual = false }
                         Accessible.name: qsTr("Remove the ebook sync server")
                     }
                 }

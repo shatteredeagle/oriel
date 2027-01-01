@@ -28,6 +28,8 @@ struct GwReply {
 };
 
 struct PairStarted { QString deviceId, userCode, fingerprint; int expiresIn = 0; bool resumed = false; };   // resumed: 200, the gateway re-found our still-pending request
+struct InviteRedeemed { QString deviceId, username, fingerprint, status; int expiresIn = 0; };   // status: pending | approved (noConfirm invite)
+struct InviteProvisioned { QString absUser, absUrl, bbUrl, bbLanUrl, bbUser, bbKey; };          // /invite/finish and /device/credentials
 struct SessionGrant { QString token; qint64 expiresAt = 0; int expiresIn = 0; };
 
 class GatewayApi : public QObject {
@@ -63,6 +65,17 @@ public:
     void revoke(const QString &actorId, const QString &targetId, const DeviceIdentity::Signed &s, Reply cb);
     // The rows under `key` as a plain array of objects (only the documented, non-secret fields).
     static QJsonArray parseRows(const GwReply &r, const char *key);
+
+    // Invites (docs/API.md "Invites"). POST /invite/redeem: the NEW key signs `redeem|<token as sent>|<nonce>|<ts>` (proof of possession).
+    void inviteRedeem(const QJsonObject &publicJwk, const QString &token, const QString &name, const QString &platform, const QString &appVersion,
+                      const DeviceIdentity::Signed &s, Reply cb);
+    static bool parseInviteRedeemed(const GwReply &r, InviteRedeemed *out);
+    // POST /invite/finish: the chosen password goes to the gateway once, in memory on the other side.
+    void inviteFinish(const QString &deviceId, const QString &password, const DeviceIdentity::Signed &s, Reply cb);
+    // POST /device/credentials: the ebook sync login again (second device, key rotation, "Refetch").
+    void deviceCredentials(const QString &deviceId, const DeviceIdentity::Signed &s, Reply cb);
+    // finish: absUser and bookbridge.{user,key} are required; credentials: only bookbridge.{user,key}.
+    static bool parseProvisioned(const GwReply &r, InviteProvisioned *out, bool needAbsUser);
 
     // Plain text for an error code, for the UI.
     static QString describe(const GwReply &r);

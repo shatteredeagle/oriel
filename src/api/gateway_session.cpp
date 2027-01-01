@@ -124,9 +124,12 @@ void GatewaySession::onReply(const GwReply &r, int)
         const int delayMs = m_leadMs > 0 ? qMax(100, g.expiresIn * 1000 - m_leadMs) : qMax(5, g.expiresIn - qBound(15, g.expiresIn / 5, 300)) * 1000;
         m_timer.start(delayMs);
         emit sessionRefreshed(m_expiresAt);
-        const QJsonObject bb = r.body.value(QStringLiteral("profile")).toObject().value(QStringLiteral("bookbridge")).toObject();
+        const QJsonObject prof = r.body.value(QStringLiteral("profile")).toObject();
+        const QJsonObject bb = prof.value(QStringLiteral("bookbridge")).toObject();
+        // a device that belongs to a person carries profile.user (the Audiobookshelf user name) instead of a shared bookbridge.user
+        const QString user = bb.value(QStringLiteral("user")).toString().isEmpty() ? prof.value(QStringLiteral("user")).toString() : bb.value(QStringLiteral("user")).toString();
         if (!bb.value(QStringLiteral("url")).toString().isEmpty())
-            emit profileReceived(bb.value(QStringLiteral("url")).toString(), bb.value(QStringLiteral("user")).toString(), bb.value(QStringLiteral("lanUrl")).toString());
+            emit profileReceived(bb.value(QStringLiteral("url")).toString(), user, bb.value(QStringLiteral("lanUrl")).toString());
         return;
     }
     const QString e = r.error;
@@ -139,6 +142,8 @@ void GatewaySession::onReply(const GwReply &r, int)
         emit revoked();
         return;
     }
+    // An approved invite device that has not finished yet gets no full session (403 not_finished): wait, the finish step does not need one.
+    if (e == QLatin1String("not_finished")) { setState(State::Pending); scheduleRetry(10000); return; }
     // The gateway forgot us (swept after the grace period, database reset): same as revoked. Only the gateway's own answer counts: it marks
     // it with X-Oriel-Gateway-Error. Any other 404 (a wrong route, a proxy or host in front of the gateway having a bad moment) says nothing
     // about this device and gets the normal backoff below, so a pairing is never declared dead by something that is not the gateway.

@@ -606,6 +606,10 @@ void CoreClient::onMessage(const QJsonObject &m)
         if (m["o"].toString() == QLatin1String("player")) {
             if (m["n"].toString() == QLatin1String("seeked")) emit m_player->seeked(m["a"].toArray().at(0).toDouble());
             else if (m["n"].toString() == QLatin1String("bookFinished")) emit m_player->bookFinished();
+        } else if (m["o"].toString() == QLatin1String("session")) {
+            const QJsonArray a = m["a"].toArray();
+            if (m["n"].toString() == QLatin1String("profile")) emit m_session->profileReceived(a.at(0).toString(), a.at(1).toString(), a.at(2).toString());
+            else if (m["n"].toString() == QLatin1String("bookbridge")) emit m_session->bookbridgeReceived(a.at(0).toString(), a.at(1).toString(), a.at(2).toString(), a.at(3).toString());
         } else if (m["o"].toString() == QLatin1String("cross") && m["n"].toString() == QLatin1String("resolved")) {
             const QJsonArray a = m["a"].toArray();
             emit m_cross->resolved(a.at(0).toString(), a.at(1).toObject().toVariantMap());

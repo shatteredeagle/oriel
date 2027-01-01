@@ -24,6 +24,8 @@ struct GwDevice {
     QByteArray pub;            // 64 bytes X||Y
     QString name, status = QStringLiteral("pending"), userCode, fingerprint, claimCode;
     bool canApprove = false;
+    QString user;              // invite-created: the account the device belongs to
+    bool provisioned = false;  // /invite/finish succeeded
     qint64 expiresAt = 0;
     QSet<QString> nonces;
 };
@@ -59,6 +61,16 @@ public:
     QString goodClaim = QStringLiteral("CLAIM-CODE1");
     int starts = 0, polls = 0, resumes = 0;
     QString lastDeviceId;
+    // Invites (oriel-gateway docs/API.md "Invites"): a token or code burns on use; the password is checked for length and kept only for the test to read.
+    QMap<QString, QString> invites{{QStringLiteral("TOKENTOKEN12345xy"), QStringLiteral("chuck")}, {QStringLiteral("ABCD-EFGH"), QStringLiteral("chuck")}};
+    bool inviteNoConfirm = false;          // redeem answers approved
+    int finishFailures = 0;                // the next N /invite/finish answer 502 provision_failed (nothing is created)
+    bool finishCreatesButAnswerLost = false;   // the next finish creates the account and answers 502: the retry meets already_finished
+    bool sessionNeedsFinish = false;       // /session and /device/credentials of an approved invite device that has not finished answer 403 not_finished
+    bool noCredentials = false;            // /device/credentials answers 404 no_credentials
+    QString bbUrl = QStringLiteral("https://gw.example.com/koreader"), bbLanUrl = QStringLiteral("http://nas.lan:5758/koreader"), bbKey = QStringLiteral("kosync-secret-0123456789");
+    QString lastPassword;                  // what /invite/finish received (the test checks it arrived and nothing else stored it)
+    int redeems = 0, finishes = 0, credentialFetches = 0;
 
     int count(const QString &path) const { int n = 0; for (const auto &s : seen) n += s.path == path; return n; }
     qint64 now() const { return QDateTime::currentSecsSinceEpoch() + clockShift; }
@@ -133,6 +145,42 @@ private:
         handle(s, sn.path, b);
     }
 
+    QJsonObject bbJson(const QString &user) const { return {{"url", bbUrl}, {"lanUrl", bbLanUrl}, {"user", user}, {"key", bbKey}}; }
+
+    // POST /invite/redeem: the NEW key signs `redeem|<token as sent>|<nonce>|<ts>`; the token is burned; the device starts pending (or approved).
+    void handleRedeem(QTcpSocket *s, const QJsonObject &b, const QByteArray &hdr)
+    {
+        ++redeems;
+        const QJsonObject k = b.value("publicKey").toObject();
+        const QByteArray x = unb64u(k.value("x").toString()), y = unb64u(k.value("y").toString());
+        if (k.value("kty") != "EC" || k.value("crv") != "P-256" || x.size() != 32 || y.size() != 32 || k.contains("d")) return err(s, 400, QStringLiteral("bad_public_key"));
+        if (b.value("name").toString().isEmpty() || b.value("platform").toString().isEmpty()) return err(s, 400, QStringLiteral("bad_metadata"));
+        const qint64 ts = qint64(b.value("ts").toDouble());
+        if (qAbs(now() - ts) > 120) return err(s, 400, QStringLiteral("bad_timestamp"), {{"serverTime", double(now())}});
+        GwDevice d;
+        d.pub = x + y;
+        const QString token = b.value("token").toString();
+        const QString nonce = b.value("nonce").toString();
+        if (nonce.size() < 16 || nonce.size() > 64) return err(s, 400, QStringLiteral("bad_nonce"));
+        if (!verify(d, "redeem|" + token + "|" + nonce + "|" + QString::number(ts), b.value("sig").toString())) return err(s, 401, QStringLiteral("bad_signature"));
+        if (!invites.contains(token)) return err(s, 403, QStringLiteral("bad_invite"));
+        d.user = invites.take(token);
+        for (const QString &t : invites.keys()) if (invites.value(t) == d.user) invites.remove(t);   // token and code are one invite
+        d.name = b.value("name").toString();
+        d.status = inviteNoConfirm ? QStringLiteral("approved") : QStringLiteral("pending");
+        d.expiresAt = now() + 86400;
+        const QByteArray canon = "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"" + k.value("x").toString().toLatin1() + "\",\"y\":\"" + k.value("y").toString().toLatin1() + "\"}";
+        const QByteArray hex = QCryptographicHash::hash(canon, QCryptographicHash::Sha256).left(10).toHex().toUpper();
+        QStringList g;
+        for (int i = 0; i < hex.size(); i += 4) g << QString::fromLatin1(hex.mid(i, 4));
+        d.fingerprint = g.join('-');
+        d.nonces.insert(nonce);
+        const QString id = QStringLiteral("dev_inv%1").arg(redeems);
+        lastDeviceId = id;
+        devices.insert(id, d);
+        return reply(s, 201, {{"deviceId", id}, {"username", d.user}, {"fingerprint", d.fingerprint}, {"status", d.status}, {"expiresIn", 86400}}, hdr);
+    }
+
     void handle(QTcpSocket *s, const QString &path, const QJsonObject &b)
     {
         const QByteArray date = QLocale::c().toString(QDateTime::fromSecsSinceEpoch(now(), QTimeZone::utc()), QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'")).toLatin1();
@@ -163,6 +211,7 @@ private:
             devices.insert(id, d);
             return reply(s, 201, {{"deviceId", id}, {"userCode", d.userCode}, {"fingerprint", lieAboutFingerprint ? QStringLiteral("AAAA-AAAA-AAAA-AAAA-AAAA") : d.fingerprint}, {"expiresIn", codeTtl}}, hdr);
         }
+        if (path == "/invite/redeem") return handleRedeem(s, b, hdr);
         const QString id = b.value("deviceId").toString().isEmpty() ? b.value("approver").toObject().value("deviceId").toString() : b.value("deviceId").toString();
         if (!devices.contains(id)) return err(s, 404, QStringLiteral("unknown_device"));
         GwDevice &d = devices[id];
@@ -178,8 +227,12 @@ private:
         if (path == "/session") {
             if (!check(s, d, id, "session", {}, b)) return;
             if (d.status != "approved") return err(s, 403, QStringLiteral("not_approved"), {{"status", d.status}});
+            if (sessionNeedsFinish && !d.user.isEmpty() && !d.provisioned) return err(s, 403, QStringLiteral("not_finished"));
             ++sessionCount;
             const qint64 exp = now() + sessionTtl;
+            QJsonObject prof;
+            if (!d.user.isEmpty()) prof = QJsonObject{{"user", d.user}, {"bookbridge", QJsonObject{{"url", bbUrl}, {"lanUrl", bbLanUrl}}}};
+            if (!prof.isEmpty()) return reply(s, 200, {{"token", QStringLiteral("tok%1.mac").arg(sessionCount) + QStringLiteral("0123456789abcdef")}, {"expiresAt", double(exp)}, {"expiresIn", sessionTtl}, {"serverTime", double(now())}, {"canApprove", false}, {"profile", prof}}, hdr);
             return reply(s, 200, {{"token", QStringLiteral("tok%1.mac").arg(sessionCount) + QStringLiteral("0123456789abcdef")}, {"expiresAt", double(exp)}, {"expiresIn", sessionTtl}, {"serverTime", double(now())}, {"canApprove", reportCanApprove ? QJsonValue(d.canApprove) : QJsonValue(QJsonValue::Undefined)}}, hdr);
         }
         if (path == "/device/pending" || path == "/device/devices" || path == "/device/deny" || path == "/device/revoke") {
@@ -214,6 +267,29 @@ private:
             t.status = QStringLiteral("revoked");
             t.canApprove = false;
             return reply(s, 200, {{"ok", true}}, hdr);
+        }
+        if (path == "/invite/finish") {
+            if (!check(s, d, id, "finish", {}, b)) return;
+            ++finishes;
+            if (d.user.isEmpty()) return err(s, 403, QStringLiteral("not_invite_device"));
+            if (d.status != "approved") return err(s, 403, QStringLiteral("not_approved"), {{"status", d.status}});
+            if (d.provisioned) return err(s, 409, QStringLiteral("already_finished"));
+            const QString pw = b.value("password").toString();
+            if (pw.size() < 8 || pw.size() > 200) return err(s, 400, QStringLiteral("bad_password"));
+            if (finishFailures > 0) { --finishFailures; return err(s, 502, QStringLiteral("provision_failed")); }
+            lastPassword = pw;
+            d.provisioned = true;
+            if (finishCreatesButAnswerLost) { finishCreatesButAnswerLost = false; return err(s, 502, QStringLiteral("provision_failed")); }
+            return reply(s, 200, {{"absUser", d.user}, {"abs", QJsonObject{{"url", QStringLiteral("https://gw.example.com")}}}, {"bookbridge", bbJson(d.user)}}, hdr);
+        }
+        if (path == "/device/credentials") {
+            if (!check(s, d, id, "credentials", {}, b)) return;
+            ++credentialFetches;
+            if (d.status != "approved") return err(s, 403, QStringLiteral("not_approved"), {{"status", d.status}});
+            if (d.user.isEmpty()) return err(s, 403, QStringLiteral("not_invite_device"));
+            if (sessionNeedsFinish && !d.provisioned) return err(s, 403, QStringLiteral("not_finished"));
+            if (noCredentials) return err(s, 404, QStringLiteral("no_credentials"));
+            return reply(s, 200, {{"bookbridge", bbJson(d.user)}}, hdr);
         }
         if (path == "/pair/claim") {
             if (!check(s, d, id, "claim", {}, b)) return;

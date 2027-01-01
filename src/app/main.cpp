@@ -34,6 +34,7 @@
 #include "remote/core_process.h"
 #include "remote/remote_app_context.h"
 #include "reader/reader_image_provider.h"
+#include "invite_intake.h"
 #ifdef Q_OS_ANDROID
 #include "android/core_host.h"
 #include <QJniObject>
@@ -232,6 +233,8 @@ int runRemoteUi(QGuiApplication &app)
     abp::PlatformServices platform;
     abp::AppInfo appInfo;
     abp::UpdateChecker updates;        // Settings, Updates: UI process in both modes (the installer intent needs the Activity)
+    abp::InviteIntake invites;         // invite links (App Link, oriel://invite) and the paste field; UI process in both modes
+    invites.install();
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
@@ -239,6 +242,7 @@ int runRemoteUi(QGuiApplication &app)
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
+    engine.rootContext()->setContextProperty(QStringLiteral("invites"), &invites);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.client()->session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.client()->library());
@@ -404,6 +408,8 @@ int main(int argc, char *argv[])
     abp::PlatformServices platform;
     abp::AppInfo appInfo;
     abp::UpdateChecker updates;        // Settings, Updates: UI process in both modes (the installer intent needs the Activity)
+    abp::InviteIntake invites;         // invite links (App Link, oriel://invite) and the paste field; UI process in both modes
+    invites.install();
     abp::GatedNamFactory namFactory;   // outlives the engine; covers carry the Access token
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
@@ -411,6 +417,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
     engine.rootContext()->setContextProperty(QStringLiteral("appInfo"), &appInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
+    engine.rootContext()->setContextProperty(QStringLiteral("invites"), &invites);
     engine.addImageProvider(QStringLiteral("reader"), new abp::ReaderImageProvider(ctx.reader()));   // engine owns it
     qmlRegisterSingletonInstance("Abp", 1, 0, "Session", ctx.session());
     qmlRegisterSingletonInstance("Abp", 1, 0, "Library", ctx.library());

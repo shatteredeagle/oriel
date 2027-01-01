@@ -70,6 +70,25 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Invites (docs/remote-access.md, "Invites"). The Activity is singleTop: a link opened while the app runs arrives as a new
+                 intent, and Qt hands its data to QDesktopServices (InviteIntake). Only /i/<token> on the owner's gateway host opens the app.
+                 1. App Link: https://<gateway host>/i/<token>. The host is the string resource oriel_invite_host (res/values/oriel_invite.xml); the
+                    owner sets it to the gateway host for their own build, and serves /.well-known/assetlinks.json there for autoVerify.
+                    With the placeholder value the filter matches nothing and the link opens in the browser, whose landing page offers the
+                    oriel:// link below.
+                 2. Custom scheme oriel://invite?u=<gateway>&t=<token>: needs no verification, works on every build. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="@string/oriel_invite_host" android:pathPrefix="/i/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="oriel" android:host="invite" />
+            </intent-filter>
             <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --" />
             <meta-data android:name="android.app.arguments" android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
         </activity>

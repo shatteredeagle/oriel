@@ -143,8 +143,60 @@ QJsonArray GatewayApi::parseRows(const GwReply &r, const char *key)
     return out;
 }
 
+void GatewayApi::inviteRedeem(const QJsonObject &jwk, const QString &token, const QString &name, const QString &platform, const QString &appVersion,
+                              const DeviceIdentity::Signed &s, Reply cb)
+{
+    post(QStringLiteral("/invite/redeem"),
+         {{"token", token}, {"name", name.left(64)}, {"platform", platform.left(32)}, {"appVersion", appVersion.left(32)}, {"publicKey", jwk},
+          {"nonce", s.nonce}, {"ts", double(s.ts)}, {"sig", s.sig}},
+         std::move(cb));
+}
+
+bool GatewayApi::parseInviteRedeemed(const GwReply &r, InviteRedeemed *o)
+{
+    if (!r.ok) return false;
+    o->deviceId = r.str("deviceId");
+    o->username = r.str("username");
+    o->fingerprint = r.str("fingerprint");
+    o->status = r.str("status");
+    o->expiresIn = r.body.value(QStringLiteral("expiresIn")).toInt();
+    return !o->deviceId.isEmpty() && o->expiresIn > 0 && (o->status == QLatin1String("pending") || o->status == QLatin1String("approved"));
+}
+
+void GatewayApi::inviteFinish(const QString &deviceId, const QString &password, const DeviceIdentity::Signed &s, Reply cb)
+{
+    QJsonObject b = signedBody(deviceId, s);
+    b.insert(QStringLiteral("password"), password);
+    post(QStringLiteral("/invite/finish"), b, std::move(cb));
+}
+
+void GatewayApi::deviceCredentials(const QString &deviceId, const DeviceIdentity::Signed &s, Reply cb) { post(QStringLiteral("/device/credentials"), signedBody(deviceId, s), std::move(cb)); }
+
+bool GatewayApi::parseProvisioned(const GwReply &r, InviteProvisioned *o, bool needAbsUser)
+{
+    if (!r.ok) return false;
+    const QJsonObject bb = r.body.value(QStringLiteral("bookbridge")).toObject();
+    o->absUser = r.str("absUser");
+    o->absUrl = r.body.value(QStringLiteral("abs")).toObject().value(QStringLiteral("url")).toString();
+    o->bbUrl = bb.value(QStringLiteral("url")).toString();
+    o->bbLanUrl = bb.value(QStringLiteral("lanUrl")).toString();
+    o->bbUser = bb.value(QStringLiteral("user")).toString();
+    o->bbKey = bb.value(QStringLiteral("key")).toString();
+    return !o->bbUser.isEmpty() && !o->bbKey.isEmpty() && (!needAbsUser || !o->absUser.isEmpty());
+}
+
 QString GatewayApi::describe(const GwReply &r)
 {
+    // Invite answers first: a 502 from the Worker itself is not "could not reach the gateway".
+    if (r.error == QLatin1String("provision_failed")) return QObject::tr("The server could not create your account just now. Nothing was lost; try again in a moment.");
+    if (r.error == QLatin1String("frontdoor_unavailable")) return QObject::tr("The server could not look up your ebook sync login just now. Try again in a moment.");
+    if (r.error == QLatin1String("provision_cap")) return QObject::tr("The server has set up several accounts today and will not add another until tomorrow. Tell the owner.");
+    if (r.error == QLatin1String("bad_invite")) return QObject::tr("That invite is wrong, already used or has expired. Ask the owner for a new one.");
+    if (r.error == QLatin1String("bad_password")) return QObject::tr("That password was not accepted. Use 8 to 200 characters.");
+    if (r.error == QLatin1String("already_finished")) return QObject::tr("This device's account was already set up.");
+    if (r.error == QLatin1String("user_disabled")) return QObject::tr("This account is switched off. Ask the owner.");
+    if (r.error == QLatin1String("not_invite_device")) return QObject::tr("This device was not set up with an invite, so the server has nothing to fetch for it.");
+    if (r.error == QLatin1String("no_credentials")) return QObject::tr("The server has no ebook sync login for you yet.");
     if (r.network) return QObject::tr("Could not reach the gateway. Check the address and your connection.");
     const QString e = r.error;
     if (e == QLatin1String("rate_limited")) return QObject::tr("Too many attempts. Wait a minute and try again.");
@@ -169,6 +221,7 @@ QString GatewayApi::describe(const GwReply &r)
     if (e == QLatin1String("bad_timestamp")) return QObject::tr("This device's clock is off. Fix the time and try again.");
     if (e == QLatin1String("cannot_revoke_self")) return QObject::tr("A device cannot revoke itself. Ask the owner, or use Disconnect this device.");
     if (e == QLatin1String("last_approver")) return QObject::tr("That is the last device allowed to approve others, so it cannot be revoked.");
+    if (e == QLatin1String("not_finished")) return QObject::tr("Your account is not set up yet.");
     if (e == QLatin1String("not_approved")) return QObject::tr("That device is not approved (any more).");
     if (e == QLatin1String("bad_target")) return QObject::tr("That is not a valid device.");
     if (e == QLatin1String("replayed_nonce")) return QObject::tr("The gateway saw that request twice. Try again.");

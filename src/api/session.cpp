@@ -58,6 +58,8 @@ Session::Session(QObject *parent, AbsClient *client, ITokenStore *store, QSettin
     connect(m_client, &AbsClient::requestFailed, this, [this](const QString &op, const QString &, bool authFailed) { onRequestFailed(op, authFailed); });
     m_gateway = new GatewayManager(m_store, m_settings, makeNam(this), this);
     connect(m_gateway, &GatewayManager::changed, this, &Session::gatewayChanged);
+    // An invite finished: the account exists with the chosen password; sign in through the gateway.
+    connect(m_gateway, &GatewayManager::inviteFinished, this, [this](const QString &url, const QString &user, const QString &pw) { login(url, user, pw); });
     connect(&RequestGate::instance(), &RequestGate::accessChanged, this, &Session::accessChanged);
     connect(&RequestGate::instance(), &RequestGate::blockedChanged, this, &Session::accessChanged);
     // The first Sign In at an Oriel gateway address (never paired): the Worker's own refusal names the gateway, so ask for access at once.

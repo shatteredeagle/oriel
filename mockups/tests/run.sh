@@ -21,7 +21,7 @@ runsuite() {   # runsuite <file> [args...]; keeps the exit status of the runner
   set -e
   [ "$rc" -eq 0 ] || fail=1
 }
-for t in tst_ui tst_mobile_m1 tst_mobile_nowplaying tst_mobile_finished tst_up_next tst_mobile_library tst_book_menu tst_mobile_reader tst_continue tst_filtered_model tst_seek_guard tst_reader_keys tst_sync tst_mobile_r3u tst_r3u tst_r3u_desktop tst_desktop_r3u tst_mobile_r3u2 tst_library_perf tst_ux_leftovers tst_server_marker tst_updates tst_onboarding; do
+for t in tst_ui tst_mobile_m1 tst_mobile_nowplaying tst_mobile_finished tst_up_next tst_mobile_library tst_book_menu tst_mobile_reader tst_continue tst_filtered_model tst_seek_guard tst_reader_keys tst_sync tst_mobile_r3u tst_r3u tst_r3u_desktop tst_desktop_r3u tst_mobile_r3u2 tst_library_perf tst_ux_leftovers tst_server_marker tst_updates tst_onboarding tst_onboarding_invite; do
   [ -f "$here/$t.qml" ] || continue
   runsuite "$here/$t.qml" "$@"
 done
