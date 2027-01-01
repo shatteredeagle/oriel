@@ -524,6 +524,7 @@ Rectangle {
                 Label {
                     objectName: "inviteHost"
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                     font.pointSize: Theme.titlePt
                     font.bold: true

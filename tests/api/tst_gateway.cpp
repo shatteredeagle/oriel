@@ -192,6 +192,7 @@ private slots:
     }
     void invite_finishes_while_session_says_not_finished()
     {
+        gw->inviteNoConfirm = true;
         gw->sessionNeedsFinish = true;   // the gateway gives an approved-but-unfinished invite device no session (403 not_finished)
         const QString pw = "correct horse battery";
         QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
@@ -217,6 +218,7 @@ private slots:
     }
     void invite_token_never_reaches_logs_or_status()
     {
+        gw->inviteNoConfirm = true;
         static QStringList *sink = nullptr;
         QStringList lines; sink = &lines;
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &m) { if (sink) sink->append(m); });
@@ -234,6 +236,7 @@ private slots:
     }
     void invite_for_another_gateway_keeps_the_pairing()
     {
+        gw->inviteNoConfirm = true;
         QSignalSpy fin(mgr, &GatewayManager::inviteFinished);
         mgr->redeemInvite(gw->url().toString(), "TOKENTOKEN12345xy", "correct horse battery");
         QVERIFY(waitFor([&] { return fin.count() == 1; }));
