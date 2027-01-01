@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.7] - 2027-01-01
+
+Seventh release candidate: a phone the owner has linked to your account on the gateway now sets up its own ebook sync login. Casting to a speaker or TV through the gateway needs a gateway update (it works with this build once the gateway has it). Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Added
 
 - A device you already paired, once the owner links it to your account on the gateway, now sets up its own ebook sync login the first time it connects. You do not type anything and see nothing. If it cannot (the account is not finished, the server is away), the note in Settings stays and the app tries once more at the next refresh. A login you typed yourself is never replaced.
