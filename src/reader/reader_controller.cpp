@@ -238,6 +238,13 @@ void ReaderController::applyProfile(const QString &url, const QString &user, con
     emit profileApplied();
 }
 
+void ReaderController::gatewayProfile(const QString &url, const QString &user, const QString &lanUrl, bool personal)
+{
+    applyProfile(url, user, lanUrl);
+    // Only when nothing works yet (no address+login pair): a typed login, and a managed one, both count as configured and stay.
+    if (personal && m_adoptAsks < 2 && !m_url.isEmpty() && needsPassword() && m_testing.isEmpty()) { ++m_adoptAsks; emit adoptLoginWanted(); }
+}
+
 void ReaderController::setViaGateway(bool viaGateway)
 {
     if (viaGateway == m_viaGateway) return;

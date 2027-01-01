@@ -128,8 +128,10 @@ void GatewaySession::onReply(const GwReply &r, int)
         const QJsonObject bb = prof.value(QStringLiteral("bookbridge")).toObject();
         // a device that belongs to a person carries profile.user (the Audiobookshelf user name) instead of a shared bookbridge.user
         const QString user = bb.value(QStringLiteral("user")).toString().isEmpty() ? prof.value(QStringLiteral("user")).toString() : bb.value(QStringLiteral("user")).toString();
+        // personal: the device belongs to a person (profile.user) and the owner's shared ebook sync login is not what it should use
+        const bool personal = !prof.value(QStringLiteral("user")).toString().isEmpty() && bb.value(QStringLiteral("user")).toString().isEmpty();
         if (!bb.value(QStringLiteral("url")).toString().isEmpty())
-            emit profileReceived(bb.value(QStringLiteral("url")).toString(), user, bb.value(QStringLiteral("lanUrl")).toString());
+            emit profileReceived(bb.value(QStringLiteral("url")).toString(), user, bb.value(QStringLiteral("lanUrl")).toString(), personal);
         return;
     }
     const QString e = r.error;

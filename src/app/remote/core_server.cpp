@@ -186,8 +186,8 @@ void CoreServer::setupMirrors()
         return true;
     });
     // The gateway's ebook sync profile and the login an invite or a Refetch delivered: the reader lives in the UI process (local socket only).
-    connect(m_core->session()->gateway(), &GatewayManager::profileReceived, this, [this](const QString &u, const QString &user, const QString &lan) {
-        broadcast({{"t", "event"}, {"o", "session"}, {"n", "profile"}, {"a", QJsonArray{u, user, lan}}});
+    connect(m_core->session()->gateway(), &GatewayManager::profileReceived, this, [this](const QString &u, const QString &user, const QString &lan, bool personal) {
+        broadcast({{"t", "event"}, {"o", "session"}, {"n", "profile"}, {"a", QJsonArray{u, user, lan, personal}}});
     });
     connect(m_core->session()->gateway(), &GatewayManager::bookbridgeReceived, this, [this](const QString &u, const QString &user, const QString &lan, const QString &key) {
         broadcast({{"t", "event"}, {"o", "session"}, {"n", "bookbridge"}, {"a", QJsonArray{u, user, lan, key}}});
