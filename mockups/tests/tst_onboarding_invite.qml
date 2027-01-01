@@ -121,6 +121,7 @@ TestCase {
     function test_bad_invite_is_named_and_start_over_works() {
         var s = scene()
         s.invites.deliver("https://gw.example.com/i/badTokenBadToken")
+        btn(s, "Join gw.example.com").clicked()      // the confirm step comes first
         tc.choose(s, "correct horse battery")
         verify(has(s, "That invite is wrong, already used or has expired. Ask the owner for a new one."))
         verify(has(s, "This invite did not work"))
@@ -175,6 +176,7 @@ TestCase {
         s.page.serverText = "gw.example.com"
         f.text = "abcd efgh"; btn(s, "Use this invite").clicked()
         compare(s.page.step, 2); compare(s.page.inviteToken, "ABCD-EFGH"); compare(s.page.inviteGateway, "https://gw.example.com")
+        btn(s, "Join gw.example.com").clicked()      // the confirm step comes first
         tc.choose(s, "correct horse battery")
         compare(s.session.inviteCalls[0].token, "ABCD-EFGH")
     }
