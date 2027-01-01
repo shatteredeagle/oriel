@@ -92,6 +92,7 @@ private slots:
     void inviteReplacesAnOlderAccountsServer();
     void profileAddressRules();
     void rejectedManagedLoginAsksForRefetchOnce();
+    void personalProfileAsksForTheLoginOnlyWhenNoneWorks();
     void signInThatTheServerRejectsLeavesTheAddress();
     void bookBridgeLoginFromBeforeAccountsIsAdopted();
     void probeFindsBookAndMap();
@@ -684,4 +685,41 @@ void TstController::rejectedManagedLoginAsksForRefetchOnce()
     QTest::qWait(200);
     QCOMPARE(asked.count(), 1);
     m_srv->routes[manifestKey] = savedManifest;
+}
+
+void TstController::personalProfileAsksForTheLoginOnlyWhenNoneWorks()
+{
+    const QString base = m_srv->base().toString();
+    // nothing saved: the first profile of a person-linked device asks once, silently
+    m_store.data.clear();
+    makeReader(false);
+    QSignalSpy ask(m_r.get(), &ReaderController::adoptLoginWanted);
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), false);   // a shared (owner) profile never asks
+    QCOMPARE(ask.count(), 0);
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), true);
+    QCOMPARE(ask.count(), 1);
+    // the call failed: the next refresh asks once more, then not again this launch
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), true);
+    QCOMPARE(ask.count(), 2);
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), true);
+    QCOMPARE(ask.count(), 2);
+    // the gateway delivered it: stored as a managed login, no further ask, no message
+    makeReader(false);
+    QSignalSpy ask2(m_r.get(), &ReaderController::adoptLoginWanted);
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), true);
+    QCOMPARE(ask2.count(), 1);
+    m_r->applyInvite(base, QStringLiteral("chuck"), QString(), QStringLiteral("kosync-key"));
+    QVERIFY(m_r->managedByServer());
+    QVERIFY(m_r->connectionStatus().isEmpty());
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), true);
+    QCOMPARE(ask2.count(), 1);
+    // a login the person typed is never replaced
+    m_store.data.clear();
+    makeReader(false);
+    QSignalSpy ask3(m_r.get(), &ReaderController::adoptLoginWanted);
+    m_r->applyProfile(base, QStringLiteral("chuck"));
+    m_r->saveServer(base, QStringLiteral("chuck"), QStringLiteral("typed"));
+    m_r->gatewayProfile(base, QStringLiteral("chuck"), QString(), true);
+    QCOMPARE(ask3.count(), 0);
+    QVERIFY(!m_r->managedByServer());
 }
