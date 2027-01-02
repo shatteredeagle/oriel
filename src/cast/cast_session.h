@@ -91,6 +91,7 @@ private:
     void onMessage(const CastMessage &m, const QJsonObject &j);
     void onReceiverStatus(const QJsonObject &j);
     void onMediaStatus(const QJsonObject &j);
+    void logMediaStatus(const CastMedia &cm, int requestId);
     void attach(const QString &sessionId, const QString &transportId);
     void ensureApp();
     void scheduleLoad();
@@ -124,6 +125,9 @@ private:
     bool m_playing = false;                     // last known receiver state is PLAYING (for the drift check only)
     bool m_closing = false;
     bool m_attempt = false;                     // a reconnect attempt is under way: the retry timer must not abort it
+    QString m_loggedState, m_loggedIdle;        // for the log only: what the last logged media status said
+    qint64 m_loggedAt = 0;
+    int m_attempts = 0;
     qint64 m_reconnectDeadline = 0;
     int m_reconnectDelay = 0;
     QTimer m_phase, m_drift, m_retry;           // phase: connect status, launch or load timeout

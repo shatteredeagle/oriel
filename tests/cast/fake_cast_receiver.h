@@ -200,7 +200,7 @@ private:
         } else if (m.ns == QLatin1String(cast::kNsMedia)) {
             if (t == QLatin1String("LOAD")) {
                 if (silentLoad) return;
-                if (failLoad) { sendTo(QStringLiteral("T1"), cast::kNsMedia, {{"type", "LOAD_FAILED"}, {"requestId", rid}}); return; }
+                if (failLoad) { sendTo(QStringLiteral("T1"), cast::kNsMedia, {{"type", "LOAD_FAILED"}, {"requestId", rid}, {"detailedErrorCode", 905}, {"reason", "INVALID_MEDIA"}}); return; }
                 ++m_mediaSession;
                 rate = 1.0;
                 m_pos = j.value("currentTime").toDouble();

@@ -2,6 +2,7 @@
 #include "cast_controller.h"
 #include "audio/playercontroller.h"
 #include "cast_audio_output.h"
+#include "cast_log.h"
 #include <QHostAddress>
 #include <algorithm>
 
@@ -132,6 +133,7 @@ void CastController::connectDevice(const QString &id)
     CastDevice d;
     if (!m_devices.find(id, &d)) {
         m_error = tr("That device is no longer visible. Check that it is on and on the same network.");
+        qInfo("cast: device not visible any more (%d in the list), error shown: %s", int(m_devices.rowCount()), qPrintable(m_error));
         emit changed();
         return;
     }
@@ -145,6 +147,7 @@ void CastController::connectHost(const QString &host)
     if (!a.setAddress(h) || a.isNull() || a.isLoopback() || a.isMulticast() || a == QHostAddress::Any || a == QHostAddress::AnyIPv6
         || a == QHostAddress::Broadcast) {
         m_error = tr("Enter the device's IP address on your network, for example 192.168.1.20.");
+        qInfo("cast: typed address rejected, error shown: %s", qPrintable(m_error));
         emit changed();
         return;
     }
@@ -153,6 +156,8 @@ void CastController::connectHost(const QString &host)
 
 void CastController::connectTo(const QString &id, const QString &name, const QString &host, quint16 port)
 {
+    qInfo("cast: connecting to \"%s\" at %s:%u (%d device(s) found, state was %s)", qPrintable(name), qPrintable(host), unsigned(port), int(m_devices.rowCount()),
+          qPrintable(m_state));
     if (m_routing->casting()) m_routing->routeToLocal(true);   // moving from one device to another passes through this one
     if (m_state != QLatin1String("idle")) m_routing->cast()->session()->close(true);   // the old device is told to stop before the new session opens
     m_error.clear();
@@ -166,6 +171,7 @@ void CastController::connectTo(const QString &id, const QString &name, const QSt
 void CastController::onReady()
 {
     if (m_state != QLatin1String("connecting")) return;
+    qInfo("cast: connected to the device, playback moves to it");
     setState(QStringLiteral("connected"));
     m_routing->routeToCast();
 }
@@ -176,6 +182,7 @@ void CastController::onLost(const QString &reason)
     const QString name = m_deviceName;
     if (wasCasting) m_routing->routeToLocal(false);   // paused on this device, at the last position
     m_error = wasCasting ? tr("Lost the connection to %1. Playback is paused on this device.").arg(name) : reason;
+    qInfo("cast: lost the device (%s), error shown: %s", qPrintable(reason), qPrintable(m_error));
     if (wasCasting && m_player) m_player->postNotice(m_error);
     m_deviceName.clear();
     m_deviceId.clear();
@@ -185,6 +192,7 @@ void CastController::onLost(const QString &reason)
 
 void CastController::stopCasting()
 {
+    qInfo("cast: stop casting (state %s)", qPrintable(m_state));
     if (m_routing->casting()) m_routing->routeToLocal(true);
     m_routing->cast()->session()->close(true);
     m_deviceName.clear();
@@ -192,6 +200,11 @@ void CastController::stopCasting()
     m_error.clear();
     setState(QStringLiteral("idle"));
     emit changed();
+}
+
+void CastController::noteForeground(bool visible)
+{
+    if (m_state != QLatin1String("idle")) qInfo("cast: app is now %s while casting (state %s)", visible ? "in the foreground" : "in the background", qPrintable(m_state));
 }
 
 void CastController::shutdown()

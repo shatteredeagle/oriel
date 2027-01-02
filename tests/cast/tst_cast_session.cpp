@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "cast_log.h"
 #include "cast_session.h"
 #include "fake_cast_receiver.h"
 #include <QSignalSpy>
@@ -33,6 +34,17 @@ LoadRequest req(double start = 0, bool autoplay = true)
     r.autoplay = autoplay;
     return r;
 }
+}
+
+namespace {
+QStringList g_log;
+QtMessageHandler g_prev = nullptr;
+void captureHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+{
+    g_log << msg;
+    if (g_prev) g_prev(type, ctx, msg);
+}
+QString logText() { return g_log.join(QLatin1Char('\n')); }
 }
 
 class TstCastSession : public QObject {
@@ -73,11 +85,76 @@ private slots:
         if (!FakeCastReceiver::available()) QSKIP("the openssl command line tool is needed to make a test certificate");
         QVERIFY(rx->listen());
         media.clear(); failures.clear(); losses.clear();
+        g_log.clear();
+        g_prev = qInstallMessageHandler(captureHandler);
         reconnecting = reconnected = ready = rateBad = 0;
         make();
     }
-    void cleanup() { delete s; delete rx; s = nullptr; rx = nullptr; }
+    void cleanup() { qInstallMessageHandler(g_prev); delete s; delete rx; s = nullptr; rx = nullptr; }
 
+    void urlShapeHidesIdsAndQueries()
+    {
+        const QUrl u(QStringLiteral("https://abs.example.test:8443/public/session/0a1b2c3d-aaaa-bbbb-cccc-1234567890ab/track/2?token=SECRETTOKEN#frag"));
+        QCOMPARE(castUrlShape(u), QStringLiteral("https://abs.example.test:8443/public/session/<session>/track/2"));
+        QCOMPARE(castUrlShape(QUrl(QStringLiteral("http://h/api/items/0123456789abcdef0123456789abcdef/cover"))), QStringLiteral("http://h/api/items/<id>/cover"));
+        QVERIFY(!castScrub(QStringLiteral("bad http://x.test/a?token=abc def")).contains(QLatin1String("token")));
+        QVERIFY(!castScrub(QStringLiteral("key ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678 end")).contains(QLatin1String("ABCDEFGH")));
+    }
+    void normalLoadWritesTheStepsToTheLog()
+    {
+        connectAndWait();
+        LoadRequest r = req(12.5);
+        r.url = QUrl(QStringLiteral("http://abs.example.test/public/session/abc/track/1?token=SECRETTOKEN"));
+        loadAndWait(r);
+        s->pause();
+        QTRY_VERIFY_WITH_TIMEOUT(logText().contains(QLatin1String("PAUSE sent")), 3000);
+        s->seek(30);
+        s->play();
+        QTRY_VERIFY_WITH_TIMEOUT(logText().contains(QLatin1String("PLAY sent")), 3000);
+        const QString l = logText();
+        for (const char *want : {"cast: TLS connect to 127.0.0.1", "cast: TLS connected", "cast: CONNECT to the receiver", "cast: the device answered",
+                                 "cast: LAUNCH app CC1AD845 sent (request", "transport id obtained",
+                                 "cast: LOAD sent (request", "audio/mp4, autoplay yes, start 13 s, http://abs.example.test/public/session/<session>/track/1",
+                                 "cast: media status change: playerState PLAYING", "cast: SEEK sent", "cast: state Connected -> Launching"})
+            QVERIFY2(l.contains(QLatin1String(want)), want);
+        QVERIFY(!l.contains(QLatin1String("abc")));
+        QVERIFY(!l.contains(QLatin1String("SECRETTOKEN")));
+        QVERIFY(!l.contains(QLatin1String("token=")));
+        QVERIFY(!l.contains(QLatin1String("cover")));
+    }
+    void periodicStatusIsLoggedRarely()
+    {
+        connectAndWait();
+        loadAndWait(req(0));
+        QTest::qWait(1200);   // drift checks every 200 ms: many unchanged statuses
+        int periodic = 0;
+        for (const QString &m : g_log) if (m.contains(QLatin1String("media status periodic"))) ++periodic;
+        QVERIFY2(periodic <= 1, qPrintable(QString::number(periodic)));
+    }
+    void loadFailedIsLogged()
+    {
+        rx->failLoad = true;
+        connectAndWait();
+        s->load(req(0));
+        QTRY_VERIFY_WITH_TIMEOUT(!failures.isEmpty(), 5000);
+        const QString l = logText();
+        QVERIFY(l.contains(QLatin1String("cast: LOAD_FAILED for request")));
+        QVERIFY(l.contains(QLatin1String("detailCode")));
+        QVERIFY(l.contains(QLatin1String("cast: load failed (the device refused)")));
+        QVERIFY(!l.contains(QLatin1String("/session/abc")));
+    }
+    void socketErrorIsLogged()
+    {
+        const quint16 port = rx->port();
+        rx->closeServer();
+        s->open(QStringLiteral("127.0.0.1"), port);
+        QTRY_COMPARE_WITH_TIMEOUT(losses.size(), 1, 5000);
+        const QString l = logText();
+        QVERIFY(l.contains(QLatin1String("cast: TLS connect to 127.0.0.1")));
+        QVERIFY(l.contains(QLatin1String("cast: socket error:")));
+        QVERIFY(l.contains(QLatin1String("cast: connection down:")));
+        QVERIFY(l.contains(QLatin1String("cast: session lost:")));
+    }
     void handshakeConnectsAndTouchesNothing()
     {
         connectAndWait();
