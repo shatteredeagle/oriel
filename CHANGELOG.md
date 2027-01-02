@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.3-rc.1] - 2027-01-02
+
+First release candidate of 0.3.3: the Finished button is gone from Now Playing, and casting now writes what it is doing to the log so a speaker that connects but stays silent can be diagnosed. It is a test build (turn on Settings > Updates > Include release candidates to get release candidates in the app). Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Changed
 
 - The Finished button is gone from Now Playing so it cannot be hit by accident; mark a book finished with a long press on its tile.
