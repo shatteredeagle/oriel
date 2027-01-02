@@ -102,8 +102,7 @@ Item {
             font.pointSize: Theme.smallPt
             wrapMode: Text.Wrap
         }
-        // the Sound (EQ) picker is one tap away from here as well: on a phone with the ebook and Finished tiles shown, the
-        // action row has no room for a Sound tile
+        // the Sound (EQ) picker is one tap away from here as well, next to the Sound tile of the action row
         Button {
             objectName: "speedSoundRow"
             visible: root.soundOpener !== null && root.player && root.player.eqSupported

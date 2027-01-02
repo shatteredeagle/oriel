@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+### Changed
+
+- The Finished button is gone from Now Playing so it cannot be hit by accident; mark a book finished with a long press on its tile.
+
 ## [0.3.2] - 2027-01-02
 
 Release 0.3.2: Chromecast casting from the Android app, an audiobook equalizer on Android, joining a gateway by invite, ebook sync set up by the gateway, and an optional switch for release candidates in the update check. Casting has been tested against a test receiver and through the gateway, and less on real speakers and TVs, so please report anything odd. The Windows files are experimental. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4.
