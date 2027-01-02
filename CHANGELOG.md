@@ -6,6 +6,10 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2-rc.8] - 2027-01-02
+
+Eighth release candidate: the unpublished rc.7 (linked phones set up their own ebook sync login, faster first sign-in after joining by invite) plus a switch for getting release candidates through the app's update check. Install this one by hand once; later release candidates can then arrive as updates for anyone who turns the switch on. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
+
 ### Added
 
 - Settings, Updates has a new switch, "Include release candidates" (off by default). When on, the update check also offers test builds (release candidates), which may be less stable; it is still a single request to GitHub.
