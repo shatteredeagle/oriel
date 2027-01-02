@@ -203,10 +203,10 @@ TestCase {
     }
     function test_speed_sheet_reaches_the_sound_sheet() {
         var s = scene()
-        s.library.withEbookIds = [s.library.get(0).bookId]   // Read and Finished both shown: no room for the tile
+        s.library.withEbookIds = [s.library.get(0).bookId]
         s.player.loadBook(s.library.get(0).bookId)
         tryVerify(function () { return byName(s.sheet, "readTile") !== null })
-        verify(!byName(s.sheet, "eqTile"), "no Sound tile with seven actions")
+        verify(byName(s.sheet, "eqTile"), "the Sound tile shows next to Read")
         s.player.eqPreset = "voice"
         waitForRendering(s)
         tap(byName(s.sheet, "speedTile"))
@@ -451,20 +451,26 @@ TestCase {
         compare(localOpen(s), true)
     }
 
-    // ---- Mark as finished / not finished ---------------------------------------------------
-    function test_finished_tile_marks_the_loaded_title() {
-        var s = scene(), id = s.player.bookId
-        var t = byName(s.sheet, "finishedTile")
-        verify(t, "Finished tile")
-        verify(t.height >= 48 && t.width >= 48, "size " + t.width + "x" + t.height)
-        verify(!s.library.isFinishedBook(id))
-        tap(t)
-        verify(s.library.isFinishedBook(id))
-        tryVerify(function () { return byName(s.sheet, "finishedTile").lit })
-        tap(byName(s.sheet, "finishedTile"))
-        verify(!s.library.isFinishedBook(id))
-        tryVerify(function () { return !byName(s.sheet, "finishedTile").lit })
+    // ---- no Finished action on the phone's Now Playing (it was too easy to hit by accident) ------------
+    // Marking a book finished is the long press on its tile in the library (tst_mobile_finished.qml).
+    function test_no_finished_action_and_the_row_stays_balanced() {
+        var s = scene()
+        verify(!byNameAny(s.sheet, "finishedTile"), "no Finished tile")
+        var bad = walk(s.sheet, function (it) { return it.visible && typeof it.caption === "string" && it.caption === "Finished" })
+        verify(!bad, "no tile captioned Finished")
+        s.library.withEbookIds = [s.library.get(0).bookId]   // Read shown too: the widest row, six tiles with Sound
+        s.player.loadBook(s.library.get(0).bookId)
+        tryVerify(function () { return byName(s.sheet, "readTile") !== null })
+        var names = ["speedTile", "eqTile", "sleepTile", "bookmarkTile", "chaptersTile", "readTile"], w = -1
+        for (var i = 0; i < names.length; ++i) {
+            var t = byName(s.sheet, names[i])
+            verify(t, names[i])
+            verify(t.width >= 48 && t.height >= 48, names[i] + " " + t.width + "x" + t.height)
+            if (w < 0) w = t.width
+            verify(Math.abs(t.width - w) < 12, "balanced: " + names[i] + " " + t.width + " vs " + w)
+        }
     }
+    function byNameAny(root, name) { return walk(root, function (it) { return it.objectName === name }) }
 
     // ---- cast ----------------------------------------------------------------------------------
     function test_cast_button_is_touch_sized_and_hidden_without_casting() {

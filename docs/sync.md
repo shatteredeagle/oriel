@@ -78,6 +78,8 @@ How the core decides (`OrielCore::applyRemoteProgress`, `PlayerController::serve
 
 "Mark as finished" and "Mark as not finished" (what the Audiobookshelf web app calls mark as read) are the one place where the user states the result instead of the app measuring it, so they do not go through the baseline rule: **the user's choice wins over whatever older state the server still holds**, until the server has it.
 
+On the phone the way to do it is a long press on the book tile (library, Home shelves), which opens the book sheet with "Mark as finished / not finished" and the Undo notice; screen readers reach the same sheet through the tile's "More actions" element. Now Playing has no Finished button, because it was too easy to hit by accident.
+
 What happens (`LibraryModel::markFinished`, `OrielCore::onFinishedRequested`, `src/api/finished_marks.*`):
 
 1. The library entry changes at once (the tile shows the check, the Continue shelves and the series counts follow, the "Finished" / "Not finished" filters re-evaluate). Finishing sets progress to 1 (audio) and reading progress to 1 (ebook). "Not finished" **keeps the position**: an Undo puts back exactly what the mark replaced; a position at the very end (99 % or more, e.g. a book that was listened to the end) starts again from 0, since "not finished" at 100 % would still read as done.

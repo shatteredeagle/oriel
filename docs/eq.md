@@ -45,7 +45,7 @@ The EQ is a Media3 `AudioProcessor` in ExoPlayer's audio sink, so the phone's ow
 ## UI (phone)
 
 - Settings > Playback > Sound: a radio list of the presets, each with a one-line description. It is the default for every book. Hidden when the output has no EQ.
-- Now Playing: a Sound tile (sliders glyph, shows the preset name while one is active) opens a bottom sheet with the same list. With the ebook and Finished tiles both shown the action row has no room for a seventh 48 dp tile, so the Speed sheet also has a "Sound: <preset>" row that opens it. There is no per-book override yet.
+- Now Playing: a Sound tile (sliders glyph, shows the preset name while one is active) opens a bottom sheet with the same list. The Speed sheet also has a "Sound: <preset>" row that opens it. There is no per-book override yet.
 - All rows are at least 48 dp tall, are radio buttons for a screen reader, and read "<name>, <description>".
 
 ## Testing

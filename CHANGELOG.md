@@ -8,6 +8,7 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ### Changed
 
+- The Finished button is gone from Now Playing so it cannot be hit by accident; mark a book finished with a long press on its tile.
 - Casting writes what it is doing to the log (Settings > Share log) so a problem with a speaker can be diagnosed; no tokens or session ids are logged.
 
 ## [0.3.2] - 2027-01-02
