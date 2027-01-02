@@ -50,6 +50,11 @@ struct Release {
 // Reads the JSON of GET /repos/<owner>/<repo>/releases/latest. A draft, a pre-release, a tag that is not a version, or JSON of
 // the wrong shape is refused with `error` set (never shown raw to the user).
 bool parseRelease(const QByteArray &json, Release *out, QString *error = nullptr);
+// Reads the JSON array of GET /repos/<owner>/<repo>/releases?per_page=15 (the "include release candidates" channel). Drafts and
+// entries that are not usable are skipped, pre-releases count, and `out` is the highest semantic version of the rest (invalid when
+// none). Returns false only when the body is not a JSON array. At most kMaxListEntries entries are looked at.
+constexpr int kMaxListEntries = 100;
+bool parseReleaseList(const QByteArray &json, Release *out, QString *error = nullptr);
 // The file to install on `target`, or an invalid Asset (Windows, Linux outside an AppImage, iOS: none; a release without a file for
 // the platform: none).
 Asset selectAsset(const Release &r, Target target);
@@ -144,12 +149,15 @@ class UpdateChecker : public QObject {
     Q_PROPERTY(QString actionText READ actionText NOTIFY changed)    // "Update" or "Open release page"
     Q_PROPERTY(bool restartPending READ restartPending NOTIFY changed)   // AppImage replaced: restart() starts the new one
     Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
+    // "Include release candidates": persisted as updates/includePrereleases, default off. On: the check lists the recent releases and offers the highest newer version, pre-releases included.
+    Q_PROPERTY(bool includePrereleases READ includePrereleases WRITE setIncludePrereleases NOTIFY changed)
 public:
     explicit UpdateChecker(QObject *parent = nullptr);   // production: HttpFetcher, defaultEnv(), QSettings
     UpdateChecker(std::unique_ptr<update::INetFetcher> fetcher, update::Env env, QSettings *store, QObject *parent = nullptr);
 
     static constexpr qint64 kMinIntervalMs = 6LL * 3600 * 1000;   // between two automatic checks, across restarts
     static const char *kReleasesApi;      // https://api.github.com/repos/shatteredeagle/oriel/releases/latest
+    static const char *kReleasesListApi;  // https://api.github.com/repos/shatteredeagle/oriel/releases?per_page=15 (release candidates on)
     static const char *kReleasePage;      // https://github.com/shatteredeagle/oriel/releases/latest
 
     QString state() const { return m_state; }
@@ -165,6 +173,8 @@ public:
     bool restartPending() const { return m_restartable; }   // independent of the check state
     QString currentVersion() const { return m_env.currentVersion; }
     qint64 lastCheckMs() const;
+    bool includePrereleases() const;
+    void setIncludePrereleases(bool on);
 
     // The check the app makes once per launch: no-op when `enabled` is false, unsupported, already done this launch, or the last
     // check (any launch) is younger than kMinIntervalMs. Never blocks; the result arrives as a state change.
@@ -179,7 +189,7 @@ signals:
 private:
     void setState(const QString &s, const QString &msg);
     void runCheck(bool startup);
-    void onRelease(const update::FetchResult &r, bool startup);
+    void onRelease(const update::FetchResult &r, bool startup, bool list);
     void fail(const QString &msg);
     void downloadAsset(const update::Asset &a, const QString &sha);
     void finishDownload(const update::Asset &a, const QString &part, const QString &sha);

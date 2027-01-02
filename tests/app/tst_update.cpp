@@ -56,12 +56,20 @@ public:
     void cancel() override { cancels++; }
 };
 
+// a releases list as GitHub answers GET /releases: newest first, each entry like releaseJson
+QByteArray listJson(const QList<QByteArray> &entries)
+{
+    QJsonArray a;
+    for (const QByteArray &e : entries) a.append(QJsonDocument::fromJson(e).object());
+    return QJsonDocument(a).toJson();
+}
 FetchResult ok(const QByteArray &b) { FetchResult r; r.status = 200; r.body = b; return r; }
 FetchResult http(int s) { FetchResult r; r.status = s; return r; }
 }
 
 namespace {
 QString api() { return QString::fromLatin1(UpdateChecker::kReleasesApi); }
+QString listApi() { return QString::fromLatin1(UpdateChecker::kReleasesListApi); }
 
 struct Rig {
     FakeFetcher *f = nullptr;
@@ -228,6 +236,179 @@ private slots:
     }
 
     // ---------------------------------------------------------------- the check
+    // ------------------------------------------------ release candidates (updates/includePrereleases)
+    void listParseRefusesNonArrays()
+    {
+        Release r;
+        QVERIFY(!parseReleaseList("not json", &r));
+        QVERIFY(!parseReleaseList("{}", &r));
+        QVERIFY(!parseReleaseList(releaseJson("v0.3.0", {}), &r));   // one object, not a list
+        QVERIFY(!parseReleaseList("", &r));
+        QVERIFY(!r.valid);
+        QVERIFY(parseReleaseList("[]", &r));
+        QVERIFY(!r.valid);   // empty: nothing to offer, not an error
+    }
+    void listParseSkipsDraftsAndJunk()
+    {
+        Release r;
+        QVERIFY(parseReleaseList(listJson({releaseJson("v0.9.0", {}, false, true), releaseJson("v0.9.1-rc.1", {}, true, true)}), &r));
+        QVERIFY(!r.valid);   // only drafts
+        QVERIFY(parseReleaseList("[1, null, \"x\", [], {\"tag_name\":\"nightly\"}, {\"tag_name\":\"v0.4.0\",\"assets\":5}]", &r));
+        QVERIFY(!r.valid);   // junk and a bad entry are skipped one by one
+    }
+    void listParseOnlyPrereleases()
+    {
+        Release r;
+        QVERIFY(parseReleaseList(listJson({releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.2-rc.6", {}, true)}), &r));
+        QVERIFY(r.valid);
+        QCOMPARE(r.version, QString("0.3.2-rc.7"));
+    }
+    void listParsePicksTheHighestNotTheFirst()
+    {
+        Release r;
+        // GitHub orders by date; a backport tag or an old re-publish can come first
+        QVERIFY(parseReleaseList(listJson({releaseJson("v0.3.1", {}), releaseJson("v0.3.2-rc.6", {}, true), releaseJson("v0.3.2-rc.10", {}, true),
+                                           releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.0", {})}), &r));
+        QCOMPARE(r.version, QString("0.3.2-rc.10"));   // numeric, not text, compare
+        QVERIFY(parseReleaseList(listJson({releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.2", {}), releaseJson("v0.3.1", {})}), &r));
+        QCOMPARE(r.version, QString("0.3.2"));   // the final release beats its candidate
+        QVERIFY(parseReleaseList(listJson({releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.2-rc.6", {}, true)}), &r));
+        QCOMPARE(r.version, QString("0.3.2-rc.7"));
+        QVERIFY(parseReleaseList(listJson({releaseJson("v0.4.0", {}, false, true), releaseJson("v0.3.1", {})}), &r));
+        QCOMPARE(r.version, QString("0.3.1"));   // a draft never wins
+    }
+    void listParseHostileAssetsInAPrerelease()
+    {
+        const QString base = QString::fromLatin1(kBase) + "v0.5.0-rc.1/";
+        QJsonArray assets;
+        auto add = [&](const QString &n, const QString &u) { assets.append(QJsonObject{{"name", n}, {"size", 1}, {"browser_download_url", u}}); };
+        add("../evil.AppImage", base + "x");
+        add("a/b.apk", base + "x");
+        add(".hidden", base + "x");
+        add("oriel-1-x86_64.AppImage", "http://github.com/x");
+        add("oriel-2-x86_64.AppImage", "https://evil.example/oriel-2-x86_64.AppImage");
+        add("oriel-3-x86_64.AppImage", "https://user:pw@github.com/x");
+        add("oriel-0.5.0-rc.1-x86_64.AppImage", base + "oriel-0.5.0-rc.1-x86_64.AppImage");
+        const QByteArray entry = QJsonDocument(QJsonObject{{"tag_name", "v0.5.0-rc.1"}, {"prerelease", true}, {"draft", false},
+                                                           {"html_url", "https://evil.example/page"}, {"assets", assets}}).toJson();
+        Release r;
+        QVERIFY(parseReleaseList(listJson({entry}), &r));
+        QVERIFY(r.valid);
+        QCOMPARE(r.assets.size(), 1);
+        QCOMPARE(r.assets.first().name, QString("oriel-0.5.0-rc.1-x86_64.AppImage"));
+        QCOMPARE(r.pageUrl.toString(), QString::fromLatin1(UpdateChecker::kReleasePage));   // a foreign page url is replaced
+    }
+    void listParseVeryLargeLists()
+    {
+        QList<QByteArray> many;
+        for (int i = 0; i < 5000; ++i) many << releaseJson(QString("v0.1.%1").arg(i), {});
+        Release r;
+        QVERIFY(parseReleaseList(listJson(many), &r));
+        QVERIFY(r.valid);
+        QCOMPARE(r.version, QString("0.1.%1").arg(kMaxListEntries - 1));   // only the first kMaxListEntries entries are read
+    }
+    void preferenceDefaultsOffAndPersists()
+    {
+        auto r = make(Target::LinuxOther);
+        QVERIFY(!r->u->includePrereleases());
+        QVERIFY(!r->store->contains("updates/includePrereleases"));   // reading never writes
+        QSignalSpy spy(r->u.get(), &UpdateChecker::changed);
+        r->u->setIncludePrereleases(true);
+        QVERIFY(r->u->includePrereleases());
+        QCOMPARE(spy.count(), 1);
+        r->u->setIncludePrereleases(true);
+        QCOMPARE(spy.count(), 1);   // no change, no signal
+        r->store->sync();
+        QSettings again(r->dir.path() + "/s.ini", QSettings::IniFormat);
+        QVERIFY(again.value("updates/includePrereleases").toBool());
+        UpdateChecker next(std::make_unique<FakeFetcher>(), Env(), &again);   // a later launch
+        QVERIFY(next.includePrereleases());
+        next.setIncludePrereleases(false);
+        QVERIFY(!next.includePrereleases());
+    }
+    void offUsesTheLatestPath()
+    {
+        auto r = make(Target::LinuxOther, "0.3.1");
+        r->f->answers[api()] = ok(releaseJson("v0.3.1", {}));
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v0.3.2-rc.7", {}, true)}));
+        r->u->checkNow();
+        QCOMPARE(r->f->asked, QStringList{api()});   // exactly the request of today, never the list
+        QCOMPARE(r->u->state(), QString("upToDate"));
+        QVERIFY(QString::fromLatin1(UpdateChecker::kReleasesApi).endsWith("/releases/latest"));
+        QCOMPARE(listApi(), QString("https://api.github.com/repos/shatteredeagle/oriel/releases?per_page=15"));
+    }
+    void onOffersTheHighestNewerCandidate()
+    {
+        auto r = make(Target::LinuxOther, "0.3.1");
+        r->u->setIncludePrereleases(true);
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.2-rc.6", {}, true), releaseJson("v0.3.1", {})}));
+        r->u->checkNow();
+        QCOMPARE(r->f->asked, QStringList{listApi()});   // one request, the list only
+        QCOMPARE(r->u->state(), QString("available"));
+        QCOMPARE(r->u->latestVersion(), QString("0.3.2-rc.7"));
+        QVERIFY(r->u->canUpdate());
+    }
+    void onRunningAnOlderCandidateOffersTheNextOne()
+    {
+        auto r = make(Target::LinuxOther, "0.3.2-rc.6");
+        r->u->setIncludePrereleases(true);
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.2-rc.6", {}, true)}));
+        r->u->checkNow();
+        QCOMPARE(r->u->latestVersion(), QString("0.3.2-rc.7"));
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v0.3.2", {}), releaseJson("v0.3.2-rc.7", {}, true)}));
+        r->u->checkNow();
+        QCOMPARE(r->u->latestVersion(), QString("0.3.2"));
+    }
+    void onIgnoresLowerOrEqualAndEmpty()
+    {
+        auto r = make(Target::LinuxOther, "0.3.2-rc.7");
+        r->u->setIncludePrereleases(true);
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v0.3.2-rc.7", {}, true), releaseJson("v0.3.2-rc.6", {}, true), releaseJson("v0.3.1", {})}));
+        r->u->checkNow();
+        QCOMPARE(r->u->state(), QString("upToDate"));
+        QVERIFY(!r->u->canUpdate());
+        r->f->answers[listApi()] = ok("[]");
+        r->u->checkNow();
+        QCOMPARE(r->u->state(), QString("upToDate"));
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v9.0.0", {}, true, true)}));   // a draft
+        r->u->checkNow();
+        QCOMPARE(r->u->state(), QString("upToDate"));
+        r->f->answers[listApi()] = ok("{\"tag_name\":\"v9.0.0\"}");   // the wrong shape for this channel
+        r->u->checkNow();
+        QCOMPARE(r->u->state(), QString("error"));
+        r->f->answers[listApi()] = http(403);
+        r->u->checkNow();
+        QCOMPARE(r->u->state(), QString("error"));
+    }
+    void onKeepsThePlayStoreAndIosRules()
+    {
+        Env e;
+        auto r = make(Target::LinuxOther);
+        auto fetcher = std::make_unique<FakeFetcher>();
+        FakeFetcher *fp = fetcher.get();
+        e.target = Target::Android; e.currentVersion = "0.3.1"; e.playInstall = true; e.nowMs = [] { return qint64(5); };
+        UpdateChecker play(std::move(fetcher), e, r->store.get());
+        play.setIncludePrereleases(true);
+        QVERIFY(!play.checkOnStart(true));
+        play.checkNow();
+        QCOMPARE(fp->asked.size(), 0);   // Play builds never ask, whatever the switch says
+        QVERIFY(!play.canUpdate());
+    }
+    void onStartupCheckUsesTheList()
+    {
+        auto r = make(Target::LinuxOther, "0.3.1");
+        r->u->setIncludePrereleases(true);
+        r->f->answers[listApi()] = ok(listJson({releaseJson("v0.3.2-rc.7", {}, true)}));
+        QSignalSpy found(r->u.get(), &UpdateChecker::updateFound);
+        QVERIFY(r->u->checkOnStart(true));
+        QCOMPARE(found.count(), 1);
+        QCOMPARE(r->f->asked, QStringList{listApi()});
+        r->u->checkNow();   // the manual button always asks
+        QCOMPARE(r->f->asked.size(), 2);
+        UpdateChecker again(std::make_unique<FakeFetcher>(), Env(), r->store.get());
+        QVERIFY(again.includePrereleases());   // a later launch keeps the choice
+    }
+
     void upToDate()
     {
         auto r = make(Target::LinuxOther);

@@ -17,6 +17,7 @@ QtObject {
     readonly property bool canUpdate: installVisible && supported && (state === "available" || state === "failed") && latestVersion.length > 0
     readonly property string actionText: installable ? qsTr("Update") : qsTr("Open release page")
     property bool restartPending: false
+    property bool includePrereleases: false   // persisted as updates/includePrereleases by the real UpdateChecker
     property string currentVersion: "0.2.1"
     // what the next checkNow() finds: "latest" | "newer" | "offline" | "limited"
     property string nextResult: "latest"
