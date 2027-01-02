@@ -4,6 +4,7 @@
 #include "fake_cast_receiver.h"
 #include <QSignalSpy>
 #include <QtTest>
+#include <algorithm>
 
 using namespace abp::cast;
 using casttest::FakeCastReceiver;
@@ -360,15 +361,15 @@ private slots:
     {
         connectAndWait();
         loadAndWait(req());
+        // A routine status that was already in flight (still PLAYING) can land before the one the change produces, so wait for the
+        // status we expect instead of judging the first one that arrives (macOS runners hit this).
         media.clear();
         rx->externalPause();
-        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
-        QCOMPARE(media.last().state, QStringLiteral("PAUSED"));
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(media.begin(), media.end(), [](const auto &m) { return m.state == QLatin1String("PAUSED"); }), 3000);
         media.clear();
         rx->finishMedia();
-        QTRY_VERIFY_WITH_TIMEOUT(!media.isEmpty(), 3000);
-        QCOMPARE(media.last().state, QStringLiteral("IDLE"));
-        QCOMPARE(media.last().idleReason, QStringLiteral("FINISHED"));
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(media.begin(), media.end(),
+                                             [](const auto &m) { return m.state == QLatin1String("IDLE") && m.idleReason == QLatin1String("FINISHED"); }), 3000);
     }
 
     void aNewLoadKeepsTheChosenSpeed()
