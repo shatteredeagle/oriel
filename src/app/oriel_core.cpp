@@ -990,6 +990,7 @@ void OrielCore::evaluateRealtime()
 void OrielCore::noteForeground(bool visible)
 {
     m_visible = visible;
+    if (m_cast) m_cast->noteForeground(visible);
     evaluateRealtime();
     if (visible) catchUp("foreground");
 }

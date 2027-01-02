@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "cast_audio_output.h"
+#include "cast_log.h"
 #include <QHostAddress>
 #include <algorithm>
 #include <chrono>
@@ -75,6 +76,7 @@ void CastAudioOutput::anchor(double sec, double rate)
 
 void CastAudioOutput::fail(const QString &message)
 {
+    qInfo("cast: error shown: %s", qPrintable(message));
     QMetaObject::invokeMethod(this, [this, message] { emit errorOccurred(message); }, Qt::QueuedConnection);   // never inside setSource()
 }
 
@@ -243,8 +245,9 @@ void CastAudioOutput::onStatus(const CastMedia &m)
 
 void CastAudioOutput::onLoadFailed(const QString &why, bool refused)
 {
-    Q_UNUSED(why)
     if (!m_active) return;
+    qInfo("cast: load failed (%s), error shown: %s", qPrintable(why),
+          refused ? "The cast device could not play this book." : "The cast device did not start playing in time.");
     m_loaded = false;
     setBuffering(false);
     emit errorOccurred(refused

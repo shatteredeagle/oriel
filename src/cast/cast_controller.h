@@ -72,6 +72,7 @@ public:
     Q_INVOKABLE void connectHost(const QString &host);      // an IP address typed by the user
     Q_INVOKABLE void stopCasting();                          // back to this device at the same position
     Q_INVOKABLE void clearError();
+    void noteForeground(bool visible);                       // log only: the app went to the background or came back while casting
     void shutdown();                                         // desktop quit: stop the device too
 
 signals:

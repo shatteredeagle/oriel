@@ -2,6 +2,7 @@
 #include "cast_channel.h"
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QSslCipher>
 #include <QSslConfiguration>
 
 namespace abp::cast {
@@ -12,13 +13,20 @@ CastChannel::CastChannel(const Options &opts, QObject *parent) : QObject(parent)
     connect(&m_ping, &QTimer::timeout, this, [this] { send(QString::fromLatin1(kReceiverId), kNsHeartbeat, {{"type", "PING"}}); });
     m_watch.setInterval(qMax(50, m_opts.silenceMs / 5));
     connect(&m_watch, &QTimer::timeout, this, [this] {
-        if (m_open && QDateTime::currentMSecsSinceEpoch() - m_lastRx > m_opts.silenceMs) down(QStringLiteral("The device stopped answering."));
+        if (m_open && QDateTime::currentMSecsSinceEpoch() - m_lastRx > m_opts.silenceMs) {
+            qInfo("cast: heartbeat: nothing received from the device for %d ms (no PONG), closing", m_opts.silenceMs);
+            down(QStringLiteral("The device stopped answering."));
+        }
     });
     m_connectTimeout.setSingleShot(true);
-    connect(&m_connectTimeout, &QTimer::timeout, this, [this] { down(QStringLiteral("Could not reach the device.")); });
+    connect(&m_connectTimeout, &QTimer::timeout, this, [this] {
+        qInfo("cast: TLS connect timed out after %d ms", m_opts.connectTimeoutMs);
+        down(QStringLiteral("Could not reach the device."));
+    });
 
     connect(&m_sock, &QSslSocket::encrypted, this, [this] {
         m_connectTimeout.stop();
+        qInfo("cast: TLS connected (%s)", qPrintable(m_sock.sessionCipher().protocolString()));
         m_open = true;
         m_wasUp = true;
         m_lastRx = QDateTime::currentMSecsSinceEpoch();
@@ -30,6 +38,7 @@ CastChannel::CastChannel(const Options &opts, QObject *parent) : QObject(parent)
     connect(&m_sock, &QSslSocket::errorOccurred, this, [this] { onSocketError(); });
     connect(&m_sock, &QSslSocket::disconnected, this, [this] { down(QStringLiteral("The device closed the connection.")); });
     connect(&m_sock, &QSslSocket::sslErrors, this, [this](const QList<QSslError> &errs) {
+        for (const QSslError &e : errs) qInfo("cast: TLS error: %s%s", qPrintable(e.errorString()), m_opts.verifyPeer ? "" : " (ignored, the device certificate is not verified)");
         if (!m_opts.verifyPeer) m_sock.ignoreSslErrors(errs);
     });
 }
@@ -50,6 +59,7 @@ void CastChannel::connectTo(const QString &host, quint16 port)
     cfg.setPeerVerifyMode(m_opts.verifyPeer ? QSslSocket::VerifyPeer : QSslSocket::VerifyNone);
     m_sock.setSslConfiguration(cfg);
     m_connectTimeout.start(m_opts.connectTimeoutMs);
+    qInfo("cast: TLS connect to %s:%u started", qPrintable(host), unsigned(port));
     m_sock.connectToHostEncrypted(host, port);
 }
 
@@ -115,6 +125,7 @@ void CastChannel::onSocketError()
 void CastChannel::down(const QString &reason)
 {
     if (m_reported) return;                              // one report per connection
+    qInfo("cast: connection down: %s", qPrintable(reason));
     m_reported = true;
     m_open = false;
     m_ping.stop(); m_watch.stop(); m_connectTimeout.stop();
