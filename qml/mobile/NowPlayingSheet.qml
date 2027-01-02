@@ -51,23 +51,6 @@ Rectangle {
         else reader.openEbookItem(eid, fmt)
         if (hasWin && typeof win.openReader === "function") { win.openReader(false); closeRequested() }   // the reader sits below the sheets: step aside
     }
-    // "Mark as finished / not finished" for the loaded title: the tile's caption lights up while it is finished
-    property int _rev: 0
-    readonly property bool canMark: !!library && !!player && player.hasBook && typeof library.markFinished === "function"
-    readonly property bool bookFinished: { _rev; return canMark && typeof library.isFinishedBook === "function" && library.isFinishedBook(player.bookId) }
-    Connections {
-        target: root.library
-        ignoreUnknownSignals: true
-        function onDataChanged() { root._rev++ }
-        function onModelReset() { root._rev++ }
-        function onRowsInserted() { root._rev++ }
-    }
-    function toggleFinished() {
-        if (!canMark) return
-        var id = player.bookId, title = typeof library.titleOf === "function" ? library.titleOf(id) : player.title
-        if (hasWin && win.finishedActions) win.finishedActions.toggle(id, title)
-        else library.markFinished(id, !bookFinished)
-    }
     // Cast (docs/cast-design.md): the button in the handle row opens the device picker; it shows while casting is available
     readonly property bool castAvailable: cast !== null && cast !== undefined && cast.available
     readonly property bool casting: castAvailable && cast.state === "connected"
@@ -340,9 +323,8 @@ Rectangle {
             }
         }
     }
-    // The shell's snackbar rests at the bottom edge over Now Playing, which is exactly where the last action tile (Finished) sits:
-    // a second tap on the tile would land on the notice's Undo button and silently revert the mark. The shell asks where the
-    // actions start (in the coordinates of `item`) and keeps the notice above them.
+    // The shell's snackbar rests at the bottom edge over Now Playing, where the action tiles sit: a tap on a tile would land on the
+    // notice's Undo button. The shell asks where the actions start (in the coordinates of `item`) and keeps the notice above them.
     property var _actionRows: []
     function actionsTopIn(item) {
         for (var i = 0; i < _actionRows.length; ++i) {
@@ -383,7 +365,7 @@ Rectangle {
             ActionTile {
                 id: eqTile
                 objectName: "eqTile"
-                visible: root.player.eqSupported && !(readTile.visible && finishedTile.visible)   // 7 tiles would be under 48 dp wide; the speed sheet has a Sound row too
+                visible: root.player.eqSupported   // six tiles at most (Read, Sound and the four always there); the speed sheet has a Sound row too
                 glyph: "sliders"
                 caption: root.player.eqPreset === "off" ? qsTr("Sound") : root.eqName
                 lit: root.player.eqPreset !== "off"
@@ -423,16 +405,6 @@ Rectangle {
                 caption: qsTr("Read")
                 Accessible.name: qsTr("Read the ebook")
                 onClicked: root.readEbook()
-            }
-            ActionTile {
-                id: finishedTile
-                objectName: "finishedTile"
-                visible: root.canMark
-                glyph: "check"
-                caption: qsTr("Finished")
-                lit: root.bookFinished
-                Accessible.name: root.bookFinished ? qsTr("Finished. Mark as not finished") : qsTr("Mark as finished")
-                onClicked: root.toggleFinished()
             }
         }
     }

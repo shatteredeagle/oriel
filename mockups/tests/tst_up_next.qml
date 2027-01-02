@@ -117,7 +117,7 @@ TestCase {
         finishBook(a, "The Case-Book")
         a.openNowPlaying()
         var sheet = a.nowPlayingSheet
-        tryVerify(function () { return anyByName(sheet, "finishedTile") !== null })
+        tryVerify(function () { return anyByName(sheet, "chaptersTile") !== null })
         wait(200)
         verify(!byName(sheet, "upNextPrompt"), "last book of its series")
         finishBook(a, "Dracula")                            // a book without a series
@@ -150,16 +150,16 @@ TestCase {
         finishBook(a, "Alice")
         a.openNowPlaying()
         var sheet = a.nowPlayingSheet
-        tryVerify(function () { return byName(sheet, "upNextPrompt") !== null && byName(sheet, "finishedTile") !== null })
-        settled(byName(sheet, "finishedTile"))
+        tryVerify(function () { return byName(sheet, "upNextPrompt") !== null && byName(sheet, "chaptersTile") !== null })
+        settled(byName(sheet, "chaptersTile"))
         a.snackbar.dismiss()                                // the "Jumped from" notice of the seek above
         tryCompare(a.snackbar, "shown", false)
-        mouseClick(byName(sheet, "finishedTile"))
+        a.finishedActions.toggle(a.player.bookId, "Alice")   // the same helper the long-press sheet calls
         tryCompare(a.snackbar, "shown", true)
         var p = byName(sheet, "upNextPrompt"), pp = p.mapToItem(null, 0, 0), sp = a.snackbar.mapToItem(null, 0, 0)
         verify(sp.y + a.snackbar.height <= pp.y + 0.5, "notice " + sp.y + "+" + a.snackbar.height + " covers the prompt at " + pp.y)
-        var tp = byName(sheet, "finishedTile").mapToItem(null, 0, 0)
-        verify(sp.y + a.snackbar.height <= tp.y + 0.5, "notice covers the Finished tile")
+        var tp = byName(sheet, "chaptersTile").mapToItem(null, 0, 0)
+        verify(sp.y + a.snackbar.height <= tp.y + 0.5, "notice covers the action tiles")
         verify(byName(sheet, "upNextPrompt") !== null, "the notice does not remove the prompt")
         press(sheet, "upNextPlay")
         compare(a.player.bookId, a.player.ids("Through the Looking"))
