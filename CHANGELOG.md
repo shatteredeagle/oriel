@@ -6,6 +6,31 @@ Release tooling (`scripts/release-notes.sh`) looks for a section named after the
 
 ## [Unreleased]
 
+## [0.3.2] - 2027-01-02
+
+Release 0.3.2: Chromecast casting from the Android app, an audiobook equalizer on Android, joining a gateway by invite, ebook sync set up by the gateway, and an optional switch for release candidates in the update check. Casting has been tested against a test receiver and through the gateway, and less on real speakers and TVs, so please report anything odd. The Windows files are experimental. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4.
+
+### Changed
+
+- The Android release file is now named `oriel-X.Y.Z-android-arm64.apk` (no `-upload-key`), and the Play-only `.aab` is no longer attached to the GitHub release. The in-app updater accepts both name shapes, but versions already installed (0.3.1 and older) only know the old shape, so they need one manual install of this file before in-app updates work again.
+
+### Added
+
+- Chromecast casting on Android: a Cast button in Now Playing opens a device picker (devices found on the network, or add one by IP address). Playback moves to the device at the same position and the phone stays the remote: chapters, sleep timer, bookmarks, progress sync, lock screen, notification and Android Auto keep working. The device plays the book from your server through its token-free session address, so your account token never leaves the phone. Speed is limited to 2x while casting. It also works through an Oriel gateway, including for a speaker on another network (the gateway needs its cast update).
+- Audiobook EQ on Android: six presets (Off, Car, Voice clarity, Muffled recording, Warm narrator, Fast listening) under Settings > Playback > Sound or from the Sound tile on Now Playing. It applies to the phone, the notification and Android Auto alike.
+- Join by invite: the owner of a gateway can send you a link or a short code. Paste it on the first sign-in screen; Oriel asks you to choose a password, waits while the owner approves you once, then creates your account and signs you in. Ebook sync is set up in the same step.
+- Ebook sync set up by the gateway: when the gateway owner sets a profile, a phone that pairs with it gets the ebook sync (BookBridge) address filled in by itself, with one address for the gateway and one for the home network. A device the owner links to your account sets up its own ebook sync login the first time it connects, with nothing to type. A login you typed yourself is never replaced.
+- Settings, Updates has a new switch, "Include release candidates" (off by default). When on, the update check also offers test builds, which may be less stable; it is still a single request to GitHub.
+- TestFlight builds from release tags, once the owner enables them.
+
+### Fixed
+
+- Casting: a slow reconnect to a cast device is no longer aborted and restarted by the retry timer.
+- Joining by invite no longer waits up to ten seconds for the first full session after the account is created.
+- Android Auto: the Downloads list shows downloaded books even when the library catalog is empty or does not know them.
+- The realtime connection now logs why it drops, so a link that keeps reconnecting shows in Settings > Share log whether the network path or the app stalled.
+- The iOS build compiles again, and the Windows and macOS release jobs no longer fail on pre-release tags.
+
 ## [0.3.2-rc.8] - 2027-01-02
 
 Eighth release candidate: the unpublished rc.7 (linked phones set up their own ebook sync login, faster first sign-in after joining by invite) plus a switch for getting release candidates through the app's update check. Install this one by hand once; later release candidates can then arrive as updates for anyone who turns the switch on. Qt versions, for the source offer in `THIRD-PARTY-NOTICES.md`: unchanged from 0.3.2-rc.4 (Linux AppImage and Android Qt 6.12.1, Windows Qt 6.10.3, macOS Qt 6.12.1 from Qt's official binaries, minimum macOS 14.4).
